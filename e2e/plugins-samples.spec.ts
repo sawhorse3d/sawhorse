@@ -624,9 +624,11 @@ test("cabinet generator: a wider cabinet moves its row along; Line up butts cabi
   // Made shallower, it keeps its back on the wall: still in the row with Cabinet 2.
   await field(page, panel, "depth", "12");
   await expect(page.locator(`[data-panel="${CABINET}/rows"] [data-note="row"]`)).toContainText("Row of 2: Cabinet 1, Cabinet 2");
+  await page.waitForTimeout(800);
   expect((await extent())[1]).toBe(23.25);
   await field(page, panel, "depth", "23 1/4");
   await expect(page.locator(`[data-panel="${CABINET}/rows"] [data-note="row"]`)).toContainText("23 1/4 deep");
+  await page.waitForTimeout(800);
   // One apart, 2 in off the end; then lined up against the row.
   await empty();
   await choose(page, panel, "place", "apart");
