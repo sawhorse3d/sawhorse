@@ -221,6 +221,16 @@ pub struct NestSettings {
     /// so older documents keep both.
     #[serde(rename = "minStrip", default, skip_serializing_if = "Option::is_none")]
     pub min_strip: Option<f64>,
+    /// Scrap and test cuts: sheet goods of one thickness share sheets whatever their
+    /// material, turn whatever their grain, and are not kept together. Each part is still cut
+    /// from a sheet of its own thickness, so it builds to the same size. Absent from the file
+    /// and the hash until it is set, so older documents keep both.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mix: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 fn default_kerf() -> f64 {
@@ -245,6 +255,7 @@ impl Default for NestSettings {
             sheet_size: None,
             overflow: None,
             min_strip: None,
+            mix: false,
         }
     }
 }
@@ -329,6 +340,9 @@ impl NestSettings {
         if let Some(m) = self.min_strip {
             h.tag("minStrip");
             h.len(m);
+        }
+        if self.mix {
+            h.tag("mix");
         }
     }
 }

@@ -1239,6 +1239,9 @@ export interface NestSettings {
   /** #57: the narrowest a glue-up's last strip is left (metres), never more than half the
    * board; absent: 1 1/2 in, or a quarter of the board when that is less. */
   minStrip?: number;
+  /** Scrap and test cuts: sheet parts of one thickness share sheets whatever their material,
+   * turn whatever their grain, and are not kept together. Absent: off. */
+  mix?: boolean;
 }
 
 /** The saw that cuts what a CNC router's sheet cannot take. */
