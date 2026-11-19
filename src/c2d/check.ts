@@ -1,0 +1,40 @@
+// Check a Carbide Create file before cutting: read it, run the rules, say "ready" or what is
+// wrong. Fails closed: a file that cannot be read, or a part of it that is not understood, is a
+// problem, never a pass. Reads only; nothing is written.
+import { decodeC2d, NotC2dError, type C2dModel } from "./model";
+import { link } from "./link";
+import { depthRules } from "./rules-depth";
+import { shapeRules } from "./rules-shape";
+import { toolRules } from "./rules-tool";
+import { describeLayer } from "./layers";
+import type { C2dProblem, C2dResult } from "./problem";
+
+export { problemLine, type C2dProblem, type C2dResult } from "./problem";
+
+const failed = (text: string, fix: string): C2dResult => ({ ready: false, problems: [{ layer: null, text, fix }], warnings: [] });
+
+/** Drop a problem said twice, keeping the order its layer has in the file. */
+function tidy(list: C2dProblem[], m: C2dModel): C2dProblem[] {
+  const rank = (p: C2dProblem) => (p.layer === null ? -1 : m.layers.findIndex((l) => describeLayer(l.name).short === p.layer));
+  const seen = new Set<string>();
+  return list.filter((p) => !seen.has(`${p.layer}|${p.text}`) && seen.add(`${p.layer}|${p.text}`)).sort((a, b) => rank(a) - rank(b));
+}
+
+/** The rules on a decoded file (the SQLite and zlib part is `decodeC2d`). */
+export function checkModel(m: C2dModel): C2dResult {
+  const k = link(m);
+  const depth = depthRules(m, k);
+  const problems: C2dProblem[] = m.unreadable.map((u) => ({ layer: null, text: u, fix: "Save the file again in Carbide Create" }));
+  problems.push(...toolRules(m, k), ...depth.problems, ...shapeRules(m, k));
+  const out = tidy(problems, m);
+  return { ready: out.length === 0, problems: out, warnings: tidy(depth.warnings, m) };
+}
+
+export function checkC2d(file: Uint8Array): C2dResult {
+  try {
+    return checkModel(decodeC2d(file));
+  } catch (e) {
+    if (e instanceof NotC2dError) return failed("Not a Carbide Create file", "Pick the .c2d you saved in Carbide Create");
+    return failed("This file could not be checked", "Save it again in Carbide Create");
+  }
+}

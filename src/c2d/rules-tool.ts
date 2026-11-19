@@ -1,0 +1,47 @@
+// The toolpath rules: is there one, is it the right kind, bit and Stock to Leave.
+import type { C2dModel } from "./model";
+import { describeLayer } from "./layers";
+import type { Link } from "./link";
+import type { C2dProblem } from "./problem";
+
+const KIND: Record<string, string> = { pocket_toolpath: "Pocket", drilling_toolpath: "Drilling", contour: "Contour", cutout: "Cutout" };
+const mm = (n: number) => String(Number(n.toFixed(3)));
+
+export function toolRules(m: C2dModel, k: Link): C2dProblem[] {
+  const out: C2dProblem[] = [];
+  const add = (layer: string | null, text: string, fix: string) => out.push({ layer, text, fix });
+
+  for (const [name, shapes] of k.byLayer) {
+    if (describeLayer(name).kind === "unknown") add(name, `${shapes.length} shape${shapes.length === 1 ? "" : "s"} on a layer Sawhorse did not name, so it cannot be checked`, "Rename the layer as in the DXF, or delete the shapes");
+  }
+  for (const [name, shapes] of k.uncovered) {
+    if (describeLayer(name).kind === "unknown") continue;
+    const all = k.byLayer.get(name)?.length ?? shapes.length;
+    const short = describeLayer(name).short;
+    add(short, all === shapes.length ? "cut won't be made, no enabled toolpath" : `cut won't be made for ${shapes.length} of ${all} shapes, no enabled toolpath`, "Link an enabled toolpath to this layer");
+  }
+  const names = new Map(m.layers.map((l) => [l.key, l.name]));
+  for (const t of m.toolpaths.filter((t) => t.enabled))
+    for (const key of t.layers) {
+      const n = names.get(key);
+      if (n && (n === "STOCK" || n === "LABELS")) add(n, "has a toolpath, so the sheet outline or labels get cut", "Unlink the toolpath from this layer");
+    }
+
+  for (const c of k.cuts) {
+    const { info, toolpath: t } = c;
+    const at = info.short;
+    const type = KIND[t.type];
+    if (!type) {
+      add(at, `uses an unknown toolpath type (${t.type})`, "Use a Pocket, Contour or Cutout toolpath");
+      continue;
+    }
+    if (info.kind === "profile" && t.type !== "contour" && t.type !== "cutout") add(at, `${type} toolpath does not cut along the outline`, `Use a ${at.replace(/^FLIP_/, "") === "PROFILE_THRU" ? "Cutout" : "Contour"} toolpath`);
+    if (info.kind === "pocket" && t.type === "drilling_toolpath") add(at, "a Drilling toolpath plunges once, so the joint is not cut", "Use a Pocket toolpath");
+    else if (info.kind === "pocket" && t.type !== "pocket_toolpath") add(at, `${type} toolpath cuts a line, not the whole joint`, "Use a Pocket toolpath");
+    if (info.kind === "hole" && t.type === "drilling_toolpath" && info.hole !== null && info.hole > t.toolDiameter + 0.05) add(at, `a Drilling toolpath makes a ${mm(t.toolDiameter)} mm hole, not ${mm(info.hole)} mm`, "Use a Pocket toolpath");
+    else if (info.kind === "hole" && t.type !== "pocket_toolpath" && t.type !== "drilling_toolpath") add(at, `${type} toolpath cuts a line, not a hole`, "Use a Pocket toolpath");
+    if (t.type === "pocket_toolpath" && (info.kind === "pocket" || info.kind === "hole") && t.stockToLeave > 0.001) add(at, `Stock to Leave is ${mm(t.stockToLeave)} mm, so the joint comes out ${mm(2 * t.stockToLeave)} mm small`, "Set Stock to Leave to 0");
+    if (info.bit !== null && Math.abs(info.bit - t.toolDiameter) > 0.02) add(at, `toolpath bit is ${mm(t.toolDiameter)} mm, the name says ${mm(info.bit)} mm`, `Pick the ${mm(info.bit)} mm bit`);
+  }
+  return out;
+}
