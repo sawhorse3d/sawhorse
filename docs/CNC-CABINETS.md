@@ -89,7 +89,7 @@ In the Cut list, open **Nesting ›** and click **Stock…**:
   | Metric | **Use 4 × 4 plywood (18, 12, 6 mm)** | 1220 x 1220 mm at 18, 12 and 6 mm | "1220 x 1220 sheet, 18 mm" |
 
   These are the thicknesses a new cabinet starts at in each unit system, so each cabinet part finds the sheet of its own thickness. A sheet of that size you already have is kept as it is: it counts as the same sheet when its thickness is within 1.5 mm, measured or nominal.
-- Those are the usual thicknesses; your sheets may measure differently. **Edit** each sheet and type its **actual** thickness, the same number you typed in the cabinet panel. A part is matched to a sheet within 1/16 in, but its dados are cut to the cabinet panel's number, and **CNC files** asks before saving when the two differ by more than 0.1 mm.
+- Those are the usual thicknesses; your sheets may measure differently. **Edit** each sheet and type its **actual** thickness, the same number you typed in the cabinet panel. A part is matched to a sheet within 1/16 in, but its dados are cut to the cabinet panel's number, and **CNC files** will not save when the two differ by more than 0.1 mm.
 - **Nest sheet goods on** picks the footprint: your 4 x 4, or 4 x 8 for a bigger router. It never falls back to a larger sheet on its own. To send the parts that do not fit to a track saw, see [Parts too big for the bed](#parts-too-big-for-the-bed-the-track-saw).
 
 ### 3. Enter your bit and joint clearance
@@ -110,15 +110,17 @@ In the Nesting section, **CNC spacing** sets:
 - **Kerf** (the gap between parts) to 3/8 in (10 mm);
 - **Trim** (the margin at every sheet edge) to 1/2 in (12 mm).
 
-That suits a 1/4 in (6 mm) bit. With a wider bit, type a **Kerf** larger than the bit: the gap must be wider than the bit, or the CAM program sees two neighbouring parts as one shape and cuts around the pair. Choose that bit as your **Profile bit** in **CNC setup** too, so the check before saving measures the gap against it. Kerf goes up to 1/2 in and trim up to 4 in. So a 1/2 in bit cannot be spaced, though the cabinet panel accepts one: use a bit of 3/8 in or less.
+That suits a 1/4 in (6 mm) bit. For any other bit, click **Re-nest for my bit**: it sets **Kerf** to your **Profile bit** plus 1/16 in, rounded up to the next 1/64 in (0.5 mm in a metric document), and **Trim** to at least 1/2 in (12 mm). It is one undo step. A 1/4 in bit gets 5/16 in, 3/8 in gets 7/16 in, 1/2 in gets 9/16 in, 6 mm gets 8 mm.
 
-The gap and the margin do a second job. A dado or groove that runs out of a part's edge is drawn a little past that edge, into the gap, so the bit cuts its end square ([Leave the dados that cross the outline as they are](#3-leave-the-dados-that-cross-the-outline-as-they-are)). With no gap between the parts (a Kerf of 0.5 mm or less) or no margin (Trim 0) that cannot be done, and those dados are left with round corners at their ends.
+The gap must be wider than the bit, or the CAM program sees two neighbouring parts as one shape and cuts around the pair. So when router parts are closer than your bit needs, the Nesting section says so in one line with the button, and **nothing is saved** until they are spaced: no CNC files, no DXF. Choose the **Profile bit** in **CNC setup** first; with none chosen the line asks for one and saving is blocked. Kerf goes up to 1 in and trim up to 4 in, so a bit up to 3/4 in can be spaced.
+
+The gap and the margin do a second job. A dado or groove that runs out of a part's edge is drawn a little past that edge, into the gap ([Leave the dados that cross the outline as they are](#3-leave-the-dados-that-cross-the-outline-as-they-are)). The bit's centre must pass the edge to cut the end square, so the end is square only for a pocket bit no wider than twice that distance (about the gap less 0.5 mm, and no more than Trim). With the gap forced to the profile bit plus 1/16 in, that holds for a pocket bit no larger than the profile bit. A wider pocket bit, a Kerf of 0.5 mm or less, or no margin (Trim 0) leaves round corners at those ends, and the export note says so.
 
 These settings are saved with the model, so set them in each new model (or start new models from one that has them).
 
 ### 5. Tell Sawhorse your machine and bits
 
-In the Nesting section, click **CNC setup…**. Pick your machine and router under **Machine**, check your bits under **Tools** (type the shank and flute length of any bit that says unknown), and pick your **Profile bit**: the spacing check before saving reads it. This is kept on this device, not in the model, so you do it once. [Feeds, speeds and your bits](#feeds-speeds-and-your-bits) says what each tab holds.
+In the Nesting section, click **CNC setup…**. Pick your machine and router under **Machine**, check your bits under **Tools** (type the shank and flute length of any bit that says unknown), and pick your **Profile bit**: spacing and the check before saving read it, and nothing is saved without one. This is kept on this device, not in the model, so you do it once. [Feeds, speeds and your bits](#feeds-speeds-and-your-bits) says what each tab holds.
 
 ## Make and edit a cabinet
 
@@ -564,15 +566,19 @@ A narrower cabinet is warned of. A sink of another width has no rule here, and t
 
 ### Save the CNC files
 
-Click **CNC files**. If something is wrong, Sawhorse asks first in **The nesting has problems**:
-- **The parts are too close for the bit**: click **Use CNC spacing**, or set **Kerf** larger than your bit. **Save the CNC files anyway** writes them as they are.
+Click **CNC files**. Sawhorse checks before it writes anything, and some problems **block** the save: there is no **Save anyway**, only the fix and **Cancel**. **DXF** and **DXF R12** run the same checks.
+
+Blocking:
+- **No profile bit**: "Choose the bit that cuts the outlines." **CNC setup…** opens the Tools tab.
+- **Parts too close for the bit**: **Re-nest for my bit** ([Space the parts for the bit](#4-space-the-parts-for-the-bit)). The check reads your **Profile bit** (not the cabinet panel's **Bit diameter**, which sizes the joints): Kerf must be at least the bit plus 1/16 in.
+- **A part drawn at a thickness its sheet is not** (more than 0.1 mm apart), when the file holds machined cuts: **My sheets are as drawn** sets each sheet's thickness in **Stock…** to the drawn one (only if you measured them), or open **Stock…**. Joints and depths are sized to the drawing, so they will not fit that sheet.
+- **Measured with calipers?** Each router sheet is listed once as "Cut from: 3/4 sheet = 0.719 in". Nominal 3/4 in plywood is often 23/32 in; every dado is cut to this number. **Yes, cut** saves; **Edit stock…** fixes it. It is asked again only for a stock or thickness not confirmed before (kept on this device).
+- **A file failed its check**: after each sheet's DXF is written, and before any save dialog, an independent checker reads it back (units, sheet size, closed outlines, parts on the sheet, a gap that fits the bit, cuts that stay in their part). Any problem and nothing is saved; one line per kind of problem per sheet. A spacing problem offers **Re-nest for my bit**.
+
+Warnings you may save anyway (**Save the CNC files anyway**):
 - **Parts on no stock** or the wrong stock: fix them in **Stock…** first.
-
-Two things to know about these questions:
-- **The spacing check reads your profile bit.** Choose it in **CNC setup** > **Tools** (**Profile bit**). The check passes when Kerf is the bit's diameter plus 1/16 in or more: 5/16 in for a 1/4 in bit, 3/16 in for a 1/8 in bit. With no profile bit chosen it assumes 1/4 in and says so. It does not read the cabinet panel's **Bit diameter**, which sizes the joints. For a bit wider than 5/16 in, CNC spacing's 3/8 in gap is not enough: the question says what Kerf to type, and does not offer **Use CNC spacing**. Kerf goes up to 1/2 in, so a bit wider than 7/16 in cannot be spaced at all: the question says so and names the largest bit that can.
-
+- Cuts that could not be placed, a sheet that is not the router's, and the bit warnings below.
 - **Check the assigned cutters before export.** In **CNC setup > Tools**, tick **I own this bit**, enter each bit's shank and cutting length, and enter the collet sizes you have checked, in millimetres. Starter entries alone do not count as owned; changing a router clears its collet confirmations, and editing a bit clears its ownership confirmation. **Job sheet** assigns a bit to pockets, narrow grooves, holes and cutouts; profiles use the **Profile bit**. Before saving DXF or CNC files, Sawhorse warns for missing or unconfirmed tools, insufficient reach (including 0.5 mm breakthrough on through cuts), unsuitable diameters and unconfirmed collets. It uses the job sheet's measured narrowest places and narrow-groove fallback; approximate outlines still need CAM review. **Open CNC setup...** goes to these settings. You can explicitly save after reviewing the warning. This is a geometry and inventory check; DXF has no G-code or toolpaths to validate.
-- **A part drawn at a thickness its sheet is not** (more than 0.1 mm apart) is asked about when the file holds machined cuts: a pocket, a hole, a cutout or a notch somewhere. The line reads, for a cabinet drawn at 3/4 in on 23/32 in plywood: "drawn 3/4 in thick but nested on 4 x 4 sheet, 3/4 (23/32 in), a sheet 1/32 in thinner: joints and depths sized to the drawing (a dado's width, a tongue's length, a hole's depth) will not fit this sheet. Set the design to the sheet's measured thickness, or the sheet's thickness to what you will cut". Take it seriously, and fix it before you save. A file of plain rectangles has nothing sized to the thickness and is not asked about.
 
 **Tool details in layer names.** CNC files now append the assigned tool name and diameter to every cutting layer, for example `DRILL_D4.76MM_THRU__POCKET_WITH_MY_1_8_INCH_END_MILL_D3P175MM`. The first diameter is the required hole; the second is the cutter. `POCKET_WITH` explicitly means to pocket the circle, not drill with that cutter. An unset tool says `TOOL_UNSET`; an unconfirmed tool says `OWNERSHIP_UNCONFIRMED`. The job sheet and cut order use the same names and the same captured shop settings as the DXF. Name a bit with its actual library/catalog number in Tools to carry that identity into CAM; a generic starter row does not establish a particular Carbide tool or its reach. Existing CAM layer-selection templates must be updated, or turn off **CNC setup > Job sheet > Tool details in CNC layer names**. The combined **DXF** and **DXF R12** exports retain their original layer names.
 
@@ -585,11 +591,11 @@ A sheet has one number wherever it is named. `02` is its number in the whole nes
 
 After the DXFs, **CNC files** saves one more file: the **job sheets** for every router sheet, as text, named for the model and the day (`Kitchen job sheets 2026-11-15.txt`). Save it with the DXFs. It names each sheet by its DXF's default name. Cancelling it leaves the DXFs saved, and the status line says so. [Job sheet and part labels](#job-sheet-and-part-labels) says what is on it.
 
-The status line then says how far apart the parts are (use a bit narrower than that) and whether the sheet has a margin.
+The status line then says whether the sheet has a margin, and how far past a part's edge the open dados are drawn, and whether the pocket bit then cuts them square.
 
 The other exports in the Nesting section:
 - **SVG**: a 1:1 drawing per sheet, to print or project.
-- **DXF**: every sheet in one file, a layer per sheet.
+- **DXF**: every sheet in one file, a layer per sheet. The same blocking checks run, each router sheet as its own file.
 - **DXF R12**: the same with old-style polylines.
 - **PDF**: a booklet with what to buy and a page per sheet with its cut sequence; after each router sheet's page, its job sheet; at the end, the part labels.
 
