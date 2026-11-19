@@ -111,7 +111,7 @@ describe("Nesting section", () => {
     fireEvent.change(kerf, { target: { value: "2 in" } });
     fireEvent.keyDown(kerf, { key: "Enter" });
     expect((p.onSettings as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls);
-    expect(kerf.closest("label")!.getAttribute("title")).toContain("0 to 1/2 in");
+    expect(kerf.closest("label")!.getAttribute("title")).toContain("0 to 1 in");
     fireEvent.change(screen.getByLabelText("Nesting algorithm"), { target: { value: "maxrects" } });
     expect(p.onSettings).toHaveBeenLastCalledWith({ kerf: IN / 8, trim: 0, algorithm: "maxrects" }, { algorithm: "maxrects" });
     vi.useRealTimers();
@@ -493,16 +493,16 @@ describe("Nesting section", () => {
   });
 
   it("#93: a stored kerf over the field's top, typed as it reads, is refused and stays as typed", () => {
-    // A file can hold a kerf the field would refuse: 0.6 in, over the 1/2 in top.
-    const p = props({ units: "mm", rounding: "half_mm", nesting: at93({ kerf: 0.6 * IN }) });
+    // A file can hold a kerf the field would refuse: 1.2 in, over the 1 in top.
+    const p = props({ units: "mm", rounding: "half_mm", nesting: at93({ kerf: 1.2 * IN }) });
     render(<NestingSection {...p} />);
     const kerf = screen.getByLabelText("Kerf") as HTMLInputElement;
-    expect(kerf.value).toBe("15.24 mm");
-    fireEvent.change(kerf, { target: { value: "15.24" } });
+    expect(kerf.value).toBe("30.48 mm");
+    fireEvent.change(kerf, { target: { value: "30.48" } });
     fireEvent.keyDown(kerf, { key: "Enter" });
-    expect(kerf.value).toBe("15.24");
+    expect(kerf.value).toBe("30.48");
     expect(kerf.closest("label")!.className).toBe("err");
-    expect(kerf.closest("label")!.title).toBe("Kerf: 0 to 12.7 mm.");
+    expect(kerf.closest("label")!.title).toBe("Kerf: 0 to 25.4 mm.");
     expect(p.onSettings).not.toHaveBeenCalled();
   });
 
@@ -781,7 +781,7 @@ describe("Nesting section", () => {
     fireEvent.change(kerf, { target: { value: "999" } });
     fireEvent.keyDown(kerf, { key: "Enter" });
     const reason = tip(kerf);
-    expect(reason).toBe("Kerf: 0 to 12.7 mm.");
+    expect(reason).toBe("Kerf: 0 to 25.4 mm.");
     // Fractions chosen while the field is still being typed in: the text and its reason stay.
     rerender(<NestingSection {...p} units="frac-in" rounding="sixteenth" />);
     expect(kerf.value).toBe("999");
@@ -1358,3 +1358,46 @@ describe("a router sheet's Job sheet", () => {
   });
 });
 
+
+describe("the spacing line above the diagrams", () => {
+  const bit = { diameter: IN / 4, name: "1/4 in end mill" };
+
+  it("one line and one button when the parts are closer than the bit needs", () => {
+    const onRenest = vi.fn();
+    render(<NestingSection {...props({ bit, onRenest })} />);
+    const line = screen.getByTestId("nest-spacing");
+    expect(line.textContent).toBe("Parts are 1/8 in apart; your 1/4 in bit needs 5/16 in. Re-nest for my bit");
+    fireEvent.click(within(line).getByRole("button", { name: "Re-nest for my bit" }));
+    expect(onRenest).toHaveBeenCalledTimes(1);
+    // Above the diagrams.
+    expect(line.compareDocumentPosition(document.querySelector("figure.nest-piece")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("with no bit chosen, asks for one and opens CNC setup", () => {
+    const onCncSetup = vi.fn();
+    render(<NestingSection {...props({ bit: null, onCncSetup })} />);
+    const line = screen.getByTestId("nest-spacing");
+    expect(line.textContent).toBe("Choose the bit that cuts the outlines. CNC setup…");
+    fireEvent.click(within(line).getByRole("button", { name: "CNC setup…" }));
+    expect(onCncSetup).toHaveBeenCalledTimes(1);
+  });
+
+  it("says nothing when the gap is enough, or when the parent does not pass a bit", () => {
+    const n = smallNesting();
+    n.settings = { ...n.settings, kerf: (5 * IN) / 16 };
+    render(<NestingSection {...props({ nesting: n, bit })} />);
+    expect(screen.queryByTestId("nest-spacing")).toBeNull();
+    cleanup();
+    render(<NestingSection {...props()} />);
+    expect(screen.queryByTestId("nest-spacing")).toBeNull();
+  });
+
+  it("Kerf takes up to 1 in", () => {
+    const p = props();
+    render(<NestingSection {...p} />);
+    const kerf = screen.getByLabelText("Kerf") as HTMLInputElement;
+    fireEvent.change(kerf, { target: { value: "13/16" } });
+    fireEvent.keyDown(kerf, { key: "Enter" });
+    expect(p.onSettings).toHaveBeenLastCalledWith(expect.objectContaining({ kerf: (13 * IN) / 16 }), { kerf: (13 * IN) / 16 });
+  });
+});

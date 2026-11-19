@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cncSettings } from "../components/NestingSection";
-import { asDrawnOps, cncFileName, cncKerf, cncNotes, cncSpacingFits, cutProblems, KERF_MAX, nestProblems, openPockets, routerSheetProblems, safeName, sheetOps, spacingProblem, thicknessMismatches, type NestProblem } from "./cnc";
+import { asDrawnOps, bitProblem, cncFileName, cncNotes, cutProblems, isBlocking, KERF_MAX, nestProblems, openPockets, routerSheetProblems, safeName, sheetOps, spacingNeeded, spacingProblem, squareEnds, thicknessMismatches, type NestProblem } from "./cnc";
 import type { StockLibrary } from "../kernel/types";
 import DxfParser from "dxf-parser";
 import { nestingDxf, overcutLoop, pieceLabel, pocketOvercut, reachesEdge } from "./dxf";
@@ -32,11 +32,11 @@ describe("CNC export notes", () => {
     expect(thicknessMismatches(off)).toEqual([]);
   });
 
-  it("says how far apart the parts are, and when nothing is measured or the sheet has no margin", () => {
+  it("says when nothing is measured or the sheet has no margin (the spacing is checked before, not noted)", () => {
     const n = smallNesting();
     n.settings = { ...n.settings, kerf: 0.375 * IN, trim: 0 };
     const notes = cncNotes(n, null, "sixteenth");
-    expect(notes.some((s) => s.includes("3/8 in apart"))).toBe(true);
+    expect(notes.some((s) => s.includes("apart"))).toBe(false);
     expect(notes.some((s) => s.includes("could not be measured"))).toBe(true);
     expect(notes.some((s) => s.includes("No margin"))).toBe(true);
     const flipped = cncNotes(n, { features: new Map(), skipped: ["Shelf"], flipped: ["Door"] }, "sixteenth");
@@ -178,47 +178,46 @@ describe("spacing for the router", () => {
     expect(spacingProblem(n, "sixteenth")).toBeNull();
   });
 
-  it("reads the profile bit chosen in CNC setup: a 1/8 in bit passes at 3/16 in, a 3/8 in bit needs more than CNC spacing", () => {
+  it("reads the profile bit chosen in CNC setup: a 1/8 in bit passes at 3/16 in; no bit chosen assumes 1/4 in", () => {
     const n = smallNesting();
     const eighth = { diameter: IN / 8, name: "1/8 in end mill" };
     n.settings = { ...n.settings, kerf: (3 * IN) / 16 };
     expect(spacingProblem(n, "sixteenth", eighth)).toBeNull();
-    // Without a chosen bit the same gap is too close for the assumed 1/4 in.
-    expect(spacingProblem(n, "sixteenth")?.text).toContain("assumes 1/4 in");
-    // Just under 1/8 + 1/16 in is too close, and the line names the bit.
+    expect(spacingProblem(n, "sixteenth")?.text).toBe("parts are 3/16 in apart; a 1/4 in bit needs 5/16 in.");
+    // Just under 1/8 + 1/16 in is too close, and the line names the bit's size.
     n.settings = { ...n.settings, kerf: (3 * IN) / 16 - 1e-5 };
-    expect(spacingProblem(n, "sixteenth", eighth)?.text).toContain("too close for your profile bit (1/8 in end mill, 1/8 in)");
-    // A 3/8 in bit: CNC spacing's 3/8 in is not enough, and the line says what is.
-    const big = { diameter: (3 * IN) / 8, name: "3/8 in compression" };
-    n.settings = { ...n.settings, ...cncSettings(false) };
-    const p = spacingProblem(n, "sixteenth", big)!;
-    expect(p.text).toContain("Set Kerf to at least 7/16 in: CNC spacing (3/8 in apart) is too close for this bit.");
-    expect(p.text).not.toContain("Use CNC spacing");
-    n.settings = { ...n.settings, kerf: (7 * IN) / 16 };
+    expect(spacingProblem(n, "sixteenth", eighth)?.text).toBe("parts are 3/16 in apart; your 1/8 in bit needs 3/16 in.");
+    // A 3/4 in bit can be spaced: 13/16 in is under Kerf's 1 in.
+    const big = { diameter: (3 * IN) / 4, name: "3/4 in compression" };
+    n.settings = { ...n.settings, kerf: (13 * IN) / 16 };
     expect(spacingProblem(n, "sixteenth", big)).toBeNull();
+    expect(spacingNeeded(big.diameter)).toBeLessThanOrEqual(KERF_MAX);
+    expect(KERF_MAX).toBe(IN);
   });
 
-  it("a bit no Kerf can space says so plainly: Kerf goes up to 1/2 in, so a bit over 7/16 in has none", () => {
+  it("no profile bit chosen is its own blocking problem, while a router sheet has a part", () => {
     const n = smallNesting();
-    n.settings = { ...n.settings, kerf: KERF_MAX };
-    expect(spacingProblem(n, "sixteenth", { diameter: (7 * IN) / 16, name: "7/16 in" })).toBeNull();
-    const p = spacingProblem(n, "sixteenth", { diameter: IN / 2, name: "1/2 in compression" })!;
-    expect(p.text).toContain("No Kerf fits this bit");
-    expect(p.text).toContain("7/16 in or less");
-    expect(p.text).not.toContain("Set Kerf to at least");
+    const p = bitProblem(n, null)!;
+    expect(p).toMatchObject({ kind: "nobit", text: "choose the bit that cuts the outlines." });
+    expect(isBlocking([p])).toBe(true);
+    expect(bitProblem(n, { diameter: IN / 4, name: "x" })).toBeNull();
+    for (const piece of n.pieces) piece.placements = piece.placements.slice(0, 1);
+    expect(bitProblem(n, null)?.kind).toBe("nobit");
+    for (const piece of n.pieces) piece.saw = true;
+    expect(bitProblem(n, null)).toBeNull();
+    expect(isBlocking([{ kind: "cuts", tag: "", name: "", text: "" }])).toBe(false);
   });
 
-  it("the text and the Use CNC spacing button read the same units: the document's", () => {
+  it("the line speaks the document's units", () => {
     const n = smallNesting();
-    n.settings = { ...n.settings, kerf: IN / 8 };
-    // An inch rounding in a metric document: CNC spacing is 10 mm, and the text says so.
-    expect(spacingProblem(n, "sixteenth", null, true)!.text).toContain("Use CNC spacing (10 mm apart)");
-    expect(spacingProblem(n, "half_mm", null, false)!.text).toContain("Use CNC spacing (3/8 in apart)");
-    // 10 mm fits a 5/16 in bit (7.94 + 1.59 = 9.53 mm), 3/8 in does not quite (9.525 mm).
-    expect(cncSpacingFits((5 * IN) / 16, true)).toBe(true);
-    expect(cncSpacingFits((5 * IN) / 16 + 0.0001, false)).toBe(false);
-    expect(cncSpacingFits(IN / 4, false)).toBe(true);    // The gap the check assumes is the one the CNC spacing button sets.
-    for (const m of [true, false]) expect(cncKerf(m)).toBe(cncSettings(m).kerf);
+    n.settings = { ...n.settings, kerf: 0.003 };
+    expect(spacingProblem(n, "half_mm")?.text).toBe("parts are 3 mm apart; a 6.35 mm bit needs 7.94 mm.");
+  });
+
+  it("square pocket ends are claimed only when the bit's centre passes the edge", () => {
+    expect(squareEnds(0.0035, 0.00635, "half_mm")).toContain("cuts their ends square");
+    expect(squareEnds(0.0025, 0.00635, "half_mm")).toContain("ends stay round");
+    expect(squareEnds(0.0025, null, "half_mm")).toContain("up to 5 mm cuts their ends square; a wider one leaves them round");
   });
 
   const cutFeature = (o: Partial<BlankFeatures> = {}): BlankFeatures => ({ profile: null, cutouts: [], pockets: [], drills: [], flip: { pockets: [], drills: [] }, skipped: false, ...o });
@@ -310,15 +309,6 @@ describe("spacing for the router", () => {
     }
   });
 
-  it("the spacing problem speaks the document's units", () => {
-    const n = smallNesting();
-    n.settings = { ...n.settings, kerf: 0.003 };
-    expect(spacingProblem(n, "half_mm")?.text).toContain("parts are 3 mm apart (Kerf), too close for a 6.35 mm bit (no profile bit is chosen in CNC setup, so Sawhorse assumes 1/4 in)");
-    expect(spacingProblem(n, "half_mm")?.text).toContain("Use CNC spacing (10 mm apart)");
-    expect(spacingProblem(n, "half_mm")?.text).not.toContain("3/8 in");
-    expect(spacingProblem(n, "sixteenth")?.text).toContain("Use CNC spacing (3/8 in apart)");
-  });
-
   it("a sheet among the router's that is not the router's sheet is a problem to ask about", () => {
     const n = structuredClone(smallNesting());
     // No sheet size set: any sheet is the router's.
@@ -406,7 +396,7 @@ describe("spacing for the router", () => {
       expect(spanY(over[0])).toBeCloseTo((q.dy - 0.012 + e) * 1000, 6);
       expect(spanY(over[1])).toBeCloseTo(100, 6);
       expect(openPockets(n, features)).toEqual({ drawn: 1, past: e, left: 0 });
-      expect(cncNotes(n, { features, skipped: [], flipped: [] }, "sixteenth").some((x) => /run out of a part's edge are drawn .* past it/.test(x))).toBe(true);
+      expect(cncNotes(n, { features, skipped: [], flipped: [] }, "sixteenth", IN / 4).some((x) => /run out of a part's edge are drawn .* past it, into the gap between parts\. The 1\/4 in pocket bit cuts their ends square/.test(x))).toBe(true);
       // Not asked for: the pocket as measured.
       expect(spanY(pockets(nestingDxf(n, "lwpolyline", features, { piece: 1 }))[0])).toBeCloseTo((q.dy - 0.012) * 1000, 6);
       // The track saw's sheets are not routed: their pockets are hand work, not counted here.

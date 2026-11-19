@@ -1,0 +1,38 @@
+// "Re-nest for my bit": the Kerf and Trim that space the parts for the profile bit chosen in CNC
+// setup, and the one line the Nesting section shows when they are not. The check itself is
+// `spacingShort` in cnc.ts; this is what to set and how to say it.
+import type { Nesting } from "../kernel/types";
+import { routerHasNeighbours, spacingNeeded, spacingShort, type SpacingBit } from "./cnc";
+import { fineU, type Units } from "./format";
+
+const IN = 0.0254;
+/** Kerf is set in whole 1/64 in (inch documents) or 0.5 mm (metric ones). */
+export const kerfStep = (metric: boolean) => (metric ? 0.0005 : IN / 64);
+/** The least Trim a CNC sheet gets: the hold-downs' margin, 1/2 in or 12 mm. */
+export const trimMin = (metric: boolean) => (metric ? 0.012 : IN / 2);
+
+/** The gap for a bit: `spacingNeeded`, rounded up to the next step. 1/4 in gives 5/16 in, 6 mm gives 8 mm. */
+export function renestKerf(bit: number, metric: boolean): number {
+  const step = kerfStep(metric);
+  return Math.ceil(spacingNeeded(bit) / step - 1e-9) * step;
+}
+
+/** The nesting settings that space parts for `bit`; Trim only grows. */
+export function renestPatch(bit: number, metric: boolean, trim: number): { kerf: number; trim: number } {
+  return { kerf: renestKerf(bit, metric), trim: Math.max(trim, trimMin(metric)) };
+}
+
+export interface SpacingLine {
+  text: string;
+  /** What the button beside it does: re-nest for the bit, or open CNC setup to choose one. */
+  action: "renest" | "cnc";
+}
+
+/** The one line above the diagrams, or null when the parts are far enough apart (or no router
+ * sheet has two parts). */
+export function spacingLine(n: Nesting, bit: SpacingBit | null, units: Units): SpacingLine | null {
+  if (!routerHasNeighbours(n)) return null;
+  if (!bit) return { text: "Choose the bit that cuts the outlines.", action: "cnc" };
+  const short = spacingShort(n, bit.diameter);
+  return short ? { text: `Parts are ${fineU(short.gap, units)} apart; your ${fineU(bit.diameter, units)} bit needs ${fineU(short.need, units)}.`, action: "renest" } : null;
+}

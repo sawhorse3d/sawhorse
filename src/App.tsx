@@ -9,7 +9,7 @@ import { Viewport, type KernelState, type ViewportPointer } from "./components/V
 import { SidePanel, type PaneId } from "./components/SidePanel";
 import { CutListReport } from "./components/CutListReport";
 import { rowKey } from "./components/CutListPane";
-import { cncSettings, NestingSection } from "./components/NestingSection";
+import { NestingSection } from "./components/NestingSection";
 import { ShoppingSection } from "./components/ShoppingSection";
 import { StockDialog } from "./components/StockDialog";
 import { CncSetupDialog } from "./components/CncSetupDialog";
@@ -18,8 +18,11 @@ import { JOB_SHEETS_TYPE, jobSheets, jobSheetsFileName, jobSheetsText, type JobS
 import { DXF_TYPE, nestingDxf, type DxfFlavour } from "./nesting/dxf";
 import { builtInStockText, exactU, fineU, lenU, pieceTitle, reasonText } from "./nesting/format";
 import { measureNest, type MeasuredNest } from "./nesting/measure";
-import { asDrawnOps, CNC_BIT, cncNotes, cncSpacingFits, cutProblems, HAND_WORK_TYPE, handWork, handWorkText, nestProblems, routerShare, routerSheetProblems, safeName, sawShare, spacingProblem, type HandWork, type NestProblem } from "./nesting/cnc";
-import { loadShop, profileBit, saveShop, type Shop } from "./cam/shop";
+import { asDrawnOps, cncNotes, cutProblems, HAND_WORK_TYPE, handWork, handWorkText, isBlocking, nestProblems, routerShare, routerSheetProblems, safeName, sawShare, type HandWork, type NestProblem } from "./nesting/cnc";
+import { caliperProblems, rememberSheets } from "./nesting/caliper";
+import { renestPatch } from "./nesting/spacingFix";
+import { leadProblems, lastCheck } from "./nesting/sheetGate";
+import { loadShop, onShop, profileBit, saveShop, toolById as shopToolById, type Shop } from "./cam/shop";
 import { cncSaveMessage, exportBlock, guardedSave, handWorkNote, NEST_REPLACED, sameStamp, shopExportBlock, stampOf, type NestStamp } from "./nesting/exportGuard";
 import { cncToolProblems } from "./nesting/tool-preflight";
 import { toolLayerNames } from "./nesting/tool-layers";
@@ -2474,6 +2477,21 @@ export function App() {
     },
     [applyFromStock, nestUnits],
   );
+  // The profile bit chosen in CNC setup, as the spacing line reads it (kept on this device).
+  const [shopBit, setShopBit] = useState(() => profileBit());
+  useEffect(() => onShop((sh) => setShopBit(profileBit(sh))), []);
+  /** "Re-nest for my bit": Kerf up to what the profile bit needs (rounded up to 1/64 in or 0.5 mm)
+   * and Trim to at least 1/2 in or 12 mm, as one edit and so one undo step; the nesting follows. */
+  const renest = useCallback(() => {
+    const bit = profileBit();
+    if (!bit) return setCncSetupOpen(true);
+    const metric = units === "mm" || units === "cm" || units === "m";
+    let s: NestSettings | null = null;
+    return applyFromStock(
+      (lib) => ({ op: "set_nest_settings", settings: (s = patchSettings(lib.settings, renestPatch(bit.diameter, metric, lib.settings.trim))) }),
+      () => (s ? `Parts are ${fineU(s.kerf, nestUnits)} apart now, for your ${fineU(bit.diameter, nestUnits)} bit. Save again.` : ""),
+    );
+  }, [applyFromStock, units, nestUnits]);
   // The track saw's kerf and trim when it was last turned off in this document.
   const lastSaw = useRef<{ kerf: number; trim: number } | null>(null);
   useEffect(() => {
@@ -2622,6 +2640,7 @@ export function App() {
   /** Save the nesting on screen for cutting (`guardedSave`): refused, in the status line, when
    * it is not of the model as it is now; its cuts measured once, for the questions and for the
    * file alike; asked about first when the file would not cut the parts as drawn. */
+  const caliperKeys = useRef<string[]>([]);
   const guardNest = useCallback(
     (what: string, kind: "plain" | "dxf" | "cnc", save: (n: Nesting, cuts: NestCuts | undefined) => void) => {
       void guardedSave<NestCuts, NestProblem>(nesting, {
@@ -2644,19 +2663,32 @@ export function App() {
           // material kept on its own stock), which "nest on 4 x 4" did not move.
           const problems = [...nestProblems(n, nestUnits, reasonText), ...(kind === "cnc" ? routerSheetProblems(n, nestUnits) : []), ...(m ? cutProblems(share, m.cuts, nestUnits) : [])];
           if (m) problems.push(...cncToolProblems(share, m.cuts, m.shop, nestUnits, { profiles: kind === "cnc" }));
-          // For the router: parts too close for the bit cut as one blob in the CAM program.
-          // The profile bit chosen in CNC setup (1/4 in when none is). CNC spacing's gap follows
-          // the document's units, as its button does.
-          const spacing = kind === "cnc" ? spacingProblem(n, nestUnits, profileBit(m?.shop), units === "mm" || units === "cm" || units === "m") : null;
-          if (spacing) problems.unshift(spacing);
+          // Nothing is saved for parts too close for the profile bit chosen in CNC setup (they
+          // cut as one blob in the CAM program), or with none chosen.
+          if (kind !== "plain") {
+            const bit = profileBit(m?.shop);
+            problems.unshift(...leadProblems(n, nestUnits, bit));
+            // Then, when nothing else blocks, the sheets' thickness, asked once.
+            if (!isBlocking(problems)) {
+              const cal = caliperProblems(n, nestUnits);
+              caliperKeys.current = cal.keys;
+              problems.unshift(...cal.problems);
+            }
+          }
           return problems;
         },
         ask: (problems, proceed) => {
-          const metric = units === "mm" || units === "cm" || units === "m";
-          // CNC spacing is offered only when its gap is enough for the profile bit.
-          const enough = cncSpacingFits(profileBit()?.diameter ?? CNC_BIT, metric);
           const fixes: NonNullable<NestProblemRequest["fixes"]> = [];
-          if (enough && problems.some((x) => x.kind === "spacing")) fixes.push({ label: "Use CNC spacing", run: () => void patchNestSettings(cncSettings(metric)) });
+          if (problems.some((x) => x.kind === "spacing")) fixes.push({ label: "Re-nest for my bit", run: renest });
+          if (problems.some((x) => x.kind === "measure")) {
+            fixes.push({
+              label: "Yes, cut",
+              run: () => {
+                rememberSheets(caliperKeys.current);
+                proceed();
+              },
+            });
+          }
           // A bit from the library for the layers that have none or one that does not fit.
           const bits = new Map<string, { name: string; kinds: Set<string> }>();
           for (const x of problems) if (x.bit) bits.set(x.bit.id, { name: x.bit.name, kinds: (bits.get(x.bit.id)?.kinds ?? new Set()).add(x.bit.kind) });
@@ -2700,7 +2732,7 @@ export function App() {
         save,
       });
     },
-    [nesting, nestUnits, units, patchNestSettings, applyFromStock, measureNesting, nestBlocked],
+    [nesting, nestUnits, renest, applyFromStock, measureNesting, nestBlocked],
   );
   const saveNestSvg = useCallback(
     async (piece: StockPiece | null) => {
@@ -2754,10 +2786,19 @@ export function App() {
       stale = true;
     };
   }, [nesting, nestUnits, measureNesting]);
+  /** Nothing is saved: say what failed the last check, with the re-nest when it is the spacing. */
+  const blockSave = useCallback(
+    (what: string, problems: NestProblem[]) => setProblemRequest({ what, problems, onSave: () => {}, onStock: () => setStockOpen(true), onCnc: () => setCncSetupOpen(true), fixes: problems.some((x) => x.kind === "spacing") ? [{ label: "Re-nest for my bit", run: renest }] : [] }),
+    [renest],
+  );
   const saveNestDxf = useCallback(
-    async (flavour: DxfFlavour, n: Nesting, features: MeasuredNest | null) => {
+    async (flavour: DxfFlavour, n: Nesting, features: MeasuredNest | null, bit: { diameter: number; name: string } | null) => {
       try {
         const text = nestingDxf(n, flavour, features?.features, { overcut: true });
+        // The last check, on each router sheet as its own file (the whole-nesting file stacks
+        // the sheets, so it is the same drawing sheet by sheet): nothing is saved if one fails.
+        const failed = lastCheck(n, n.pieces.map((_, i) => ({ index: i, text: nestingDxf(n, flavour, features?.features, { piece: i, overcut: true }) })), bit);
+        if (failed.length) return blockSave("the DXF", failed);
         const res = await saveFile(`${cutTitle} nesting${flavour === "r12" ? " R12" : ""}.dxf`, new TextEncoder().encode(text), DXF_TYPE);
         if (res) {
           const all = features ? [...features.features.values()] : [];
@@ -2771,7 +2812,7 @@ export function App() {
         setMessage({ text: `Could not save the DXF: ${e instanceof Error ? e.message : String(e)}`, error: true });
       }
     },
-    [cutTitle],
+    [cutTitle, blockSave],
   );
   /** The assembly a piece is in: its outermost group or component (a cabinet, a base frame),
    * or null for a part on its own (`assemblyIndex`). Read from the model as it is now. */
@@ -2817,6 +2858,11 @@ export function App() {
         // the one nesting and the one measurement the questions were asked about.
         const sheets = jobSheets(all, features, prepared.shop, nestUnits, cutTitle, ownerOf, bandingOfPlacement);
         const files = n.pieces.map((_, i) => ({ name: sheets[i].file, text: nestingDxf(n, "lwpolyline", features?.features, { piece: i, overcut: true, layerNames: toolLayerNames(sheets[i]) }) }));
+        // The last check, on each file as it would be saved and before any save dialog opens:
+        // the independent checker reads it back. One failure and nothing is saved.
+        const bit = profileBit(prepared.shop);
+        const failed = lastCheck(n, files.map((f, i) => ({ index: i, text: f.text })), bit);
+        if (failed.length) return blockSave("the CNC files", failed);
         const sheetsText = jobSheetsText(sheets, cutTitle);
         const sawSheets = all.pieces.filter((p) => p.saw).length;
         const items = prepared.saw ? handWork(sawShare(all), prepared.saw.measured?.features, nestUnits) : [];
@@ -2846,13 +2892,13 @@ export function App() {
           const res = await saveFile(name, new TextEncoder().encode(sheetsText), JOB_SHEETS_TYPE);
           jobs = { name: res?.name ?? name, saved: !!res, sheets: sheets.length };
         }
-        const text = cncSaveMessage({ saved, total: files.length, stoppedAt, hand, sawSheets, jobSheets: jobs }, cncNotes(all, features, nestUnits));
+        const text = cncSaveMessage({ saved, total: files.length, stoppedAt, hand, sawSheets, jobSheets: jobs }, cncNotes(all, features, nestUnits, shopToolById(prepared.shop, prepared.shop.jobs.tools.pocket)?.diameter ?? null));
         if (text) setMessage({ text, error: false });
       } catch (e) {
         setMessage({ text: `Could not save the CNC files: ${e instanceof Error ? e.message : String(e)}`, error: true });
       }
     },
-    [cutTitle, nestUnits, ownerOfItem, bandingOfPlacement],
+    [cutTitle, nestUnits, ownerOfItem, bandingOfPlacement, blockSave],
   );
   // The router's sheets measured for the Nesting section's job sheets: once per nesting of
   // one model, whichever sheet's job sheet is opened.
@@ -3695,11 +3741,13 @@ export function App() {
               onSettings={(s, patch) => (patch ? void patchNestSettings(patch) : setNestSettings(s))}
               onStock={() => setStockOpen(true)}
               onCncSetup={() => setCncSetupOpen(true)}
+              bit={shopBit}
+              onRenest={() => void renest()}
               onHover={hoverPlacement}
               onSelect={selectPlacement}
               onGrain={grainPlacement}
               onSvg={(piece) => void saveNestSvg(piece)}
-              onDxf={(f) => guardNest("the DXF", "dxf", (n, m) => void saveNestDxf(f, n, m?.cuts ?? null))}
+              onDxf={(f) => guardNest("the DXF", "dxf", (n, m) => void saveNestDxf(f, n, m?.cuts ?? null, profileBit(m?.shop)))}
               onCnc={() => guardNest("the CNC files", "cnc", (n, m) => void saveNestCnc(n, m ?? { cuts: null, saw: null, shop: loadShop() }))}
               onPdf={() => guardNest("the PDF", "plain", (n) => void saveNestPdf(n))}
               lit={nestLit}

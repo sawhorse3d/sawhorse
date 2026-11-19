@@ -36,7 +36,7 @@ export function thicknessMismatches(n: Nesting): ThicknessMismatch[] {
 }
 
 /** Warnings for a CNC export, each a sentence, most serious first. */
-export function cncNotes(n: Nesting, measured: MeasuredNest | null, units: Units): string[] {
+export function cncNotes(n: Nesting, measured: MeasuredNest | null, units: Units, pocketBit: number | null = null): string[] {
   const notes: string[] = [];
   for (const m of thicknessMismatches(n)) {
     notes.push(`${exactU(m.drawn, units)} parts (${m.parts.join(", ")}): ${thicknessText(m, units)}`);
@@ -46,15 +46,21 @@ export function cncNotes(n: Nesting, measured: MeasuredNest | null, units: Units
     if (measured.skipped.length) notes.push(`Cuts were left out on ${measured.skipped.join(", ")}: they could not be placed on the part, so it is not cut as drawn. Check it against the model before cutting.`);
     if (measured.flipped.length) notes.push(`${measured.flipped.join(", ")} ${measured.flipped.length === 1 ? "has" : "have"} cuts in both faces: those on FLIP_ layers are cut after turning the part over.`);
   }
-  const kerf = n.settings.kerf;
-  notes.push(`Parts are ${fineU(kerf, units)} apart: use a smaller bit than that.`);
   const open = openPockets(n, measured?.features);
-  if (open.drawn) notes.push(`Dados and grooves that run out of a part's edge are drawn ${fineU(open.past, units)} past it, into the gap between parts, so the bit cuts their ends square.`);
+  if (open.drawn) notes.push(`Dados and grooves that run out of a part's edge are drawn ${fineU(open.past, units)} past it, into the gap between parts. ${squareEnds(open.past, pocketBit, units)}`);
   if (open.left) notes.push(`${open.left} ${open.left === 1 ? "dado or groove runs" : "dados or grooves run"} out of a part's edge and could not be drawn past it (the parts touch, or Trim is 0): the bit leaves round corners at ${open.left === 1 ? "its end" : "their ends"}. Use CNC spacing, or square them with a chisel.`);
   if (!(n.settings.trim > 0)) notes.push("No margin at the sheet edges (Trim is 0).");
   const saw = n.pieces.filter((p) => p.saw).length;
   if (saw) notes.push(`${saw} ${saw === 1 ? "sheet is" : "sheets are"} for the track saw, not the router: ${saw === 1 ? "it is" : "they are"} not in these files (see its cut sequence in the Nesting section or the PDF).`);
   return notes;
+}
+
+/** What the drawn-past distance does for a pocket bit: its centre must pass the part's edge to
+ * cut the end square, so the bit may be at most twice that wide. */
+export function squareEnds(past: number, pocketBit: number | null, units: Units): string {
+  const most = fineU(2 * past, units);
+  if (pocketBit === null) return `A pocket bit up to ${most} cuts their ends square; a wider one leaves them round.`;
+  return pocketBit / 2 <= past + 1e-9 ? `The ${fineU(pocketBit, units)} pocket bit cuts their ends square.` : `The ${fineU(pocketBit, units)} pocket bit is wider than ${most}: their ends stay round.`;
 }
 
 /**
@@ -562,7 +568,7 @@ export function cncFileName(title: string, n: Nesting, index: number, features: 
 }
 
 export interface NestProblem {
-  kind: "unplaced" | "glued" | "material" | "spacing" | "thickness" | "cuts" | "footprint" | "toolfit";
+  kind: "unplaced" | "glued" | "material" | "spacing" | "nobit" | "thickness" | "cuts" | "footprint" | "toolfit" | "sheetcheck" | "measure";
   tag: string;
   name: string;
   /** One short line. */
@@ -745,52 +751,59 @@ export interface SpacingBit {
   name: string;
 }
 
-/** The gap a bit needs between parts: the bit, plus 1/16 in of wood between the two cuts. */
+/** The gap a bit needs between parts: the outside cut runs half the bit outside each part, so
+ * a gap of one bit is cut through, and 1/16 in more leaves wood between that cut and the
+ * neighbouring part (not between two cuts: those may meet, at a gap of one bit, and are one). */
 export function spacingNeeded(bit: number): number {
   return bit + 0.0625 * 0.0254;
 }
 
-/** The widest Kerf the Nesting section takes (src/components/NestingSection.tsx). */
-export const KERF_MAX = 0.5 * 0.0254;
+/** The widest Kerf the Nesting section takes (src/components/NestingSection.tsx): 1 in, so a
+ * profile bit up to 3/4 in can be spaced (the kernel's `MAX_KERF` is the same). */
+export const KERF_MAX = 1 * 0.0254;
 
-/** CNC spacing's gap between parts (NestingSection's `cncSettings`): 10 mm in a metric
- * document, 3/8 in otherwise. */
-export function cncKerf(metric: boolean): number {
-  return metric ? 0.01 : 0.375 * 0.0254;
+/** Whether a router sheet has more than one part: a sheet with one part each has nothing to
+ * merge. The track saw's sheets are laid out with the saw's kerf and never count. */
+export function routerHasNeighbours(n: Nesting): boolean {
+  return n.pieces.some((p) => !p.saw && p.placements.length > 1);
 }
 
-/** Does CNC spacing leave room for this bit? The spacing question and its Use CNC spacing
- * button both ask this, with the document's units, so they cannot disagree. */
-export function cncSpacingFits(bit: number, metric: boolean): boolean {
-  return cncKerf(metric) >= spacingNeeded(bit) - 1e-9;
+/** How far apart the router's parts are (Kerf) and what the bit needs, when that is too close
+ * (null: far enough, or no router sheet has two parts). */
+export function spacingShort(n: Nesting, bit: number): { gap: number; need: number } | null {
+  const gap = n.settings.kerf;
+  const need = spacingNeeded(bit);
+  if (gap >= need - 1e-9 || !routerHasNeighbours(n)) return null;
+  return { gap, need };
 }
 
 /**
- * Parts too close together for a router bit. An outside profile runs half the bit outside each
- * part, so two parts closer than the bit (plus 1/16 in of wood between the two cuts) have cuts
- * that meet, and CAM programs (Carbide Create, VCarve) merge outside cuts that meet: they cut
- * around the group and skip the edges between its parts. The bit is the profile bit chosen in
- * CNC setup; with none chosen, 1/4 in. `metric` is the document's units (CNC spacing's gap
- * follows them); it defaults to the rounding's.
+ * Parts too close together for a router bit, as one short line. An outside profile runs half
+ * the bit outside each part, so two parts closer than the bit (plus 1/16 in) have cuts that
+ * meet, and CAM programs (Carbide Create, VCarve) merge outside cuts that meet: they cut around
+ * the group and skip the edges between its parts. The bit is the profile bit chosen in CNC
+ * setup; with none chosen the line assumes 1/4 in (the export asks for a bit first, `bitProblem`).
  */
-export function spacingProblem(n: Nesting, units: Units, chosen: SpacingBit | null = null, metric: boolean = sizeUnit(units) === "mm"): NestProblem | null {
+export function spacingProblem(n: Nesting, units: Units, chosen: SpacingBit | null = null): NestProblem | null {
   const bit = chosen?.diameter ?? CNC_BIT;
-  const gap = n.settings.kerf;
-  const need = spacingNeeded(bit);
-  if (gap >= need - 1e-9) return null;
-  // The track saw's sheets are laid out with the saw's kerf: only the router's sheets count.
-  if (!n.pieces.some((p) => !p.saw && p.placements.length > 1)) return null;
-  const cnc = metric ? "10 mm" : "3/8 in";
-  const which = chosen ? `your profile bit (${chosen.name}, ${fineU(bit, units)})` : `a ${fineU(bit, units)} bit (no profile bit is chosen in CNC setup, so Sawhorse assumes 1/4 in)`;
-  const fix = cncSpacingFits(bit, metric)
-    ? `Use CNC spacing (${cnc} apart), or set Kerf larger than your bit.`
-    : need <= KERF_MAX + 1e-9
-      ? `Set Kerf to at least ${fineU(need, units)}: CNC spacing (${cnc} apart) is too close for this bit.`
-      : `No Kerf fits this bit: Kerf goes up to ${fineU(KERF_MAX, units)}, and the bit needs ${fineU(need, units)}. Cut the profiles with a bit of ${fineU(KERF_MAX - 0.0625 * 0.0254, units)} or less.`;
+  const short = spacingShort(n, bit);
+  if (!short) return null;
   return {
     kind: "spacing",
     tag: "",
     name: "Every sheet",
-    text: `parts are ${fineU(gap, units)} apart (Kerf), too close for ${which}: the outside cuts of neighbouring parts meet, and the CAM program cuts around the group, not between its parts. ${fix}`,
+    text: `parts are ${fineU(short.gap, units)} apart; ${chosen ? "your" : "a"} ${fineU(bit, units)} bit needs ${fineU(short.need, units)}.`,
   };
 }
+
+/** No profile bit is chosen in CNC setup: the spacing cannot be checked, so nothing is saved.
+ * Null when a bit is chosen or no router sheet has a part. */
+export function bitProblem(n: Nesting, chosen: SpacingBit | null): NestProblem | null {
+  if (chosen || !n.pieces.some((p) => !p.saw && p.placements.length > 0)) return null;
+  return { kind: "nobit", tag: "", name: "Profile bit", text: "choose the bit that cuts the outlines." };
+}
+
+/** The kinds nothing is saved for: no "Save anyway". Each has a fix or a way back. */
+export const BLOCKING: NestProblem["kind"][] = ["spacing", "nobit", "thickness", "sheetcheck", "measure"];
+
+export const isBlocking = (problems: readonly NestProblem[]) => problems.some((p) => BLOCKING.includes(p.kind));

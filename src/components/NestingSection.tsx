@@ -11,6 +11,7 @@ import type { Grain, NestAlgorithm, Nesting, NestSettings, Placement, StockPiece
 import { parseLength, type UnitSystem } from "../lib/units";
 import { diagram } from "../nesting/diagram";
 import { handWorkLegend, KERF_MAX, nestProblems, type HandWork } from "../nesting/cnc";
+import { spacingLine } from "../nesting/spacingFix";
 import type { NestSettingsPatch } from "../nesting/settingsQueue";
 import { ALGORITHMS, cutText, dims, fineU, glueText, JOINT_LOSS_DEFAULT, type Units, nestNote, nestSummary, pieceCount, pieceNumber, pieceYield, placedSize, reasonText, stripText } from "../nesting/format";
 
@@ -33,6 +34,10 @@ export interface NestingSectionProps {
   onStock: () => void;
   /** Open CNC setup: the machine, the bits, feeds and speeds (shop data, kept on this device). */
   onCncSetup?: () => void;
+  /** The profile bit chosen in CNC setup (null: none). Without this prop there is no spacing line. */
+  bit?: { diameter: number; name: string } | null;
+  /** Space the parts for that bit: Kerf and Trim, one undo step. */
+  onRenest?: () => void;
   /** The pointer is over a part's rectangle (null: over none). */
   onHover: (p: Placement | null) => void;
   onSelect: (p: Placement) => void;
@@ -455,6 +460,8 @@ export function NestingSection(p: NestingSectionProps) {
   // No file is saved from a nesting that is not of the model as it is.
   const off = !!p.blocked;
   const why = (title: string) => (p.blocked ? p.blocked.replace(/^Nothing was saved: /, "Not now: ") : title);
+  // Router parts closer than the bit: one line, one button.
+  const spaced = n && p.bit !== undefined ? spacingLine(n, p.bit, r) : null;
   // Parts the CNC's sheet cannot take, that the track saw could.
   const tooBig = n && settings?.sheetSize && !saw ? n.unplaced.filter((u) => u.sheet && (u.reason === "too_large" || u.reason === "grain" || u.reason === "no_stock")) : [];
   return (
@@ -536,6 +543,14 @@ export function NestingSection(p: NestingSectionProps) {
         p.problem ? null : <p className="note">Nesting the parts…</p>
       ) : (
         <div className={p.busy ? "nest-body busy" : "nest-body"} aria-busy={p.busy}>
+          {spaced ? (
+            <p className="note err nest-spacing" data-testid="nest-spacing">
+              {spaced.text}{" "}
+              <button type="button" className="btn" data-action={spaced.action === "renest" ? "renest" : "cnc-setup-bit"} onClick={spaced.action === "renest" ? p.onRenest : p.onCncSetup}>
+                {spaced.action === "renest" ? "Re-nest for my bit" : "CNC setup…"}
+              </button>
+            </p>
+          ) : null}
           <div className="sum nest-sum">
             <div data-testid="tile-nest-sheets">
               <b>{s!.sheets}</b>
