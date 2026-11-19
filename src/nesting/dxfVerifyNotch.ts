@@ -76,6 +76,9 @@ export function checkNotches(notches: Pt[][], profs: NotchPart[], overcut: numbe
     const hosts = profs.filter((p) => overlap(nb, p.box, tol));
     if (!hosts.length) return add("orphan", `${where} is not on any part, so there is no part for it to be cut in.`);
     if (hosts.length > 1) return add("intrudes", `${where} reaches into ${hosts.length} part outlines; a notch belongs to one part and must not run into the next.`);
+    // The writer never notches a part with a slanted edge (it is cut by the profile pass), so a
+    // notch on one is a fault: there is no outline to check it against.
+    if (!rectilinear(hosts[0].pts, tol)) return add("intrudes", `${where} is on a part with a slanted edge (layer ${hosts[0].layer}); such a part is cut by its profile, never notched.`);
     const b = hosts[0].box;
     // Past the part's rectangle by no more than the overcut, measured square-wise.
     const worst = Math.max(0, ...pts.map(([x, y]) => Math.max(b.x0 - x, x - b.x1, b.y0 - y, y - b.y1)));

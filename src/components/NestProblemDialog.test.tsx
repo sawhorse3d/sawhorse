@@ -162,3 +162,13 @@ describe("nest problem dialog for cuts that would be wrong", () => {
     expect(third.container.querySelector("header")?.textContent).toBe("2 parts will not be cut as drawn");
   });
 });
+
+describe("a missing sheet margin", () => {
+  it("is titled for the margin, not the spacing", () => {
+    const { container } = render(
+      <NestProblemDialog req={{ what: "the CNC files", problems: [{ kind: "spacing", tag: "", name: "Every sheet", text: "Finish on the saw needs a sheet margin." }], onSave: () => {}, onStock: () => {}, fixes: [{ label: "Re-nest for my bit", run: () => {} }] }} onClose={() => {}} />,
+    );
+    expect(container.textContent).toContain("No sheet margin");
+    expect(container.textContent).not.toContain("Parts too close");
+  });
+});

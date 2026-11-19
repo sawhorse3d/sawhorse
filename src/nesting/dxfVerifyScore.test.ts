@@ -121,3 +121,11 @@ describe("a sheet finished on the saw", () => {
     expect(new Set(checkSheetDxf(file2([rectAt(15.5, 15.5, 70, 50)]), OPTS).map((p) => p.code))).toEqual(new Set(["notch"]));
   });
 });
+
+describe("a notch on a part with a slanted edge", () => {
+  it("is a fault: such a part is cut by its profile, never notched", () => {
+    const slanted: Pt[] = [[230, 20], [330, 20], [330, 120], [250, 120], [230, 100]];
+    const text = file(stock, poly("PROFILE_THRU", SIDE), poly("PROFILE_THRU", slanted), poly("NOTCH_THRU", NOTCH), poly("SCORE_1.5MM", SIDE_BLANK), poly("NOTCH_THRU", rectAt(260, 50, 300, 80)));
+    expect(codes(text)).toContain("intrudes");
+  });
+});

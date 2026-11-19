@@ -57,9 +57,11 @@ export function sheetGate(n: Nesting, files: readonly SheetFile[], bit: SpacingB
 /** Finish on the saw with no overcut (no margin at the sheet's edge, or parts touching): the notches'
  * ends would keep the bit's round corners. Null when it is off or there is room. Fixed by the same
  * "Re-nest for my bit" as the spacing. */
+export const MARGIN_TEXT = "Finish on the saw needs a sheet margin.";
+
 export function marginProblem(n: Nesting): NestProblem | null {
   if (!finishOn(n) || !n.pieces.some((p) => !p.saw && p.placements.length > 0 && pocketOvercut(p) <= 0)) return null;
-  return { kind: "spacing", tag: "", name: "Every sheet", text: "Finish on the saw needs a sheet margin." };
+  return { kind: "spacing", tag: "", name: "Every sheet", text: MARGIN_TEXT };
 }
 
 /** What blocks a CNC export before anything is measured or asked: no profile bit, or parts
