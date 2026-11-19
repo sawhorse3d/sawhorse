@@ -919,6 +919,8 @@ fn settings() -> impl Strategy<Value = NestSettings> {
             }),
             min_strip,
             mix: false,
+            finish_saw: false,
+            score_depth: None,
         },
     )
 }
@@ -1035,6 +1037,8 @@ fn oak(parts: &[(f64, f64, f64, usize)], joint_loss: f64) -> Nesting {
         overflow: None,
         min_strip: None,
         mix: false,
+        finish_saw: false,
+        score_depth: None,
     };
     let n = nest_list(&list, &lib, st);
     check_nesting_of(&list, &n).unwrap();
@@ -1319,6 +1323,8 @@ fn on_six_inch_boards(size: [f64; 3], joint: f64, kerf: f64) -> (CutList, Nestin
         overflow: None,
         min_strip: None,
         mix: false,
+        finish_saw: false,
+        score_depth: None,
     };
     let n = nest_list(&list, &lib, st);
     (list, n)
@@ -1512,6 +1518,8 @@ fn a_board_too_short_for_the_part_is_passed_over_for_one_long_enough() {
             overflow: None,
             min_strip: None,
             mix: false,
+            finish_saw: false,
+            score_depth: None,
         };
         let n = nest_list(&list, &lib, st);
         check_nesting_of(&list, &n).unwrap();
@@ -1567,6 +1575,8 @@ fn a_part_too_long_for_the_shared_board_goes_to_one_long_enough() {
             overflow: None,
             min_strip: None,
             mix: false,
+            finish_saw: false,
+            score_depth: None,
         };
         let n = nest_list(&list, &lib, st);
         check_nesting_of(&list, &n).unwrap();
@@ -1704,6 +1714,8 @@ fn equal_strips_narrower_than_the_kerf_are_refused() {
             overflow: None,
             min_strip: None,
             mix: false,
+            finish_saw: false,
+            score_depth: None,
         };
         let n = nest_list(&list, &lib, st);
         check_nesting_of(&list, &n).unwrap();
@@ -2035,7 +2047,10 @@ fn what_does_not_fit_the_router_goes_to_the_saw() {
     assert!(nest(&d).pieces.iter().all(|p| !p.saw));
     // A bad saw is refused.
     let bad = NestSettings {
-        overflow: Some(SawOverflow { kerf: 2.0 * IN, ..saw }),
+        overflow: Some(SawOverflow {
+            kerf: 2.0 * IN,
+            ..saw
+        }),
         ..router
     };
     assert!(bad.check().is_err());
@@ -3188,6 +3203,8 @@ fn the_cuts_free_every_part_of_a_shrunk_guillotine_layout() {
         overflow: None,
         min_strip: None,
         mix: false,
+        finish_saw: false,
+        score_depth: None,
     };
     let lib = front_ply_on_a_four_by_four();
     let n = nest_list(&l, &lib, st);

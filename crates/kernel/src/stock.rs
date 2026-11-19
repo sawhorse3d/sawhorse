@@ -35,6 +35,10 @@ pub const MAX_JOINT_LOSS: f64 = 0.5 * M_PER_IN;
 /// Widest minimum strip accepted (#57): 12 in, as 0.3048 m. `12.0 * M_PER_IN` rounds a hair
 /// under that, and would refuse 304.8 mm, 1 ft and a file's 0.3048.
 pub const MAX_MIN_STRIP: f64 = 0.3048;
+/// The shallowest and deepest score of a router sheet finished on the saw, metres: 0.5 mm to 1 in
+/// (the deepest is half of a 2 in sheet; the TypeScript side holds a score to half its sheet).
+pub const MIN_SCORE_DEPTH: f64 = 0.0005;
+pub const MAX_SCORE_DEPTH: f64 = 0.0254;
 /// Smallest stock dimension accepted: 1 mm.
 pub const MIN_STOCK: f64 = 0.001;
 /// Largest stock dimension accepted: 10 m.
@@ -227,6 +231,21 @@ pub struct NestSettings {
     /// and the hash until it is set, so older documents keep both.
     #[serde(default, skip_serializing_if = "is_false")]
     pub mix: bool,
+    /// Finish on the saw: a router sheet is cut for the saw to finish. The CNC does the holes,
+    /// dados and notches, then marks every part's edge with a shallow score and stops; the
+    /// straight outlines are cut on a track saw or table saw. Router sheets are then laid out
+    /// in straight cuts edge to edge (guillotine), whatever `algorithm` says. Absent from the
+    /// file and the hash until it is set, so older documents keep both.
+    #[serde(default, rename = "finishSaw", skip_serializing_if = "is_false")]
+    pub finish_saw: bool,
+    /// How deep that score is, metres (the TypeScript side supplies 1/16 in or 1.5 mm when
+    /// absent). Absent from the file and the hash until it is set.
+    #[serde(
+        default,
+        rename = "scoreDepth",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub score_depth: Option<f64>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -256,6 +275,8 @@ impl Default for NestSettings {
             overflow: None,
             min_strip: None,
             mix: false,
+            finish_saw: false,
+            score_depth: None,
         }
     }
 }
@@ -291,9 +312,7 @@ impl NestSettings {
                 ));
             }
             if !(o.kerf.is_finite() && (0.0..=MAX_KERF).contains(&o.kerf)) {
-                return Err(StockError::BadSettings(
-                    "the saw's kerf must be 0 to 1 in",
-                ));
+                return Err(StockError::BadSettings("the saw's kerf must be 0 to 1 in"));
             }
             if !(o.trim.is_finite() && (0.0..=MAX_TRIM).contains(&o.trim)) {
                 return Err(StockError::BadSettings(
@@ -306,6 +325,13 @@ impl NestSettings {
         {
             return Err(StockError::BadSettings(
                 "the minimum strip must be 0 to 12 in",
+            ));
+        }
+        if let Some(d) = self.score_depth
+            && !(d.is_finite() && (MIN_SCORE_DEPTH..=MAX_SCORE_DEPTH).contains(&d))
+        {
+            return Err(StockError::BadSettings(
+                "the score depth must be 0.5 mm to 1 in",
             ));
         }
         Ok(())
@@ -343,6 +369,13 @@ impl NestSettings {
         }
         if self.mix {
             h.tag("mix");
+        }
+        if self.finish_saw {
+            h.tag("finishSaw");
+        }
+        if let Some(d) = self.score_depth {
+            h.tag("scoreDepth");
+            h.len(d);
         }
     }
 }

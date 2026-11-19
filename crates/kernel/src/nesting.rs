@@ -1818,6 +1818,16 @@ pub fn mix_list(list: &CutList) -> CutList {
 /// Nest a cut list on a library's stock (see the module docs). Pure: the model's
 /// [`Model::nest`] calls this with its own cut list and library.
 pub fn nest_list(list: &CutList, lib: &StockLibrary, settings: NestSettings) -> Nesting {
+    // Finish on the saw: every sheet is laid out in straight cuts edge to edge, so the saw
+    // frees each part's edge in a cut from one side of the sheet to the other.
+    let settings = if settings.finish_saw {
+        NestSettings {
+            algorithm: NestAlgorithm::Guillotine,
+            ..settings
+        }
+    } else {
+        settings
+    };
     let mixed;
     let list = if settings.mix {
         mixed = mix_list(list);
