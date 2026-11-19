@@ -71,7 +71,7 @@ test("a router sheet's job sheet in the Nesting section, and one file of job she
 
   // CNC setup: the compression bit is the profile bit; the Job sheet tab gives the pockets the
   // down-cut, and the hold-down width is Sawhorse's default.
-  await section.getByRole("button", { name: "CNC setup…" }).click();
+  await section.locator('[data-action="cnc-setup"]').click();
   const setup = page.getByRole("dialog", { name: "CNC setup" });
   await setup.getByRole("tab", { name: "Tools" }).click();
   await setup.getByLabel("Profile bit: Amana 46170, 1/4 in compression").check();
@@ -108,7 +108,10 @@ test("a router sheet's job sheet in the Nesting section, and one file of job she
     await expect(warning).toContainText("confirm you own");
     await expect(warning).toContainText("cutting length");
     await expect(warning.getByRole("button", { name: "Open CNC setup..." })).toBeVisible();
-    await warning.getByRole("button", { name: "Save the CNC files anyway" }).click();
+    // The sheets' thickness is asked once, with the bit warnings: "Yes, cut" saves.
+    await expect(warning).toContainText("4 x 4 sheet, 3/4 = 0.719 in");
+    await expect(warning.getByRole("button", { name: /anyway/ })).toHaveCount(0);
+    await warning.getByRole("button", { name: "Yes, cut" }).click();
   });
   const dxfs = files.slice(0, sheets);
   const jobs = files[sheets];

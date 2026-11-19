@@ -11,7 +11,7 @@ import DxfParser from "dxf-parser";
 // back with every part in them. Every layout is checked for overlaps and kerf gaps.
 import { buildBookshelf, hint, ready } from "./bookshelf-build";
 import { buildShz, openShz } from "./shz";
-import { setUnits } from "./helpers";
+import { chooseProfileBit, setUnits } from "./helpers";
 import { readPdf } from "../src/cutlist/pdf";
 
 const IN = 0.0254;
@@ -84,6 +84,7 @@ async function downloads(page: Page, count: number, click: () => Promise<void>):
 
 test("nesting the bookshelf: boards and a sheet, kerf, maxrects, ply, stock, and SVG / DXF / PDF with every part", async ({ page }) => {
   test.setTimeout(300_000);
+  await chooseProfileBit(page);
   await ready(page);
   await buildBookshelf(page);
   await page.getByRole("tab", { name: "Cut list" }).click();
@@ -196,7 +197,26 @@ test("nesting the bookshelf: boards and a sheet, kerf, maxrects, ply, stock, and
     for (const q of p.placements) expect(text).toContain(`data-tag="${q.tag}"`);
   }
   // DXF: a polyline per part on its piece's layer, every tag as a label.
-  const [dxf] = await downloads(page, 1, () => section.locator("div.btnrow").getByRole("button", { name: "DXF", exact: true }).click());
+  // Parts 1/8 in apart are too close for the 1/4 in bit: nothing is saved, with one fix.
+  const dxfButton = section.locator("div.btnrow").getByRole("button", { name: "DXF", exact: true });
+  const nothing: Download[] = [];
+  page.on("download", (d) => nothing.push(d));
+  await expect(page.getByTestId("nest-spacing")).toContainText("Parts are 3/32 in apart; your 1/4 in bit needs 5/16 in.");
+  await dxfButton.click();
+  const ask = page.getByRole("dialog", { name: "The nesting has problems" });
+  await expect(ask).toContainText("your 1/4 in bit needs 5/16 in");
+  await expect(ask.getByRole("button", { name: /anyway/ })).toHaveCount(0);
+  await ask.getByRole("button", { name: "Re-nest for my bit" }).click();
+  await expect.poll(async () => (await nest(page)).settings.kerf).toBeCloseTo((5 / 16) * IN, 12);
+  expect(nothing).toHaveLength(0);
+  await expect(page.getByTestId("nest-spacing")).toHaveCount(0);
+  n = await nest(page);
+  checkLayout(n);
+  // Then the thickness of the sheets is asked once ("Yes, cut"), and the DXF is saved.
+  const [dxf] = await downloads(page, 1, async () => {
+    await dxfButton.click();
+    await ask.getByRole("button", { name: "Yes, cut" }).click();
+  });
   expect(dxf.name).toMatch(/nesting\.dxf$/);
   const parsed = new DxfParser().parseSync(dxf.bytes.toString("utf8")) as unknown as { entities: { type: string; layer: string; text?: string }[] };
   for (const p of n.pieces) {

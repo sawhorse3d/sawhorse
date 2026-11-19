@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Download, type Page } from "@playwright/test";
-import { box, hover, at, IN, solids, type V3 } from "./helpers";
+import { box, chooseProfileBit, hover, at, IN, solids, type V3 } from "./helpers";
 
 // The three sample plugins (plugins/), driven through the UI as a person would (lane 11):
 // enabled from the Plugins pane after the permission dialog, the cabinet generator's panel,
@@ -12,12 +12,24 @@ const REPORT = "com.sawhorse3d.model-report";
 const requireKernel = !!process.env.REQUIRE_KERNEL;
 
 async function start(page: Page) {
+  // CNC files need a profile bit: the 1/4 in compression bit, as chosen in CNC setup.
+  await chooseProfileBit(page);
   // io=basic: saves become downloads Playwright can read.
   await page.goto("/?autosave=0&io=basic");
   const vp = page.locator("main.vp");
   await expect(vp).not.toHaveAttribute("data-kernel", "loading", { timeout: 15_000 });
   if (!requireKernel && (await vp.getAttribute("data-kernel")) === "missing") test.skip(true, "kernel WASM not built");
   await expect(vp).toHaveAttribute("data-kernel", "ready");
+}
+
+/** Answer the question before CNC files are saved: "Yes, cut" (measured with calipers), or the
+ * other warnings' "Save the CNC files anyway". */
+async function sayYes(page: Page) {
+  const ask = page.getByRole("dialog", { name: "The nesting has problems" });
+  await expect(ask).toBeVisible();
+  const yes = ask.getByRole("button", { name: "Yes, cut" });
+  if (await yes.count()) await yes.click();
+  else await ask.getByRole("button", { name: "Save the CNC files anyway" }).click();
 }
 
 const row = (page: Page, id: string) => page.locator(`.plugin-row[data-plugin="${id}"]`);
@@ -310,7 +322,7 @@ test("mixed CNC and track saw: a pantry too tall for a 4 x 4 goes to the saw, th
   const router = n.pieces.filter((p) => !p.saw).length;
   const files = await downloads(page, router + 2, async () => {
     await section.getByRole("button", { name: "CNC files" }).click();
-    await page.getByRole("dialog", { name: "The nesting has problems" }).getByRole("button", { name: "Save the CNC files anyway" }).click();
+    await sayYes(page);
   });
   expect(files.filter((f) => / job sheets \d{4}-\d\d-\d\d\.txt$/.test(f.name))).toHaveLength(1);
   const dxfs = files.filter((f) => f.name.endsWith(".dxf"));
@@ -480,7 +492,7 @@ test("CNC files are not saved from a nesting the model has moved on from: an und
   // The DXFs, then one file of job sheets.
   const files = await downloads(page, after.pieces.length + 1, async () => {
     await section.getByRole("button", { name: "CNC files" }).click();
-    await page.getByRole("dialog", { name: "The nesting has problems" }).getByRole("button", { name: "Save the CNC files anyway" }).click();
+    await sayYes(page);
   });
   const dxfs = files.filter((f) => f.name.endsWith(".dxf"));
   expect(dxfs).toHaveLength(after.pieces.length);
@@ -490,7 +502,7 @@ test("CNC files are not saved from a nesting the model has moved on from: an und
   expect(got).toHaveLength(after.pieces.length + 1);
 });
 
-test("a cabinet drawn at a thickness its sheets are not is asked about before any CNC file is written; saving anyway is not an error; a material keeps its own stock and the status says so", async ({ page }) => {
+test("a cabinet drawn at a thickness its sheets are not blocks every CNC file until the sheets are set as drawn; a material keeps its own stock and the status says so", async ({ page }) => {
   test.setTimeout(120_000);
   // Drawn at 3/4 in: the 4 x 4 plywood the button adds is 23/32.
   const section = await nestedOnFourByFour(page, ["base"], async (panel) => {
@@ -521,19 +533,24 @@ test("a cabinet drawn at a thickness its sheets are not is asked about before an
   await expect(ask).toContainText("4 x 4 sheet, 3/4 is 23/32 in, 1/32 in thinner. Joints will be loose.");
   await expect(ask.getByRole("button", { name: "My sheets are as drawn" })).toBeVisible();
   expect(got).toHaveLength(0);
+  // Blocking: no Save anyway.
+  await expect(ask.getByRole("button", { name: /anyway/ })).toHaveCount(0);
   await ask.getByRole("button", { name: "Cancel" }).click();
   await expect(ask).toHaveCount(0);
   expect(got).toHaveLength(0);
-  // Saving anyway writes the files, and the status line does not call that a mistake.
+  // The sheets as drawn, then the files are written.
+  await section.getByRole("button", { name: "CNC files" }).click();
+  await ask.getByRole("button", { name: "My sheets are as drawn" }).click();
+  await expect(page.locator("#hint")).toContainText("as drawn");
+  await nestingSettled(page);
   const n = (await page.evaluate(async () => (await (window as unknown as { __sawhorse: { nest(): Promise<unknown> } }).__sawhorse.nest()) as never)) as { pieces: unknown[] };
   const files = await downloads(page, n.pieces.length + 1, async () => {
     await section.getByRole("button", { name: "CNC files" }).click();
-    await ask.getByRole("button", { name: "Save the CNC files anyway" }).click();
+    await sayYes(page);
   });
   expect(files.filter((f) => f.name.endsWith(".dxf"))).toHaveLength(n.pieces.length);
   expect(files.filter((f) => f.name.endsWith(".txt"))).toHaveLength(1);
   await expect(page.locator("#hint")).toContainText(`Saved ${n.pieces.length} CNC files`);
-  await expect(page.locator("#hint")).toContainText("3/4 in parts");
   await expect(page.locator("#hint")).not.toContainText("Can't do that");
 });
 

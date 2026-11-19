@@ -17,6 +17,20 @@ export async function ready(page: Page) {
 }
 
 /**
+ * Choose the 1/4 in compression bit as the profile bit in CNC setup before the page loads (the
+ * shop is kept in local storage), unless one is chosen: CNC exports are refused without one.
+ */
+export async function chooseProfileBit(page: Page) {
+  await page.addInitScript(() => {
+    try {
+      if (!localStorage.getItem("sawhorse.cam.shop")) localStorage.setItem("sawhorse.cam.shop", JSON.stringify({ version: 1, profileTool: "seed-compression" }));
+    } catch {
+      /* no storage: the test says so */
+    }
+  });
+}
+
+/**
  * Lane 24: pick the document's units from the chip's picker (the chip used to cycle). The
  * chip is hidden while a factor or a count is being typed (Scale, Segments), so the picker
  * is opened from Edit > Units > Choose… when the chip is not there.
