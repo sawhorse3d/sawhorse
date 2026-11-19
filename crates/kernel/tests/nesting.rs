@@ -2035,7 +2035,7 @@ fn what_does_not_fit_the_router_goes_to_the_saw() {
     assert!(nest(&d).pieces.iter().all(|p| !p.saw));
     // A bad saw is refused.
     let bad = NestSettings {
-        overflow: Some(SawOverflow { kerf: IN, ..saw }),
+        overflow: Some(SawOverflow { kerf: 2.0 * IN, ..saw }),
         ..router
     };
     assert!(bad.check().is_err());

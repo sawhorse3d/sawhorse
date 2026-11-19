@@ -44,7 +44,7 @@ A model that large is still slow to work in where every solid is involved: the c
 | Tags | 10,000 per model |
 | Materials | 4,096 per model (512 of them with images) |
 | Scenes, section planes | 1,000 each per model |
-| Stock library | 200 stocks; kerf up to 1/2 in, trim up to 4 in; stock 1 mm to 10 m |
+| Stock library | 200 stocks; kerf up to 1 in, trim up to 4 in; stock 1 mm to 10 m |
 | Drawing sheets | 200 sheets, 2,000 items per sheet |
 | `.shz` thumbnail | 100 KB (a larger one is left out) |
 

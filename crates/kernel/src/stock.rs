@@ -23,8 +23,8 @@ use crate::hash::StableHasher;
 
 /// The kerf a new document assumes: 1/8 in (a full-kerf table-saw blade).
 pub const DEFAULT_KERF: f64 = M_PER_IN / 8.0;
-/// Widest kerf accepted: 1/2 in.
-pub const MAX_KERF: f64 = 0.5 * M_PER_IN;
+/// Widest kerf accepted: 1 in (the gap a 3/4 in router bit needs between parts).
+pub const MAX_KERF: f64 = M_PER_IN;
 /// Most trim accepted per edge: 4 in.
 pub const MAX_TRIM: f64 = 4.0 * M_PER_IN;
 /// The joint loss a new document assumes (#49): 1/8 in, the width a glued edge loses to
@@ -263,7 +263,7 @@ impl Default for NestSettings {
 impl NestSettings {
     pub fn check(&self) -> Result<(), StockError> {
         if !(self.kerf.is_finite() && (0.0..=MAX_KERF).contains(&self.kerf)) {
-            return Err(StockError::BadSettings("the kerf must be 0 to 1/2 in"));
+            return Err(StockError::BadSettings("the kerf must be 0 to 1 in"));
         }
         if !(self.trim.is_finite() && (0.0..=MAX_TRIM).contains(&self.trim)) {
             return Err(StockError::BadSettings(
@@ -292,7 +292,7 @@ impl NestSettings {
             }
             if !(o.kerf.is_finite() && (0.0..=MAX_KERF).contains(&o.kerf)) {
                 return Err(StockError::BadSettings(
-                    "the saw's kerf must be 0 to 1/2 in",
+                    "the saw's kerf must be 0 to 1 in",
                 ));
             }
             if !(o.trim.is_finite() && (0.0..=MAX_TRIM).contains(&o.trim)) {
