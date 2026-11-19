@@ -288,6 +288,33 @@ function boundaryDist(p: Pt, poly: Pt[]): number {
   return best;
 }
 
+/**
+ * Shortest distance from p to the boundary of the polygon, measured square-wise (the larger of the
+ * x and y gaps), not as the crow flies. An overcut moves a pocket's corner out by the overcut in x
+ * and in y, so a pocket that ends at a part's corner reaches the overcut times the square root of
+ * two from it as the crow flies: still inside the square the overcut allows, and clear of the next
+ * part's own overcut, since the gap is wider than twice the overcut along each axis.
+ */
+function boundaryDistSquare(p: Pt, poly: Pt[]): number {
+  let best = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const f = (t: number) => Math.max(Math.abs(p[0] - a[0] - t * (b[0] - a[0])), Math.abs(p[1] - a[1] - t * (b[1] - a[1])));
+    // Convex in t: narrow the interval from both ends.
+    let lo = 0;
+    let hi = 1;
+    for (let k = 0; k < 60; k++) {
+      const m1 = lo + (hi - lo) / 3;
+      const m2 = hi - (hi - lo) / 3;
+      if (f(m1) < f(m2)) hi = m2;
+      else lo = m1;
+    }
+    best = Math.min(best, f((lo + hi) / 2));
+  }
+  return best;
+}
+
 /** Exact distance between two closed polygons (their regions): 0 if they meet or one holds the other. */
 function polyDist(A: Pt[], B: Pt[]): number {
   if (edgesCross(A, B, true)) return 0;
@@ -506,7 +533,7 @@ export function checkSheetDxf(text: string, o: SheetCheckOptions): SheetProblem[
         // 8. Overcut: a pocket may run past its part's edge by the overcut, no further.
         // Openings must lie wholly inside their part.
         let worst = 0;
-        for (const v of pts) if (!inside(v, H.pts)) worst = Math.max(worst, boundaryDist(v, H.pts));
+        for (const v of pts) if (!inside(v, H.pts)) worst = Math.max(worst, f.kind === "pocket" ? boundaryDistSquare(v, H.pts) : boundaryDist(v, H.pts));
         if (f.kind === "pocket") {
           if (worst > o.overcut + tol) {
             add(

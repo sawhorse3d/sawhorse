@@ -154,6 +154,13 @@ describe("hand-written sheets, one problem code each", () => {
     expect(codes(doc(at(126)))).toEqual(["overcut"]);
   });
 
+  it("overcut is measured square-wise: a pocket that ends at a part's corner, drawn past it in x and in y, is fine (4.4 mm each way is 6.2 mm as the crow flies)", () => {
+    const corner = (e: number) => [...twoParts("lwpolyline", 9.525), poly("lwpolyline", "POCKET_6.35MM", rectAt(100, 200, 120 + e, 220 + e))];
+    expect(codes(doc(corner(4.4)))).toEqual([]);
+    expect(codes(doc(corner(4.5)))).toEqual([]);
+    expect(codes(doc(corner(6)))).toEqual(["overcut"]);
+  });
+
   it("intrudes: a pocket that reaches into the neighbouring part", () => {
     const into = [...twoParts("lwpolyline", 9.525), poly("lwpolyline", "POCKET_6.35MM", rectAt(60, 100, 131, 110))];
     expect(codes(doc(into))).toContain("intrudes");
