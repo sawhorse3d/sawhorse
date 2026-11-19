@@ -3,7 +3,7 @@
 // settings, taken through the app's own CNC files path (Use 4 x 4 plywood, CNC spacing, the
 // track saw for what does not fit, the router's sheets only, measured), then each sheet's job
 // sheet built with the built-in shop. Its layers must be the DXF's layers exactly, and the
-// metric drawer box's 6.2 mm grooves must be flagged against a 1/4 in bit. Needs `npm run
+// inch back's 0.234 in groove must be flagged against a 1/4 in bit. Needs `npm run
 // wasm`; skipped without the kernel unless REQUIRE_KERNEL is set.
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -110,21 +110,17 @@ run("a sheet's job sheet, through the real kernel", () => {
     }
   }, 300_000);
 
-  it("metric drawer base: the 6.2 mm grooves are flagged against the 1/4 in down-cut, and go to the 1/8 in end mill", async () => {
+  it("metric drawer base: the 6.4 mm grooves take the 1/4 in down-cut, which is narrower", async () => {
     const { all, n, measured } = await preset("drawers", true);
     const shop = defaultShop();
     shop.profileTool = "seed-compression";
     const sheets = n.pieces.map((_, i) => jobSheet({ n, index: i, measured, shop, units: "half_mm", file: `sheet ${i}.dxf`, ownerOf: () => null, all }));
-    const grooves = sheets.flatMap((js) => js.layers.filter((l) => l.name.startsWith("POCKET_") && l.narrowest && l.narrowest.width < 0.0063));
+    const grooves = sheets.flatMap((js) => js.layers.filter((l) => l.name.startsWith("POCKET_") && l.narrowest && l.narrowest.width < 0.0065));
     expect(grooves.length).toBeGreaterThan(0);
     for (const l of grooves) {
-      // Measured from the parts: 6 mm plywood plus the 0.2 mm joint clearance.
-      expect(l.narrowest!.width).toBeCloseTo(0.0062, 5);
-      expect(l.tooWide?.id).toBe("seed-downcut");
-      expect(l.fitNotes.join(" ")).toMatch(/1\/4 in down-cut \(6\.35 mm, 0\.25 in\) is not narrower than the narrowest shape on this layer: 6\.20 mm/);
-      expect(l.tooWide?.diameter).toBeCloseTo(0.25 * IN, 9);
-      expect(l.tool?.id).toBe("seed-endmill");
-      expect(l.kind).toBe("narrow");
+      // Measured from the parts: 6 mm plywood plus the 0.4 mm joint clearance.
+      expect(l.narrowest!.width).toBeCloseTo(0.0064, 5);
+      expect(l.tool?.id).toBe("seed-downcut");
       expect(l.fits).toBe(true);
     }
     // The 18.2 mm dados keep the down-cut.
@@ -133,7 +129,7 @@ run("a sheet's job sheet, through the real kernel", () => {
     for (const l of dados) expect(l.tool?.id).toBe("seed-downcut");
   }, 120_000);
 
-  it("inch base: the 0.227 in back groove goes to the 1/8 in end mill; the 1/4 in compression first-pass rule is printed; hold-down flags the narrow parts", async () => {
+  it("inch base: the 0.234 in back groove goes to the 1/8 in end mill; the 1/4 in compression first-pass rule is printed; hold-down flags the narrow parts", async () => {
     const { all, n, measured } = await preset("base", false);
     const shop = defaultShop();
     shop.profileTool = "seed-compression";
@@ -141,7 +137,10 @@ run("a sheet's job sheet, through the real kernel", () => {
     const back = sheets.flatMap((js) => js.layers.filter((l) => l.name === "POCKET_7.94MM"));
     expect(back.length).toBeGreaterThan(0);
     for (const l of back) {
-      expect(l.narrowest!.width / IN).toBeCloseTo(0.227, 3);
+      // 7/32 in back plus the 0.015 in joint clearance: narrower than the 1/4 in down-cut.
+      expect(l.narrowest!.width / IN).toBeCloseTo(0.23375, 4);
+      expect(l.tooWide?.id).toBe("seed-downcut");
+      expect(l.kind).toBe("narrow");
       expect(l.tool?.id).toBe("seed-endmill");
     }
     for (const js of sheets) {
