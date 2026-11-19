@@ -470,7 +470,8 @@ describe("every test", () => {
     const s = defaults(false);
     const t = testCut("ladders", s, false);
     expect(t.holes).toHaveLength(15);
-    expect(t.holes[0]).toEqual(["Dado ladder", "Dado 1 (1 dimple)", "0.004 in", measureText(s.thickness + 0.004 * IN, false)]);
+    // The ladder's first step is one step under the Joint clearance (0.015 in less 0.004 in).
+    expect(t.holes[0]).toEqual(["Dado ladder", "Dado 1 (1 dimple)", "0.011 in", measureText(s.thickness + (s.fit - 0.004 * IN), false)]);
     expect(t.holes[14][1]).toBe("Dado 5 (5 dimples)");
     const xs = t.parts.map((p) => p.copies[0].at[0]);
     for (let i = 1; i < t.parts.length; i++) expect(xs[i] - (xs[i - 1] + t.parts[i - 1].blank[0])).toBeCloseTo(1 * IN, 12);
@@ -486,7 +487,8 @@ describe("review: a pick after the stock was retyped (C1)", () => {
     expect(rec.node).toBe(7);
     expect(rec.ladders.map((l) => l.kind)).toEqual(["dado", "back", "bottom"]);
     expect(rec.ladders[0].mating).toBeCloseTo(18 * MM, 12);
-    expect(rec.ladders[0].widths[2]).toBeCloseTo(18.3 * MM, 12);
+    // Metric: the fit is 0.4 mm, so the ladder starts at 0.3 mm and dado 3 is 0.5 mm.
+    expect(rec.ladders[0].widths[2]).toBeCloseTo(18.5 * MM, 12);
     expect(validLadderRecord(JSON.parse(JSON.stringify(rec)))).toEqual(rec);
     // A record that cannot say what was cut (steps alone, as 1.9.0's first cut kept) is not used.
     expect(validLadderRecord({ steps: rec.steps })).toBeNull();
@@ -496,13 +498,13 @@ describe("review: a pick after the stock was retyped (C1)", () => {
   it("is the width that fit less the stock typed now, and says the stock changed", () => {
     const s1 = { ...s0, thickness: 18.2 * MM };
     const a = fitFromPicks(rec.ladders, { dado: "3" }, s1, true);
-    expect(a.value).toBeCloseTo(0.1 * MM, 12);
+    expect(a.value).toBeCloseTo(0.3 * MM, 12);
     expect(a.text).toContain("The carcass stock was 18 mm when the Dado ladder was cut; it is 18.2 mm now");
     expect(a.tone).toBe("info");
     // Unchanged stock: the step itself.
-    expect(fitFromPicks(rec.ladders, { dado: "3" }, s0, true).value).toBeCloseTo(0.3 * MM, 12);
+    expect(fitFromPicks(rec.ladders, { dado: "3" }, s0, true).value).toBeCloseTo(0.5 * MM, 12);
     // The options say the width and the clearance it is now.
-    expect(pickOptions(rec.ladders[0], s1, true)[3]).toEqual(["3", "Dado 3 · 18.3 mm wide · 0.1 mm now"]);
+    expect(pickOptions(rec.ladders[0], s1, true)[3]).toEqual(["3", "Dado 3 · 18.5 mm wide · 0.3 mm now"]);
   });
 
   it("is held to the panel's 0 to 1 mm, and says so", () => {
@@ -534,7 +536,7 @@ describe("review: the bit each ladder needs (M1)", () => {
     const t = testCut("ladders", s, false);
     const bits = t.rows.filter((r) => r[0].startsWith("Bit for the "));
     expect(bits.map((r) => r[0])).toEqual(["Bit for the Back groove ladder", "Bit for the Drawer bottom ladder"]);
-    expect(bits[0][1]).toBe(`narrower than ${measureText(s.backThickness + 0.004 * IN, false)} (dado 1): 1/8 in (3 mm) is`);
+    expect(bits[0][1]).toBe(`narrower than ${measureText(s.backThickness + (s.fit - 0.004 * IN), false)} (dado 1): 1/8 in (3 mm) is`);
     expect(bits[0][2]).toContain("The 0.250 in (6.35 mm) bit cannot cut it");
     expect(bits[0][2]).toContain("never as a profile on a centre line");
     // A bit too wide for even 1/8 in to help: said so, without naming one.

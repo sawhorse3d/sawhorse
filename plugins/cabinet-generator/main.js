@@ -19,7 +19,7 @@
 // Sizes are metres inside; the panel shows and reads them in the document's units.
 import { events, model, storage, ui, units } from "sawhorse";
 import { applyPreset, BAND, bandList, END_NOTCH, BINS, binRoom, CONFIRMAT, CONFIRMAT_LAYOUT, exactThickness, flatImportOp, isMetric, issue, MATERIALS, phrase, plan, normalize, PRESETS, runnerLine, summary } from "./cabinet.js";
-import { BUDGET, describes, keep, keptFor, keptMetric, liveKeysOf, pack, prune, stampOf, strangers, unpack, validFrame } from "./keep.js";
+import { BUDGET, describes, keep, keptFor, keptMetric, liveKeysOf, migrateDraft, pack, prune, stampOf, strangers, unpack, validFrame } from "./keep.js";
 import { clearanceText, areaText, fitFromPicks, ladderRecord, liveLadders, partArea, pickOptions, testCut, TEST_TAG, TEST_TITLES, validLadderRecord } from "./testcuts.js";
 import { apply, applyVector, BASE_LUMBER, boxesOf, cncLength, edgesOf, freeName, ladderPicture, nextName, rigid, sawStripDefaults, compose, cutRows, IDENTITY, invert, lineUp, lumberDefaults, normalizeBase, placeNext, planBase, reach, rightOf, rowLayout, rowOf, TOUCH, translation, unturned } from "./row.js";
 import { APPLIANCES, KCMA, openingStart, OTR, planCabinet, rowChecks, trimChecks, trimEnds } from "./trim.js";
@@ -33,7 +33,12 @@ const MM = 0.001;
 const metric = () => isMetric(units.system());
 
 /** The settings for a new cabinet (kept for next time). */
-let draft = normalize(/** @type {Partial<Sizes> | null} */ (await storage.app.get("sizes")), metric());
+// The remembered draft, moved to the current clearance default once (keep.js migrateDraft).
+const draftStamp = Number(await storage.app.get("sizesVersion")) || 0;
+const migrated = migrateDraft(await storage.app.get("sizes"), draftStamp, metric());
+let draft = migrated.draft;
+if (migrated.changed) void storage.app.set("sizes", draft);
+if (draftStamp < migrated.version) void storage.app.set("sizesVersion", migrated.version);
 /** What the panel shows: the draft, or the selected cabinet's settings. */
 let sizes = draft;
 /** The cabinet being edited (its instance id), or null for a new one. */
@@ -357,7 +362,7 @@ const SECTIONS = [
     id: "secBuild",
     label: "5 · Construction",
     applies: () => true,
-    summary: () => [JOINERY[joineryOf(sizes)], ...(hasShelves() && sizes.shelves && sizes.shelfType === "adjustable" && sizes.lineBoring === "full" ? ["full-height pins"] : []), !sizes.back ? "no back" : sizes.backMount === "groove" ? "back in a groove" : "back between the sides", sizes.top === "stretchers" ? "stretchers" : "full top", ...(sizes.nailers !== "none" ? ["nailers"] : [])].join(" · "),
+    summary: () => [JOINERY[joineryOf(sizes)], ...(sizes.dados && sizes.dadoEnd === "through" ? ["through dados"] : []), ...(hasShelves() && sizes.shelves && sizes.shelfType === "adjustable" && sizes.lineBoring === "full" ? ["full-height pins"] : []), !sizes.back ? "no back" : sizes.backMount === "groove" ? "back in a groove" : "back between the sides", sizes.top === "stretchers" ? "stretchers" : "full top", ...(sizes.nailers !== "none" ? ["nailers"] : [])].join(" · "),
   },
   {
     id: "secHardware",
@@ -490,8 +495,11 @@ function details() {
   } else if (view === "secBuild") {
     out.push(pick("joinery", "Joinery", joineryOf(s), /** @type {[string, string][]} */ (Object.entries(JOINERY))));
     if (s.dados) {
-      out.push(len("dadoDepth", "Dado depth", s.dadoDepth), len("dadoStop", "Dado stop", s.dadoStop));
-      out.push(help("Dados stop short of the front so they don't show; the rails are notched to match."));
+      out.push(pick("dadoEnd", "Dado ends", s.dadoEnd, [["stopped", "Stopped short of the front"], ["through", "Through, out the front"]]));
+      out.push(len("dadoDepth", "Dado depth", s.dadoDepth));
+      // A through dado has no stop: the field is left out.
+      if (s.dadoEnd === "stopped") out.push(len("dadoStop", "Dado stop", s.dadoStop));
+      out.push(help(s.dadoEnd === "through" ? "Dados run out of the front, so the rails are plain rectangles (no notches). Not with inset fronts and fixed shelves, nor with edge banding on the carcass." : "Dados stop short of the front so they don't show; the rails are notched to match."));
     } else if (s.fastener === "dowels") {
       out.push(help(`8 mm dowels where the top, bottom and fixed shelves meet the sides. Häfele's layout: 37 mm from the front and back edges, at least 3 up to 18 in deep, 4 up to 24 in, those between on the 32 mm grid. The router drills the sides' holes, 11 mm deep; the rails' end holes, 25 mm deep, are listed for a doweling jig (Cuts and holes). The depths are Häfele's for its 8 mm assembly dowel.`));
     } else if (s.fastener === "confirmat") {

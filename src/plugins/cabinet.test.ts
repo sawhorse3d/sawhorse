@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { audit } from "../../plugins/cabinet-generator/mesh.js";
-import { applyPreset, backInsetOf, BINS, binRoom, defaults, flatImportOp, grainFor, importOp, normalize, phrase, plan, PRESETS, RUNNERS, RUNNERS_EU, type Part, type Sizes } from "../../plugins/cabinet-generator/cabinet.js";
+import { applyPreset, backInsetOf, BINS, binRoom, defaults, flatImportOp, grainFor, grooveClip, grooveEnds, importOp, nailerExtends, normalize, phrase, plan, PRESETS, RUNNERS, RUNNERS_EU, type Part, type Sizes } from "../../plugins/cabinet-generator/cabinet.js";
 
 const IN = 0.0254;
 const MM = 0.001;
@@ -130,7 +130,8 @@ describe("cabinet carcass", () => {
     const tongue = s.dadoDepth - 0.5 * MM;
     const top = named(p.parts, "Top")[0];
     expect(top.blank[0]).toBeCloseTo(30 * IN - 2 * t + 2 * tongue, 12);
-    const notchLen = 0.75 * IN + s.bit;
+    // The notch runs 1/32 in past stop + bit (see build's notchLen).
+    const notchLen = 0.75 * IN + s.bit + (1 / 32) * IN;
     const a = audit(top.mesh);
     expect(a.volume).toBeCloseTo(top.blank[0] * top.blank[1] * t - 2 * tongue * notchLen * t, 12);
     // Five grooves in each side, t + fit wide, a dado deep, from the stop to the back; the
@@ -750,6 +751,9 @@ describe("inset fronts", () => {
 });
 
 
+/** The shop sheet's outline rows (what makes a part not a rectangle, and the setting that makes it one). */
+const OUTLINE_ROW = /^(Toe-kick notch|Notched for stopped dados|Finger notch|Back corner notched|Slot in the back|Bin cutout|Notch in the outline|Every part's outline)/;
+
 describe("hardware review fixes", () => {
   /** World heights of each cup's plate (centre), from the door's copy and the cup rows. */
   const cupZs = (p: ReturnType<typeof plan>) => {
@@ -906,7 +910,10 @@ describe("hardware review fixes", () => {
         for (const slides of ["tandem", "movento"] as const) {
           for (const catalog of ["us", "eu"] as const) {
             const p = ok({ ...applyPreset(defaults(metric), preset.id, metric), slides, catalog }, metric);
-            expect(p.rows.filter((r) => r[4] === "Check"), `${preset.id} ${metric} ${slides} ${catalog}`).toEqual([]);
+            // The outline list's Check rows (a toe-kick or dado notch, a finger notch) are the list of
+            // parts that are not rectangles, not faults: only the others must be absent.
+            const faults = p.rows.filter((r) => r[4] === "Check" && !OUTLINE_ROW.test(r[1]));
+            expect(faults, `${preset.id} ${metric} ${slides} ${catalog}`).toEqual([]);
           }
         }
       }
@@ -939,13 +946,16 @@ describe("hardware review fixes", () => {
     // Two nailers over a tall kick.
     expect(plan({ ...applyPreset(defaults(false), "open", false), height: 16 * IN, toeKick: 6 * IN, nailers: "both", nailerHeight: 4.4 * IN }, false).error).toMatch(/third of the inside height/);
     // The sliver between the back's groove and the nailers' dados.
-    expect(plan({ ...applyPreset(defaults(false), "wall", false), backInset: 0.75 * IN }, false).error).toMatch(/sliver between the back's groove and the nailers' dados/);
-    ok({ ...applyPreset(defaults(false), "wall", false), backInset: (23 / 32) * IN + 0.008 * IN + 3 * MM });
+    // The nailer's dado ends half a bit forward of the nailer, so the sliver is the inset less stock, fit and half a bit.
+    const wallFit = defaults(false).fit;
+    const halfBit = defaults(false).bit / 2;
+    expect(plan({ ...applyPreset(defaults(false), "wall", false), backInset: (23 / 32) * IN + wallFit + halfBit + 1.5 * MM }, false).error).toMatch(/sliver between the back's groove and the nailers' dados/);
+    ok({ ...applyPreset(defaults(false), "wall", false), backInset: (23 / 32) * IN + wallFit + halfBit + 3 * MM });
     // Crowded adjustable shelves cannot share a pin height.
     expect(plan({ ...applyPreset(defaults(false), "wall", false), shelves: 20 }, false).error).toMatch(/no pin height near its place .*above the shelf under it/);
     // A dado narrower than the bit.
     const narrow = ok({ ...base, thickness: 12 * MM, frontThickness: 16 * MM, shelfType: "fixed", hardware: false, bit: 0.5 * IN, backThickness: 6 * MM, backGrooveDepth: 5 * MM, dadoDepth: 4 * MM });
-    expect(narrow.rows.some((r) => r[4] === "Change bit" && /^Dados are 12\.2 mm/.test(r[1]))).toBe(true);
+    expect(narrow.rows.some((r) => r[4] === "Change bit" && /^Dados are 12\.4 mm/.test(r[1]))).toBe(true);
   });
 
   it("10: the boundary values the messages allow are accepted", () => {
@@ -969,8 +979,8 @@ describe("hardware review fixes", () => {
 
   it("12: the hook hole's row says how little wood is left under it", () => {
     const row = (metric: boolean) => ok(applyPreset(defaults(metric), "drawers", metric), metric).rows.find((r) => /rear hook holes/.test(r[1]))![1];
-    expect(row(true)).toMatch(/thin wood, 1\.8 mm \(0\.071 in\) under each and 2 mm \(0\.079 in\) at its floor/);
-    expect(row(false)).toMatch(/thin wood, 2\.2 mm \(0\.088 in\) under each and 1\.9 mm \(0\.075 in\) at its floor/);
+    expect(row(true)).toMatch(/thin wood, 1\.6 mm \(0\.063 in\) under each and 2 mm \(0\.079 in\) at its floor/);
+    expect(row(false)).toMatch(/thin wood, 2\.1 mm \(0\.081 in\) under each and 1\.9 mm \(0\.075 in\) at its floor/);
   });
 
   it("13: messages accept the value they name", () => {
@@ -981,5 +991,162 @@ describe("hardware review fixes", () => {
     expect(plan({ ...applyPreset(defaults(true), "drawers", true), drawerFronts: "graduated", drawerFront: 76 * MM }, true).error ?? "").not.toMatch(/at least 76 mm/);
     expect(plan({ ...applyPreset(defaults(true), "sink", true), stretcher: 49 * MM }, true).error).toMatch(/at least 50 mm wide/);
     expect(plan({ ...applyPreset(defaults(false), "mixed", false), drawerFront: 2.9 * IN }, false).error).toMatch(/at least 3 in tall/);
+  });
+});
+
+describe("dado ends: through dados run out of the front", () => {
+  const named = (parts: Part[], name: string) => parts.filter((x) => x.name === name);
+  const ok = (s: Sizes, metric: boolean) => {
+    const p = plan(s, metric);
+    expect(p.error).toBeNull();
+    return p;
+  };
+  // Butt backs (no grooves) and no toe kick, so a rail's only outline cut would be a front notch.
+  const straight = (metric: boolean, o: Partial<Sizes> = {}) => normalize({ ...applyPreset(defaults(metric), "base", metric), backMount: "butt", base: "none", top: "full", ...o }, metric);
+
+  it("the stopped dado is the default, and a new cabinet keeps the default unless asked", () => {
+    for (const metric of [false, true]) {
+      expect(defaults(metric).dadoEnd).toBe("stopped");
+      expect(normalize({}, metric).dadoEnd).toBe("stopped");
+      expect(normalize({ dadoEnd: "sideways" as never }, metric).dadoEnd).toBe("stopped");
+      expect(normalize({ dadoEnd: "through" }, metric).dadoEnd).toBe("through");
+    }
+  });
+
+  it("rails are plain rectangles, and the sides' dados run from the front (y = 0), not from the stop", () => {
+    for (const metric of [false, true]) {
+      const through = ok(straight(metric, { dadoEnd: "through" }), metric);
+      const stopped = ok(straight(metric), metric);
+      for (const name of ["Top", "Bottom"]) {
+        const part = named(through.parts, name)[0];
+        // A plain box: no notch at the tongues, no groove (the back is butt).
+        expect(audit(part.mesh).volume, name).toBeCloseTo(part.blank[0] * part.blank[1] * part.blank[2], 12);
+      }
+      // The stopped rails are notched at the front: their volume is less than their box.
+      const notched = named(stopped.parts, "Bottom")[0];
+      expect(audit(notched.mesh).volume).toBeLessThan(notched.blank[0] * notched.blank[1] * notched.blank[2] - 1e-9);
+      // Each side: the rails' dados that run out of the front now also cut the stop's length. With no toe
+      // kick the bottom sits on the floor and the top runs out of the top edge: each loses half the fit, so
+      // the two add 2 x (t + fit / 2) = 2t + fit. Nothing else changes.
+      const s = straight(metric);
+      const t = s.thickness;
+      const perSide = (2 * t + s.fit) * s.dadoDepth * s.dadoStop;
+      for (const name of ["Left side", "Right side"]) {
+        const extra = audit(named(through.parts, name)[0].mesh).volume - audit(named(stopped.parts, name)[0].mesh).volume;
+        // Through removes more of the side: the extra cut is the stop's length, so the volume is less.
+        expect(extra, name).toBeCloseTo(-perSide, 12);
+      }
+      expect(t).toBeGreaterThan(0);
+    }
+  });
+
+  it("the shop sheet says through dados run out of the front, and that the rails are plain rectangles", () => {
+    const rows = ok(straight(false, { dadoEnd: "through" }), false).rows;
+    const sides = rows.find((r) => r[0] === "Sides" && /Through dados/.test(r[1]));
+    expect(sides?.[1]).toMatch(/Through dados .* run out of the front edge; rails are plain rectangles \(no notches\)/);
+    expect(rows.some((r) => /Blind dados/.test(r[1]))).toBe(false);
+    expect(rows.some((r) => /notched/.test(r[1]) && r[4] === "CNC (profile)")).toBe(false);
+  });
+
+  it("through with inset fronts and fixed shelves set back behind a door is refused, saying what to change", () => {
+    const err = plan(straight(false, { dadoEnd: "through", layout: "doors", front: "inset", shelfType: "fixed", shelves: 1 }), false).error;
+    expect(err).toMatch(/^Through dados with inset fronts would leave the shelf's dado showing in front of each fixed shelf .* choose Dado ends > Stopped, or overlay fronts\.$/);
+    // Overlay fronts, or adjustable shelves, are fine.
+    ok(straight(false, { dadoEnd: "through", layout: "doors", front: "overlay", shelfType: "fixed", shelves: 1 }), false);
+    ok(straight(false, { dadoEnd: "through", layout: "doors", front: "inset", shelfType: "adjustable", shelves: 1 }), false);
+  });
+
+  it("through with carcass edge banding is refused: the band would cover the dados' mouths", () => {
+    const err = plan(straight(false, { dadoEnd: "through", band: true, bandCarcass: "1" }), false).error;
+    expect(err).toMatch(/^Through dados run out of the sides' front edge, where Band 1 .* would cover them: choose Dado ends > Stopped/);
+    // Banding of the doors and shelves only is fine.
+    ok(straight(false, { dadoEnd: "through", band: true, bandCarcass: "none", bandFronts: "1" }), false);
+  });
+
+  it("the shop sheet lists every part that is not a rectangle, with what makes it one; a straight set is all rectangles", () => {
+    // The inch default: the sides' toe-kick notch and the rails' front notches.
+    const dflt = ok(defaults(false), false).rows;
+    const outlines = dflt.filter((r) => r[4] === "Check");
+    expect(outlines.find((r) => r[0] === "Left side, Right side")?.[1]).toMatch(/^Toe-kick notch: choose Toe kick > None \(on a separate base\) for straight sides$/);
+    expect(outlines.find((r) => r[0] === "Top, Bottom")?.[1]).toMatch(/^Notched for stopped dados: choose Dado ends > Through for straight rails$/);
+    expect(dflt.some((r) => r[0] === "All parts")).toBe(false);
+    // Through dados and no toe kick: every outline is a rectangle, said in one row.
+    const straightRows = ok(straight(false, { dadoEnd: "through" }), false).rows;
+    expect(straightRows.filter((r) => r[4] === "Check")).toEqual([]);
+    expect(straightRows.filter((r) => r[0] === "All parts")).toEqual([["All parts", "Every part's outline is a plain rectangle: no notches, and no cutouts inside", "-", "-", "CNC (profile)"]]);
+  });
+
+  it("the clearance a new cabinet starts at is 0.015 in (0.4 mm), and the baseline keeps 0.008 in for cabinets already made", () => {
+    expect(defaults(false).fit).toBeCloseTo(0.015 * 0.0254, 12);
+    expect(defaults(true).fit).toBeCloseTo(0.4 * 0.001, 12);
+    // Still limited to 0 to 1 mm.
+    expect(plan({ ...defaults(true), fit: 1.5 * 0.001 }, true).error).toMatch(/fit must be 0 to 1 mm/);
+  });
+});
+
+const WEB = 3 * MM;
+
+describe("nailers, groove ends and the back's stock: what the sheet asks by hand", () => {
+  const rowsOf = (s: Sizes, metric: boolean) => {
+    const p = plan(s, metric);
+    expect(p.error).toBeNull();
+    return p.rows;
+  };
+  const squareRows = (rows: string[][]) => rows.filter((r) => /square their front corners with a chisel/.test(r[1]));
+
+  it("a nailer's dado runs forward only behind the back's groove; otherwise the sheet says to square its corners by hand", () => {
+    // A grooved back: the nailers' dados are hidden behind it, no hand work.
+    expect(squareRows(rowsOf(applyPreset(defaults(false), "wall", false), false))).toEqual([]);
+    expect(squareRows(rowsOf(applyPreset(defaults(true), "wall", true), true))).toEqual([]);
+    // No back: the dado's end is the cut, and the sheet names the radius to square.
+    const off = rowsOf({ ...applyPreset(defaults(false), "wall", false), back: false }, false);
+    const row = squareRows(off);
+    expect(row).toHaveLength(1);
+    expect(row[0][0]).toBe("Nailers");
+    expect(row[0][1]).toMatch(/^Nailer dados: square their front corners with a chisel \(the bit leaves a 3\.2 mm \(0\.125 in\) radius\)$/);
+    expect(row[0][4]).toBe("Hand");
+    // The large bit: the same sheet, with its own radius.
+    const big = rowsOf({ ...applyPreset(defaults(false), "wall", false), nailers: "top", bit: 0.5 * IN }, false);
+    expect(squareRows(big)[0][1]).toMatch(/the bit leaves a 6\.4 mm \(0\.250 in\) radius/);
+  });
+
+  it("with no back, the nailers' dados are as they were: the dado ends at the nailer's face less the fit", () => {
+    // The no-back nailer's dado front: the nailer's face (depth - t) less the fit, not half a bit further.
+    const s = normalize({ ...applyPreset(defaults(false), "wall", false), back: false }, false);
+    expect(nailerExtends(s)).toBe(false);
+    expect(nailerExtends(normalize({ ...applyPreset(defaults(false), "wall", false) }, false))).toBe(true);
+  });
+
+  it("a back whose corners do not clear the groove's round ends by half the groove is clipped by the amount named", () => {
+    // Butt joints, no toe kick, 12 mm stock with an 11 mm back in a 6 mm groove: the groove's ends run to 3 mm
+    // of wood from the edges, so the back's corners (1/32 in in from them) must come in to clear the bit's round ends.
+    const thick = normalize({ ...defaults(true), layout: "shelves", shelves: 1, hardware: false, dados: false, base: "none", shelfType: "fixed", thickness: 12 * MM, frontThickness: 16 * MM, backThickness: 11 * MM, backGrooveDepth: 6 * MM, backInset: 12 * MM }, true);
+    expect(grooveClip(thick)).toBeGreaterThan(0);
+    const clip = rowsOf(thick, true).find((r) => /^Clip its corners by/.test(r[1]));
+    expect(clip?.[0]).toBe("Back");
+    expect(clip?.[4]).toBe("Hand");
+    const amount = Number(/Clip its corners by ([\d.]+) mm/.exec(clip![1])![1]);
+    expect(amount).toBeCloseTo(grooveClip(thick) / MM, 0);
+    expect(amount).toBeGreaterThan(0);
+    // The sides keep at least 3 mm of wood to the groove's ends.
+    const [z0, z1] = grooveEnds(thick);
+    expect(z0).toBeGreaterThanOrEqual(WEB - 1e-12);
+    expect(z1).toBeLessThanOrEqual(thick.height - WEB + 1e-12);
+    // A half-inch back, dowels: the ends clear the corners, no clip.
+    const half = normalize({ ...applyPreset(defaults(false), "base", false), dados: false, fastener: "dowels", backThickness: 0.5 * IN }, false);
+    expect(grooveClip(half)).toBe(0);
+    expect(rowsOf(half, false).some((r) => /^Clip its corners/.test(r[1]))).toBe(false);
+  });
+
+  it("a back too thick for its groove is refused in one line, the wood either side being under 3 mm", () => {
+    // The groove at half the stock (the deepest the planner allows): 2 x (t - groove) - fit is then t - fit.
+    const thick = normalize({ ...applyPreset(defaults(true), "base", true), backGrooveDepth: 9 * MM, backThickness: 17.9 * MM }, true);
+    expect(plan(thick, true).error).toMatch(/^The back's stock is too thick for its groove: .* make the back thinner, or the groove shallower\.$/);
+    expect(plan(normalize({ ...applyPreset(defaults(true), "base", true), backGrooveDepth: 9 * MM, backThickness: 6 * MM }, true), true).error).toBeNull();
+  });
+
+  it("the rail notch is stop + bit + 1/32 in, and the sheet says so", () => {
+    const row = rowsOf(applyPreset(defaults(false), "base", false), false).find((r) => r[0] === "Rails")!;
+    expect(row[1]).toMatch(/front corners notched .* deep \(stop \+ bit \+ 1\/32 in\)/);
   });
 });

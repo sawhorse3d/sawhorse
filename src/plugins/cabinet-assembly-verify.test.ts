@@ -12,6 +12,8 @@
 //  6 back grooves: the groove floor, the back's edge, its thickness, the groove width, the wood behind
 //  7 toe kick: the notch in each side, and the kick's front, height and width
 //  8 every part mesh is closed, and spans its blank
+//  9 back grooves: the back's corners clear the groove's round blind ends (or the sheet clips them), 3 mm of wood to the edges, and inside the dados
+// 10 rear nailers: no dado cut in front of the back's groove, and the nailer corner cleared by half the bit or squared by hand
 import { describe, expect, it } from "vitest";
 import { applyPreset, defaults, plan, PRESETS } from "../../plugins/cabinet-generator/cabinet.js";
 import { boundsOf, boxesOverlap, materialIntervals, openEdgeProblems, overlapVolume, type Line, type Mesh, type OverlapInfo, type Placed, type Run, type V3 } from "./solid";
@@ -24,6 +26,7 @@ const TOL = 0.01 * MM;
 const STEP = 0.05 * MM;
 /** The 1/32 in the panel-in-groove clearance, per edge. */
 const PANEL_GAP = IN / 32;
+const WEB = 3 * MM;
 /** Rail end relief, per end (the tongue is this much short of the dado's bottom). */
 const RELIEF = 0.5 * MM;
 const X: V3 = [1, 0, 0];
@@ -34,7 +37,7 @@ type Sizes = ReturnType<typeof defaults>;
 type Case = { id: string; metric: boolean; s: Sizes };
 type Copy = Placed & { part: string; material: string; blank: V3 };
 type Row = { check: string; item: string; measured: string; expected: string; ok: boolean };
-type Model = { c: Case; s: Sizes; error: string | null; copies: Copy[]; rows: Row[]; ms: number };
+type Model = { c: Case; s: Sizes; error: string | null; copies: Copy[]; rows: Row[]; planRows: string[][]; ms: number };
 
 const mm = (v: number) => `${(v / MM).toFixed(4)} mm`;
 const runsText = (rs: Run[]) => (rs.length ? rs.map(([a, b]) => `[${mm(a)}, ${mm(b)}]`).join(" ") : "(none)");
@@ -56,6 +59,14 @@ const cases: Case[] = [
   { id: "inch nailers both", metric: false, s: { ...defaults(false), nailers: "both" } },
   { id: "inch backInset 0 (rabbet)", metric: false, s: { ...defaults(false), backInset: 0 } },
   { id: "inch base none", metric: false, s: { ...defaults(false), base: "none" } },
+  { id: "inch through dados", metric: false, s: { ...defaults(false), dadoEnd: "through" } },
+  { id: "metric through dados, fixed shelves 2", metric: true, s: { ...defaults(true), dadoEnd: "through", shelfType: "fixed", shelves: 2 } },
+  { id: "inch nailers top, no back", metric: false, s: { ...defaults(false), back: false, nailers: "top" } },
+  { id: "inch nailers top, 1/2 in bit", metric: false, s: { ...defaults(false), nailers: "top", bit: 0.5 * IN } },
+  { id: "metric nailers top, 2.5 mm back", metric: true, s: { ...defaults(true), nailers: "top", backThickness: 2.5 * MM } },
+  { id: "inch dowels, 1/2 in back", metric: false, s: { ...defaults(false), dados: false, fastener: "dowels", backThickness: 0.5 * IN } },
+  { id: "inch dowels, 0.6 in back, no toe kick", metric: false, s: { ...defaults(false), dados: false, fastener: "dowels", backThickness: 0.6 * IN, base: "none" } },
+  { id: "metric thin stock, 11 mm back, no toe kick (corners clipped)", metric: true, s: { ...defaults(true), layout: "shelves", shelves: 1, hardware: false, dados: false, base: "none", shelfType: "fixed", thickness: 12 * MM, frontThickness: 16 * MM, backThickness: 11 * MM, backGrooveDepth: 6 * MM, backInset: 12 * MM } },
 ];
 
 // --- building the model ----------------------------------------------------------------------
@@ -76,7 +87,8 @@ function build(c: Case): Model {
       });
     }
   }
-  return { c, s: c.s, error: r.error, copies, rows: [], ms: 0 };
+  // The planner's own shop-sheet rows (its Hand rows are read here: the clip and the nailers' squaring).
+  return { c, s: c.s, error: r.error, copies, rows: [], planRows: r.rows, ms: 0 };
 }
 
 function model(c: Case): Model {
@@ -323,10 +335,13 @@ function check5(m: Model): string[] {
   const W = s.width;
   const stop = s.dadoStop;
   const bit = s.bit;
+  // The notch runs 1/32 in past stop + bit, so a bit a little larger still clears the dado's round end.
+  const margin = PANEL_GAP;
+  const through = s.dadoEnd === "through";
   const L = need(m, "Left side");
   const R = need(m, "Right side");
   const fails: string[] = [];
-  // Rails that start at the front (y = 0): a stopped dado. The rear stretcher and the nailers run to the back.
+  // Rails that start at the front (y = 0): a stopped dado, or a through dado that runs out of the front.
   for (const r of dadoRails(m).filter((c) => near(c.at[1], 0))) {
     const zr = r.at[2];
     const bz = r.blank[2];
@@ -335,16 +350,27 @@ function check5(m: Model): string[] {
       [L, t - dd / 2, "left"],
       [R, W - t + dd / 2, "right"],
     ] as const) {
-      const [sideRuns, railRuns] = runs(1, [x, -0.001, zr + bz / 2], [side, r], -0.001, stop + bit + 0.002);
+      if (through) {
+        // A through dado: no side material at the front (it runs out of the edge), and the rail is whole at its front: no notch.
+        const [sideRuns, railRuns] = runs(1, [x, -0.001, zr + bz / 2], [side, r], -0.001, 0.002);
+        fails.push(
+          ...[
+            runsCmp(m, "5", `${tag} ${label} side along y (through: no material at the front)`, sideRuns, []),
+            runsCmp(m, "5", `${tag} ${label} rail front along y (no notch)`, railRuns, [[0, 0.002]]),
+          ].filter((x): x is string => x !== null),
+        );
+        continue;
+      }
+      const [sideRuns, railRuns] = runs(1, [x, -0.001, zr + bz / 2], [side, r], -0.001, stop + bit + margin + 0.002);
       fails.push(
         ...[
           runsCmp(m, "5", `${tag} ${label} side along y (stop)`, sideRuns, [[0, stop]]),
-          runsCmp(m, "5", `${tag} ${label} rail notch along y`, railRuns, [[stop + bit, stop + bit + 0.002]]),
+          runsCmp(m, "5", `${tag} ${label} rail notch along y`, railRuns, [[stop + bit + margin, stop + bit + margin + 0.002]]),
         ].filter((x): x is string => x !== null),
       );
       const clearance = railRuns[0] && sideRuns[0] ? railRuns[0][0] - sideRuns[0][1] : NaN;
-      m.rows.push({ check: "5", item: `${tag} ${label}: notch clearance to dado stop`, measured: mm(clearance), expected: mm(bit), ok: near(clearance, bit) });
-      if (!near(clearance, bit)) fails.push(`[5] ${tag} ${label}: notch clearance ${mm(clearance)}, expected ${mm(bit)}`);
+      m.rows.push({ check: "5", item: `${tag} ${label}: notch clearance to dado stop`, measured: mm(clearance), expected: mm(bit + margin), ok: near(clearance, bit + margin) });
+      if (!near(clearance, bit + margin)) fails.push(`[5] ${tag} ${label}: notch clearance ${mm(clearance)}, expected ${mm(bit + margin)}`);
     }
     // The rail's front edge is at y = 0 in its body, between the notches.
     const [front] = runs(1, [W / 2, -0.001, zr + bz / 2], [r], -0.001, 0.002);
@@ -501,6 +527,108 @@ function check8(m: Model): string[] {
 
 // --- the tests -----------------------------------------------------------------------------
 
+/** Check 9: a back's square corners in the sides' grooves stay half a groove width from the groove's
+ * blind ends, which the bit rounds (or the sheet names how far the corners are clipped to do so);
+ * the blind ends keep 3 mm of wood to the side's top and bottom edges; and with dados, they sit inside
+ * the top and bottom dados, so nothing breaks out of a side's edge. */
+function check9(m: Model): string[] {
+  const { s } = m;
+  if (!s.back || s.backMount !== "groove") return [];
+  const t = s.thickness;
+  const bT = s.backThickness;
+  const bgd = s.backGrooveDepth;
+  const w = bT + s.fit;
+  const H = s.height;
+  const B = need(m, "Back");
+  const bottom = need(m, "Bottom");
+  const top = one(m, "Top") ?? one(m, "Rear stretcher");
+  const yMid = B.at[1] + bT / 2;
+  // The corner clip the sheet names (a Hand row, in mm to 0.1 mm), or none.
+  const clipRow = m.planRows.find((r) => /^Back$/.test(r[0]) && /^Clip its corners by/.test(r[1]));
+  const clip = clipRow ? Number(/Clip its corners by ([\d.]+) mm/.exec(clipRow[1])![1]) * MM : 0;
+  const fails: string[] = [];
+  // Probed in the groove's depth but outside the dados (the blind ends are visible only there).
+  const dd = s.dadoDepth;
+  if (s.dados && dd >= bgd) return fails;
+  const probe = s.dados ? (bgd + dd) / 2 : bgd / 2;
+  for (const [side, x, label] of [
+    [need(m, "Left side"), t - probe, "left"],
+    [need(m, "Right side"), s.width - t + probe, "right"],
+  ] as const) {
+    const [sr] = runs(2, [x, yMid, 0], [side], -0.001, H + 0.001);
+    if (sr.length !== 2) {
+      fails.push(`[9] ${label} side: the back's groove is not one cut (${runsText(sr)})`);
+      m.rows.push({ check: "9", item: `${label} groove: corners clear of its blind ends`, measured: runsText(sr), expected: "two runs", ok: false });
+      continue;
+    }
+    const [gLo, gHi] = [sr[0][1], sr[1][0]];
+    // The corners: the amount each is short of half the groove, and the clip the sheet names must cover it.
+    const cornerShort = (v: number) => Math.max(0, w / 2 - v);
+    const below = B.at[2] - gLo;
+    const above = gHi - (B.at[2] + B.blank[2]);
+    for (const [v, what] of [
+      [below, "bottom corner"],
+      [above, "top corner"],
+    ] as const) {
+      const short = cornerShort(v);
+      const ok = short <= 0.06 * MM || Math.abs(clip - short) <= 0.06 * MM;
+      m.rows.push({ check: "9", item: `${label} groove: ${what} clearance to its blind end`, measured: `${mm(v)}${short > 0 ? `, clipped ${mm(clip)}` : ""}`, expected: `>= ${mm(w / 2)} (or clipped by ${mm(short)})`, ok });
+      if (!ok) fails.push(`[9] ${label} groove: ${what} ${mm(v)} from its blind end, short ${mm(short)}, the sheet clips ${mm(clip)}`);
+    }
+    // 3 mm of wood between each blind end and the side's edge, with or without dados.
+    const web = gLo >= WEB - TOL && gHi <= H - WEB + TOL;
+    m.rows.push({ check: "9", item: `${label} groove: blind ends keep 3 mm of wood to the edges`, measured: runsText(sr), expected: `${mm(WEB)} to the bottom and top`, ok: web });
+    if (!web) fails.push(`[9] ${label} groove ends ${runsText(sr)}: less than 3 mm of wood to a side's edge`);
+    if (s.dados) {
+      const inside = bottom.at[2] - s.fit / 2 <= gLo + 1e-9 && (top ? gHi <= top.at[2] + top.blank[2] + s.fit / 2 + 1e-9 : true) && gLo > 0 && gHi < H;
+      m.rows.push({ check: "9", item: `${label} groove: blind ends inside the top and bottom dados`, measured: runsText(sr), expected: "inside the rail dados, within the side", ok: inside });
+      if (!inside) fails.push(`[9] ${label} groove ends ${runsText(sr)} break out of the dados or the side`);
+    }
+  }
+  return fails;
+}
+
+/** Check 10: a rear nailer's dado never removes wood in front of the back's groove wall (or of the
+ * nailer's face with no back): that wood is what a visible strip would be. Where the dado ends half
+ * a bit forward of the nailer's face, that end clears the nailer's square corner by half the bit;
+ * where it does not, the sheet says to square the corners by hand. */
+function check10(m: Model): string[] {
+  const { s } = m;
+  if (!s.dados || s.nailers === "none") return [];
+  const t = s.thickness;
+  const dd = s.dadoDepth;
+  const grooved = !!s.back && s.backMount === "groove";
+  // The groove's front wall with a back; the dado's own old end (the nailer's face less the fit) without.
+  const yRef = grooved ? need(m, "Back").at[1] - s.fit / 2 : s.depth - t - s.fit / 2;
+  const squareRow = m.planRows.some((r) => /^Nailers$/.test(r[0]) && /square their front corners/.test(r[1]));
+  const fails: string[] = [];
+  for (const nl of m.copies.filter((c) => /nailer$/.test(c.name))) {
+    const zN = nl.at[2] + nl.blank[2] / 2;
+    for (const [side, x, label] of [
+      [need(m, "Left side"), t - dd / 2, "left"],
+      [need(m, "Right side"), s.width - t + dd / 2, "right"],
+    ] as const) {
+      const [sr] = runs(1, [x, 0, zN], [side], s.depth - 2 * t, s.depth + 0.002);
+      const end = sr.length ? sr[sr.length - 1][1] : s.depth;
+      const face = nl.at[1];
+      const extended = end < face - 0.5 * MM;
+      const clearance = face - end;
+      // The wood just in front of the groove's front wall (or the dado's old end) is solid: a dado that
+      // runs forward of it would show as a strip in front of the back.
+      const probeAt = yRef - 0.02 * MM;
+      const [all] = runs(1, [x, 0, zN], [side], 0, s.depth + 0.002);
+      const wood = all.some(([a, b]) => probeAt >= a - TOL && probeAt <= b + TOL);
+      // With a back, the groove's front wall is the front-most cut here, so the fillet is not measurable:
+      // the probe alone decides. With no back, the dado's end is the cut: it clears the corner by half
+      // the bit when extended, else the sheet squares the corner by hand.
+      const ok = wood && (grooved || (extended ? clearance >= s.bit / 2 - TOL : squareRow));
+      m.rows.push({ check: "10", item: `${nl.name} dado (${label}): wood in front of the back's groove; clearance to the nailer's corner`, measured: `${wood ? "solid" : "cut"}; ${mm(clearance)}${extended ? "" : " (not extended: squared by hand)"}`, expected: `solid; >= ${mm(s.bit / 2)} or squared by hand`, ok });
+      if (!ok) fails.push(`[10] ${nl.name} dado (${label}): wood ${wood ? "solid" : "cut"} at the groove's front, clearance ${mm(clearance)}, squared by hand: ${squareRow}`);
+    }
+  }
+  return fails;
+}
+
 describe.each(cases)("cabinet assembly: $id", (c) => {
   const get = () => model(c);
 
@@ -557,6 +685,18 @@ describe.each(cases)("cabinet assembly: $id", (c) => {
     expect(check8(m)).toEqual([]);
   });
 
+  it("9: a back's corners clear the blind ends of its grooves by half the groove, inside the dados", () => {
+    const m = get();
+    expect(m.error).toBeNull();
+    expect(check9(m)).toEqual([]);
+  });
+
+  it("10: a nailer's dado clears the nailer's square corner by half the bit", () => {
+    const m = get();
+    expect(m.error).toBeNull();
+    expect(check10(m)).toEqual([]);
+  });
+
   it.skipIf(!process.env.VERIFY_REPORT || c.id !== "inch defaults")("VERIFY_REPORT: prints every measured joint dimension", () => {
     const m = get();
     // The checks fill m.rows with every measured dimension; run them once on a fresh list.
@@ -569,6 +709,8 @@ describe.each(cases)("cabinet assembly: $id", (c) => {
     check6(m);
     check7(m);
     check8(m);
+    check9(m);
+    check10(m);
     // eslint-disable-next-line no-console
     console.table(m.rows);
   });

@@ -10,7 +10,7 @@
 // - Read with suspicion: a document can come from anyone. A frame that is not three finite
 //   rows and a finite translation, or cannot be inverted, is not used.
 import { BASELINE } from "./baseline.js";
-import { normalize } from "./cabinet.js";
+import { defaults, normalize } from "./cabinet.js";
 
 /** @typedef {import("./cabinet.js").Sizes} Sizes */
 /** @typedef {import("./row.js").Frame} Frame */
@@ -167,3 +167,22 @@ export const keptMetric = (kept, fallback) => (kept.d && typeof kept.d === "obje
 /** Of the plugin's 64 KB: the cabinets (with their earlier states), and the base frames. The
  * rest is left for the other keys (the last cabinet, the legacy one) and the JSON around them. */
 export const BUDGET = { cabinets: 52 * 1024, bases: 10 * 1024 };
+
+/** The version of the panel's remembered draft (the new-cabinet settings). 2: the joint clearance
+ * starts at 0.015 in (0.4 mm). A draft kept without a stamp, or with an older one, whose clearance is
+ * the old 0.008 in (0.2 mm) takes the new start; anything else is left as it is. Cabinets already
+ * made are not touched (they are kept against the frozen baseline). */
+export const DRAFT_VERSION = 2;
+
+/** The draft to show and the version it is now. @param {unknown} raw the draft as stored
+ * @param {number} version its stamp (0 when it has none) @param {boolean} metric
+ * @returns {{ draft: Sizes, version: number, changed: boolean }} */
+export function migrateDraft(raw, version, metric) {
+  const draft = normalize(/** @type {Partial<Sizes> | null} */ (raw && typeof raw === "object" ? raw : null), metric);
+  if (version >= DRAFT_VERSION) return { draft, version, changed: false };
+  const said = raw && typeof raw === "object" && typeof (/** @type {{ fit?: unknown }} */ (raw).fit) === "number" ? /** @type {{ fit: number }} */ (raw).fit : null;
+  // Either unit system's old default (a draft may have been kept in the other units).
+  const olds = [0.2 * 0.001, 0.008 * 0.0254];
+  if (said === null || !olds.some((old) => Math.abs(said - old) <= 1e-12)) return { draft, version: DRAFT_VERSION, changed: false };
+  return { draft: { ...draft, fit: defaults(metric).fit }, version: DRAFT_VERSION, changed: true };
+}
