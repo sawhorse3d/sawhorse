@@ -599,6 +599,15 @@ The other exports in the Nesting section:
 - **DXF R12**: the same with old-style polylines.
 - **PDF**: a booklet with what to buy and a page per sheet with its cut sequence; after each router sheet's page, its job sheet; at the end, the part labels.
 
+### Finish on the saw
+
+Full outlines take the router hours. **Nesting > Finish on the saw** has it do the tricky work first, then mark every part's edge and stop; you cut the straight outlines on a track saw or table saw. It is off until you tick it, and the files are exactly as before without it.
+- The sheets are laid out as for a table saw: every edge comes free in straight cuts from edge to edge. Kerf is held to the bit plus 1/16 in as ever.
+- Each sheet's file gains `NOTCH_THRU`, each outline notch (a side's toe kick, a rail's corners) as a closed shape drawn past the part's edges like a dado's end: pocket it through. It also gains `SCORE_<depth>MM`, each part's outer rectangle: an outside profile that shallow. **Score depth** is 1/16 in (1.5 mm in a metric document), 0.5 mm to half the sheet's thickness.
+- `PROFILE_THRU` stays, last, and is optional: the job sheet says "Optional: or stop here and finish on the saw." Cut order: drills and pockets, `NOTCH_THRU`, cutouts, the score, then the profile. Stop after the score and lay the track's edge on the inner edge of each score line.
+- The PDF calls a router sheet's cut sequence **Saw cuts (after the score)**. A part with a slanted edge is not scored: the job sheet names it, and the profile pass cuts it.
+- The last check also reads each score line: it must be a part's outer rectangle, closed, and as far from the next as the profiles are.
+
 ## Set up the CAM job
 
 The DXF holds shapes, not toolpaths. Each kind of cut is on its own layer, so you give each layer one toolpath. Go through these seven steps for every sheet.
@@ -624,6 +633,7 @@ The sheet's lower-left corner is at 0,0. Set the job's X and Y zero at that corn
 | `DRILL_D4.76MM_THRU` (a 3/16 in pull hole), `DRILL_D5MM_THRU` | Pull holes | The same, through the sheet. If the small bit's flutes are shorter than the sheet is thick, bore as deep as they reach and finish the hole with a hand drill. |
 | `DRILL_D8MM_11MM`, `DRILL_D7MM_THRU` | With **Joinery** Dowels: the dowel holes in the sides (8 x 11). With Confirmat screws: the screws' holes through the sides (7 mm) | Pocket each circle with an end mill smaller than the hole, to 11 mm or through the sheet ([Joinery](#joinery-dowels-and-confirmat-screws)). |
 | `CUTOUT_THRU` | Openings through a part (the trash bins' cutouts) | Inside profile, through. |
+| `NOTCH_THRU`, `SCORE_1.59MM` | Only with [Finish on the saw](#finish-on-the-saw): a part's outline notches, and each part's outer rectangle (the number is the score depth in mm) | Pocket, through; outside profile, that deep. The profile is then optional. |
 | `FLIP_…` | Cuts in the other face of a part | A second setup after the part is turned over. The status line names those parts. |
 | `STOCK`, `LABELS` | The sheet's outline and trim line; the tags | Reference only: do not cut. |
 

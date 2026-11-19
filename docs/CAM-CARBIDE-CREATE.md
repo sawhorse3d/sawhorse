@@ -84,6 +84,8 @@ Two more things the names do not tell you:
 |---|---|---|---|---|
 | `PROFILE_THRU` | Part outlines | yes | yes | all |
 | `CUTOUT_THRU` | Openings through a part | yes | yes | Trash pull-out |
+| `NOTCH_THRU` | Outline notches, only with **Finish on the saw** | yes | yes | those with notched parts |
+| `SCORE_1.59MM` (`SCORE_1.5MM` in a metric document) | Each part's outer rectangle, only with **Finish on the saw** | yes | yes | all |
 | `POCKET_6.35MM` | Dados | yes | | all but the Tall pantry |
 | `POCKET_7.94MM` | The back's groove | yes | | all |
 | `POCKET_5.95MM` | Drawer bottoms' grooves | yes | | Drawer base, Base · drawer over 2 doors, Trash pull-out |
@@ -116,8 +118,10 @@ Do not try to make a `.c2d` any other way: its format is not published and has c
 
    | Layer | Toolpath | Depth | Bit |
    |---|---|---|---|
-   | `PROFILE_THRU` | **Cutout**, cutting outside the outlines ([Hold the parts down](#hold-the-parts-down)) | through: the stock thickness and a **Breakthrough** | your profile bit |
+   | `PROFILE_THRU` | **Cutout**, cutting outside the outlines ([Hold the parts down](#hold-the-parts-down)); optional with **Finish on the saw**, which stops after the score | through: the stock thickness and a **Breakthrough** | your profile bit |
    | `CUTOUT_THRU` | Contour, **Inside/Left** | through: `t` plus a little | your profile bit, if it fits the opening |
+   | `NOTCH_THRU` (**Finish on the saw** only) | Pocket | through: `t` plus a little | your pocket bit |
+   | `SCORE_…MM` (**Finish on the saw** only) | Contour, **Outside/Right**, cutting outside the rectangles | the number in the name, in mm | your profile bit. **Check on your screen:** the contour's side names, and that a compression bit scores at this depth: its up-cut tip is deeper, so a down-cut bit is safer. |
    | each `POCKET_…` | Pocket | the number in the name, in mm | narrower than the groove: **8 · Cuts and holes** lists those that need a smaller bit under **Change bit** |
    | `DRILL_D35MM_13MM` | Pocket | 13 mm | an end mill smaller than 35 mm |
    | `DRILL_D5MM_…`, `DRILL_D6MM_10MM` | Pocket | the number after the diameter | an end mill smaller than the hole: 1/8 in or 3 mm |
