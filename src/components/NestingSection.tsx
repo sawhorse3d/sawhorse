@@ -13,6 +13,7 @@ import { diagram } from "../nesting/diagram";
 import { handWorkLegend, KERF_MAX, nestProblems, type HandWork } from "../nesting/cnc";
 import { spacingLine } from "../nesting/spacingFix";
 import type { NestSettingsPatch } from "../nesting/settingsQueue";
+import { SCORE_INCH, SCORE_METRIC, SCORE_MIN, scoreDepthOf } from "../nesting/sawFinish";
 import { ALGORITHMS, cutText, dims, fineU, glueText, JOINT_LOSS_DEFAULT, type Units, nestNote, nestSummary, pieceCount, pieceNumber, pieceYield, placedSize, reasonText, stripText } from "../nesting/format";
 
 export interface NestingSectionProps {
@@ -206,6 +207,8 @@ const JOINT_LOSS_MAX = 0.5 * 0.0254;
 // 12 in as 0.3048 m, as the kernel has it: 12 * 0.0254 rounds a hair under, so 304.8 mm
 // and 1' would be refused.
 const MIN_STRIP_MAX = 0.3048;
+// The score (Finish on the saw): at most 1 in here, as the kernel has it; the files check half the sheet.
+const SCORE_MAX = 0.0254;
 
 /** A CNC router with a 1/4 in (6 mm) bit: the tightest layout, parts 3/8 in (10 mm) apart so
  * one part's cut never reaches the next, and a 1/2 in (12 mm) margin at every sheet edge for
@@ -455,6 +458,7 @@ export function NestingSection(p: NestingSectionProps) {
   const settings = n ? (p.stored ?? n.settings) : undefined;
   const set = (patch: Partial<Omit<NestSettings, "overflow">>) => settings && p.onSettings({ ...settings, ...patch }, patch);
   const saw = settings?.overflow ?? null;
+  const metricUnits = p.units === "mm" || p.units === "cm" || p.units === "m";
   // One of the saw's fields: only that field is sent, so Saw kerf then Saw trim both land.
   const setSaw = (patch: Partial<NonNullable<NestSettings["overflow"]>>) => settings && saw && p.onSettings({ ...settings, overflow: { ...saw, ...patch } }, { overflow: patch });
   // No file is saved from a nesting that is not of the model as it is.
@@ -481,7 +485,7 @@ export function NestingSection(p: NestingSectionProps) {
         <div className="cut-controls nest-controls">
           <label title={ALGORITHMS.find((a) => a.id === settings.algorithm)?.title}>
             <span>Saw</span>
-            <select aria-label="Nesting algorithm" value={settings.algorithm} onChange={(e) => set({ algorithm: e.currentTarget.value as NestAlgorithm })}>
+            <select aria-label="Nesting algorithm" value={settings.finishSaw ? "guillotine" : settings.algorithm} disabled={!!settings.finishSaw} title={settings.finishSaw ? "Finish on the saw lays sheets out in straight cuts" : undefined} onChange={(e) => set({ algorithm: e.currentTarget.value as NestAlgorithm })}>
               {ALGORITHMS.map((a) => (
                 <option key={a.id} value={a.id} title={a.title}>
                   {a.label}
@@ -510,6 +514,29 @@ export function NestingSection(p: NestingSectionProps) {
             <input type="checkbox" checked={!!settings.mix} onChange={(e) => set({ mix: e.currentTarget.checked })} data-field="mix" />
             <span>Scrap mode</span>
           </label>
+          <label className="check" title="The CNC cuts the holes, dados and notches, then scores each part's edge and stops. Cut the straight outlines on a track saw or table saw. Sheets are laid out in straight cuts.">
+            <input
+              type="checkbox"
+              checked={!!settings.finishSaw}
+              onChange={(e) => {
+                const on = e.currentTarget.checked;
+                set(on ? { finishSaw: true, scoreDepth: settings.scoreDepth ?? (metricUnits ? SCORE_METRIC : SCORE_INCH) } : { finishSaw: undefined, scoreDepth: undefined });
+              }}
+              data-field="finish-saw"
+            />
+            <span>Finish on the saw</span>
+          </label>
+          {settings.finishSaw ? (
+            <LengthField
+              label="Score depth"
+              value={scoreDepthOf(settings, metricUnits)}
+              units={p.units}
+              rounding={r}
+              max={SCORE_MAX}
+              hint="Score depth: how deep the router marks each part's edge, at least 0.5 mm and no more than half the sheet"
+              onCommit={(scoreDepth) => set({ scoreDepth: Math.max(scoreDepth, SCORE_MIN) })}
+            />
+          ) : null}
           {saw ? (
             <>
               <LengthField label="Saw kerf" value={saw.kerf} units={p.units} rounding={r} max={KERF_MAX} onCommit={(kerf) => setSaw({ kerf })} />
@@ -565,6 +592,11 @@ export function NestingSection(p: NestingSectionProps) {
               <span>{s!.yieldLabel}</span>
             </div>
           </div>
+          {settings?.finishSaw ? (
+            <p className="note" data-testid="nest-finish-saw">
+              Finish on the saw: sheets are in straight cuts. The router scores each part, then stop and cut the lines on the saw.
+            </p>
+          ) : null}
           {settings?.mix ? (
             <p className="note" data-testid="nest-scrap">
               Scrap mode: grain and material ignored. Turn off for finished parts.

@@ -549,6 +549,83 @@ fn scrap_mode_shares_sheets_across_materials_and_grain_but_never_thickness() {
     assert!(json.get("mix").is_none(), "{json}");
 }
 
+/// Finish on the saw (`finish_saw`): router sheets are laid out in straight cuts whatever the
+/// algorithm says, the setting and its score depth are written and hashed only when set, and a
+/// score depth outside 0.5 mm to 1 in is refused.
+#[test]
+fn finish_on_the_saw_lays_out_in_straight_cuts_and_is_written_only_when_set() {
+    let lib = shop();
+    let l = list(&[
+        r(20.0, 40.0, Grain::Length),
+        r(15.0, 30.0, Grain::Length),
+        r(12.0, 22.0, Grain::Length),
+    ]);
+    let tight = router(0.375, 0.25, NestAlgorithm::Maxrects, false);
+    let off = nested(&l, &lib, tight);
+    assert_eq!(off.algorithm, NestAlgorithm::Maxrects);
+    let on = NestSettings {
+        finish_saw: true,
+        ..tight
+    };
+    let n = nested(&l, &lib, on);
+    assert_eq!(n.algorithm, NestAlgorithm::Guillotine);
+    assert_eq!(n.settings.algorithm, NestAlgorithm::Guillotine);
+    assert_ne!(n.hash, off.hash);
+    // The same as asking for the table saw layout outright, apart from the setting itself.
+    let guillotine = nested(
+        &l,
+        &lib,
+        NestSettings {
+            algorithm: NestAlgorithm::Guillotine,
+            ..tight
+        },
+    );
+    assert_eq!(n.pieces.len(), guillotine.pieces.len());
+    for (a, b) in n.pieces.iter().zip(&guillotine.pieces) {
+        assert_eq!(a.placements, b.placements);
+    }
+    // Written and hashed only when set.
+    let json = serde_json::to_value(tight).unwrap();
+    assert!(
+        json.get("finishSaw").is_none() && json.get("scoreDepth").is_none(),
+        "{json}"
+    );
+    let deep = NestSettings {
+        score_depth: Some(0.0015875),
+        ..on
+    };
+    let json = serde_json::to_value(deep).unwrap();
+    assert_eq!(json["finishSaw"], true);
+    assert_eq!(json["scoreDepth"], 0.0015875);
+    let back: NestSettings = serde_json::from_value(json).unwrap();
+    assert_eq!(back, deep);
+    // The library's own settings are hashed too, as the model holds them.
+    let with = |st: NestSettings| {
+        let mut lib = shop();
+        lib.settings = st;
+        nested(&l, &lib, st).hash
+    };
+    assert_ne!(with(deep), with(on));
+    assert_ne!(with(on), with(tight));
+    // Limits.
+    for bad in [0.0, 0.0004, 0.03, f64::NAN] {
+        let st = NestSettings {
+            score_depth: Some(bad),
+            ..on
+        };
+        assert!(st.check().is_err(), "{bad}");
+    }
+    assert!(deep.check().is_ok());
+    assert!(
+        NestSettings {
+            score_depth: Some(0.0005),
+            ..on
+        }
+        .check()
+        .is_ok()
+    );
+}
+
 #[test]
 fn the_checker_catches_a_block_that_is_not_one() {
     let l = fronts(Stack::Along);

@@ -5,8 +5,10 @@
 // A layer is classified by the part before "__", so a tool label such as
 // PROFILE_THRU__MY_BIT_D6P35MM still counts as PROFILE_THRU. The kinds are: STOCK (the sheet and
 // its trim line), LABELS (text, ignored), "0" (reference), PROFILE_THRU (part outlines),
-// CUTOUT_THRU (openings inside a part), POCKET_ / FLIP_POCKET_ (pockets), DRILL_ / FLIP_DRILL_
-// (circles). Any other layer (for example SHEET-01 in a whole-nesting file) is a cutting layer for
+// CUTOUT_THRU (openings inside a part), POCKET_ / FLIP_POCKET_ (pockets), NOTCH_THRU (a part's
+// notches, pockets drawn against the part's outer rectangle, not its notched outline), SCORE_<depth>MM
+// (finish on the saw: each part's outer rectangle, which must be a PROFILE_THRU part's), DRILL_ /
+// FLIP_DRILL_ (circles). Any other layer (for example SHEET-01 in a whole-nesting file) is a cutting layer for
 // the "open" check but is not a part outline.
 
 export interface DxfEntity {
@@ -32,7 +34,7 @@ export interface SheetCheckOptions {
 }
 
 export interface SheetProblem {
-  code: "units" | "stock" | "open" | "outside" | "spacing" | "nested" | "orphan" | "overcut" | "intrudes" | "hole";
+  code: "units" | "stock" | "open" | "outside" | "spacing" | "nested" | "orphan" | "overcut" | "intrudes" | "hole" | "score";
   text: string;
 }
 
@@ -48,10 +50,12 @@ interface RawEntity {
   type: string;
   pairs: Pair[];
 }
-type Role = "stock" | "labels" | "ref" | "profile" | "cutout" | "pocket" | "drill" | "other";
+type Role = "stock" | "labels" | "ref" | "profile" | "cutout" | "pocket" | "notch" | "score" | "drill" | "other";
 type Shape = { poly: Pt[] } | { c: Pt; r: number };
 interface Feature {
   kind: "pocket" | "cutout" | "drill";
+  /** A NOTCH_THRU pocket: its part is the one whose outer rectangle holds it. */
+  notch?: boolean;
   layer: string;
   shape: Shape;
   ref: Pt;
@@ -163,6 +167,8 @@ function roleOf(layer: string): Role {
   if (base === "0") return "ref";
   if (base === "PROFILE_THRU") return "profile";
   if (base === "CUTOUT_THRU") return "cutout";
+  if (base === "NOTCH_THRU") return "notch";
+  if (base.startsWith("SCORE_")) return "score";
   if (base.startsWith("POCKET_") || base.startsWith("FLIP_POCKET_")) return "pocket";
   if (base.startsWith("DRILL_") || base.startsWith("FLIP_DRILL_")) return "drill";
   return "other";
@@ -458,21 +464,42 @@ export function checkSheetDxf(text: string, o: SheetCheckOptions): SheetProblem[
     }
   });
 
-  // 5. Spacing: two neighbouring outlines must leave bit + web between them.
+  // The score lines (finish on the saw): closed outlines on SCORE_ layers.
+  const scores: Profile[] = ents
+    .filter((e) => e.kind === "poly" && roleOf(e.layer) === "score" && e.closed && e.points.length >= 3)
+    .map((e) => ({ layer: e.layer, pts: e.points, box: bbox(e.points) }));
+
+  // 5. Spacing: two neighbouring outlines must leave bit + web between them, scores too.
   const need = bit + web;
-  for (let i = 0; i < profs.length; i++) {
-    for (let j = i + 1; j < profs.length; j++) {
-      const A = profs[i];
-      const B = profs[j];
-      if (boxGap(A.box, B.box) >= need - tol) continue;
-      const d = polyDist(A.pts, B.pts);
-      if (d < need - tol) {
-        add(
-          "spacing",
-          `Part outlines ${i + 1} (layer ${A.layer}) and ${j + 1} (layer ${B.layer}) are ${mm(d)} apart at their nearest point, but they need ${mm(need)} (the ${mm(bit)} profile bit plus ${mm(web)} of wood between cuts). An outside profile cut on one runs into the other whenever the gap is under the ${mm(bit)} bit.`,
-        );
+  for (const set of [profs, scores]) {
+    for (let i = 0; i < set.length; i++) {
+      for (let j = i + 1; j < set.length; j++) {
+        const A = set[i];
+        const B = set[j];
+        if (boxGap(A.box, B.box) >= need - tol) continue;
+        const d = polyDist(A.pts, B.pts);
+        if (d < need - tol) {
+          add(
+            "spacing",
+            `Part outlines ${i + 1} (layer ${A.layer}) and ${j + 1} (layer ${B.layer}) are ${mm(d)} apart at their nearest point, but they need ${mm(need)} (the ${mm(bit)} profile bit plus ${mm(web)} of wood between cuts). An outside profile cut on one runs into the other whenever the gap is under the ${mm(bit)} bit.`,
+          );
+        }
       }
     }
+  }
+
+  // 5b. Score: each is a part's outer rectangle (a PROFILE_THRU outline's bounding box), and with
+  // scores in the file, a part whose outline is a rectangle has one.
+  const onBox = (a: Box, b: Box) => Math.abs(a.x0 - b.x0) <= tol && Math.abs(a.y0 - b.y0) <= tol && Math.abs(a.x1 - b.x1) <= tol && Math.abs(a.y1 - b.y1) <= tol;
+  scores.forEach((sc, i) => {
+    if (!isAxisRect(sc.pts, tol) || !profs.some((p) => onBox(p.box, sc.box))) {
+      add("score", `Score line ${i + 1} (layer ${sc.layer}) is not the outer rectangle of any part outline, so the saw would be set to the wrong line.`);
+    }
+  });
+  if (scores.length) {
+    profs.forEach((p, i) => {
+      if (isAxisRect(p.pts, tol) && !scores.some((sc) => onBox(p.box, sc.box))) add("score", `Part outline ${i + 1} (layer ${p.layer}) has no score line, so nothing marks its edge for the saw.`);
+    });
   }
 
   // 6. Nested: no part outline lies inside another.
@@ -490,9 +517,9 @@ export function checkSheetDxf(text: string, o: SheetCheckOptions): SheetProblem[
   for (const e of ents) {
     const r = roleOf(e.layer);
     if (e.kind === "poly") {
-      if (r !== "pocket" && r !== "cutout") continue;
+      if (r !== "pocket" && r !== "cutout" && r !== "notch") continue;
       if (!e.closed || e.points.length < 3) continue; // reported under "open"
-      feats.push({ kind: r, layer: e.layer, shape: { poly: e.points }, ref: centroid(e.points), box: bbox(e.points) });
+      feats.push({ kind: r === "notch" ? "pocket" : r, notch: r === "notch", layer: e.layer, shape: { poly: e.points }, ref: centroid(e.points), box: bbox(e.points) });
     } else {
       if (r !== "drill" && r !== "cutout") continue;
       const c = e.center;
@@ -516,7 +543,7 @@ export function checkSheetDxf(text: string, o: SheetCheckOptions): SheetProblem[
     let host = -1;
     let hostArea = Infinity;
     profs.forEach((p, k) => {
-      if (!inBox(f.ref, p.box) || !inside(f.ref, p.pts)) return;
+      if (!inBox(f.ref, p.box) || (!f.notch && !inside(f.ref, p.pts))) return;
       const a = area(p.pts);
       if (a < hostArea) {
         host = k;
@@ -526,7 +553,8 @@ export function checkSheetDxf(text: string, o: SheetCheckOptions): SheetProblem[
     if (host < 0) {
       add("orphan", `${label} is not inside any part outline, so there is no part for it to be cut in.`);
     } else {
-      const H = profs[host];
+      // A notch is pocketed out of the part's outer rectangle; the outline's edge is the notch's own.
+      const H = f.notch ? { ...profs[host], pts: [[profs[host].box.x0, profs[host].box.y0], [profs[host].box.x1, profs[host].box.y0], [profs[host].box.x1, profs[host].box.y1], [profs[host].box.x0, profs[host].box.y1]] as Pt[] } : profs[host];
       const hostName = `part outline ${host + 1} (layer ${H.layer})`;
       if ("poly" in f.shape) {
         const pts = f.shape.poly;

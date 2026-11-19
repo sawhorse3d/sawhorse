@@ -1242,6 +1242,12 @@ export interface NestSettings {
   /** Scrap and test cuts: sheet parts of one thickness share sheets whatever their material,
    * turn whatever their grain, and are not kept together. Absent: off. */
   mix?: boolean;
+  /** Finish on the saw: the CNC does the holes, dados and notches, scores every part's edge and
+   * stops; the straight outlines are cut on a saw. Router sheets are laid out in straight cuts
+   * edge to edge whatever `algorithm` says. Absent: off. */
+  finishSaw?: boolean;
+  /** How deep that score is (metres); absent: 1/16 in, or 1.5 mm in a metric document. */
+  scoreDepth?: number;
 }
 
 /** The saw that cuts what a CNC router's sheet cannot take. */

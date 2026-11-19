@@ -1988,6 +1988,24 @@ mod tests {
         assert_eq!(state(&d)["nest_settings"], set);
         op(&mut d, r#"{"op":"reset_stock_library"}"#);
         assert_eq!(state(&d)["nest_settings"], built_in);
+        // Finish on the saw: kept in the settings (the nesting reads them as table saw), left out
+        // again when off.
+        assert!(built_in.get("finishSaw").is_none() && built_in.get("scoreDepth").is_none());
+        op(
+            &mut d,
+            r#"{"op":"set_nest_settings","settings":{"kerf":0.0031,"trim":0.0031,"algorithm":"maxrects","finishSaw":true,"scoreDepth":0.0015}}"#,
+        );
+        let saw = state(&d)["nest_settings"].clone();
+        assert_eq!(saw["finishSaw"], true);
+        assert_eq!(saw["scoreDepth"], 0.0015);
+        assert_eq!(saw["algorithm"], "maxrects");
+        assert_eq!(nested(&d)["algorithm"], "guillotine");
+        op(
+            &mut d,
+            r#"{"op":"set_nest_settings","settings":{"kerf":0.0031,"trim":0.0031,"algorithm":"maxrects","finishSaw":false}}"#,
+        );
+        let off = state(&d)["nest_settings"].clone();
+        assert!(off.get("finishSaw").is_none() && off.get("scoreDepth").is_none());
     }
 
     #[test]

@@ -1934,6 +1934,8 @@ fn resolve(f: &Fuzz, d: &Document) -> Op {
                 min_strip: (*t % 3 == 1)
                     .then(|| NEST_LENGTHS[(*k as usize + *t as usize / 3) % NEST_LENGTHS.len()]),
                 mix: false,
+                finish_saw: false,
+                score_depth: None,
             },
         },
         Fuzz::ResetStock => Op::ResetStockLibrary,

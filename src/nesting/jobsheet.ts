@@ -25,7 +25,9 @@ import { SOURCES, type Confidence, type Source, type SourceId } from "../cam/sou
 import { feedsForLayer, machineOf, profileTool, routerOf, tableOf, toolById, type Shop } from "../cam/shop";
 import { seedField, type Tool } from "../cam/tools";
 import { MATERIALS, type BitType } from "../cam/chipload";
-import { dxfLayers, featureLayers, overcutLoop, pieceLabel, pocketOvercut } from "./dxf";
+import { dxfLayers, featureLayers, overcutLoop, pieceLabel, pocketOvercut, scoreLayer } from "./dxf";
+import { finishOn, SAW_OPTIONAL, SAW_ORDER_NOTE } from "./sawFinish";
+import { compressionScoreNote, notchShapes, optionalProfile, routerOnlyNote, sawToolpath, scoreShape } from "./sawFinishJob";
 import { cncFileName, notchRectangles, routerShare, spacingNeeded } from "./cnc";
 import { dims, exactU, fineU, len, lenU, pieceNumber, placedSize, sizeUnit, type Units } from "./format";
 import type { BlankFeatures } from "./machine";
@@ -216,6 +218,8 @@ export interface CutStep {
   change: boolean;
   /** The first step of the second setup (FLIP_ layers, after the parts are turned over). */
   secondSetup: boolean;
+  /** Finish on the saw: this step may be left to the saw (set on the profile step only). */
+  optional?: string;
 }
 
 export interface JobPart {
@@ -264,6 +268,8 @@ export interface JobSheet {
   holdDown: string;
   flip: string[];
   saw: string | null;
+  /** Finish on the saw: the two lines under the cut order (absent otherwise). */
+  finish?: string[];
   compression: string | null;
   /** What could not be measured or known. */
   notes: string[];
@@ -295,12 +301,14 @@ const plural = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? o
 const num = (v: number) => Math.round(v).toLocaleString("en-US");
 
 /** The toolpath a layer takes (docs/CNC-CABINETS.md, "Give each layer its toolpath"). */
-function toolpathOf(name: string): { toolpath: string; kind: LayerKind | null; cut: boolean } {
+function toolpathOf(name: string, metric: boolean, finish: boolean): { toolpath: string; kind: LayerKind | null; cut: boolean } {
+  const own = finish ? sawToolpath(name, metric) : null;
+  if (own) return { ...own, cut: true };
   const flip = name.startsWith("FLIP_");
   const n = flip ? name.slice(5) : name;
   if (n === "STOCK") return { toolpath: "Reference: no toolpath. The sheet's outline and its trim line, for measuring. Do not cut.", kind: null, cut: false };
   if (n === "LABELS") return { toolpath: "Reference: no toolpath. The parts' tags and the sheet's title. Do not cut.", kind: null, cut: false };
-  if (n === "PROFILE_THRU") return { toolpath: "Outside profile, through the sheet", kind: "profile", cut: true };
+  if (n === "PROFILE_THRU") return { toolpath: finish ? optionalProfile("Outside profile, through the sheet") : "Outside profile, through the sheet", kind: "profile", cut: true };
   if (n === "CUTOUT_THRU") return { toolpath: "Inside profile (cutout), through the sheet", kind: "cutout", cut: true };
   if (n.startsWith("POCKET_")) return { toolpath: flip ? "Pocket, in the other face" : "Pocket", kind: "pocket", cut: true };
   if (n.startsWith("DRILL_")) return { toolpath: flip ? "Pocket the circle, in the other face" : "Pocket the circle", kind: "hole", cut: true };
@@ -362,7 +370,7 @@ export function notchWidths(profile: readonly P2[], dx: number, dy: number): num
 }
 
 /** Each shape on each cut layer of a sheet, with how narrow it is. */
-function layerShapes(piece: StockPiece, measured: MeasuredNest | null): Map<string, LayerShape[]> {
+function layerShapes(piece: StockPiece, measured: MeasuredNest | null, score: string | null): Map<string, LayerShape[]> {
   const out = new Map<string, LayerShape[]>();
   const add = (layer: string, s: LayerShape) => out.set(layer, [...(out.get(layer) ?? []), s]);
   const e = pocketOvercut(piece);
@@ -372,6 +380,9 @@ function layerShapes(piece: StockPiece, measured: MeasuredNest | null): Map<stri
     if (piece.placements.length > 1) add("PROFILE_THRU", { tag: "", name: "", width: piece.kerf, approx: false, what: "the gap between parts (Kerf)" });
     else add("PROFILE_THRU", { tag: q.tag, name: q.name, width: Infinity, approx: false, what: "its outline" });
     if (f?.profile) for (const w of notchWidths(f.profile, q.dx, q.dy)) add("PROFILE_THRU", { tag: q.tag, name: q.name, width: w, approx: false, what: "a notch in its outline" });
+    const scored = score ? scoreShape(piece, q, f) : null;
+    if (score && scored) add(score, scored);
+    if (score) for (const s of notchShapes(piece, q, f)) add("NOTCH_THRU", s);
     if (!f) continue;
     const l = featureLayers(f);
     const outside = f.profile && f.profile.length >= 3 ? f.profile : null;
@@ -505,11 +516,17 @@ function feedLines(res: FeedsResult, tool: Tool, shop: Shop, metric: boolean): F
  * second setup; within each, the layers that share a bit together, the bits ordered so the
  * fewest changes are made (each phase's order tried; few bits, so it is quick). Every cut layer
  * is in it: a layer with no bit is a step of its own, to choose a bit for, counted as a bit. */
-function cutOrder(layers: JobLayer[]): { order: CutStep[]; changes: number } {
+function cutOrder(layers: JobLayer[], finish = false): { order: CutStep[]; changes: number } {
+  // Finish on the saw: NOTCH_THRU after the other pockets, the score before the profile, which is
+  // then optional. The same three phases as ever otherwise.
+  const notch = (l: JobLayer) => finish && l.name === "NOTCH_THRU";
+  const score = (l: JobLayer) => finish && l.name.startsWith("SCORE_");
   const phases: { label: string; flip: boolean; test: (l: JobLayer) => boolean }[] = [
-    { label: "drills and pockets", flip: false, test: (l) => !l.flip && (l.kind === "pocket" || l.kind === "narrow" || l.kind === "hole") },
+    { label: "drills and pockets", flip: false, test: (l) => !l.flip && !notch(l) && (l.kind === "pocket" || l.kind === "narrow" || l.kind === "hole") },
+    ...(finish ? [{ label: "notches, through", flip: false, test: (l: JobLayer) => !l.flip && notch(l) }] : []),
     { label: "cutouts", flip: false, test: (l) => !l.flip && l.kind === "cutout" },
-    { label: "profiles", flip: false, test: (l) => !l.flip && l.kind === "profile" },
+    ...(finish ? [{ label: "score", flip: false, test: (l: JobLayer) => !l.flip && score(l) }] : []),
+    { label: finish ? "profiles, optional" : "profiles", flip: false, test: (l) => !l.flip && !score(l) && l.kind === "profile" },
     { label: "second setup: the other face", flip: true, test: (l) => l.flip },
   ];
   type Group = { key: string; tool: Tool | null; layers: string[]; misfit: string[] };
@@ -555,7 +572,7 @@ function cutOrder(layers: JobLayer[]): { order: CutStep[]; changes: number } {
     for (const g of gs) {
       const second = phases[k].flip && !flipped;
       if (second) flipped = true;
-      order.push({ tool: g.tool, layers: g.layers, misfit: g.misfit, phase: phases[k].label, change: prev !== null && prev !== g.key, secondSetup: second });
+      order.push({ tool: g.tool, layers: g.layers, misfit: g.misfit, phase: phases[k].label, change: prev !== null && prev !== g.key, secondSetup: second, ...(finish && phases[k].label === "profiles, optional" ? { optional: SAW_OPTIONAL } : {}) });
       prev = g.key;
     }
   });
@@ -590,7 +607,9 @@ export function jobSheet(input: JobSheetInput): JobSheet {
   const metric = sizeUnit(units) === "mm";
   const features = measured?.features;
   const names = dxfLayers(n, "lwpolyline", features, { piece: index });
-  const shapes = layerShapes(piece, measured);
+  const finish = finishOn(n) && !piece.saw;
+  const score = finish ? scoreLayer(n) : null;
+  const shapes = layerShapes(piece, measured, score);
   const materialId = materialFor(shop.jobs, piece.stock);
   const material = MATERIALS.find((m) => m.id === materialId)!;
   const thick = `${exactU(piece.thickness, units)}${metric ? "" : ` (${Number((piece.thickness * 1000).toFixed(2))} mm)`}`;
@@ -600,9 +619,11 @@ export function jobSheet(input: JobSheetInput): JobSheet {
     const skipped = piece.placements.filter((q) => measured.skipped.includes(q.name)).map((q) => `${q.tag} ${q.name}`);
     if (skipped.length) notes.push(`Cuts were left out on ${skipped.join(", ")}: they could not be placed on the part. Check it against the model before cutting.`);
   }
+  const routerOnly = finish ? routerOnlyNote(piece, features) : null;
+  if (routerOnly) notes.push(routerOnly);
 
   const layers: JobLayer[] = names.map((name) => {
-    const { toolpath, kind, cut } = toolpathOf(name);
+    const { toolpath, kind, cut } = toolpathOf(name, metric, finish);
     const job = layerJob(name);
     const flip = name.startsWith("FLIP_");
     const list = (shapes.get(name) ?? []).filter((s) => Number.isFinite(s.width));
@@ -651,7 +672,13 @@ export function jobSheet(input: JobSheetInput): JobSheet {
       layer.fitNotes.push(`The parts are ${fineU(piece.kerf, units)} apart; the spacing check wants the bit plus 1/16 in, ${fineU(spacingNeeded(pick.tool.diameter), units)}: the CAM program may cut around neighbouring parts as one.`);
     }
     if (!pick.tool) return layer;
-    const res = feedsForLayer(pick.tool, materialId, name, { thickness: piece.thickness, metric }, shop);
+    // Finish on the saw: the score is as deep as it is, and a notch is a pocket through the sheet.
+    const own = name === score ? { thickness: job?.depth ?? piece.thickness } : name === "NOTCH_THRU" && finish ? { cutDepth: piece.thickness + THROUGH_EXTRA } : {};
+    if (name === score) {
+      const warn = compressionScoreNote(pick.tool, job?.depth ?? 0);
+      if (warn) layer.fitNotes.push(warn);
+    }
+    const res = feedsForLayer(pick.tool, materialId, name, { thickness: piece.thickness, metric, ...own }, shop);
     if (res) {
       layer.feeds = feedLines(res, pick.tool, shop, metric);
       layer.warnings = res.warnings;
@@ -659,7 +686,7 @@ export function jobSheet(input: JobSheetInput): JobSheet {
     return layer;
   });
 
-  const { order, changes } = cutOrder(layers);
+  const { order, changes } = cutOrder(layers, finish);
   const threshold = holdDownOf(shop.jobs, metric);
   const parts: JobPart[] = piece.placements
     .map((q) => {
@@ -723,6 +750,7 @@ export function jobSheet(input: JobSheetInput): JobSheet {
     holdDown: `Flagged: ${fineU(threshold, units)} wide or narrower, the hold-down width in CNC setup > Job sheet${shop.jobs.holdDown === null ? " (Sawhorse's default, not a standard: none was found)" : ""}. The last pass of a profile frees each part: give every profile tabs or a skin, or hold every part with a vacuum table. Put screws and clamps only where nothing is cut.`,
     flip,
     saw,
+    ...(finish ? { finish: SAW_ORDER_NOTE } : {}),
     compression,
     notes,
     metric,
@@ -764,7 +792,7 @@ export function stepText(s: CutStep, k: number, metric: boolean): string {
 
 /** What comes before a step: a second setup, a bit change, or both. */
 export function stepBefore(s: CutStep): string[] {
-  return [s.secondSetup ? "second setup: turn the parts over" : "", s.change ? "change the bit" : ""].filter(Boolean);
+  return [s.secondSetup ? "second setup: turn the parts over" : "", s.change ? "change the bit" : "", s.optional ?? ""].filter(Boolean);
 }
 
 /** A warning as the job sheet prints it: "Stop: ..." or "Check: ...". */
@@ -836,6 +864,7 @@ export function jobSheetText(js: JobSheet, title: string): string {
     for (const b of stepBefore(s)) out.push(`    -- ${b} --`);
     out.push(...wrapText(stepText(s, k, js.metric), 92, "     "));
   });
+  if (js.finish) out.push("", ...js.finish);
 
   head(`Parts (${js.parts.length}), smallest first`);
   out.push(...wrapText(js.holdDown, 92));

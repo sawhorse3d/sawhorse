@@ -8,6 +8,7 @@ import type { Nesting, StockPiece } from "../kernel/types";
 import { fit, LETTER, PdfDoc, textWidth, winAnsi, type PdfPage } from "../cutlist/pdf";
 import { NOT_SOLID_NOTE } from "../cutlist/format";
 import type { JobPrefs } from "../cam/jobs";
+import { finishOn, SAW_CUTS_HEADING } from "./sawFinish";
 import { bitName, feedText, LAYER_ZERO, narrowestText, orderSummary, stepBefore, stepText, type JobSheet } from "./jobsheet";
 import { labelPages, paperSize, partLabels } from "./partlabels";
 import { amountText, BANDING_PLACEHOLDER, boughtText, moneyText, ROUNDING_NOTE, SHOP_CATEGORIES, type PricedList, type ShopPrefs } from "../cutlist/shopping";
@@ -250,7 +251,8 @@ function piecePages(doc: PdfDoc, n: Nesting, piece: StockPiece, title: string, r
     }
   };
   write(parts, `Parts (${parts.length})`, left);
-  write(cuts, `Cut sequence (${cuts.length})`, left + colW + 24);
+  // Finish on the saw: a router sheet's straight cuts are what the saw does after the score.
+  write(cuts, finishOn(n) && !piece.saw ? `${SAW_CUTS_HEADING} (${cuts.length})` : `Cut sequence (${cuts.length})`, left + colW + 24);
 }
 
 /** A router sheet's job sheet, on portrait pages: the same as its text file, with a box to
@@ -334,6 +336,10 @@ function jobPages(doc: PdfDoc, js: JobSheet, title: string, size: [number, numbe
     for (const b of stepBefore(s)) para(b.replace(/^\w/, (c) => c.toUpperCase()), 8, left + 15, { gray: 0.4 });
     para(stepText(s, k, js.metric), 9, left + 6, { bold: !s.tool || s.misfit.length > 0 });
   });
+  if (js.finish) {
+    y -= 3;
+    for (const l of js.finish) para(l, 9, left, { bold: true });
+  }
   head(`Parts (${js.parts.length}), smallest first`);
   para(js.holdDown, 8.5, left, { gray: 0.3 });
   for (const q of js.parts) {
