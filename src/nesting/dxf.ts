@@ -13,7 +13,8 @@
 // A pocket toolpath keeps the bit inside its outline, so a dado that ends on its part's edge
 // would be left with round corners there, and the part that slides into it would not seat.
 // With `overcut`, a pocket that reaches the edge of its blank is drawn past it into the gap
-// between parts (`pocketOvercut`), where the profile cut passes anyway.
+// between parts (`pocketOvercut`), where the profile cut passes anyway. The end is square only
+// for a pocket bit no wider than twice that distance; a wider bit leaves it round.
 //
 // Two flavours, like the face outline export (crates/export dxf.rs): LWPOLYLINE, which
 // every laser and CAM program reads; or R12 (`$ACADVER` AC1009, POLYLINE / VERTEX / SEQEND)
@@ -66,10 +67,13 @@ class Dxf {
   }
 }
 
-/** A length in mm for a layer name: at most two decimals, "6.35". R12 names allow only
+/** A length in mm for a layer name: at most two decimals, half up, "6.35". R12 names allow only
  * letters, digits, "_", "-" and "$", so there the point is a "P" ("6P35"). */
 function layerMm(m: number, r12: boolean): string {
-  const s = String(Math.round(m * MM * 100) / 100);
+  // Snapped to a nanometre first, then rounded half up on the decimal in whole numbers: a depth
+  // on a 0.005 mm boundary (3.175, 9.525) gives one name, whichever side of it the float lands.
+  const micro = Math.round(m * MM * 1e6);
+  const s = String(Math.floor((micro + 5000) / 10000) / 100);
   return r12 ? s.replace(".", "P") : s;
 }
 
@@ -106,10 +110,12 @@ const ON_EDGE = 1e-5;
 
 /**
  * How far past a part's edge a pocket that reaches it is drawn, on this piece: just under half
- * the gap between parts, and never more than the margin at the sheet's edge. Any bit that fits
- * between the parts (the CNC export checks that) has a radius smaller than this, so its centre
- * passes the edge and the pocket's end is cut square; and the cut stays in the waste, short of
- * the next part's own overcut. 0 when the parts touch or the sheet has no margin.
+ * the gap between parts, and never more than the margin at the sheet's edge. The cut stays in
+ * the waste, short of the next part's own overcut. A pocket bit's centre must pass the edge to
+ * cut the end square, so the end is square only when this is at least the bit's radius (the
+ * gap is forced to profile bit + 1/16 in, so that holds for a pocket bit no larger than the
+ * profile bit, trim allowing); a larger bit leaves it round. 0 when the parts touch or the
+ * sheet has no margin.
  */
 export function pocketOvercut(p: Pick<StockPiece, "kerf" | "trim">): number {
   const e = Math.min(p.kerf / 2 - OVERCUT_CLEAR, p.trim);
