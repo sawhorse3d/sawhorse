@@ -183,7 +183,7 @@ describe("the job sheet", () => {
 
   it("the text says it in two short lines under the order", () => {
     const text = jobSheetText(build(true), "K");
-    expect(text).toContain("Stop after the score to finish on the saw.\nLay the track's edge on the inner edge of each score line.");
+    expect(text).toContain("Stop after the score to finish on the saw.\nLay the track's edge on the part side of each score line.");
     expect(text.indexOf("Stop after the score")).toBeGreaterThan(text.indexOf("PROFILE_THRU (profiles, optional)"));
     expect(text.indexOf("Stop after the score")).toBeLessThan(text.indexOf("PARTS ("));
     expect(text).toContain("-- Optional: or stop here and finish on the saw. --");

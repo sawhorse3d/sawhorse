@@ -14,7 +14,7 @@ export const SCORE_METRIC = 0.0015;
 export const SCORE_MIN = 0.0005;
 
 /** The two lines under a job sheet's cut order. */
-export const SAW_ORDER_NOTE = ["Stop after the score to finish on the saw.", "Lay the track's edge on the inner edge of each score line."];
+export const SAW_ORDER_NOTE = ["Stop after the score to finish on the saw.", "Lay the track's edge on the part side of each score line."];
 /** On the profile step: it is not needed when the saw finishes the parts. */
 export const SAW_OPTIONAL = "Optional: or stop here and finish on the saw.";
 /** The booklet's heading for a router sheet's cut sequence in this mode. */
