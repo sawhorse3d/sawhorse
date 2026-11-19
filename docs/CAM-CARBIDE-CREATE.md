@@ -18,12 +18,13 @@ A wrong click in a CAM program can ruin a sheet. Before the first full sheet, to
 3. [Templates and layer names: the safety rule](#templates-and-layer-names-the-safety-rule)
 4. [Make the template once](#make-the-template-once)
 5. [Each sheet](#each-sheet)
-6. [Hold the parts down](#hold-the-parts-down)
-7. [Holes and pockets](#holes-and-pockets)
-8. [FLIP_ layers: cuts in the other face](#flip_-layers-cuts-in-the-other-face)
-9. [Save the G-code](#save-the-g-code)
-10. [The LABELS layer](#the-labels-layer)
-11. [Comparison fixtures: Carbide's G-code for a test DXF](#comparison-fixtures-carbides-g-code-for-a-test-dxf)
+6. [Check the file before you cut](#check-the-file-before-you-cut)
+7. [Hold the parts down](#hold-the-parts-down)
+8. [Holes and pockets](#holes-and-pockets)
+9. [FLIP_ layers: cuts in the other face](#flip_-layers-cuts-in-the-other-face)
+10. [Save the G-code](#save-the-g-code)
+11. [The LABELS layer](#the-labels-layer)
+12. [Comparison fixtures: Carbide's G-code for a test DXF](#comparison-fixtures-carbides-g-code-for-a-test-dxf)
 
 ## The builds you need
 
@@ -108,7 +109,7 @@ So an inch template needs 11 toolpaths, a metric template 10. No starting cabine
 
 The template is a `.c2d` file with the stock set to your sheet and one toolpath linked to each layer. You open it for every sheet, so its toolpaths are made once. Carbide's V7 blog describes this use: "make template files that contain known-good machining processes where you only have to add vectors to the correct layer" (§ 3).
 
-Do not try to make a `.c2d` any other way: its format is not published and has changed in V7 and V8 (§ 7).
+Do not write a `.c2d` any other way than saving it in Carbide Create: its format is not published and has changed in V7 and V8 (§ 7). Sawhorse only reads one, to [check it before you cut](#check-the-file-before-you-cut).
 
 1. **Start a new design** in Carbide Create.
 2. **Set up the stock.** Type the sheet's width and height (1219.2 x 1219.2 mm for a 48 x 48 in sheet, 1220 x 1220 mm for a metric document's), and its measured thickness. Work in millimetres, as the files are. **Not known:** Carbide's job setup lesson is a video and its text lists no fields (§ 2). Check on your screen for the units, the size, the thickness, where the origin is (Sawhorse's files put the sheet's lower-left corner at 0,0) and where Z zero is. A forum thread mentions a top or bottom "zero height" setting, and users disagree on whether it changes the depths (§ 2). Sawhorse's depths are measured down from the top of the sheet, so choose the top.
@@ -152,6 +153,23 @@ Do this for every DXF, every time. Print the sheet's **job sheet** first: **CNC 
 10. **Add the hold-down** the template cannot hold: tabs, if you use them ([Hold the parts down](#hold-the-parts-down)).
 11. **Check the order**: drills and pockets, then `CUTOUT_THRU`, then `PROFILE_THRU`. The job sheet's cut order groups the layers that share a bit within that, and counts the bit changes.
 12. **Save.** The G-code is kept in the `.c2d` (§ 8b). Then [save the G-code](#save-the-g-code).
+
+## Check the file before you cut
+
+Save the `.c2d`, then in the Nesting section press **Check Carbide Create file** and pick it. It says **Ready to cut**, or lists what would waste the sheet, one line each: `<layer>: <problem>. <fix>.` It only reads the file: nothing is changed or sent. A file it cannot read, or a part of one it does not understand, is a problem, never a pass.
+
+It stops you for:
+- a layer with shapes and no enabled toolpath (a toolpath that is switched off counts as none);
+- a Drilling toolpath on a hole wider than its bit (it plunges once, so the hole comes out the bit's size) or on a pocket or notch (one plunge, the joint is not cut): use a Pocket toolpath;
+- Stock to Leave above 0 on a joint or hole pocket (the joint comes out undersized by twice that);
+- a shape the bit plus its Stock to Leave cannot fit into (Carbide Create makes no path for it);
+- a depth that is not the one in the layer's name, a shallow cut as deep as the sheet, or a through cut under the thickness plus 0.25 mm (cut the thickness plus 0.5 mm);
+- a toolpath bit that is not the bit in the layer name's suffix;
+- a cut shape off the sheet, a sheet with no thickness, and a toolpath on `STOCK` or `LABELS`.
+
+It warns, without stopping you, when `PROFILE_THRU` is not the last enabled toolpath.
+
+**What it does not check.** A shape that fits in one place but has a part narrower than the bit is not flagged: Carbide Create leaves that part uncut. It does not read tabs, the contour side, feeds, Z zero, or whether the shapes are this sheet's. The `STOCK` outline is not checked against the sheet, because a shifted or rotated layout moves it. It reads files saved by build 876; it was written from nine of the shop's files, not from Carbide's documentation (§ 7). **Ready to cut** means it found none of the above, not that the job is right: still [cut one small part first](CNC-CABINETS.md#7-cut-one-small-part-first).
 
 ## Hold the parts down
 
