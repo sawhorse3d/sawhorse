@@ -7,7 +7,8 @@
 // stock of the row, or of every picked row at once. The Nesting button opens the Nesting
 // section under the list (lane 9: cutting diagrams; `NestingSection.tsx`).
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import type { CutList, CutRow, Grain, Item, Rounding } from "../kernel/types";
+import type { CutList, CutRow, Grain, Item, Nesting, Rounding } from "../kernel/types";
+import { glueNote } from "../nesting/format";
 import { anyBanded, BOARD_FEET_NOTE, formatSteps, geometryNote, listStyle, materialText, nominalText, rowNotes, ROUNDINGS, scopeNote, sizeUnit, summary, UNCOUNTED_NOTES, type RoundingChoice } from "../cutlist/format";
 import { nameRuns, sizeChars, sizePieces } from "../cutlist/wrap";
 
@@ -55,6 +56,9 @@ export interface CutListPaneProps {
   onShop?: () => void;
   /** The Shopping list section itself, drawn under the cut list (after Nesting) while open. */
   shopping?: ReactNode;
+  /** #56: the nesting worked out for this list, while its section is open: a glued row's
+   * notes say what it is glued from. The exports don't carry the note. */
+  nested?: Nesting | null;
   /** Lane 20: the panel is in its wide mode (more room for names, notes and reasons). */
   wide?: boolean;
   /** Lane 20: switch the panel's wide mode (the Wide button); none hides the button. */
@@ -457,6 +461,10 @@ export function CutListPane(p: CutListPaneProps) {
     const why = row.uncounted ? UNCOUNTED_NOTES[row.uncounted] : null;
     const notes = rowNotes(row).map((x) => (x === why ? "not counted" : x));
     if (row.sheet) notes.unshift("sheet");
+    // #56: what a glued row is glued from, in the list's own row numbers (a row split by
+    // assembly counts its own pieces only).
+    const glued = list ? glueNote(row, list.rows.findIndex((x) => rowKey(x) === k), p.nested) : null;
+    if (glued) notes.push(glued);
     const sel = lit.has(drawnKey(row));
     const mark = (axis: 1 | 2) => (row.grain === (axis === 2 ? "length" : "width") ? <i className="grain" title={`Grain runs along ${axis === 2 ? "the length" : "the width"}`} aria-label="grain" /> : null);
     const rowClass = `${sel ? "sel" : ""}${row.hidden === row.total && row.total ? " dim" : ""}${row.included === false || row.uncounted ? " out" : ""}${menuKeys.has(k) ? " menu" : ""}`;

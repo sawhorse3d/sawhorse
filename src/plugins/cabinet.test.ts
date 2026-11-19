@@ -461,6 +461,21 @@ describe("doors, nailers and the trash pull-out", () => {
     expect(named(open.parts, "Shelf")[0].blank[1]).toBeCloseTo(12 * IN - t - GAP, 12);
   });
 
+  it("a thicker back sits at the rear between the sides, and the top, bottom and shelf stop at it (upstream #60, on this generator)", () => {
+    const base = { ...defaults(true), layout: "shelves" as const, base: "none" as const, hardware: false, dados: false, backMount: "butt" as const, backType: "butt" as const, shelves: 1, shelfType: "fixed" as const, thickness: 19 * MM, width: 600 * MM, height: 720 * MM, depth: 560 * MM };
+    const mm = (v: number) => Math.round(v * 1e6) / 1e3;
+    for (const b of [6, 16, 18]) {
+      const p = ok(normalize({ ...base, backThickness: b * MM }, true), true);
+      const back = named(p.parts, "Back")[0];
+      // The back is as thick as typed, flush with the sides' rear, 562 wide between 19 mm sides.
+      expect(mm(back.blank[1])).toBe(b);
+      expect(mm(back.copies[0].at[1])).toBe(560 - b);
+      for (const name of ["Top", "Bottom", "Shelf"]) expect(mm(named(p.parts, name)[0].blank[1]), `${name} with a ${b} mm back`).toBe(560 - b);
+    }
+    // A back as thick as the carcass is refused in the generator's own words.
+    expect(plan(normalize({ ...base, thickness: 18 * MM, backThickness: 18 * MM }, true), true).error).toMatch(/must be thinner than the cabinet stock/);
+  });
+
   it("a trash pull-out: one tall front, a low tray, tall uprights and a frame cut for the bins", () => {
     // Bins measured by hand, two front to back in a deep EU-runner box.
     const s = imperial({ layout: "trash", width: 18 * IN, depth: 26 * IN, catalog: "eu", trashBins: "deep", bin: "custom", binWidth: 11 * IN, binLength: 8.5 * IN, binHeight: 17 * IN, trayHeight: 6 * IN });

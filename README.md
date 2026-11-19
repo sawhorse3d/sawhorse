@@ -1,6 +1,6 @@
 # Sawhorse
 
-**[sawhorse3d.com](https://sawhorse3d.com)** · **[Try it in your browser](https://sawhorse3d.com/app/)** (nothing to install, nothing uploaded) · [Download the desktop app](https://github.com/sawhorse3d/sawhorse/releases/tag/v0.1.0-alpha.5) (0.1.0-alpha.5, unsigned for now) · [User guide](https://sawhorse3d.com/guide/)
+**[sawhorse3d.com](https://sawhorse3d.com)** · **[Try it in your browser](https://sawhorse3d.com/app/)** (nothing to install, nothing uploaded) · [Download the desktop app](https://github.com/sawhorse3d/sawhorse/releases/tag/v0.1.0-alpha.6) (0.1.0-alpha.6, unsigned for now) · [User guide](https://sawhorse3d.com/guide/)
 
 A free, local-first, open-source push/pull 3D modeler for woodworkers and makers. Draw a rectangle, push it up, type `3/4` and press Enter. Sawhorse keeps the keys your hands already know, works out a cut list and lays your parts out on real sheets and boards as you draw, opens SketchUp files, and exports watertight files for printing and CNC. It runs in a browser tab with nothing to install, or as a desktop app on Windows, macOS and Linux. No account, no subscription, no tracking.
 
@@ -30,6 +30,8 @@ A free, local-first, open-source push/pull 3D modeler for woodworkers and makers
 
 **Headless**: From a checkout, in its `crates/` folder (the Rust workspace), `cargo run -p sawhorse-cli -- cutlist Bookshelf.shz` prints the cut list of a saved file as JSON, and `cargo run -p sawhorse-cli -- nest Bookshelf.shz` its nesting, exactly what the app's panes read (`--visible-only`, `--rounding`, `--algorithm guillotine|maxrects`, `--pretty`; what the reader had to do to open the file goes to stderr as `note:` lines; `crates/cli`). For scripts and agents that want the numbers without the app. The installers do not include it yet.
 
+**For AI agents**: `sawhorse-mcp <folder>` is a Model Context Protocol server on the same kernel (`crates/mcp`): an agent builds a model from named boards or the kernel's own ops, reads back its parts, cut list and nesting, undoes, and saves a `.shz` the app opens as it is, all within that one folder. Built from a checkout like `sawhorse-cli` (`cargo build --release -p sawhorse-mcp`, in `crates/`); not in the installers. The tools and a worked example: [`docs/MCP.md`](docs/MCP.md).
+
 ## Not yet
 
 So nobody finds out the hard way:
@@ -43,7 +45,7 @@ So nobody finds out the hard way:
 - **A metric shop** ([#26](https://github.com/sawhorse3d/sawhorse/issues/26)): with the units on mm the drawing, the dimensions, the cut list's sizes and the view's volume are metric, but the starting stock is a US yard's (4 x 8 and 5 x 5 sheets, 4/4 to 12/4 boards 8 ft long), the cut list's totals are board feet and 4 x 8 sheets, and a sheet part placed on a sheet up to 1/16 in thinner gets no note. Your own stock can be added with the Stock… button.
 - **A question before the browser tab closes**: the desktop app asks before its window closes over unsaved changes, the browser build does not (it keeps your work as you go and offers it back the next time). On a Mac, Quit Sawhorse in the app menu (Cmd+Q) quits without asking; the red button and File > Quit Sawhorse ask.
 - **Double-clicking a `.shz` on a Mac or in a Linux file manager**: on Windows a double-click opens the model in Sawhorse (the installers associate `.shz` files with it). On a Mac and on Linux, open it with File > Open, by dragging it onto the window, or with its path after the program's name on a command line.
-- **Signed installers**: Windows and macOS warn before the first launch. On Apple Silicon alpha.4 said it was "damaged"; alpha.5 is the first build signed ad hoc, which should leave only the usual warning, and is not yet confirmed on a Mac ([how to get past both](docs/releases/v0.1.0-alpha.5.md#unsigned-installers)).
+- **Signed installers**: Windows and macOS warn before the first launch. The Mac app is signed ad hoc since alpha.5, so on Apple Silicon macOS gives its usual warning that it could not verify the app, with Open Anyway, where alpha.4 said it was "damaged"; it is not notarised by Apple ([how to get past both](docs/releases/v0.1.0-alpha.6.md#unsigned-installers)).
 - **Render credits**: an AI render service exists in the code but is not launched; the app shows nothing about it unless you point it at a service of your own (Edit > Settings).
 
 Known limits (model size, `.skp` versions that do not open): [docs/LIMITS.md](docs/LIMITS.md).
@@ -52,7 +54,7 @@ Known limits (model size, `.skp` versions that do not open): [docs/LIMITS.md](do
 
 ## Run the browser build
 
-Needs Node 24+ and, for the kernel, Rust with the `wasm32-unknown-unknown` target and `wasm-pack` (see `docs/DEVELOPMENT.md`; on a Windows machine without Visual Studio Build Tools the Rust step runs in WSL automatically).
+Needs Node 24.15 or later and, for the kernel, Rust with the `wasm32-unknown-unknown` target and `wasm-pack` (see `docs/DEVELOPMENT.md`; on a Windows machine without Visual Studio Build Tools the Rust step runs in WSL automatically).
 
 ```bash
 npm ci
@@ -75,6 +77,7 @@ A production build: `npm run build:all` (kernel + app into `dist/`, servable fro
 | `crates/import`, `crates/export`, `crates/shz` | File readers and writers, the `.shz` format |
 | `crates/wasm-api` | The wasm-bindgen surface the front end's kernel worker loads |
 | `crates/cli` | `sawhorse-cli`: the cut list or the nesting of a saved `.shz` as JSON, with no app (`cargo run -p sawhorse-cli -- cutlist Bookshelf.shz`, in `crates/`) |
+| `crates/mcp` | `sawhorse-mcp`: a Model Context Protocol server over stdin and stdout, so an agent can build, read and save `.shz` models in one folder ([`docs/MCP.md`](docs/MCP.md)) |
 | `packages/plugin-api` | The plugin API's types, runtime and checks |
 | `src-tauri/` | Tauri 2 desktop shell |
 | `site/` | The public site's landing page; `scripts/build-site.mjs` adds the demo, the guide and the changelog |

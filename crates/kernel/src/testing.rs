@@ -544,6 +544,57 @@ pub fn check_nesting(m: &Model) -> Result<(), String> {
     Ok(())
 }
 
+/// #56, for the checker: whether a part's stock is said, by the part or by its material's
+/// default (a wider test than the kernel's, which ignores a default of the wrong kind or
+/// thickness, so the checks that rest on it are looser there, never wrongly strict).
+fn stock_said(row: &crate::cutlist::CutRow, n: &crate::nesting::Nesting) -> bool {
+    row.stock_set
+        || row
+            .material
+            .as_deref()
+            .is_some_and(|m| n.library.default_for(m).is_some())
+}
+
+/// #49, #56, for the checker: how many strips board `b` glues the part from, worked out
+/// apart from the kernel: the least count, trying each, whose filler the board holds, at
+/// most `MAX_GLUE_STRIPS`; `None` when it cannot, or when the narrowest strip (after a
+/// filler under the minimum is made equal with the strip before it) is under the kerf or
+/// `MIN_GLUE_FILLER`. Lane 42's fix pass: each count's filler is worked out as the kernel
+/// works it out, so the two agree to the last bit on a boundary.
+fn glue_count(
+    row: &crate::cutlist::CutRow,
+    b: &crate::stock::StockDef,
+    trim: f64,
+    joint: f64,
+    kerf: f64,
+    min_strip: Option<f64>,
+) -> Option<usize> {
+    use crate::cutlist::Grain;
+    use crate::nesting::{EPS, MAX_GLUE_STRIPS, MIN_GLUE_FILLER, glue_minimum};
+    let (w, l) = (row.size[1], row.size[2]);
+    let (bl, bh) = (b.length - 2.0 * trim, b.width);
+    // Written as what must hold, so a NaN length or width glues nothing.
+    let glues = b.kind == crate::stock::StockKind::Board
+        && !row.sheet
+        && row.grain != Grain::Width
+        && l > EPS
+        && l <= bl + EPS
+        && w > bh + EPS
+        && bh > joint + EPS;
+    if !glues {
+        return None;
+    }
+    let (k, filler) = (2..=MAX_GLUE_STRIPS)
+        .map(|k| (k, w + (k - 1) as f64 * joint - (k - 1) as f64 * bh))
+        .find(|&(_, filler)| filler <= bh + EPS)?;
+    let narrowest = if filler < glue_minimum(bh, min_strip) {
+        0.5 * (bh + filler)
+    } else {
+        filler
+    };
+    (narrowest >= kerf.max(MIN_GLUE_FILLER) - EPS).then_some(k)
+}
+
 /// Every invariant of a nesting of `list`: each counted piece is placed or reported exactly
 /// once (pieces in = placed + unplaced), as its own item; a placement is the part's width
 /// and length, turned only when the grain allows, inside the usable area of its stock, of
@@ -562,7 +613,7 @@ pub fn check_nesting_of(
 ) -> Result<(), String> {
     use crate::cutlist::Grain;
     use crate::nesting::{
-        CutDir, EPS, MAX_GLUE_STRIPS, MIN_GLUE_FILLER, UnplacedReason, effective_trim,
+        CutDir, EPS, MAX_GLUE_STRIPS, MIN_GLUE_FILLER, UnplacedReason, effective_trim, glue_minimum,
     };
     use crate::stock::{
         NestAlgorithm, SHEET_THICKNESS_SLACK, STOCK_EPSILON, SawOverflow, StockDef, StockGrain,
@@ -806,7 +857,9 @@ pub fn check_nesting_of(
     }
     // #49: every glued part is strips 1..=of, each once, all off one stock: full-width
     // strips of that board and one filler no wider, their widths the part's width plus a
-    // joint loss per joint; and listed among the glue-ups with exactly those widths.
+    // joint loss per joint; and listed among the glue-ups with exactly those widths. #56: a
+    // filler under the minimum (the smaller of 1 1/2 in and a quarter of the board) and the
+    // full strip before it are two equal strips instead, so no strip is under the minimum.
     let joint = n.settings.joint_loss;
     for (&(row_i, copy), v) in &mut strips {
         let row = &list.rows[row_i];
@@ -830,14 +883,24 @@ pub fn check_nesting_of(
             .find(&v[0].3)
             .ok_or_else(|| format!("part {} {copy}: strips name a missing stock", row_i + 1))?
             .1;
-        let full = v[..of - 1].iter().all(|s| close(s.2, board.width));
-        let filler = v[of - 1].2;
+        let filler = row.size[1] + (of - 1) as f64 * joint - (of - 1) as f64 * board.width;
+        let min = glue_minimum(board.width, n.settings.min_strip);
+        let mut want = vec![board.width; of - 1];
+        want.push(filler);
+        if filler < min {
+            let half = 0.5 * (board.width + filler);
+            want[of - 2] = half;
+            want[of - 1] = half;
+        }
+        let as_planned = v.iter().zip(&want).all(|(s, w)| close(s.2, *w));
+        let narrowest = v.iter().map(|s| s.2).fold(f64::INFINITY, f64::min);
         let total: f64 = v.iter().map(|s| s.2).sum();
-        // Lane 42: never more than MAX_GLUE_STRIPS strips, never a filler narrower than the
-        // kerf or MIN_GLUE_FILLER.
-        if !full
+        // Lane 42: never more than MAX_GLUE_STRIPS strips, never a strip narrower than the
+        // kerf or MIN_GLUE_FILLER; #56: nor than the minimum.
+        if !as_planned
             || !(filler > joint - EPS && filler <= board.width + EPS)
-            || filler < kerf.max(MIN_GLUE_FILLER) - EPS
+            || narrowest < kerf.max(MIN_GLUE_FILLER) - EPS
+            || narrowest < min - EPS
             || of > MAX_GLUE_STRIPS
             || !close(total, row.size[1] + (of - 1) as f64 * joint)
             || row.size[1] <= board.width + EPS
@@ -862,6 +925,23 @@ pub fn check_nesting_of(
             return Err(format!(
                 "part {} {copy}: glue-up not listed as placed",
                 row_i + 1
+            ));
+        }
+        // #56: a part whose stock is not said is glued from a board of its thickness that
+        // takes the fewest strips.
+        let trim = effective_trim(n.settings.trim, kerf);
+        if !stock_said(row, n)
+            && n.library.stocks.iter().any(|b| {
+                b.kind == StockKind::Board
+                    && b.thickness == board.thickness
+                    && glue_count(row, b, trim, joint, kerf, n.settings.min_strip)
+                        .is_some_and(|k| k < of)
+            })
+        {
+            return Err(format!(
+                "part {} {copy}: glued from {of} strips of {} where another board takes fewer",
+                row_i + 1,
+                board.name
             ));
         }
         if !seen.insert((row_i, copy)) {
@@ -909,11 +989,6 @@ pub fn check_nesting_of(
             let trim = saw_of(s).map_or(effective_trim(n.settings.trim, kerf), |o| {
                 effective_trim(o.trim, o.kerf)
             });
-            let (uw, uh) = match s.kind {
-                StockKind::Sheet => (s.length - 2.0 * trim, s.width - 2.0 * trim),
-                StockKind::Board => (s.length - 2.0 * trim, s.width),
-            };
-            let (w, l) = (row.size[1], row.size[2]);
             let (fits_allowed, fits_any) = sits(row, s, trim);
             // #49: a board part too wide but not too long, grain along, is glued up.
             let joint = n.settings.joint_loss;
@@ -921,18 +996,19 @@ pub fn check_nesting_of(
             // is at most MAX_GLUE_STRIPS with a filler no narrower than the kerf or 1 mm.
             // The fix pass: a part of no length (1 nm or less) is never glued, and each
             // count's filler is worked out as the kernel works it out, so the two agree to
-            // the last bit on a boundary.
-            let gluable = s.kind == StockKind::Board
-                && !row.sheet
-                && row.grain != Grain::Width
-                && l > EPS
-                && l <= uw + EPS
-                && w > uh + EPS
-                && uh > joint + EPS
-                && (2..=MAX_GLUE_STRIPS)
-                    .map(|k| w + (k - 1) as f64 * joint - (k - 1) as f64 * uh)
-                    .find(|&filler| filler <= uh + EPS)
-                    .is_some_and(|filler| filler >= kerf.max(MIN_GLUE_FILLER) - EPS);
+            // the last bit on a boundary. #56: the refusals are on the narrowest strip, after
+            // a filler under the minimum is made equal with the strip before it.
+            let glues_on = |b: &crate::stock::StockDef| {
+                glue_count(row, b, trim, joint, kerf, n.settings.min_strip).is_some()
+            };
+            // #56: a part whose stock is not said (by the part or its material's default) is
+            // too large only when no board of that thickness glues it.
+            let said = stock_said(row, n);
+            let gluable = glues_on(s)
+                || (!said
+                    && n.library.stocks.iter().any(|b| {
+                        b.kind == StockKind::Board && b.thickness == s.thickness && glues_on(b)
+                    }));
             let ok = !gluable
                 && match u.reason {
                     UnplacedReason::TooLarge => !fits_any,
@@ -2173,4 +2249,16 @@ pub fn png_from_raw(w: u32, h: u32, raw: &[u8]) -> Vec<u8> {
     chunk(&mut out, b"IDAT", &z);
     chunk(&mut out, b"IEND", &[]);
     out
+}
+
+/// Lane 70: what `f` returns, and how much the sketch's searches looked at on this thread
+/// while it ran: every vertex, edge and curve point, a scan counting the whole sketch and a
+/// lookup or a grid what it entered and read (the count in `sketch.rs`). A measure for tests
+/// of how an op's work grows, the same on every run and machine for the same ops, so it
+/// needs no clock; not a feature, and nothing in the kernel reads it. Counted per thread,
+/// so tests running beside each other on other threads never add to it.
+pub fn sketch_visits<R>(f: impl FnOnce() -> R) -> (R, u64) {
+    let before = crate::sketch::visits();
+    let out = f();
+    (out, crate::sketch::visits().wrapping_sub(before))
 }
