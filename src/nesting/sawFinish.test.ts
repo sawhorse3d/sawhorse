@@ -163,7 +163,8 @@ describe("the job sheet", () => {
     expect(get("NOTCH_THRU").depth).toMatch(/^Through/);
     expect(get("SCORE_1.5MM").toolpath).toBe("Outside profile, 1.5 mm deep");
     expect(get("SCORE_1.5MM").kind).toBe("profile");
-    expect(get("SCORE_1.5MM").tool?.id).toBe("seed-compression");
+    // The score takes the down-cut pocket bit, not the compression profile bit.
+    expect(get("SCORE_1.5MM").tool?.id).toBe("seed-downcut");
     expect(get("SCORE_1.5MM").shapes).toBe(2);
     expect(get("PROFILE_THRU").toolpath).toBe("Outside profile, through the sheet. Optional: or stop here and finish on the saw.");
     expect(measured.skipped).toEqual([]);
@@ -187,9 +188,19 @@ describe("the job sheet", () => {
     expect(text).toContain("-- Optional: or stop here and finish on the saw. --");
   });
 
-  it("a compression bit is told it is too deep for the score; off, none of this is there", () => {
+  it("the score is cut with the down-cut bit, not the compression bit's up-cut tip; off, none of this is there", () => {
     const js = build(true);
-    expect(js.layers.find((l) => l.name === "SCORE_1.5MM")!.fitNotes.join(" ")).toMatch(/up-cut tip is deeper than this score/);
+    const score = js.layers.find((l) => l.name === "SCORE_1.5MM")!;
+    expect(score.tool?.type).toBe("downcut");
+    expect(score.toolWhy).toMatch(/up-cut tip would lift the laminate/);
+    expect(score.fitNotes.join(" ")).not.toMatch(/up-cut tip is deeper than this score/);
+    // With no down-cut pocket bit, the compression bit stays and is warned about.
+    const s = shop();
+    s.jobs.tools.pocket = "seed-endmill";
+    const { n, measured } = sheet(true);
+    const kept = jobSheet({ n, index: 0, measured, shop: s, units: "half_mm", file: "k.dxf", ownerOf: () => null }).layers.find((l) => l.name === "SCORE_1.5MM")!;
+    expect(kept.tool?.id).toBe("seed-compression");
+    expect(kept.fitNotes.join(" ")).toMatch(/up-cut tip is deeper than this score/);
     const off = build(false);
     expect(off.finish).toBeUndefined();
     expect(off.order.map((s) => s.phase)).toEqual(["drills and pockets", "profiles"]);

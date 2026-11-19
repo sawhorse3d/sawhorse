@@ -635,6 +635,12 @@ export function jobSheet(input: JobSheetInput): JobSheet {
     const reach = job && job.depth !== null ? job.depth : piece.thickness + THROUGH_EXTRA;
     const prefer = preferred(kind, material.faced);
     let pick = bitFor(shop, kind);
+    // A shallow score with a compression bit cuts only with its up-cut tip, which lifts a laminate
+    // face: score with the down-cut pocket bit when it is no wider (the gap is sized for the wider).
+    if (name === score && pick.tool?.type === "compression" && pick.tool.diameter !== null && (pick.tool.upcut === null || (job?.depth ?? 0) <= pick.tool.upcut + (pick.tool.upcutTol ?? 0))) {
+      const down = bitFor(shop, "pocket").tool;
+      if (down?.type === "downcut" && down.diameter !== null && down.diameter <= pick.tool.diameter + 1e-9) pick = { tool: down, why: "the down-cut pocket bit: a compression bit's up-cut tip would lift the laminate on a shallow score" };
+    }
     const w = narrowest?.width ?? Infinity;
     const where = narrowest ? shapeWhere(narrowest) : "";
     const wide = (t: Tool) => `${bitName(t, metric)} is not narrower than the narrowest shape on this layer: ${bothUnits(w, metric, 3)} (${where}${narrowest?.approx ? ", measured across its widest outline: check the drawing" : ""}).`;
