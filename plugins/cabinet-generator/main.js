@@ -19,7 +19,7 @@
 // Sizes are metres inside; the panel shows and reads them in the document's units.
 import { events, model, storage, ui, units } from "sawhorse";
 import { applyPreset, BAND, bandList, END_NOTCH, BINS, binRoom, CONFIRMAT, CONFIRMAT_LAYOUT, exactThickness, flatImportOp, isMetric, issue, MATERIALS, phrase, plan, normalize, PRESETS, runnerLine, summary } from "./cabinet.js";
-import { BUDGET, describes, keep, keptFor, keptMetric, liveKeysOf, pack, prune, stampOf, strangers, unpack, validFrame } from "./keep.js";
+import { BUDGET, describes, keep, keptFor, keptMetric, liveKeysOf, migrateDraft, pack, prune, stampOf, strangers, unpack, validFrame } from "./keep.js";
 import { clearanceText, areaText, fitFromPicks, ladderRecord, liveLadders, partArea, pickOptions, testCut, TEST_TAG, TEST_TITLES, validLadderRecord } from "./testcuts.js";
 import { apply, applyVector, BASE_LUMBER, boxesOf, cncLength, edgesOf, freeName, ladderPicture, nextName, rigid, sawStripDefaults, compose, cutRows, IDENTITY, invert, lineUp, lumberDefaults, normalizeBase, placeNext, planBase, reach, rightOf, rowLayout, rowOf, TOUCH, translation, unturned } from "./row.js";
 import { APPLIANCES, KCMA, openingStart, OTR, planCabinet, rowChecks, trimChecks, trimEnds } from "./trim.js";
@@ -33,7 +33,12 @@ const MM = 0.001;
 const metric = () => isMetric(units.system());
 
 /** The settings for a new cabinet (kept for next time). */
-let draft = normalize(/** @type {Partial<Sizes> | null} */ (await storage.app.get("sizes")), metric());
+// The remembered draft, moved to the current clearance default once (keep.js migrateDraft).
+const draftStamp = Number(await storage.app.get("sizesVersion")) || 0;
+const migrated = migrateDraft(await storage.app.get("sizes"), draftStamp, metric());
+let draft = migrated.draft;
+if (migrated.changed) void storage.app.set("sizes", draft);
+if (draftStamp < migrated.version) void storage.app.set("sizesVersion", migrated.version);
 /** What the panel shows: the draft, or the selected cabinet's settings. */
 let sizes = draft;
 /** The cabinet being edited (its instance id), or null for a new one. */

@@ -322,3 +322,10 @@ export function importOp(
   instanceName: string,
   materials?: { name: string; color: [number, number, number, number] }[],
 ): { op: string; [field: string]: unknown };
+
+/** Whether a rear nailer's dado runs its front end half a bit forward (behind the back's groove). */
+export function nailerExtends(s: Sizes): boolean;
+/** The back groove's blind ends, z (metres). */
+export function grooveEnds(s: Sizes): [number, number];
+/** How far the back's corners must be clipped for the groove's blind ends to clear them. */
+export function grooveClip(s: Sizes): number;

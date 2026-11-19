@@ -4,7 +4,7 @@
 //
 // Joinery is the blind ("hidden") dado: each rail sits in a groove that stops short of the
 // side's front edge, and the rail's front corners are notched to clear the solid strip the
-// groove stops at. The notch runs one bit diameter past the stop, so the round end the
+// groove stops at. The notch runs one bit diameter and 1/32 in past the stop, so the round end the
 // router leaves in the groove never meets the rail's square shoulder, and the round inside
 // corner the router leaves in the notch never meets the side. The back sits in grooves in
 // the sides, the top and the bottom; drawer bottoms slide into grooves in the drawer sides
@@ -820,6 +820,42 @@ export function backInsetOf(s) {
   return s.nailers !== "none" ? Math.max(s.backInset, s.thickness + s.fit) : s.backInset;
 }
 
+/** Whether a rear nailer's dado may run its front end forward by half the bit (its round end then
+ * clears the nailer's square corner). Only when that end stays behind the back's groove front wall,
+ * so the extra cut is hidden behind the back; otherwise the dado keeps its end and the nailer's front
+ * corners are squared by hand (a Hand row). @param {Sizes} s */
+export function nailerExtends(s) {
+  if (!s.dados || s.nailers === "none" || !(s.back && s.backMount === "groove")) return false;
+  const groove0 = s.depth - backInsetOf(s) - s.backThickness - s.fit / 2;
+  return s.depth - s.thickness - s.fit / 2 - s.bit / 2 >= groove0 - 1e-9;
+}
+
+/** The back groove's blind ends (z): the groove reaches half its width past where it is cut, so
+ * the bit's round end stays clear of the back's square corners, but never closer than 3 mm of wood
+ * to the side's top or bottom edge (or nearer than it was cut). @param {Sizes} s @returns {[number, number]} */
+export function grooveEnds(s) {
+  const kick = s.base === "toekick" ? s.toeKick : 0;
+  const zb0 = kick + s.thickness - s.backGrooveDepth;
+  const zb1 = s.height - s.thickness + s.backGrooveDepth;
+  const ext = (s.backThickness + s.fit) / 2;
+  const lo = zb0 - s.fit / 2;
+  const hi = zb1 + s.fit / 2;
+  return [Math.max(0, lo - ext, Math.min(lo, WEB)), Math.min(s.height, hi + ext, Math.max(hi, s.height - WEB))];
+}
+
+/** How far the back's corners must be clipped for the groove's round blind ends to clear them by
+ * half the groove's width (0 when they already do). @param {Sizes} s */
+export function grooveClip(s) {
+  const [z0, z1] = grooveEnds(s);
+  const kick = s.base === "toekick" ? s.toeKick : 0;
+  const zb0 = kick + s.thickness - s.backGrooveDepth;
+  const zb1 = s.height - s.thickness + s.backGrooveDepth;
+  const need = (s.backThickness + s.fit) / 2;
+  const low = need - (zb0 + PANEL_GAP - z0);
+  const high = need - (z1 - (zb1 - PANEL_GAP));
+  return Math.max(0, low, high);
+}
+
 /** Round down to a sixteenth (inches) or a millimetre. @param {number} m @param {boolean} metric */
 const floorTo = (m, metric) => {
   const step = metric ? MM : IN / 16;
@@ -964,10 +1000,12 @@ export function validate(s, metric) {
     if (bi > 1e-9 && !(bi - s.fit / 2 >= WEB - 1e-9)) return `The back's inset must be 0 (a rabbet) or at least ${atLeast(WEB + s.fit / 2)}, to leave 3 mm of wood behind its groove.`;
     // Nailers sit right behind the back. A back a little further forward leaves a sliver between its groove and their dados.
     if (s.nailers !== "none" && s.dados) {
-      const sliver = bi - t - s.fit - s.bit / 2;
+      const ext = nailerExtends(s) ? s.bit / 2 : 0;
+      const sliver = bi - t - s.fit - ext;
       // Under 0.1 mm the groove and the dado meet (they are cut to different depths): nothing to break off.
-      if (sliver >= 0.1 * MM && sliver < WEB - 1e-9) return `With nailers, a back inset of ${both(bi)} leaves a ${both(sliver)} sliver between the back's groove and the nailers' dados: make it ${both(t + s.fit)} (the back against the nailers) or at least ${atLeast(t + s.fit + s.bit / 2 + WEB)}.`;
+      if (sliver >= 0.1 * MM && sliver < WEB - 1e-9) return `With nailers, a back inset of ${both(bi)} leaves a ${both(sliver)} sliver between the back's groove and the nailers' dados: make it ${both(t + s.fit + ext)} (the back against the nailers) or at least ${atLeast(t + s.fit + ext + WEB)}.`;
     }
+    if (s.backThickness > 2 * (t - s.backGrooveDepth) - s.fit + 1e-9) return "The back's stock is too thick for its groove: the wood either side of the groove would be under 3 mm: make the back thinner, or the groove shallower.";
     if (s.dados && Math.abs(s.backGrooveDepth - s.dadoDepth) < 0.05 * MM) return "Make the back groove a different depth from the dados (deeper, say), so each gets its own layer and bit in the DXF.";
   }
   if (s.dados) {
@@ -977,7 +1015,7 @@ export function validate(s, metric) {
     if (s.dadoEnd === "through") {
       // Fixed shelves set back behind an inset door would show an empty dado in front of them.
       const insetShelves = !overlay && s.shelfType === "fixed" && hasShelf && hasDoor;
-      if (insetShelves) return "Through dados with inset fronts and fixed shelves set back behind the door would show an empty dado in front of each shelf: choose Dado ends > Stopped, or overlay fronts.";
+      if (insetShelves) return "Through dados with inset fronts would leave the shelf's dado showing in front of each fixed shelf set back behind the door: choose Dado ends > Stopped, or overlay fronts.";
     } else {
       if (!(s.dadoStop >= WEB - 1e-9)) return `The dado stop must be at least ${metric ? "3 mm" : "1/8 in (3 mm)"}, or the wood in front of the groove breaks out.`;
       if (!(s.dadoStop + s.bit < s.depth / 2)) return "The cabinet is not deep enough for a blind dado this far back.";
@@ -1598,14 +1636,15 @@ function build(s, metric) {
       // The groove's blind ends are rounded by the bit, up to half the groove's width past where
       // they are cut: the back's square corners stop short of them by that much. They stay inside
       // the dados of the top and bottom rails, so nothing breaks out of the side's edges.
-      const ext = (bT + s.fit) / 2;
-      out.push({ min: [x0, backY[0], Math.max(0, zb0 - s.fit / 2 - ext)], max: [x1, backY[1], Math.min(s.height, zb1 + s.fit / 2 + ext)] });
+      const [gz0, gz1] = grooveEnds(s);
+      out.push({ min: [x0, backY[0], gz0], max: [x1, backY[1], gz1] });
     }
     if (s.dados) {
       const [x0, x1] = xs(s.dadoDepth);
-      // The nailer's dado ends forward of the nailer's face by half the bit: its round end then
-      // clears the nailer's square corner.
-      for (const nl of nailers) out.push({ min: [x0, s.depth - t - s.fit / 2 - s.bit / 2, nl.z0 - s.fit / 2], max: [x1, s.depth, nl.z1 + s.fit / 2] });
+      // Where the nailer's dado ends: half a bit forward of the nailer's face when that stays behind the
+      // back's groove (nailerExtends), else at the face.
+      const front = s.depth - t - s.fit / 2 - (nailerExtends(s) ? s.bit / 2 : 0);
+      for (const nl of nailers) out.push({ min: [x0, front, nl.z0 - s.fit / 2], max: [x1, s.depth, nl.z1 + s.fit / 2] });
     }
     if (s.base === "toekick") out.push({ min: [0, 0, 0], max: [t, s.toeSetback, kick], why: "toe-kick notch", fix: "choose Toe kick > None (on a separate base) for straight sides" });
     return out;
@@ -2338,7 +2377,7 @@ function build(s, metric) {
     note("Rails", `Tongues ${both(tongue)} long, into dados that run out of the front edge: no front corner notch`, "-", "-", "CNC (profile)");
   } else if (s.dados) {
     note("Sides", `Blind dados ${both(t + s.fit)} wide, stop ${both(stop)} from the front`, "-", both(s.dadoDepth), "CNC (pocket)");
-    note("Rails", `Tongues ${both(tongue)} long, front corners notched ${both(notchLen)} deep (stop + bit)`, "-", "through", "CNC (profile)");
+    note("Rails", `Tongues ${both(tongue)} long, front corners notched ${both(notchLen)} deep (stop + bit + 1/32 in)`, "-", "through", "CNC (profile)");
   }
   if (joints.length) {
     const dowels = fastener === "dowels";
@@ -2368,10 +2407,13 @@ function build(s, metric) {
   for (const nl of nailers) {
     add(nl.name, MATERIALS.carcass.name, [innerW + 2 * tongue, t, nl.z1 - nl.z0], [], [], { at: [t - tongue, s.depth - t, nl.z0], name: nl.name });
   }
+  if (s.dados && nailers.length && !nailerExtends(s)) note("Nailers", `Nailer dados: square their front corners with a chisel (the bit leaves a ${both(s.bit / 2)} radius)`, "-", "-", "Hand");
   if (nailers.length) note(nailers.length === 1 ? "Top nailer" : "Nailers", `${both(s.nailerHeight)} tall at the rear edge, behind the back${s.dados ? ", in dados in the sides" : ""}${!s.dados && fastener !== "none" ? ", butted between the sides: no dowels or Confirmat screws are drilled for them, so fasten them yourself" : ""}: screw the cabinet to the wall through ${nailers.length === 1 ? "it" : "them"}`, "-", "-", "CNC (profile)");
   if (s.back) {
     if (grooved) {
       add("Back", MATERIALS.back.name, [innerW + 2 * (bgd - PANEL_GAP), bT, zb1 - zb0 - 2 * PANEL_GAP], [], [], { at: [t - bgd + PANEL_GAP, yb0, zb0 + PANEL_GAP], name: "Back" });
+      const clip = grooveClip(s);
+      if (clip > 1e-9) note("Back", `Clip its corners by ${both(clip)}: the groove's round blind ends need ${both((bT + s.fit) / 2)} clear of the corners, and the sides keep ${both(WEB)} of wood to their edges`, "-", "-", "Hand");
       note("Sides, top, bottom", backInsetOf(s) > 1e-9 ? `Back groove ${both(bT + s.fit)} wide, ${both(backInsetOf(s))} in from the rear edge` : `Back rabbet ${both(bT + s.fit / 2)} wide along the rear edge`, "-", both(bgd), "CNC (pocket)");
     } else {
       add("Back", MATERIALS.back.name, [innerW, bT, s.height - kick], [], [], { at: [t, s.depth - bT, kick], name: "Back" });
