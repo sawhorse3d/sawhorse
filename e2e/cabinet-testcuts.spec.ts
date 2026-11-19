@@ -56,7 +56,7 @@ test("a test goes beside the model on the tag Test cuts, one undo step, and the 
   // The joint ladders: three coupons of five dados, the steps round 0.008 in.
   await fld(page, "testKind").selectOption("ladders");
   await expect(table(page, "testCuts")).toHaveCount(15);
-  await expect(table(page, "testCuts").first()).toContainText("0.004 in");
+  await expect(table(page, "testCuts").first()).toContainText("0.011 in");
   await expect(action(page, "applyFit")).toBeDisabled();
   await action(page, "makeTest").click();
   await expect(hint(page)).toContainText("Added Test cuts · Joint ladders beside the model, on the tag Test cuts");
@@ -74,31 +74,31 @@ test("a test goes beside the model on the tag Test cuts, one undo step, and the 
   await fld(page, "fit_dado").selectOption("4");
   await fld(page, "fit_back").selectOption("4");
   await expect(action(page, "applyFit")).toBeEnabled();
-  await expect(action(page, "applyFit")).toHaveText("Set Joint clearance to 0.016 in (new cabinets)");
+  await expect(action(page, "applyFit")).toHaveText("Set Joint clearance to 0.023 in (new cabinets)");
   await action(page, "applyFit").dblclick();
-  await expect(hint(page)).toContainText("Joint clearance is 0.016 in for new cabinets");
-  await expect(section(page, "secCnc")).toContainText("0.016 in joint clearance");
-  // The ladders in the model were cut at 0.004 to 0.020: the picks still name those.
-  await expect(note(page, "fitStatus")).toContainText("cut at 0.004 in to 0.020 in over their stock; Add makes 0.012 in to 0.028 in now");
-  await expect(fld(page, "fit_dado").locator("option").nth(1)).toHaveText("Dado 1 · 0.723 in wide · 0.004 in now");
+  await expect(hint(page)).toContainText("Joint clearance is 0.023 in for new cabinets");
+  await expect(section(page, "secCnc")).toContainText("0.023 in joint clearance");
+  // The ladders in the model were cut at 0.011 to 0.027: the picks still name those.
+  await expect(note(page, "fitStatus")).toContainText("cut at 0.011 in to 0.027 in over their stock; Add makes 0.019 in to 0.035 in now");
+  await expect(fld(page, "fit_dado").locator("option").nth(1)).toHaveText("Dado 1 · 0.730 in wide · 0.011 in now");
 
   // A cabinet, edited: a mini drawer from its settings goes beside it and the panel stays on it.
   await page.locator(`[data-panel="${panel}"] [data-action="generate"]`).click();
   await expect(hint(page)).toContainText("Made Cabinet 1");
   await expect(note(page, "status")).toContainText("Editing Cabinet 1");
   // The pick set while it is edited: Cabinet 1 rebuilt with it, one undo step.
-  await expect(section(page, "secCnc")).toContainText("0.016 in joint clearance");
+  await expect(section(page, "secCnc")).toContainText("0.023 in joint clearance");
   await fld(page, "fit_dado").selectOption("5");
-  await expect(action(page, "applyFit")).toHaveText("Set Joint clearance to 0.020 in (Cabinet 1)");
+  await expect(action(page, "applyFit")).toHaveText("Set Joint clearance to 0.027 in (Cabinet 1)");
   await action(page, "applyFit").click();
-  await expect(hint(page)).toContainText("Joint clearance is 0.020 in for Cabinet 1");
-  await expect(section(page, "secCnc")).toContainText("0.020 in joint clearance");
+  await expect(hint(page)).toContainText("Joint clearance is 0.027 in for Cabinet 1");
+  await expect(section(page, "secCnc")).toContainText("0.027 in joint clearance");
   await page.waitForTimeout(800);
   await page.keyboard.press("Control+z");
   // An Undo of a rebuild leaves nothing selected (as for any edit): select it again.
   await outline(page, "Cabinet 1");
   await expect(note(page, "status")).toContainText("Editing Cabinet 1");
-  await expect(section(page, "secCnc")).toContainText("0.016 in joint clearance");
+  await expect(section(page, "secCnc")).toContainText("0.023 in joint clearance");
   await fld(page, "testKind").selectOption("drawer");
   await expect(note(page, "testArea")).toContainText("Test cuts · Mini drawer (10 × 4 3/4 × 23 1/4)");
   await action(page, "makeTest").dblclick();
@@ -135,14 +135,14 @@ test("a pick after the stock is retyped is the width that fit less the stock now
   await action(page, "makeTest").click();
   await expect(hint(page)).toContainText("Added Test cuts · Joint ladders");
   await expect(note(page, "fitStatus")).not.toContainText("No ladders were added");
-  // The carcass measured again and retyped: dado 3 was cut 23/32 + 0.012 = 0.731 in wide, which
-  // over 0.725 in is a clearance of 0.006 in, not the step's 0.012 (C1). Its option says so (m2).
+  // The carcass measured again and retyped: dado 3 was cut 23/32 + 0.019 = 0.738 in wide, which
+  // over 0.725 in is a clearance of 0.013 in, not the step's 0.012 (C1). Its option says so (m2).
   await typeIn(page, "secMaterials", "thickness", "0.725");
-  await expect(fld(page, "fit_dado").locator("option").nth(3)).toHaveText("Dado 3 · 0.731 in wide · 0.006 in now");
+  await expect(fld(page, "fit_dado").locator("option").nth(3)).toHaveText("Dado 3 · 0.738 in wide · 0.013 in now");
   await expect(note(page, "fitStatus")).toContainText("The carcass stock was 0.719 in when the Dado ladder was cut; it is 0.725 in now");
   await fld(page, "fit_dado").selectOption("3");
-  await expect(action(page, "applyFit")).toHaveText("Set Joint clearance to 0.006 in (new cabinets)");
-  // The back ladder, cut in back plywood not retyped, at its dado 3 is 0.012: they disagree.
+  await expect(action(page, "applyFit")).toHaveText("Set Joint clearance to 0.013 in (new cabinets)");
+  // The back ladder, cut in back plywood not retyped, at its dado 3 is 0.019: they disagree.
   await fld(page, "fit_back").selectOption("3");
   await expect(note(page, "fitStatus")).toContainText("The ladders disagree");
   await expect(action(page, "applyFit")).toBeDisabled();
@@ -150,22 +150,23 @@ test("a pick after the stock is retyped is the width that fit less the stock now
   await page.keyboard.press("Control+z");
   await expect.poll(async () => (await tops(page)).length).toBe(0);
   await expect(note(page, "fitStatus")).toContainText("No ladders were added to this model");
-  await expect(fld(page, "fit_dado").locator("option").nth(1)).toHaveText("Dado 1 · 0.729 in wide · 0.004 in now");
+  await expect(fld(page, "fit_dado").locator("option").nth(1)).toHaveText("Dado 1 · 0.736 in wide · 0.011 in now");
   // Redone: named again.
   await page.keyboard.press("Control+y");
   await expect.poll(async () => (await tops(page)).length).toBe(1);
-  await expect(fld(page, "fit_dado").locator("option").nth(3)).toHaveText("Dado 3 · 0.731 in wide · 0.006 in now");
+  await expect(fld(page, "fit_dado").locator("option").nth(3)).toHaveText("Dado 3 · 0.738 in wide · 0.013 in now");
 
   // A cabinet whose rebuild the planner refuses at the clearance picked: said, not "rebuilt" (m3).
-  // A back 1/8 in from the rear leaves under 3 mm behind a groove 0.020 in over the stock.
+  // A back 0.13 in from the rear leaves under 3 mm behind a groove 0.027 in over the stock
+  // (3.30 mm less half the clearance), and 3 mm or more at 0.015 in.
   await typeIn(page, "secMaterials", "thickness", "23/32");
-  await typeIn(page, "secBuild", "backInset", "1/8");
+  await typeIn(page, "secBuild", "backInset", "0.13");
   await page.locator(`[data-panel="${panel}"] [data-action="generate"]`).click();
   await expect(hint(page)).toContainText("Made Cabinet 1");
   await expect(note(page, "status")).toContainText("Editing Cabinet 1");
   await fld(page, "fit_dado").selectOption("5");
-  await expect(action(page, "applyFit")).toHaveText("Set Joint clearance to 0.020 in (Cabinet 1)");
+  await expect(action(page, "applyFit")).toHaveText("Set Joint clearance to 0.027 in (Cabinet 1)");
   await action(page, "applyFit").click();
-  await expect(hint(page)).toContainText("Cabinet 1 is not rebuilt with a Joint clearance of 0.020 in: The back's inset must be 0 (a rabbet) or at least");
+  await expect(hint(page)).toContainText("Cabinet 1 is not rebuilt with a Joint clearance of 0.027 in: The back's inset must be 0 (a rabbet) or at least");
   await expect(hint(page)).not.toContainText("rebuilt with it");
 });
