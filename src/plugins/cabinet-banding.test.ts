@@ -358,7 +358,8 @@ describe("edge banding: what is bought", () => {
 describe("edge banding is kept with the cabinet", () => {
   it("every band setting comes back exactly as it went in, in both units; banding untouched keeps nothing", () => {
     for (const metric of [false, true]) {
-      expect(pack(defaults(metric), metric).d).toEqual({});
+      // Only the clearance differs from the baseline (its default moved to 0.015 in / 0.4 mm).
+      expect(pack(defaults(metric), metric).d).toEqual({ fit: defaults(metric).fit });
       const s: Sizes = {
         ...applyPreset(defaults(metric), "mixed", metric),
         band: true,

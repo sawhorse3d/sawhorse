@@ -12,6 +12,7 @@ export type Front = "overlay" | "inset";
 export type Base = "toekick" | "none";
 export type Slides = "tandem" | "movento";
 export type BackMount = "groove" | "butt";
+export type DadoEnd = "stopped" | "through";
 /** What holds the rails to the sides with no blind dados: nothing drilled (butt joints), 8 mm dowels, or Confirmat screws. */
 export type Fastener = "none" | "dowels" | "confirmat";
 /** Shelf-pin rows: a band around each shelf, or the full height on Blum Process 32's grid. */
@@ -111,6 +112,8 @@ export interface Sizes extends TrimSizes {
   dados: boolean;
   dadoDepth: number;
   dadoStop: number;
+  /** Where the rail dados end: stopped short of the front, or through it (no stop, no front notch). */
+  dadoEnd: DadoEnd;
   fit: number;
   bit: number;
   /** Dowels or Confirmat screws in place of blind dados (dados is then false). */

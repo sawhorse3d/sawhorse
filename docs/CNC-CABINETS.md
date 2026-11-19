@@ -98,8 +98,8 @@ In the cabinet panel's **7 · CNC** group:
 
 | Field | Starts at | Limits | What it does | Change it when |
 |---|---|---|---|---|
-| **Bit diameter** | 1/4 in (6 mm) | 1/8 in (3 mm) to 1/2 in | The end mill you cut the dados and profiles with. Rail corners are notched the dado stop plus one bit diameter deep, so the round end the bit leaves in a blind dado never meets a square shoulder. Dados, grooves and holes narrower than the bit are listed in **8 · Cuts and holes** as **Change bit**, to cut with a smaller tool. | You use a different bit. |
-| **Joint clearance** | 0.008 in (0.2 mm) | 0 to 1 mm (0.04 in) | Added to every dado and groove over the stock's thickness. | Test joints are too tight (raise it) or sloppy (lower it). |
+| **Bit diameter** | 1/4 in (6 mm) | 1/8 in (3 mm) to 1/2 in | The end mill you cut the dados and profiles with. Rail corners are notched the dado stop plus one bit diameter and 1/32 in deep, so the round end the bit leaves in a blind dado never meets a square shoulder (a slightly larger bit still clears it). Dados, grooves and holes narrower than the bit are listed in **8 · Cuts and holes** as **Change bit**, to cut with a smaller tool. | You use a different bit. |
+| **Joint clearance** | 0.015 in (0.4 mm) | 0 to 1 mm (0.04 in) | Added to every dado and groove over the stock's thickness. Laminated stock (melamine, laminate-faced) does not compress as raw plywood does, so the start is 0.015 in: a WoodWeb practitioner's 3/4 in plus .015 in for melamine, and CNC shops report 0.015 to 0.03 in. | Test joints are too tight (raise it) or sloppy (lower it). |
 
 To find your clearance, cut the **joint ladders** ([Test cuts](#joint-ladders)): five dados a step apart in a strip of the real sheet, and **Set Joint clearance** to the one the plywood slides into by hand.
 
@@ -196,7 +196,8 @@ Click a group's title to open it; a closed group shows a one-line summary. Field
 | Joinery | Blind dados | | **Butt joints** for screws only. **Dowels** or **Confirmat screws** in place of the dados ([Joinery: dowels and Confirmat screws](#joinery-dowels-and-confirmat-screws)). |
 | Confirmat length | 50 mm | 50 or 70 mm | With Confirmat screws: the lengths Häfele lists for its self-countersinking connector (264.44.190, 264.44.194). |
 | Dado depth | 1/4 / 6 | at most half the stock | |
-| Dado stop | 1/2 / 12 | at least 1/8 in (3 mm) | How far short of the front the dado stops, so it never shows. |
+| Dado ends | Stopped | **Stopped** or **Through**. Through is refused with inset fronts and fixed shelves set back behind a door, and with carcass edge banding. | **Stopped**: the dado stops short of the front so it never shows. **Through**: it runs out of the front, with no stop, and the rails are plain rectangles (no notches). |
+| Dado stop | 1/2 / 12 | at least 1/8 in (3 mm); not shown with **Through** | How far short of the front the dado stops, so it never shows. |
 | Top | Full panel (**Two stretchers** after a base preset) | | **Two stretchers** (front and rear) for a countertop or a sink. |
 | Stretcher width | 4 / 100 | at least 2 in (50 mm), two narrower than the depth in front of the back | |
 | Back | In a groove | | **Between the sides**, or **None**. |
@@ -211,7 +212,7 @@ Click a group's title to open it; a closed group shows a one-line summary. Field
 - **From top, bottom** (3 1/2 in, 100 mm; 3 in, 80 mm, for Base · door and shelf): each hinge's distance from the door's end. Blum's charts set how many hinges by door height and weight. One so large that two cups do not fit on the door, or so small that the cup runs off its end, is refused with the value to type. A hinge that would land on a shelf, rail or stretcher is moved, and the row says how far and what it cleared.
 - **Boring distance** (5 mm, 3 to 7 mm, in steps of 0.5 mm): the cup's edge to the door's edge. **8 · Cuts and holes** compares the overlay it gives with what your door covers, and says what to do about the difference. With the starting sizes it reads "Bore at 5.7 mm to match, or take up 0.7 mm with the hinge's side screw" (5.5 and 0.5 mm in a metric document). The list has no 5.7: pick 5.5 and the row reads "Matched", or stay at 5 and adjust the hinge. The side screw adjusts about 2 mm either way, and the row never asks for more. With sides thicker than a CLIP top can cover (11 mm plus the boring distance plus 2 mm), the door is cut to cover what the hinge reaches, and the row says how much of the side shows.
 
-**8 · Cuts and holes** is the shop sheet: every cut and hole, its size and depth, and how it is made. Read it before you cut. The last column, **How**, says what each row asks of you:
+**8 · Cuts and holes** is the shop sheet: every cut and hole, its size and depth, and how it is made. Read it before you cut. Its outline rows list every part that is not a plain rectangle (a toe-kick or stopped-dado notch, a finger notch, a bin cutout), with the setting that makes it straight. The last column, **How**, says what each row asks of you:
 
 | How | What it means |
 |---|---|
@@ -973,7 +974,7 @@ One coupon per joint whose stock differs:
 | Back groove ladder | the carcass sheet | a piece of the back plywood | the back stock plus each step, **Groove depth** deep | **Back** is In a groove and the back's inset from the rear edge is not 0: **Back inset**, or with **Rear nailers** at least the nailer's thickness plus the clearance, so never 0 (at 0 the groove is a rabbet: nothing to fit) |
 | Drawer bottom ladder | the drawer box sheet | a piece of the back plywood | the back stock plus each step, half the box stock deep, at most 1/4 in, as the drawer's groove | always |
 
-Each has five dados at five clearances a step apart: one under **Joint clearance** and three over it, 0.004 in apart in an inch document (0.004, 0.008, 0.012, 0.016, 0.020 in at the starting 0.008) and 0.1 mm apart in a metric one (0.1 to 0.5 mm at the starting 0.2), moved to stay within the panel's 0 to 1 mm. The panel lists every dado's clearance and width.
+Each has five dados at five clearances a step apart: one under **Joint clearance** and three over it, 0.004 in apart in an inch document (0.011, 0.015, 0.019, 0.023, 0.027 in at the starting 0.015) and 0.1 mm apart in a metric one (0.3 to 0.7 mm at the starting 0.4), moved to stay within the panel's 0 to 1 mm. The panel lists every dado's clearance and width.
 
 The labels are on the LABELS layer, which is not cut, so the wood names each dado: the dados run 2 in (50 mm) in from the coupon's rear edge and stop behind a strip, and in front of dado *k* are *k* round dimples, 1 mm wider than the bit and 2 mm deep. Dado 3 is the one with three dimples whichever way the coupon lies. The dimples are on a drill layer of their own (`DRILL_D7.35MM_2MM` with a 1/4 in bit, `DRILL_D7MM_2MM` with a 6 mm one): drill them with the same bit, or pocket them. Where a dado would be as wide as a dimple, the dimples are made a little wider than the widest dado instead.
 

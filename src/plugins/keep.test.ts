@@ -2,7 +2,7 @@
 // document store holds, and read with suspicion (a .shz can come from anyone).
 import { describe, expect, it } from "vitest";
 import { BASELINE } from "../../plugins/cabinet-generator/baseline.js";
-import { applyPreset, defaults, normalize, PRESETS } from "../../plugins/cabinet-generator/cabinet.js";
+import { applyPreset, defaults, normalize, PRESETS, type Sizes } from "../../plugins/cabinet-generator/cabinet.js";
 import { BUDGET, describes, keep, keptFor, keptMetric, liveKeysOf, pack, prune, stampOf, strangers, unpack, validFrame, type Kept } from "../../plugins/cabinet-generator/keep.js";
 import { DOC_QUOTA } from "./store";
 
@@ -31,7 +31,8 @@ describe("kept cabinets", () => {
     expect(Object.keys(differ).length).toBeLessThan(Object.keys(s).length / 3);
     expect(JSON.stringify({ ...packed, frame }).length).toBeLessThan(JSON.stringify({ sizes: s, frame }).length / 3);
     // A metric cabinet says so, and is read against the metric baseline.
-    expect(pack(defaults(true), true)).toEqual({ d: {}, m: 1 });
+    // The clearance default is past the baseline now (the baseline keeps the 1/32 in clearance cabinets were made with).
+    expect(pack(defaults(true), true)).toEqual({ d: { fit: defaults(true).fit }, m: 1 });
   });
 
   it("reads a cabinet kept whole by an older version, and nothing from junk", () => {
@@ -42,6 +43,27 @@ describe("kept cabinets", () => {
     const odd = unpack({ d: { width: "wide", layout: "rocket", shelves: -4e9 } }, false)!;
     expect(odd.width).toBe(BASELINE.in.width);
     expect(odd.layout).toBe(normalize(null, false).layout);
+  });
+
+  it("a cabinet saved before Dado ends loads as stopped, with the clearance it was saved with", () => {
+    // Saved as differences from the baseline (no dadoEnd there, and the baseline has none): stopped.
+    for (const metric of [false, true]) {
+      const old = unpack({ d: { width: metric ? 600 * 0.001 : 24 * 0.0254 }, m: metric ? 1 : undefined }, metric)!;
+      expect(old.dadoEnd).toBe("stopped");
+      expect(old.fit).toBe(metric ? BASELINE.mm.fit : BASELINE.in.fit);
+      // Kept whole by an older version, without the field either.
+      const whole = { ...defaults(metric), dadoEnd: undefined } as unknown as Partial<Sizes>;
+      expect(unpack({ sizes: whole, frame }, metric)!.dadoEnd).toBe("stopped");
+    }
+    expect(BASELINE.in.fit).toBeCloseTo(0.008 * 0.0254, 12);
+    // A cabinet made now stores its clearance, and reads back as made.
+    const now = applyPreset(defaults(false), "base", false);
+    expect(pack(now, false).d).toHaveProperty("fit", now.fit);
+    expect(unpack(pack(now, false), false)).toEqual(now);
+    // Through is kept, and reads back as through.
+    const thru = { ...now, dadoEnd: "through" as const };
+    expect(pack(thru, false).d).toHaveProperty("dadoEnd", "through");
+    expect(unpack(pack(thru, false), false)!.dadoEnd).toBe("through");
   });
 
   it("the baseline is frozen: the values cabinets are kept against never change", () => {

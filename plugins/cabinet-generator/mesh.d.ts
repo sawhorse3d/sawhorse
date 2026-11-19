@@ -2,6 +2,9 @@ export type V3 = [number, number, number];
 export interface Prism {
   min: V3;
   max: V3;
+  /** What makes this cut, and the setting that removes it (the shop sheet's outline list). */
+  why?: string;
+  fix?: string;
 }
 export interface Hole {
   axis: 0 | 1 | 2;

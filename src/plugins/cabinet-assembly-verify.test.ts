@@ -56,6 +56,8 @@ const cases: Case[] = [
   { id: "inch nailers both", metric: false, s: { ...defaults(false), nailers: "both" } },
   { id: "inch backInset 0 (rabbet)", metric: false, s: { ...defaults(false), backInset: 0 } },
   { id: "inch base none", metric: false, s: { ...defaults(false), base: "none" } },
+  { id: "inch through dados", metric: false, s: { ...defaults(false), dadoEnd: "through" } },
+  { id: "metric through dados, fixed shelves 2", metric: true, s: { ...defaults(true), dadoEnd: "through", shelfType: "fixed", shelves: 2 } },
 ];
 
 // --- building the model ----------------------------------------------------------------------
@@ -323,10 +325,13 @@ function check5(m: Model): string[] {
   const W = s.width;
   const stop = s.dadoStop;
   const bit = s.bit;
+  // The notch runs 1/32 in past stop + bit, so a bit a little larger still clears the dado's round end.
+  const margin = PANEL_GAP;
+  const through = s.dadoEnd === "through";
   const L = need(m, "Left side");
   const R = need(m, "Right side");
   const fails: string[] = [];
-  // Rails that start at the front (y = 0): a stopped dado. The rear stretcher and the nailers run to the back.
+  // Rails that start at the front (y = 0): a stopped dado, or a through dado that runs out of the front.
   for (const r of dadoRails(m).filter((c) => near(c.at[1], 0))) {
     const zr = r.at[2];
     const bz = r.blank[2];
@@ -335,16 +340,27 @@ function check5(m: Model): string[] {
       [L, t - dd / 2, "left"],
       [R, W - t + dd / 2, "right"],
     ] as const) {
-      const [sideRuns, railRuns] = runs(1, [x, -0.001, zr + bz / 2], [side, r], -0.001, stop + bit + 0.002);
+      if (through) {
+        // A through dado: no side material at the front (it runs out of the edge), and the rail is whole at its front: no notch.
+        const [sideRuns, railRuns] = runs(1, [x, -0.001, zr + bz / 2], [side, r], -0.001, 0.002);
+        fails.push(
+          ...[
+            runsCmp(m, "5", `${tag} ${label} side along y (through: no material at the front)`, sideRuns, []),
+            runsCmp(m, "5", `${tag} ${label} rail front along y (no notch)`, railRuns, [[0, 0.002]]),
+          ].filter((x): x is string => x !== null),
+        );
+        continue;
+      }
+      const [sideRuns, railRuns] = runs(1, [x, -0.001, zr + bz / 2], [side, r], -0.001, stop + bit + margin + 0.002);
       fails.push(
         ...[
           runsCmp(m, "5", `${tag} ${label} side along y (stop)`, sideRuns, [[0, stop]]),
-          runsCmp(m, "5", `${tag} ${label} rail notch along y`, railRuns, [[stop + bit, stop + bit + 0.002]]),
+          runsCmp(m, "5", `${tag} ${label} rail notch along y`, railRuns, [[stop + bit + margin, stop + bit + margin + 0.002]]),
         ].filter((x): x is string => x !== null),
       );
       const clearance = railRuns[0] && sideRuns[0] ? railRuns[0][0] - sideRuns[0][1] : NaN;
-      m.rows.push({ check: "5", item: `${tag} ${label}: notch clearance to dado stop`, measured: mm(clearance), expected: mm(bit), ok: near(clearance, bit) });
-      if (!near(clearance, bit)) fails.push(`[5] ${tag} ${label}: notch clearance ${mm(clearance)}, expected ${mm(bit)}`);
+      m.rows.push({ check: "5", item: `${tag} ${label}: notch clearance to dado stop`, measured: mm(clearance), expected: mm(bit + margin), ok: near(clearance, bit + margin) });
+      if (!near(clearance, bit + margin)) fails.push(`[5] ${tag} ${label}: notch clearance ${mm(clearance)}, expected ${mm(bit + margin)}`);
     }
     // The rail's front edge is at y = 0 in its body, between the notches.
     const [front] = runs(1, [W / 2, -0.001, zr + bz / 2], [r], -0.001, 0.002);
@@ -501,6 +517,81 @@ function check8(m: Model): string[] {
 
 // --- the tests -----------------------------------------------------------------------------
 
+/** Check 9: a back's square corners in the sides' grooves stay half a groove width from the groove's
+ * blind ends, which the bit rounds; and with dados, those ends sit inside the top and bottom dados,
+ * so nothing breaks out of a side's edge. */
+function check9(m: Model): string[] {
+  const { s } = m;
+  if (!s.back || s.backMount !== "groove") return [];
+  const t = s.thickness;
+  const bT = s.backThickness;
+  const bgd = s.backGrooveDepth;
+  const w = bT + s.fit;
+  const H = s.height;
+  const B = need(m, "Back");
+  const bottom = need(m, "Bottom");
+  const top = one(m, "Top") ?? one(m, "Rear stretcher");
+  const yMid = B.at[1] + bT / 2;
+  const fails: string[] = [];
+  // Probed in the groove's depth but outside the dados (the blind ends are visible only there).
+  const dd = s.dadoDepth;
+  if (s.dados && dd >= bgd) return fails;
+  const probe = s.dados ? (bgd + dd) / 2 : bgd / 2;
+  for (const [side, x, label] of [
+    [need(m, "Left side"), t - probe, "left"],
+    [need(m, "Right side"), s.width - t + probe, "right"],
+  ] as const) {
+    const [sr] = runs(2, [x, yMid, 0], [side], -0.001, H + 0.001);
+    if (sr.length !== 2) {
+      fails.push(`[9] ${label} side: the back's groove is not one cut (${runsText(sr)})`);
+      m.rows.push({ check: "9", item: `${label} groove: corners clear of its blind ends`, measured: runsText(sr), expected: "two runs", ok: false });
+      continue;
+    }
+    const [gLo, gHi] = [sr[0][1], sr[1][0]];
+    const below = B.at[2] - gLo;
+    const above = gHi - (B.at[2] + B.blank[2]);
+    for (const [v, what] of [
+      [below, "bottom corner"],
+      [above, "top corner"],
+    ] as const) {
+      const ok = v >= w / 2 - TOL;
+      m.rows.push({ check: "9", item: `${label} groove: ${what} clearance to its blind end`, measured: mm(v), expected: `>= ${mm(w / 2)}`, ok });
+      if (!ok) fails.push(`[9] ${label} groove: ${what} ${mm(v)} from its blind end, need ${mm(w / 2)}`);
+    }
+    if (s.dados) {
+      const inside = bottom.at[2] - s.fit / 2 <= gLo + 1e-9 && (top ? gHi <= top.at[2] + top.blank[2] + s.fit / 2 + 1e-9 : true) && gLo > 0 && gHi < H;
+      m.rows.push({ check: "9", item: `${label} groove: blind ends inside the top and bottom dados`, measured: runsText(sr), expected: "inside the rail dados, within the side", ok: inside });
+      if (!inside) fails.push(`[9] ${label} groove ends ${runsText(sr)} break out of the dados or the side`);
+    }
+  }
+  return fails;
+}
+
+/** Check 10: a rear nailer's dado ends forward of the nailer's square front corner by half the bit,
+ * so the round end clears the corner. */
+function check10(m: Model): string[] {
+  const { s } = m;
+  if (!s.dados || s.nailers === "none") return [];
+  const t = s.thickness;
+  const dd = s.dadoDepth;
+  const fails: string[] = [];
+  for (const nl of m.copies.filter((c) => /nailer$/.test(c.name))) {
+    const zN = nl.at[2] + nl.blank[2] / 2;
+    for (const [side, x, label] of [
+      [need(m, "Left side"), t - dd / 2, "left"],
+      [need(m, "Right side"), s.width - t + dd / 2, "right"],
+    ] as const) {
+      const [sr] = runs(1, [x, 0, zN], [side], s.depth - 2 * t, s.depth + 0.002);
+      const end = sr.length ? sr[sr.length - 1][1] : NaN;
+      const clearance = nl.at[1] - end;
+      const ok = clearance >= s.bit / 2 - TOL;
+      m.rows.push({ check: "10", item: `${nl.name} dado (${label}): clearance to the nailer's front corner`, measured: mm(clearance), expected: `>= ${mm(s.bit / 2)}`, ok });
+      if (!ok) fails.push(`[10] ${nl.name} dado (${label}): ${mm(clearance)} to the nailer's corner, need ${mm(s.bit / 2)}`);
+    }
+  }
+  return fails;
+}
+
 describe.each(cases)("cabinet assembly: $id", (c) => {
   const get = () => model(c);
 
@@ -557,6 +648,18 @@ describe.each(cases)("cabinet assembly: $id", (c) => {
     expect(check8(m)).toEqual([]);
   });
 
+  it("9: a back's corners clear the blind ends of its grooves by half the groove, inside the dados", () => {
+    const m = get();
+    expect(m.error).toBeNull();
+    expect(check9(m)).toEqual([]);
+  });
+
+  it("10: a nailer's dado clears the nailer's square corner by half the bit", () => {
+    const m = get();
+    expect(m.error).toBeNull();
+    expect(check10(m)).toEqual([]);
+  });
+
   it.skipIf(!process.env.VERIFY_REPORT || c.id !== "inch defaults")("VERIFY_REPORT: prints every measured joint dimension", () => {
     const m = get();
     // The checks fill m.rows with every measured dimension; run them once on a fresh list.
@@ -569,6 +672,8 @@ describe.each(cases)("cabinet assembly: $id", (c) => {
     check6(m);
     check7(m);
     check8(m);
+    check9(m);
+    check10(m);
     // eslint-disable-next-line no-console
     console.table(m.rows);
   });
