@@ -3,6 +3,7 @@
 // DXF files and the PDF booklet all say exactly the same thing.
 import type { CutRow, GlueUp, Item, NestAlgorithm, NestCut, Nesting, Placement, Rounding, StockDef, StockPiece, Unplaced } from "../kernel/types";
 import { formatArea, formatSteps, sizeUnit as unitOf, type SizeStyle } from "../cutlist/format";
+import { scoreDepthOf } from "./sawFinish";
 
 /** How lengths are written: a rounding (fractions for inches, mm for metric), or a rounding
  * and the cut list's size style (decimal inches when the model works in decimal inches). */
@@ -340,7 +341,10 @@ export function settingsText(n: Nesting, r: Units): string {
   // Mixed: the track saw's own kerf and trim, when anything went to it.
   const o = n.settings.overflow;
   const saw = o && n.pieces.some((p) => p.saw) ? ` · track saw: kerf ${fineU(o.kerf, r)}, trim ${o.trim > 0 ? `${fineU(o.trim, r)} per edge` : "none"}, straight cuts` : "";
-  return `Kerf ${fineU(n.settings.kerf, r)} · trim ${n.settings.trim > 0 ? `${fineU(n.settings.trim, r)} per edge` : "none"}${joint} · ${alg}${saw}`;
+  // Finish on the saw: the router sheets are laid out as for a table saw (the nesting says so),
+  // and the line adds the score.
+  const finish = n.settings.finishSaw ? ` · finish on the saw, score ${fineU(scoreDepthOf(n.settings, sizeUnit(r) === "mm"), r)} deep` : "";
+  return `Kerf ${fineU(n.settings.kerf, r)} · trim ${n.settings.trim > 0 ? `${fineU(n.settings.trim, r)} per edge` : "none"}${joint} · ${alg}${finish}${saw}`;
 }
 
 /** The footer every nesting output carries. */

@@ -6,6 +6,7 @@ import { bitProblem, spacingProblem, type NestProblem, type SpacingBit } from ".
 import { pocketOvercut } from "./dxf";
 import { checkSheetDxf, type SheetProblem } from "./dxfVerify";
 import { pieceNumber, type Units } from "./format";
+import { scoreTooDeep } from "./sawFinish";
 
 const MM = 1000;
 
@@ -21,6 +22,7 @@ const SHORT: Record<SheetProblem["code"], string> = {
   overcut: "a cut runs too far past its part.",
   intrudes: "a cut runs into a neighbouring part.",
   hole: "a hole is not inside its part.",
+  score: "a score line is not on a part's edge.",
 };
 
 export interface SheetFile {
@@ -40,6 +42,7 @@ export function sheetGate(n: Nesting, files: readonly SheetFile[], bit: SpacingB
   for (const f of files) {
     const p = n.pieces[f.index];
     if (!p || p.saw) continue;
+    if (scoreTooDeep(n, p)) out.push({ kind: "sheetcheck", tag: "", name: pieceNumber(p), text: "the score is deeper than half the sheet." });
     const found = checkSheetDxf(f.text, { sheet: { length: p.length * MM, width: p.width * MM }, profileBit: bit.diameter * MM, overcut: pocketOvercut(p) * MM });
     for (const code of new Set(found.map((x) => x.code))) {
       out.push({ kind: code === "spacing" ? "spacing" : "sheetcheck", tag: "", name: pieceNumber(p), text: SHORT[code] });

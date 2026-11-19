@@ -16,12 +16,18 @@
 // between parts (`pocketOvercut`), where the profile cut passes anyway. The end is square only
 // for a pocket bit no wider than twice that distance; a wider bit leaves it round.
 //
+// With `finishSaw` (sawFinish.ts), a sheet's file is for the saw to finish: each outline notch of a
+// part as a closed rectangle on NOTCH_THRU, drawn past the part's edges like a dado's end, to be
+// pocketed through; each part's outer rectangle on SCORE_<depth>MM, for a shallow outside
+// profile; and PROFILE_THRU, the real outline, still last and now optional.
+//
 // Two flavours, like the face outline export (crates/export dxf.rs): LWPOLYLINE, which
 // every laser and CAM program reads; or R12 (`$ACADVER` AC1009, POLYLINE / VERTEX / SEQEND)
 // for strict R12-only readers.
 import type { Nesting, StockPiece } from "../kernel/types";
 import { pieceNumber } from "./format";
 import type { BlankFeatures } from "./machine";
+import { finishOn, notchLoops, scoreDepthOf } from "./sawFinish";
 
 export const DXF_TYPE = { description: "DXF", mime: "image/vnd.dxf", extensions: [".dxf"] };
 
@@ -69,7 +75,7 @@ class Dxf {
 
 /** A length in mm for a layer name: at most two decimals, half up, "6.35". R12 names allow only
  * letters, digits, "_", "-" and "$", so there the point is a "P" ("6P35"). */
-function layerMm(m: number, r12: boolean): string {
+export function layerMm(m: number, r12: boolean): string {
   // Snapped to a nanometre first, then rounded half up on the decimal in whole numbers: a depth
   // on a 0.005 mm boundary (3.175, 9.525) gives one name, whichever side of it the float lands.
   const micro = Math.round(m * MM * 1e6);
@@ -136,8 +142,14 @@ export function overcutLoop(loop: [number, number][], dx: number, dy: number, e:
   return loop.map(([u, v]) => [u <= ON_EDGE ? -e : u >= dx - ON_EDGE ? dx + e : u, v <= ON_EDGE ? -e : v >= dy - ON_EDGE ? dy + e : v]);
 }
 
+/** The score layer of a sheet finished on the saw: "SCORE_1.59MM". */
+export function scoreLayer(n: Pick<Nesting, "settings">, r12 = false): string {
+  return `SCORE_${layerMm(scoreDepthOf(n.settings), r12)}MM`;
+}
+
 /** Every layer a DXF of the nesting (or, with `piece`, of one sheet) holds, in the file's
- * order: STOCK, LABELS, the outlines' layers, CUTOUT_THRU when a part has an opening, then the
+ * order: STOCK, LABELS, the outlines' layers, CUTOUT_THRU when a part has an opening, NOTCH_THRU
+ * and the score layer when the sheet is finished on the saw, then the
  * pocket and drill layers sorted by name. A sheet's job sheet lists exactly these. */
 export function dxfLayers(n: Nesting, flavour: DxfFlavour = "lwpolyline", features?: ReadonlyMap<string, BlankFeatures>, options: Pick<DxfOptions, "piece" | "layerNames"> = {}): string[] {
   const r12 = flavour === "r12";
@@ -145,9 +157,12 @@ export function dxfLayers(n: Nesting, flavour: DxfFlavour = "lwpolyline", featur
   const pieces = sheet === undefined ? n.pieces : [n.pieces[sheet]];
   const featureNames = new Set<string>();
   let cutouts = false;
+  let notches = false;
+  const saw = sheet !== undefined && finishOn(n);
   for (const p of pieces) {
     for (const q of p.placements) {
       const f = features?.get(q.tag);
+      if (saw && notchLoops(f, q.dx, q.dy)?.length) notches = true;
       if (!f) continue;
       const l = featureLayers(f, r12);
       for (const name of [...l.pockets, ...l.drills, ...l.flipPockets, ...l.flipDrills]) featureNames.add(name);
@@ -155,7 +170,7 @@ export function dxfLayers(n: Nesting, flavour: DxfFlavour = "lwpolyline", featur
     }
   }
   const profiles = sheet === undefined ? n.pieces.map(pieceLayer) : ["PROFILE_THRU"];
-  return ["STOCK", "LABELS", ...profiles, ...(cutouts ? ["CUTOUT_THRU"] : []), ...[...featureNames].sort()].map((name) => options.layerNames?.get(name) ?? name);
+  return ["STOCK", "LABELS", ...profiles, ...(cutouts ? ["CUTOUT_THRU"] : []), ...(notches ? ["NOTCH_THRU"] : []), ...(saw ? [scoreLayer(n, r12)] : []), ...[...featureNames].sort()].map((name) => options.layerNames?.get(name) ?? name);
 }
 
 /** The whole nesting as one DXF. Without `features` the file is the rectangles only.
@@ -181,6 +196,8 @@ export function nestingDxf(n: Nesting, flavour: DxfFlavour = "lwpolyline", featu
     if (name === "LABELS") return 2;
     if (name.startsWith("FLIP_")) return 6;
     if (name === "CUTOUT_THRU") return 1;
+    if (name === "NOTCH_THRU") return 4;
+    if (name.startsWith("SCORE_")) return 30;
     if (name.startsWith("POCKET_")) return 4;
     if (name.startsWith("DRILL_")) return 5;
     if (name === "PROFILE_THRU") return 3;
@@ -303,6 +320,7 @@ export function nestingDxf(n: Nesting, flavour: DxfFlavour = "lwpolyline", featu
     text("LABELS", ox, oy + W + Math.min(40, W / 12), Math.min(30, W / 16), pieceLabel(p), true);
     const layer = profileLayer(p);
     const over = options.overcut ? pocketOvercut(p) : 0;
+    const saw = sheet !== undefined && finishOn(n);
     for (const q of p.placements) {
       // Blank (u, v) to file millimetres. v runs with the sheet's y, which the file flips.
       const f = feat(q.tag);
@@ -313,9 +331,13 @@ export function nestingDxf(n: Nesting, flavour: DxfFlavour = "lwpolyline", featu
       const label = sheet === undefined ? q.tag : `${q.tag} ${q.name}`;
       const h = Math.max(1, Math.min(25, (q.dy * MM) / 4, (q.dx * MM) / (label.length * 0.9 + 1)));
       text("LABELS", ox + (q.x + q.dx / 2) * MM, fy(q.y + q.dy / 2) - h / 2, h, label);
+      // Finish on the saw: the part's blank, scored; a part with no straight notches is not.
+      const notches = saw ? notchLoops(f, q.dx, q.dy) : [];
+      if (saw && notches) poly(scoreLayer(n, r12), rect(ox + q.x * MM, fy(q.y + q.dy), q.dx * MM, q.dy * MM));
       if (!f) continue;
       const l = featureLayers(f, r12);
       for (const c of f.cutouts) poly("CUTOUT_THRU", c.map(([u, v]) => place(u, v)));
+      for (const loop of notches ?? []) poly("NOTCH_THRU", overcutLoop(loop, q.dx, q.dy, over).map(([u, v]) => place(u, v)));
       f.pockets.forEach((pocket, k) => poly(l.pockets[k], overcutLoop(pocket.loop, q.dx, q.dy, over).map(([u, v]) => place(u, v))));
       f.flip.pockets.forEach((pocket, k) => poly(l.flipPockets[k], overcutLoop(pocket.loop, q.dx, q.dy, over).map(([u, v]) => place(u, v))));
       f.drills.forEach((drill, k) => {

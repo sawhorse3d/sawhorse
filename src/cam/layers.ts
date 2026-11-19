@@ -1,6 +1,8 @@
 // What a CNC file's layer asks the router to do, read from its name (src/nesting/dxf.ts
 // writes them): PROFILE_THRU, CUTOUT_THRU, POCKET_<depth>MM, DRILL_D<dia>MM_<depth>MM,
-// DRILL_D<dia>MM_THRU, each perhaps FLIP_ first, and in DXF R12 with a P for the point.
+// DRILL_D<dia>MM_THRU, each perhaps FLIP_ first, and in DXF R12 with a P for the point. For a sheet
+// finished on the saw: NOTCH_THRU (a pocket, through) and SCORE_<depth>MM (an outside profile that
+// deep).
 
 export type Operation = "profile" | "pocket" | "hole";
 
@@ -37,7 +39,10 @@ export function layerJob(name: string): LayerJob | null {
   const flip = name.startsWith("FLIP_");
   const n = flip ? name.slice(5) : name;
   if (n === "PROFILE_THRU" || n === "CUTOUT_THRU") return { op: "profile", depth: null, hole: null, flip };
-  let m = /^POCKET_(\d+(?:[.P]\d+)?)MM$/.exec(n);
+  if (n === "NOTCH_THRU") return { op: "pocket", depth: null, hole: null, flip };
+  let m = /^SCORE_(\d+(?:[.P]\d+)?)MM$/.exec(n);
+  if (m) return { op: "profile", depth: MM(m[1]), hole: null, flip };
+  m = /^POCKET_(\d+(?:[.P]\d+)?)MM$/.exec(n);
   if (m) return { op: "pocket", depth: MM(m[1]), hole: null, flip };
   m = /^DRILL_D(\d+(?:[.P]\d+)?)MM_(?:(\d+(?:[.P]\d+)?)MM|THRU)$/.exec(n);
   if (m) return { op: "hole", depth: m[2] ? MM(m[2]) : null, hole: { layer: name, diameter: MM(m[1]), depth: m[2] ? MM(m[2]) : null }, flip };
