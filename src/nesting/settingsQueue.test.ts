@@ -138,3 +138,13 @@ describe("materials that keep their own stock when sheet goods nest on a footpri
     expect(ownStockMaterials({ ...lib, defaults: undefined }, FOUR)).toEqual([]);
   });
 });
+
+describe("Finish on the saw in the settings", () => {
+  it("is set with its score depth, keeps the other settings, and goes back to absent", () => {
+    const on = patchSettings(tableSaw, { finishSaw: true, scoreDepth: IN / 16 });
+    expect(on).toEqual({ ...tableSaw, finishSaw: true, scoreDepth: IN / 16 });
+    const off = patchSettings(on, { finishSaw: undefined, scoreDepth: undefined });
+    expect(off).toEqual(tableSaw);
+    expect("finishSaw" in off || "scoreDepth" in off).toBe(false);
+  });
+});

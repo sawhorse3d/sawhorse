@@ -1401,3 +1401,49 @@ describe("the spacing line above the diagrams", () => {
     expect(p.onSettings).toHaveBeenLastCalledWith(expect.objectContaining({ kerf: (13 * IN) / 16 }), { kerf: (13 * IN) / 16 });
   });
 });
+
+describe("Finish on the saw", () => {
+  const on = (over: Partial<Nesting["settings"]> = {}) => {
+    const n = smallNesting();
+    n.settings = { ...n.settings, finishSaw: true, ...over };
+    return n;
+  };
+
+  it("is off until ticked, and ticking it sets 1/16 in (1.5 mm in a metric document) with the setting", () => {
+    const p = props();
+    render(<NestingSection {...p} />);
+    const box = screen.getByLabelText("Finish on the saw") as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(screen.queryByLabelText("Score depth")).toBeNull();
+    fireEvent.click(box);
+    expect(p.onSettings).toHaveBeenLastCalledWith(expect.objectContaining({ finishSaw: true, scoreDepth: IN / 16 }), { finishSaw: true, scoreDepth: IN / 16 });
+    cleanup();
+    const m = props({ units: "mm", rounding: "half_mm" });
+    render(<NestingSection {...m} />);
+    fireEvent.click(screen.getByLabelText("Finish on the saw"));
+    expect(m.onSettings).toHaveBeenLastCalledWith(expect.objectContaining({ finishSaw: true, scoreDepth: 0.0015 }), { finishSaw: true, scoreDepth: 0.0015 });
+  });
+
+  it("on, it shows the score depth (default 1/16 in), takes a typed length, and the layout is table saw", () => {
+    const p = props({ nesting: on() });
+    render(<NestingSection {...p} />);
+    const depth = screen.getByLabelText("Score depth") as HTMLInputElement;
+    expect(depth.value).toBe("1/16 in");
+    expect((screen.getByLabelText("Nesting algorithm") as HTMLSelectElement).disabled).toBe(true);
+    expect(screen.getByTestId("nest-finish-saw").textContent).toBe("Finish on the saw: sheets are in straight cuts. The router scores each part, then stop and cut the lines on the saw.");
+    fireEvent.change(depth, { target: { value: "1/32" } });
+    fireEvent.keyDown(depth, { key: "Enter" });
+    expect(p.onSettings).toHaveBeenLastCalledWith(expect.objectContaining({ finishSaw: true, scoreDepth: IN / 32 }), { scoreDepth: IN / 32 });
+    // Less than 0.5 mm is held to 0.5 mm.
+    fireEvent.change(depth, { target: { value: "0.1mm" } });
+    fireEvent.keyDown(depth, { key: "Enter" });
+    expect(p.onSettings).toHaveBeenLastCalledWith(expect.objectContaining({ scoreDepth: 0.0005 }), { scoreDepth: 0.0005 });
+  });
+
+  it("unticking clears both settings, so a file saved after reads as one before", () => {
+    const p = props({ nesting: on({ scoreDepth: 0.002 }) });
+    render(<NestingSection {...p} />);
+    fireEvent.click(screen.getByLabelText("Finish on the saw"));
+    expect(p.onSettings).toHaveBeenLastCalledWith(expect.anything(), { finishSaw: undefined, scoreDepth: undefined });
+  });
+});

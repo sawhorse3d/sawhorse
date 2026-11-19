@@ -16,7 +16,8 @@ import { CncSetupDialog } from "./components/CncSetupDialog";
 import { nestingPdf } from "./nesting/booklet";
 import { JOB_SHEETS_TYPE, jobSheets, jobSheetsFileName, jobSheetsText, type JobSheet } from "./nesting/jobsheet";
 import { DXF_TYPE, nestingDxf, type DxfFlavour } from "./nesting/dxf";
-import { builtInStockText, exactU, fineU, lenU, pieceTitle, reasonText } from "./nesting/format";
+import { builtInStockText, exactU, fineU, lenU, pieceTitle, reasonText, sizeUnit } from "./nesting/format";
+import { scoreDepthOf } from "./nesting/sawFinish";
 import { measureNest, type MeasuredNest } from "./nesting/measure";
 import { asDrawnOps, cncNotes, cutProblems, HAND_WORK_TYPE, handWork, handWorkText, isBlocking, nestProblems, routerShare, routerSheetProblems, safeName, sawShare, type HandWork, type NestProblem } from "./nesting/cnc";
 import { caliperProblems, rememberSheets } from "./nesting/caliper";
@@ -349,7 +350,7 @@ const STOCK_STEP: KernelOp = { op: "batch", ops: [] };
 
 /** The status line after the nesting settings change. */
 function nestSettingsText(s: NestSettings, u: Parameters<typeof fineU>[1]): string {
-  return `Nesting: kerf ${fineU(s.kerf, u)}, trim ${s.trim > 0 ? `${fineU(s.trim, u)} per edge` : "none"}${s.jointLoss !== undefined ? `, joint loss ${fineU(s.jointLoss, u)}` : ""}${s.minStrip !== undefined ? `, minimum strip ${fineU(s.minStrip, u)}` : ""}${s.sheetSize ? `, sheets ${lenU(Math.min(s.sheetSize.width, s.sheetSize.length), u)} × ${lenU(Math.max(s.sheetSize.width, s.sheetSize.length), u)}` : ""}, ${s.algorithm === "guillotine" ? "table saw (straight cuts edge to edge)" : "tightest layout"}${s.mix ? ", scrap mode (grain and material ignored)" : ""}.`;
+  return `Nesting: kerf ${fineU(s.kerf, u)}, trim ${s.trim > 0 ? `${fineU(s.trim, u)} per edge` : "none"}${s.jointLoss !== undefined ? `, joint loss ${fineU(s.jointLoss, u)}` : ""}${s.minStrip !== undefined ? `, minimum strip ${fineU(s.minStrip, u)}` : ""}${s.sheetSize ? `, sheets ${lenU(Math.min(s.sheetSize.width, s.sheetSize.length), u)} × ${lenU(Math.max(s.sheetSize.width, s.sheetSize.length), u)}` : ""}, ${s.algorithm === "guillotine" || s.finishSaw ? "table saw (straight cuts edge to edge)" : "tightest layout"}${s.finishSaw ? `, finish on the saw (score ${fineU(scoreDepthOf(s, sizeUnit(u) === "mm"), u)} deep)` : ""}${s.mix ? ", scrap mode (grain and material ignored)" : ""}.`;
 }
 
 /** Lane 43 (#7): a selection and Push/Pull target to keep through an undo or a redo. */
