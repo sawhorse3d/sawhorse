@@ -3,9 +3,11 @@
 // trim, a Stock… button for the library; three tiles (sheets, boards, yield); anything no
 // stock takes, with why; then one diagram per sheet or board, drawn to scale, each part
 // labelled with its tag (hover: its name and size, and the part lights up in the model;
-// click: select it), the cuts in order underneath; and the SVG, DXF and PDF exports.
+// click: select it), the cuts in order underneath; the SVG, DXF and PDF exports; and a check of
+// a Carbide Create file before it is cut (C2dCheck).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { onShop } from "../cam/shop";
+import { C2dCheck } from "./C2dCheck";
 import { bitName, LAYER_ZERO, narrowestText, orderSummary, stepBefore, stepText, type JobSheet } from "../nesting/jobsheet";
 import type { Grain, NestAlgorithm, Nesting, NestSettings, Placement, StockPiece } from "../kernel/types";
 import { parseLength, type UnitSystem } from "../lib/units";
@@ -800,6 +802,7 @@ export function NestingSection(p: NestingSectionProps) {
           </button>
         </div>
       ) : null}
+      <C2dCheck />
       {n ? (
         // #100: the footer names the settings of the nesting drawn. While it is worked out
         // again it is dimmed with the diagrams, since the fields above already show the

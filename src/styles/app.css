@@ -610,3 +610,13 @@ button.chip:hover{border-color:var(--accent)}
 .plugin-perms span{grid-column:1 / -1;color:var(--muted);font-size:11.5px}
 .plugin-dialog .note{margin-top:8px}
 .rail .grp[data-group="plugins"] .tool svg{stroke:currentColor}
+/* Check Carbide Create file: one green line, or a red list. */
+.c2d-check{margin-top:10px;font-size:11.5px}
+.c2d-check .c2d-file{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.c2d-check .c2d-file small{color:var(--muted);overflow-wrap:anywhere}
+.c2d-ok{margin:6px 0 0;font-weight:600;color:var(--ok)}
+.c2d-bad{margin:6px 0 0;padding:7px 9px;border:1px solid var(--bad);border-radius:6px;background:color-mix(in srgb,var(--bad) 9%,transparent)}
+.c2d-bad ul,.c2d-warn ul{margin:4px 0 0;padding-left:16px}
+.c2d-bad li{margin:3px 0}
+.c2d-warn{margin:6px 0 0;color:var(--warn)}
+.c2d-warn ul{color:var(--fg)}
