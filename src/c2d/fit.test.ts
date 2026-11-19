@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bitFits, clearance } from "./fit";
+import { bitFits, clearance, fitBit } from "./fit";
 import { flatten, type Ring } from "./geometry";
 import { circle, polygon, rect } from "./synthetic";
 
@@ -63,11 +63,17 @@ describe("bitFits (the bit's centre can be `reach` from every edge)", () => {
     expect(bitFits(r, 3.255)).toBe(true);
     expect(bitFits(r, 3.35)).toBe(false);
   });
-  it("a long groove only a hair too narrow still answers (and in good time)", () => {
+  it("a long groove a hair too narrow still answers (and in good time)", () => {
     const r = rings(rect("L", 0, 0, 1000, 6.553));
     const t = Date.now();
-    expect(bitFits(r, 3.2765 + 0.2)).toBe(false);
+    expect(fitBit(r, 3.2765 + 0.2)).toBe("no");
     expect(Date.now() - t).toBeLessThan(2000);
+  });
+  it("fails closed: when the search cannot decide it says unsure, never fits", () => {
+    const r = rings(rect("L", 0, 0, 1000, 6.553));
+    expect(fitBit(r, 3.2765 + 0.015)).toBe("unsure");
+    expect(bitFits(r, 3.2765 + 0.015)).toBe(false);
+    expect(fitBit(r, 3.2765)).toBe("fits");
   });
   it("a shape with no area has no room", () => {
     expect(bitFits(poly([[0, 0], [10, 0], [20, 0]]), 1)).toBe(false);

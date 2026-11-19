@@ -162,14 +162,14 @@ It stops you for:
 - a layer with shapes and no enabled toolpath (a toolpath that is switched off counts as none);
 - a Drilling toolpath on a hole wider than its bit (it plunges once, so the hole comes out the bit's size) or on a pocket or notch (one plunge, the joint is not cut): use a Pocket toolpath;
 - Stock to Leave above 0 on a joint or hole pocket (the joint comes out undersized by twice that);
-- a shape the bit plus its Stock to Leave cannot fit into (Carbide Create makes no path for it);
+- a shape the bit plus its Stock to Leave cannot fit into (Carbide Create makes no path for it), or one the check cannot decide;
 - a depth that is not the one in the layer's name, a shallow cut as deep as the sheet, or a through cut under the thickness plus 0.25 mm (cut the thickness plus 0.5 mm);
-- a toolpath bit that is not the bit in the layer name's suffix;
-- a cut shape off the sheet, a sheet with no thickness, and a toolpath on `STOCK` or `LABELS`.
+- an outline, drilled hole or `CUTOUT_THRU` toolpath whose bit is not the bit in the layer name's suffix;
+- a cut shape off the sheet (an outline counts with the bit's width added), a sheet with no thickness, and a toolpath on `STOCK` or `LABELS`.
 
-It warns, without stopping you, when `PROFILE_THRU` is not the last enabled toolpath.
+It warns, without stopping you, when `PROFILE_THRU` is not the last enabled toolpath, when a pocket or hole is cut with a different bit from the one in its name (one that fits every shape: a larger bit rounds the corners), and when the `STOCK` outline is not on the sheet (more than 0.5 mm out: the layout was moved, so check the parts are on your real sheet).
 
-**What it does not check.** A shape that fits in one place but has a part narrower than the bit is not flagged: Carbide Create leaves that part uncut. It does not read tabs, the contour side, feeds, Z zero, or whether the shapes are this sheet's. The `STOCK` outline is not checked against the sheet, because a shifted or rotated layout moves it. It reads files saved by build 876; it was written from nine of the shop's files, not from Carbide's documentation (§ 7). **Ready to cut** means it found none of the above, not that the job is right: still [cut one small part first](CNC-CABINETS.md#7-cut-one-small-part-first).
+**What it does not check.** A shape that fits in one place but has a part narrower than the bit is not flagged: Carbide Create leaves that part uncut. It does not read tabs, the contour side, feeds, Z zero, or whether the shapes are this sheet's. It reads files saved by build 876; it was written from nine of the shop's files, not from Carbide's documentation (§ 7). **Ready to cut** means it found none of the above, not that the job is right: still [cut one small part first](CNC-CABINETS.md#7-cut-one-small-part-first).
 
 ## Hold the parts down
 

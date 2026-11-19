@@ -8,6 +8,8 @@ import { checkC2d, problemLine } from "./check";
 const dir = path.resolve(__dirname, "../../tests/fixtures/c2d");
 const check = (f: string) => checkC2d(new Uint8Array(readFileSync(path.join(dir, `${f}.c2d`))));
 const lines = (f: string) => check(f).problems.map(problemLine);
+const warns = (f: string) => check(f).warnings.map(problemLine);
+const moved = (n: string) => `STOCK: outline moved ${n} mm: the parts no longer sit where Sawhorse nested them on the sheet. Check they're on your real sheet.`;
 
 const skin = (d: string, fix: string) => `PROFILE_THRU: depth ${d} mm only reaches the bottom, so parts may not cut free and a thin skin tears the edge. Cut ${fix} mm deep.`;
 const leave = (l: string) => `${l}: Stock to Leave is 0.5 mm, so the joint comes out 1 mm small. Set Stock to Leave to 0.`;
@@ -55,12 +57,15 @@ describe("the nine Carbide Create files", () => {
       "DRILL_D6MM_10MM: cut won't be made, no enabled toolpath. Link an enabled toolpath to this layer.",
     ]);
   });
-  it("2of3: the 35 mm hole is pocketed with leave 0.5 (it fits), with the 6.35 mm bit its name does not name", () => {
-    expect(lines("2of3")).toEqual([
-      skin("19.075", "19.575"),
-      leave("DRILL_D35MM_13MM"),
-      "DRILL_D35MM_13MM: toolpath bit is 6.35 mm, the name says 3.175 mm. Pick the 3.175 mm bit.",
-    ]);
+  it("2of3: the 35 mm hole is pocketed with leave 0.5 (it fits); the 6.35 mm bit its name does not name is a warning", () => {
+    expect(lines("2of3")).toEqual([skin("19.075", "19.575"), leave("DRILL_D35MM_13MM")]);
+    expect(warns("2of3")).toEqual(["DRILL_D35MM_13MM: bit is 6.35 mm, the name says 3.175 mm: corners come out rounder. Pick the named bit if that was not on purpose."]);
+  });
+  it("the STOCK outline moved off the sheet is a warning in the four moved layouts", () => {
+    expect(warns("shifted-batch01")).toEqual([moved("177.8")]);
+    expect(warns("rotated")).toEqual([moved("25.4")]);
+    expect(warns("hlaf-inve-v3")).toEqual([moved("48")]);
+    expect(warns("half-inch-rotated")).toEqual([moved("48")]);
   });
   it("3of3-3-4: pocket leave 0.5 on 6.553 grooves, contour at the sheet", () => {
     expect(lines("3of3-3-4")).toEqual([skin("19.075", "19.575"), leave("POCKET_7.94MM"), tight("POCKET_7.94MM", "2 shapes")]);
@@ -68,13 +73,10 @@ describe("the nine Carbide Create files", () => {
   it("quarter-inch: only the contour at the sheet's thickness", () => {
     expect(lines("quarter-inch")).toEqual([skin("6.401", "6.901")]);
   });
-  it("none is ready, none has a warning, and the whole thing is quick", () => {
+  it("none is ready, the rest are quiet, and the whole thing is quick", () => {
     const t = Date.now();
-    for (const f of ["2of3", "3of3-3-4", "half-inch", "half-inch-rotated", "hlaf-inve-v3", "quarter-inch", "rotated", "shifted-batch01", "test-3-4-01"]) {
-      const r = check(f);
-      expect(r.ready, f).toBe(false);
-      expect(r.warnings, f).toEqual([]);
-    }
+    for (const f of ["2of3", "3of3-3-4", "half-inch", "half-inch-rotated", "hlaf-inve-v3", "quarter-inch", "rotated", "shifted-batch01", "test-3-4-01"]) expect(check(f).ready, f).toBe(false);
+    for (const f of ["3of3-3-4", "half-inch", "quarter-inch", "test-3-4-01"]) expect(warns(f), f).toEqual([]);
     expect(Date.now() - t).toBeLessThan(5000);
   });
   it("a file that is not a Carbide Create file says so", () => {

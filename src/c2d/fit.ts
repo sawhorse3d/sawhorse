@@ -9,8 +9,8 @@ import { bounds, type Pt, type Ring } from "./geometry";
 
 /** A point this close to R counts as reaching it (mm): a bit 0.01 mm too wide is not flagged. */
 const SLACK = 0.01;
-/** Cells looked at before the search gives up and says the bit fits. Only a long shape within
- * about 0.05 mm of the bit's width needs this many, so it is the one case that is not flagged. */
+/** Cells looked at before the search gives up ("unsure", which the checker reports as a problem).
+ * Only a long shape within about 0.05 mm of the bit's width needs this many. */
 const BUDGET = 300_000;
 
 function segDist(p: Pt, a: Pt, b: Pt): number {
@@ -35,26 +35,32 @@ export function clearance(rings: Ring[], p: Pt): number {
   return inside ? d : -d;
 }
 
-/** True when a bit with centre clearance `reach` (mm) fits somewhere in the shape, give or take `slack`; `unsure` is the answer when the search runs out of budget or
- * resolution (true for a check that must not cry wolf, false when measuring). */
-export function bitFits(rings: Ring[], reach: number, slack = SLACK, unsure = true): boolean {
+export type Fit = "fits" | "no" | "unsure";
+
+/** Does a bit with centre clearance `reach` (mm) fit somewhere in the shape, give or take `slack`?
+ * "unsure" when the search runs out of budget or resolution: a caller that guards a cut treats
+ * that as a problem, never as "fits". */
+export function fitBit(rings: Ring[], reach: number, slack = SLACK): Fit {
   const b = bounds(rings);
   const w = b.maxX - b.minX;
   const h = b.maxY - b.minY;
-  if (!(w > 0 && h > 0)) return false;
+  if (!(w > 0 && h > 0)) return "no";
   const need = reach - slack;
   const cell = Math.min(w, h);
   const stack: [number, number, number][] = [];
   for (let x = b.minX; x < b.maxX; x += cell) for (let y = b.minY; y < b.maxY; y += cell) stack.push([x + cell / 2, y + cell / 2, cell / 2]);
   for (let looked = 0; stack.length; looked++) {
-    if (looked > BUDGET) return unsure;
+    if (looked > BUDGET) return "unsure";
     const [x, y, half] = stack.pop()!;
     const d = clearance(rings, [x, y]);
-    if (d >= need) return true;
+    if (d >= need) return "fits";
     if (d + half * Math.SQRT2 < need) continue;
-    if (half < 1e-4) return unsure;
+    if (half < 1e-4) return "unsure";
     const q = half / 2;
     stack.push([x - q, y - q, q], [x + q, y - q, q], [x - q, y + q, q], [x + q, y + q, q]);
   }
-  return false;
+  return "no";
 }
+
+/** True only when it is sure the bit fits (an unsure search is false). */
+export const bitFits = (rings: Ring[], reach: number, slack = SLACK): boolean => fitBit(rings, reach, slack) === "fits";

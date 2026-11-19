@@ -4,6 +4,7 @@
 import { decodeC2d, NotC2dError, type C2dModel } from "./model";
 import { link } from "./link";
 import { depthRules } from "./rules-depth";
+import { fitRules } from "./rules-fit";
 import { shapeRules } from "./rules-shape";
 import { toolRules } from "./rules-tool";
 import { describeLayer } from "./layers";
@@ -25,9 +26,11 @@ export function checkModel(m: C2dModel): C2dResult {
   const k = link(m);
   const depth = depthRules(m, k);
   const problems: C2dProblem[] = m.unreadable.map((u) => ({ layer: null, text: u, fix: "Save the file again in Carbide Create" }));
-  problems.push(...toolRules(m, k), ...depth.problems, ...shapeRules(m, k));
+  const shape = shapeRules(m, k);
+  const fit = fitRules(k);
+  problems.push(...toolRules(m, k), ...depth.problems, ...shape.problems, ...fit.problems);
   const out = tidy(problems, m);
-  return { ready: out.length === 0, problems: out, warnings: tidy(depth.warnings, m) };
+  return { ready: out.length === 0, problems: out, warnings: tidy([...depth.warnings, ...shape.warnings, ...fit.warnings], m) };
 }
 
 export function checkC2d(file: Uint8Array): C2dResult {

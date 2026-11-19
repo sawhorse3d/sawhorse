@@ -36,12 +36,13 @@ describe("Check Carbide Create file", () => {
     expect(screen.getByText("quarter-inch.c2d")).toBeTruthy();
   });
 
-  it("says each problem of the 2of3 file and the count", async () => {
+  it("says each problem of the 2of3 file and the count, and its warning apart", async () => {
     render(<C2dCheck />);
     pick(file("2of3.c2d"));
     const box = await screen.findByTestId("c2d-problems");
-    expect(box.textContent).toContain("3 problems");
-    expect(box.querySelectorAll("li").length).toBe(3);
+    expect(box.textContent).toContain("2 problems");
+    expect(box.querySelectorAll("li").length).toBe(2);
+    expect(screen.getByTestId("c2d-warnings").textContent).toContain("corners come out rounder");
   });
 
   it("says a file that is not a Carbide Create file is not one", async () => {

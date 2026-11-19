@@ -53,9 +53,31 @@ describe("C2D checker: toolpaths", () => {
     expect(lines((m) => (tp(m, 2).stockToLeave = 0.5))).toEqual(["POCKET_6.35MM: Stock to Leave is 0.5 mm, so the joint comes out 1 mm small. Set Stock to Leave to 0."]);
     expect(lines((m) => (tp(m, 1).stockToLeave = 0.381))[0]).toContain("DRILL_D5MM_13MM: Stock to Leave is 0.381 mm");
   });
-  it("7: a toolpath bit that is not the one in the layer's name", () => {
-    expect(lines((m) => (tp(m, 2).toolDiameter = 3.175))).toEqual(["POCKET_6.35MM: toolpath bit is 3.175 mm, the name says 6.35 mm. Pick the 6.35 mm bit."]);
-    expect(lines((m) => (tp(m, 2).toolDiameter = 6.36))).toEqual([]);
+  it("7: a different bit on the outline or a drilled hole is a block", () => {
+    expect(lines((m) => (tp(m, 3).toolDiameter = 3.175))).toEqual(["PROFILE_THRU: toolpath bit is 3.175 mm, the name says 6.35 mm. Pick the 6.35 mm bit."]);
+    expect(lines((m) => Object.assign(tp(m, 1), { type: "drilling_toolpath", toolDiameter: 4.97 }))).toEqual([expect.stringContaining("bit is 4.97 mm, the name says 3.175")]);
+    expect(lines((m) => (tp(m, 3).toolDiameter = 6.36))).toEqual([]);
+  });
+  it("7: a different bit on a pocket or hole that it fits is only a warning", () => {
+    const m = cleanJob();
+    tp(m, 2).toolDiameter = 3.175;
+    tp(m, 1).toolDiameter = 2;
+    const r = checkModel(m);
+    expect(r.ready).toBe(true);
+    expect(r.warnings.map(problemLine)).toEqual([
+      "POCKET_6.35MM: bit is 3.175 mm, the name says 6.35 mm: the cut takes longer. Pick the named bit if that was not on purpose.",
+      "DRILL_D5MM_13MM: bit is 2 mm, the name says 3.175 mm: the cut takes longer. Pick the named bit if that was not on purpose.",
+    ]);
+    const wide = cleanJob();
+    tp(wide, 2).toolDiameter = 12;
+    expect(checkModel(wide).warnings.map(problemLine)).toEqual(["POCKET_6.35MM: bit is 12 mm, the name says 6.35 mm: corners come out rounder. Pick the named bit if that was not on purpose."]);
+  });
+  it("7: a bit larger than the shape is still a block, by the fit rule, with no warning", () => {
+    const m = cleanJob();
+    tp(m, 1).toolDiameter = 6.35;
+    const r = checkModel(m);
+    expect(r.warnings).toEqual([]);
+    expect(r.problems.map(problemLine)).toEqual(["DRILL_D5MM_13MM: cut won't be made for 1 shape: the bit needs 6.35 mm and the shape is 5 mm wide. Use a bit under 5 mm."]);
   });
   it("a toolpath on STOCK or LABELS would cut them", () => {
     expect(lines((m) => tp(m, 2).layers.push("{STOCK}"))).toEqual(["STOCK: has a toolpath, so the sheet outline or labels get cut. Unlink the toolpath from this layer."]);
@@ -118,11 +140,26 @@ describe("C2D checker: depths", () => {
 describe("C2D checker: shapes", () => {
   it("9: any cut shape outside the sheet", () => {
     expect(lines((m) => m.shapes.push(rect(POCKET, 1200, 300, 1230, 320, "out")))).toEqual(["POCKET_6.35MM: 1 shape off the sheet by up to 10.8 mm. Move them onto the sheet."]);
-    expect(lines((m) => (m.shapes[1].position = [0, -13]))[0]).toContain("PROFILE_THRU: 1 shape off the sheet by up to 0.3 mm");
-    expect(lines((m) => (m.shapes[1].position = [-12.7, 0]))).toEqual([]);
+    expect(lines((m) => (m.shapes[3].position = [0, -300.1]))).toEqual(["POCKET_6.35MM: 1 shape off the sheet by up to 0.1 mm. Move them onto the sheet."]);
   });
-  it("9: the STOCK outline is drawn, not cut, so it may sit off the sheet", () => {
-    expect(lines((m) => (m.shapes[0].position = [177.8, 0]))).toEqual([]);
+  it("9: an outside cut on PROFILE_THRU counts with the bit's width added", () => {
+    // 12.7 mm in from the edge: the 6.35 mm bit's width fits; 5 mm in it does not.
+    expect(lines((m) => (m.shapes[1].position = [-12.7 + 6.35, 0]))).toEqual([]);
+    expect(lines((m) => (m.shapes[1].position = [-12.7 + 5, 0]))).toEqual(["PROFILE_THRU: 1 shape off the sheet by up to 1.35 mm once the bit's width is counted. Move them onto the sheet."]);
+    expect(lines((m) => (m.shapes[1].position = [0, 1219.2 - 900 - 6.35]))).toEqual([]);
+    expect(lines((m) => (m.shapes[1].position = [0, 1219.2 - 900 - 6]))).toEqual(["PROFILE_THRU: 1 shape off the sheet by up to 0.35 mm once the bit's width is counted. Move them onto the sheet."]);
+  });
+  it("9: the bit's width is not added to cuts that stay inside (pockets, holes)", () => {
+    expect(lines((m) => (m.shapes[3].position = [-100, 0]))).toEqual([]);
+  });
+  it("9: the STOCK outline off the sheet is a warning, not a block", () => {
+    const m = cleanJob();
+    m.shapes[0].position = [177.8, 0];
+    const r = checkModel(m);
+    expect(r.ready).toBe(true);
+    expect(r.warnings.map(problemLine)).toEqual(["STOCK: outline moved 177.8 mm: the parts no longer sit where Sawhorse nested them on the sheet. Check they're on your real sheet."]);
+    m.shapes[0].position = [0.4, -0.3];
+    expect(checkModel(m).warnings).toEqual([]);
   });
   it("9: a missing sheet size is a problem", () => {
     expect(lines((m) => (m.width = null))).toEqual(["sheet size is not set. Set the width and height in Job Setup."]);
@@ -157,6 +194,13 @@ describe("C2D checker: shapes", () => {
   });
   it("5: an open shape on a pocket layer is not pocketed", () => {
     expect(lines((m) => Object.assign(m.shapes[3], { points: m.shapes[3].points.slice(0, 4), pointType: [0, 1, 1, 1] }))).toEqual(["POCKET_6.35MM: 1 shape not closed, so no pocket is made. Close the shape."]);
+  });
+  it("5: a search that cannot decide is a problem, never a pass", () => {
+    const got = lines((m) => {
+      m.shapes[3] = rect(POCKET, 100, 300, 1100, 306.553);
+      tp(m, 2).toolDiameter = 6.553 + 0.03;
+    });
+    expect(got).toEqual(["POCKET_6.35MM: can't confirm the bit fits 1 shape. Check this pocket's path in Carbide Create."]);
   });
   it("a shape with a point type nobody knows cannot be read", () => {
     expect(lines((m) => (m.shapes[3].pointType[1] = 7))).toEqual(["POCKET_6.35MM: 1 shape cannot be read. Redraw or re-import the layer."]);

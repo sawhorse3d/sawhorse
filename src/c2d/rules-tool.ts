@@ -41,7 +41,9 @@ export function toolRules(m: C2dModel, k: Link): C2dProblem[] {
     if (info.kind === "hole" && t.type === "drilling_toolpath" && info.hole !== null && info.hole > t.toolDiameter + 0.05) add(at, `a Drilling toolpath makes a ${mm(t.toolDiameter)} mm hole, not ${mm(info.hole)} mm`, "Use a Pocket toolpath");
     else if (info.kind === "hole" && t.type !== "pocket_toolpath" && t.type !== "drilling_toolpath") add(at, `${type} toolpath cuts a line, not a hole`, "Use a Pocket toolpath");
     if (t.type === "pocket_toolpath" && (info.kind === "pocket" || info.kind === "hole") && t.stockToLeave > 0.001) add(at, `Stock to Leave is ${mm(t.stockToLeave)} mm, so the joint comes out ${mm(2 * t.stockToLeave)} mm small`, "Set Stock to Leave to 0");
-    if (info.bit !== null && Math.abs(info.bit - t.toolDiameter) > 0.02) add(at, `toolpath bit is ${mm(t.toolDiameter)} mm, the name says ${mm(info.bit)} mm`, `Pick the ${mm(info.bit)} mm bit`);
+    // A different bit on a pocket or hole with a Pocket toolpath is judged by the fit rules.
+    const pocketed = t.type === "pocket_toolpath" && (info.kind === "pocket" || info.kind === "hole");
+    if (info.bit !== null && !pocketed && Math.abs(info.bit - t.toolDiameter) > 0.02) add(at, `toolpath bit is ${mm(t.toolDiameter)} mm, the name says ${mm(info.bit)} mm`, `Pick the ${mm(info.bit)} mm bit`);
   }
   return out;
 }
