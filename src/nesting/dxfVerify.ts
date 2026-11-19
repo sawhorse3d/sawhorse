@@ -11,6 +11,8 @@
 // FLIP_DRILL_ (circles). Any other layer (for example SHEET-01 in a whole-nesting file) is a cutting layer for
 // the "open" check but is not a part outline.
 
+import { checkNotches } from "./dxfVerifyNotch";
+
 export interface DxfEntity {
   layer: string;
   kind: "poly" | "circle";
@@ -34,7 +36,7 @@ export interface SheetCheckOptions {
 }
 
 export interface SheetProblem {
-  code: "units" | "stock" | "open" | "outside" | "spacing" | "nested" | "orphan" | "overcut" | "intrudes" | "hole" | "score";
+  code: "units" | "stock" | "open" | "outside" | "spacing" | "nested" | "orphan" | "overcut" | "intrudes" | "hole" | "score" | "notch";
   text: string;
 }
 
@@ -54,8 +56,6 @@ type Role = "stock" | "labels" | "ref" | "profile" | "cutout" | "pocket" | "notc
 type Shape = { poly: Pt[] } | { c: Pt; r: number };
 interface Feature {
   kind: "pocket" | "cutout" | "drill";
-  /** A NOTCH_THRU pocket: its part is the one whose outer rectangle holds it. */
-  notch?: boolean;
   layer: string;
   shape: Shape;
   ref: Pt;
@@ -353,6 +353,14 @@ const f2 = (x: number): string => {
 };
 const mm = (x: number): string => `${f2(x)} mm`;
 
+/** Every edge runs along x or along y (within tol). */
+function rectilinear(p: Pt[], tol: number): boolean {
+  return p.every((a, i) => {
+    const b = p[(i + 1) % p.length];
+    return Math.abs(a[0] - b[0]) <= tol || Math.abs(a[1] - b[1]) <= tol;
+  });
+}
+
 /** Whether the closed outline is a rectangle with sides along the axes (within tol). */
 function isAxisRect(p: Pt[], tol: number): boolean {
   const q: Pt[] = [];
@@ -498,7 +506,7 @@ export function checkSheetDxf(text: string, o: SheetCheckOptions): SheetProblem[
   });
   if (scores.length) {
     profs.forEach((p, i) => {
-      if (isAxisRect(p.pts, tol) && !scores.some((sc) => onBox(p.box, sc.box))) add("score", `Part outline ${i + 1} (layer ${p.layer}) has no score line, so nothing marks its edge for the saw.`);
+      if (rectilinear(p.pts, tol) && !scores.some((sc) => onBox(p.box, sc.box))) add("score", `Part outline ${i + 1} (layer ${p.layer}) has no score line, so nothing marks its edge for the saw.`);
     });
   }
 
@@ -517,9 +525,9 @@ export function checkSheetDxf(text: string, o: SheetCheckOptions): SheetProblem[
   for (const e of ents) {
     const r = roleOf(e.layer);
     if (e.kind === "poly") {
-      if (r !== "pocket" && r !== "cutout" && r !== "notch") continue;
+      if (r !== "pocket" && r !== "cutout") continue;
       if (!e.closed || e.points.length < 3) continue; // reported under "open"
-      feats.push({ kind: r === "notch" ? "pocket" : r, notch: r === "notch", layer: e.layer, shape: { poly: e.points }, ref: centroid(e.points), box: bbox(e.points) });
+      feats.push({ kind: r, layer: e.layer, shape: { poly: e.points }, ref: centroid(e.points), box: bbox(e.points) });
     } else {
       if (r !== "drill" && r !== "cutout") continue;
       const c = e.center;
@@ -535,6 +543,11 @@ export function checkSheetDxf(text: string, o: SheetCheckOptions): SheetProblem[
     }
   }
 
+  // The notches (finish on the saw): hosted by the part's rectangle, held to the overcut, never in
+  // a part's wood, and every notch of a part is there with its overcut.
+  const notches = ents.filter((e) => e.kind === "poly" && roleOf(e.layer) === "notch" && e.closed && e.points.length >= 3).map((e) => e.points);
+  for (const p of checkNotches(notches, profs, o.overcut, tol, scores.length > 0 || notches.length > 0)) add(p.code, p.text);
+
   const what = (f: Feature) => (f.kind === "pocket" ? "Pocket" : f.kind === "cutout" ? "Opening" : "Drill hole");
   for (const f of feats) {
     const label = `${what(f)} on layer ${f.layer} (at ${f2(f.ref[0])}, ${f2(f.ref[1])} mm)`;
@@ -543,7 +556,7 @@ export function checkSheetDxf(text: string, o: SheetCheckOptions): SheetProblem[
     let host = -1;
     let hostArea = Infinity;
     profs.forEach((p, k) => {
-      if (!inBox(f.ref, p.box) || (!f.notch && !inside(f.ref, p.pts))) return;
+      if (!inBox(f.ref, p.box) || !inside(f.ref, p.pts)) return;
       const a = area(p.pts);
       if (a < hostArea) {
         host = k;
@@ -553,8 +566,7 @@ export function checkSheetDxf(text: string, o: SheetCheckOptions): SheetProblem[
     if (host < 0) {
       add("orphan", `${label} is not inside any part outline, so there is no part for it to be cut in.`);
     } else {
-      // A notch is pocketed out of the part's outer rectangle; the outline's edge is the notch's own.
-      const H = f.notch ? { ...profs[host], pts: [[profs[host].box.x0, profs[host].box.y0], [profs[host].box.x1, profs[host].box.y0], [profs[host].box.x1, profs[host].box.y1], [profs[host].box.x0, profs[host].box.y1]] as Pt[] } : profs[host];
+      const H = profs[host];
       const hostName = `part outline ${host + 1} (layer ${H.layer})`;
       if ("poly" in f.shape) {
         const pts = f.shape.poly;

@@ -382,7 +382,7 @@ function layerShapes(piece: StockPiece, measured: MeasuredNest | null, score: st
     if (f?.profile) for (const w of notchWidths(f.profile, q.dx, q.dy)) add("PROFILE_THRU", { tag: q.tag, name: q.name, width: w, approx: false, what: "a notch in its outline" });
     const scored = score ? scoreShape(piece, q, f) : null;
     if (score && scored) add(score, scored);
-    if (score) for (const s of notchShapes(piece, q, f)) add("NOTCH_THRU", s);
+    if (score) for (const s of notchShapes(piece, q, f, narrowestWidth)) add("NOTCH_THRU", s);
     if (!f) continue;
     const l = featureLayers(f);
     const outside = f.profile && f.profile.length >= 3 ? f.profile : null;

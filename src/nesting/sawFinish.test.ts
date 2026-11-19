@@ -9,13 +9,14 @@ import type { Nesting, Placement, StockPiece } from "../kernel/types";
 import { nestingPdf } from "./booklet";
 import { dxfLayers, nestingDxf, pocketOvercut } from "./dxf";
 import { checkSheetDxf, parseDxfEntities } from "./dxfVerify";
-import { pieceNumber, settingsText } from "./format";
+import { cutSequence, pieceNumber, settingsText } from "./format";
+import { pieceSvg } from "./svg";
 import { jobSheet, jobSheetText, orderSummary, stepBefore, stepText } from "./jobsheet";
 import type { BlankFeatures } from "./machine";
 import type { MeasuredNest } from "./measure";
 import { notchLoops, SAW_CUTS_HEADING, SAW_ORDER_NOTE, scoreDepthOf, scoreTooDeep } from "./sawFinish";
 import { labelJobSheet, toolLayerNames } from "./tool-layers";
-import { sheetGate } from "./sheetGate";
+import { leadProblems, marginProblem, sheetGate } from "./sheetGate";
 
 const MM = 0.001;
 type P2 = [number, number];
@@ -221,17 +222,64 @@ describe("the job sheet", () => {
 });
 
 describe("the booklet and the settings line", () => {
-  it("the router sheet's page says Saw cuts (after the score); off, Cut sequence", () => {
+  it("the router sheet's page says Saw cuts (after the score) and gives no fence size; off, it is the table saw's", () => {
     const text = (finish: boolean) => readPdf(nestingPdf(sheet(finish).n, "K", "half_mm")).text.flat().join("\n");
     expect(text(true)).toContain(`${SAW_CUTS_HEADING} (1)`);
     expect(text(true)).not.toContain("Cut sequence");
+    expect(text(true)).toContain("Cut 1: along the score, rip, stop at the panel's end");
+    expect(text(true)).toContain("Lay the track's edge on the part side of each score line.");
+    expect(text(true).replace(/\n/g, " ")).toContain("A gap between two parts takes two cuts, one per part.");
+    expect(text(true)).toContain("Never carry a line past its panel.");
+    expect(text(true)).not.toMatch(/Rip to|Crosscut to/);
     expect(text(false)).toContain("Cut sequence (1)");
+    expect(text(false)).toContain("1. Rip to 330 mm");
     expect(text(false)).not.toContain("Saw cuts");
+  });
+
+  it("the SVG and the Nesting section's list say the same: no sizes in this mode, sizes as ever off", () => {
+    const { n } = sheet(true);
+    const svg = pieceSvg(n, n.pieces[0], { title: "K", rounding: "half_mm" });
+    expect(svg).toContain(SAW_CUTS_HEADING);
+    expect(svg).toContain("Cut 1: along the score, rip, stop at the panel");
+    expect(svg).not.toMatch(/Rip to/);
+    const off = pieceSvg(sheet(false).n, sheet(false).n.pieces[0], { title: "K", rounding: "half_mm" });
+    expect(off).toContain("1. Rip to 330 mm");
+    expect(cutSequence(n, n.pieces[0], "half_mm")).toEqual(["Cut 1: along the score, rip, stop at the panel's end"]);
+    expect(cutSequence(sheet(false).n, n.pieces[0], "half_mm")[0]).toMatch(/^1\. Rip to 330 mm/);
   });
 
   it("the settings line names the table saw layout and the score", () => {
     expect(settingsText(sheet(true).n, "half_mm")).toBe("Kerf 10 mm · trim 12 mm per edge · table saw · finish on the saw, score 1.5 mm deep");
     expect(settingsText(sheet(true).n, "sixteenth")).toMatch(/ · table saw · finish on the saw, score 1\/16 in deep$/);
     expect(settingsText(sheet(false).n, "half_mm")).not.toMatch(/finish/);
+  });
+});
+
+describe("room to run the notch past the edge, and a stepped notch", () => {
+  it("the last check stops a sheet with no margin (Trim 0) or touching parts, in words the Re-nest button answers", () => {
+    const { n, features } = sheet(true);
+    const none = { ...n, pieces: [{ ...n.pieces[0], trim: 0 }] };
+    const text = nestingDxf(none, "lwpolyline", features, { piece: 0, overcut: true });
+    expect(sheetGate(none, [{ index: 0, text }], BIT)).toEqual([{ kind: "spacing", tag: "", name: "Every sheet", text: "Finish on the saw needs a sheet margin." }]);
+    expect(leadProblems(none, "half_mm", BIT)).toEqual([{ kind: "spacing", tag: "", name: "Every sheet", text: "Finish on the saw needs a sheet margin." }]);
+    expect(marginProblem(sheet(false).n)).toBeNull();
+    expect(marginProblem(n)).toBeNull();
+  });
+
+  it("a notch made of rectangles that touch is drawn as one closed polygon, and the file passes", () => {
+    const { n, features } = sheet(true);
+    // An L at the low corner: 100 x 50 mm and 40 x 120 mm along the edge.
+    features.set("1", feat({ profile: [[0, 0.17], [0.04, 0.17], [0.04, 0.05], [0.1, 0.05], [0.1, 0], [0.5, 0], [0.5, 0.3], [0, 0.3]] as P2[] }));
+    const loop = notchLoops(features.get("1"), 0.5, 0.3)!;
+    expect(loop).toHaveLength(1);
+    expect(loop[0]).toHaveLength(6);
+    const text = nestingDxf(n, "lwpolyline", features, { piece: 0, overcut: true });
+    expect(loops(text, "NOTCH_THRU")).toHaveLength(1);
+    expect(loops(text, "NOTCH_THRU")[0]).toHaveLength(6);
+    const opts = { sheet: { length: 1220, width: 1220 }, profileBit: 6.35, overcut: 4.75 };
+    expect(checkSheetDxf(text, opts)).toEqual([]);
+    // Two separate notches stay two.
+    features.set("1", feat({ profile: [[0, 0.05], [0.1, 0.05], [0.1, 0], [0.4, 0], [0.4, 0.05], [0.5, 0.05], [0.5, 0.3], [0, 0.3]] as P2[] }));
+    expect(notchLoops(features.get("1"), 0.5, 0.3)).toHaveLength(2);
   });
 });

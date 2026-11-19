@@ -121,7 +121,7 @@ Do not try to make a `.c2d` any other way: its format is not published and has c
    | `PROFILE_THRU` | **Cutout**, cutting outside the outlines ([Hold the parts down](#hold-the-parts-down)); optional with **Finish on the saw**, which stops after the score | through: the stock thickness and a **Breakthrough** | your profile bit |
    | `CUTOUT_THRU` | Contour, **Inside/Left** | through: `t` plus a little | your profile bit, if it fits the opening |
    | `NOTCH_THRU` (**Finish on the saw** only) | Pocket | through: `t` plus a little | your pocket bit |
-   | `SCORE_…MM` (**Finish on the saw** only) | Contour, **Outside/Right**, cutting outside the rectangles | the number in the name, in mm | your profile bit. **Check on your screen:** the contour's side names, and that a compression bit scores at this depth: its up-cut tip is deeper, so a down-cut bit is safer. |
+   | `SCORE_…MM` (**Finish on the saw** only) | Contour, **Outside/Right**, cutting outside the rectangles | the number in the name, in mm | the down-cut pocket bit (the profile bit when none is set). A compression bit's up-cut tip is deeper than the score and lifts the laminate. **Check on your screen:** the contour's side names. |
    | each `POCKET_…` | Pocket | the number in the name, in mm | narrower than the groove: **8 · Cuts and holes** lists those that need a smaller bit under **Change bit** |
    | `DRILL_D35MM_13MM` | Pocket | 13 mm | an end mill smaller than 35 mm |
    | `DRILL_D5MM_…`, `DRILL_D6MM_10MM` | Pocket | the number after the diameter | an end mill smaller than the hole: 1/8 in or 3 mm |

@@ -606,8 +606,9 @@ Full outlines take the router hours. **Nesting > Finish on the saw** has it do t
 - The sheets are laid out as for a table saw: every edge comes free in straight cuts from edge to edge. Kerf is held to the bit plus 1/16 in as ever.
 - Each sheet's file gains `NOTCH_THRU`, each outline notch (a side's toe kick, a rail's corners) as a closed shape drawn past the part's edges like a dado's end: pocket it through. It also gains `SCORE_<depth>MM`, each part's outer rectangle: an outside profile that shallow. **Score depth** is 1/16 in (1.5 mm in a metric document), 0.5 mm to half the sheet's thickness.
 - `PROFILE_THRU` stays, last, and is optional: the job sheet says "Optional: or stop here and finish on the saw." Cut order: drills and pockets, `NOTCH_THRU`, cutouts, the score, then the profile. Stop after the score and lay the track's edge on the inner edge of each score line.
-- The PDF calls a router sheet's cut sequence **Saw cuts (after the score)**. A part with a slanted edge is not scored: the job sheet names it, and the profile pass cuts it.
-- The last check also reads each score line: it must be a part's outer rectangle, closed, and as far from the next as the profiles are.
+- The score is cut with the down-cut pocket bit (a compression bit's up-cut tip would lift the laminate). Ticking the box raises Trim to 1/2 in (12 mm) if it is lower: the notches need that margin, and without it the last check stops the save ("Finish on the saw needs a sheet margin"), with **Re-nest for my bit**.
+- The PDF, the SVG and the Nesting list call a router sheet's cuts **Saw cuts (after the score)** and give no fence sizes: a blade removes less than the gap between parts, so a size from a fresh edge would land inside the next part. Lay the track on the part side of each score line, and never carry a line past its panel. A part with a slanted edge is not scored: the job sheet names it, and the profile pass cuts it.
+- The last check reads each score line (a part's outer rectangle, closed, spaced like the profiles) and each notch (on its own part, past its edge by the overcut, never in a part's wood, none missing).
 
 ## Set up the CAM job
 

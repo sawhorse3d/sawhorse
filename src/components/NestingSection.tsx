@@ -11,10 +11,10 @@ import type { Grain, NestAlgorithm, Nesting, NestSettings, Placement, StockPiece
 import { parseLength, type UnitSystem } from "../lib/units";
 import { diagram } from "../nesting/diagram";
 import { handWorkLegend, KERF_MAX, nestProblems, type HandWork } from "../nesting/cnc";
-import { spacingLine } from "../nesting/spacingFix";
+import { spacingLine, trimMin } from "../nesting/spacingFix";
 import type { NestSettingsPatch } from "../nesting/settingsQueue";
 import { SCORE_INCH, SCORE_METRIC, SCORE_MIN, scoreDepthOf } from "../nesting/sawFinish";
-import { ALGORITHMS, cutText, dims, fineU, glueText, JOINT_LOSS_DEFAULT, type Units, nestNote, nestSummary, pieceCount, pieceNumber, pieceYield, placedSize, reasonText, stripText } from "../nesting/format";
+import { ALGORITHMS, cutBody, dims, SAW_CUT_NOTES, sawAfterScore, fineU, glueText, JOINT_LOSS_DEFAULT, type Units, nestNote, nestSummary, pieceCount, pieceNumber, pieceYield, placedSize, reasonText, stripText } from "../nesting/format";
 
 export interface NestingSectionProps {
   nesting: Nesting | null;
@@ -520,7 +520,10 @@ export function NestingSection(p: NestingSectionProps) {
               checked={!!settings.finishSaw}
               onChange={(e) => {
                 const on = e.currentTarget.checked;
-                set(on ? { finishSaw: true, scoreDepth: settings.scoreDepth ?? (metricUnits ? SCORE_METRIC : SCORE_INCH) } : { finishSaw: undefined, scoreDepth: undefined });
+                // The notches' ends are cut square only past the part's edge, into the sheet's margin: Trim
+                // goes up to 1/2 in (12 mm) if it is below, in the same step.
+                const trim = settings.trim < trimMin(metricUnits) ? { trim: trimMin(metricUnits) } : {};
+                set(on ? { finishSaw: true, scoreDepth: settings.scoreDepth ?? (metricUnits ? SCORE_METRIC : SCORE_INCH), ...trim } : { finishSaw: undefined, scoreDepth: undefined });
               }}
               data-field="finish-saw"
             />
@@ -748,10 +751,11 @@ export function NestingSection(p: NestingSectionProps) {
                     </button>
                   ) : null}
                 </summary>
+                {sawAfterScore(n, piece) ? SAW_CUT_NOTES.map((t) => <p key={t} className="note">{t}</p>) : null}
                 <ol className="nest-cuts">
                   {piece.cuts.map((c) => (
                     <li key={c.n} value={c.n}>
-                      {cutText(c, r)}
+                      {cutBody(c, r, sawAfterScore(n, piece))}
                     </li>
                   ))}
                 </ol>

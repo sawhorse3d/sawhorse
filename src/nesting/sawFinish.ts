@@ -4,7 +4,7 @@
 // setting its own way (settings: `finishSaw`, `scoreDepth`; docs/CNC-CABINETS.md).
 import type { Nesting, NestSettings, StockPiece } from "../kernel/types";
 import type { BlankFeatures } from "./machine";
-import { notchRectangles } from "./rects";
+import { notchRectangles, type Box } from "./rects";
 
 /** 1/16 in: the score's depth in an inch document. */
 export const SCORE_INCH = 0.0254 / 16;
@@ -31,14 +31,71 @@ export const scoreLimit = (p: Pick<StockPiece, "thickness">): number => p.thickn
 
 type P2 = [number, number];
 
-/** What a part's notched outline takes out of its blank, as closed rectangles (u, v) in the
- * blank, one per rectangle. Empty for a part with no notch. Null when the outline has an edge
- * that runs along neither side: there is nothing to pocket, so the saw cannot finish that part
- * (its outline must be cut by the router). */
+const key = (p: P2) => `${Math.round(p[0] * 1e9)},${Math.round(p[1] * 1e9)}`;
+
+/** The outline of rectangles that touch, as one closed polygon, counter-clockwise, with the
+ * vertices that lie on a straight run dropped. Several loops when the rectangles ring something. */
+function outline(rs: readonly Box[]): P2[][] {
+  const us = [...new Set(rs.flatMap((r) => [r.u0, r.u1]))].sort((a, b) => a - b);
+  const vs = [...new Set(rs.flatMap((r) => [r.v0, r.v1]))].sort((a, b) => a - b);
+  const has = (i: number, j: number) => i >= 0 && j >= 0 && i < us.length - 1 && j < vs.length - 1 && rs.some((r) => us[i] >= r.u0 && us[i + 1] <= r.u1 && vs[j] >= r.v0 && vs[j + 1] <= r.v1);
+  const edges = new Map<string, [P2, P2]>();
+  for (let i = 0; i < us.length - 1; i++) {
+    for (let j = 0; j < vs.length - 1; j++) {
+      if (!has(i, j)) continue;
+      const [a, b, c, d]: P2[] = [[us[i], vs[j]], [us[i + 1], vs[j]], [us[i + 1], vs[j + 1]], [us[i], vs[j + 1]]];
+      if (!has(i, j - 1)) edges.set(key(a), [a, b]);
+      if (!has(i + 1, j)) edges.set(key(b), [b, c]);
+      if (!has(i, j + 1)) edges.set(key(c), [c, d]);
+      if (!has(i - 1, j)) edges.set(key(d), [d, a]);
+    }
+  }
+  const out: P2[][] = [];
+  while (edges.size) {
+    const [k0, first] = edges.entries().next().value as [string, [P2, P2]];
+    const loop: P2[] = [first[0]];
+    let at = first[1];
+    edges.delete(k0);
+    while (key(at) !== key(first[0])) {
+      const e = edges.get(key(at));
+      if (!e) break;
+      loop.push(at);
+      edges.delete(key(at));
+      at = e[1];
+    }
+    // Drop a vertex on a straight run.
+    out.push(loop.filter((p, i) => {
+      const q = loop[(i + loop.length - 1) % loop.length];
+      const r = loop[(i + 1) % loop.length];
+      return (p[0] - q[0]) * (r[1] - p[1]) - (p[1] - q[1]) * (r[0] - p[0]) !== 0;
+    }));
+  }
+  return out;
+}
+
+/** Whether two rectangles overlap or share a stretch of edge. */
+const touch = (a: Box, b: Box) => Math.min(a.u1, b.u1) - Math.max(a.u0, b.u0) >= -1e-9 && Math.min(a.v1, b.v1) - Math.max(a.v0, b.v0) >= -1e-9 && (Math.min(a.u1, b.u1) - Math.max(a.u0, b.u0) > 1e-9 || Math.min(a.v1, b.v1) - Math.max(a.v0, b.v0) > 1e-9);
+
+/** What a part's notched outline takes out of its blank, as closed loops (u, v) in the blank: a
+ * rectangle for each notch, and one polygon (the outline) for a notch made of rectangles that
+ * touch (a stepped one), so a bit pockets it in one go and leaves no fillet at the step. Empty
+ * for a part with no notch. Null when the outline has an edge that runs along neither side:
+ * there is nothing to pocket, so the saw cannot finish that part (the router cuts its outline). */
 export function notchLoops(f: BlankFeatures | undefined, dx: number, dy: number): P2[][] | null {
   if (!f?.profile || f.profile.length < 3) return [];
   const rs = notchRectangles(f.profile, dx, dy);
-  return rs && rs.map((r) => [[r.u0, r.v0], [r.u1, r.v0], [r.u1, r.v1], [r.u0, r.v1]]);
+  if (!rs) return null;
+  // Group the rectangles that touch.
+  const group = rs.map((_, i) => i);
+  const find = (i: number): number => (group[i] === i ? i : (group[i] = find(group[i])));
+  rs.forEach((a, i) => rs.forEach((b, j) => j > i && touch(a, b) && (group[find(j)] = find(i))));
+  const out: P2[][] = [];
+  for (const g of new Set(rs.map((_, i) => find(i)))) {
+    const part = rs.filter((_, i) => find(i) === g);
+    if (part.length === 1) out.push([[part[0].u0, part[0].v0], [part[0].u1, part[0].v0], [part[0].u1, part[0].v1], [part[0].u0, part[0].v1]]);
+    else out.push(...outline(part));
+  }
+  return out;
 }
 
 /** Whether this nesting's score is within what the sheet allows. */

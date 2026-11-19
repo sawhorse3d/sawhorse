@@ -5,7 +5,8 @@
 // the generic families.
 import type { Nesting, StockPiece } from "../kernel/types";
 import { diagram, fitSize } from "./diagram";
-import { cutText, dims, lenU, pieceCount, pieceTitle, pieceYield, settingsText, sizeUnit, type Units } from "./format";
+import { SAW_CUTS_HEADING } from "./sawFinish";
+import { cutSequence, SAW_CUT_NOTES, sawAfterScore, dims, lenU, pieceCount, pieceTitle, pieceYield, settingsText, sizeUnit, type Units } from "./format";
 
 export const SVG_TYPE = { description: "SVG drawing", mime: "image/svg+xml", extensions: [".svg"] };
 
@@ -39,7 +40,7 @@ export function pieceSvg(n: Nesting, piece: StockPiece, o: PieceSvgOptions): str
   const ox = margin;
   const oy = margin + font * 2.4;
   const lines = [pieceTitle(piece), `${pieceYield(piece, r)} · ${pieceCount(piece)} · ${settingsText(n, r)}`];
-  const seq = piece.cuts.map((c) => `${c.n}. ${cutText(c, r)}`);
+  const seq = [...(sawAfterScore(n, piece) ? SAW_CUT_NOTES : []), ...cutSequence(n, piece, r)];
   if (!piece.guillotine) seq.push("Not every part comes free in straight cuts from edge to edge: finish with a track saw, a jigsaw or a CNC.");
   const listTop = oy + H + font * 4;
   const TW = W + margin * 2;
@@ -112,7 +113,7 @@ export function pieceSvg(n: Nesting, piece: StockPiece, o: PieceSvgOptions): str
   out.push(`</g>`);
   // The cut sequence.
   out.push(`<g id="sequence" font-size="${n3(font * 0.8)}" fill="#222">`);
-  out.push(`<text x="${n3(ox)}" y="${n3(listTop)}" font-weight="bold">Cut sequence</text>`);
+  out.push(`<text x="${n3(ox)}" y="${n3(listTop)}" font-weight="bold">${sawAfterScore(n, piece) ? SAW_CUTS_HEADING : "Cut sequence"}</text>`);
   seq.forEach((s, i) => out.push(`<text x="${n3(ox)}" y="${n3(listTop + (i + 1) * font * 1.35)}">${esc(s)}</text>`));
   out.push(`</g>`);
   out.push(`</svg>`);

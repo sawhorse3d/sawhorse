@@ -1416,12 +1416,21 @@ describe("Finish on the saw", () => {
     expect(box.checked).toBe(false);
     expect(screen.queryByLabelText("Score depth")).toBeNull();
     fireEvent.click(box);
-    expect(p.onSettings).toHaveBeenLastCalledWith(expect.objectContaining({ finishSaw: true, scoreDepth: IN / 16 }), { finishSaw: true, scoreDepth: IN / 16 });
+    expect(p.onSettings).toHaveBeenLastCalledWith(expect.objectContaining({ finishSaw: true, scoreDepth: IN / 16, trim: IN / 2 }), { finishSaw: true, scoreDepth: IN / 16, trim: IN / 2 });
     cleanup();
     const m = props({ units: "mm", rounding: "half_mm" });
     render(<NestingSection {...m} />);
     fireEvent.click(screen.getByLabelText("Finish on the saw"));
-    expect(m.onSettings).toHaveBeenLastCalledWith(expect.objectContaining({ finishSaw: true, scoreDepth: 0.0015 }), { finishSaw: true, scoreDepth: 0.0015 });
+    expect(m.onSettings).toHaveBeenLastCalledWith(expect.objectContaining({ finishSaw: true, scoreDepth: 0.0015, trim: 0.012 }), { finishSaw: true, scoreDepth: 0.0015, trim: 0.012 });
+  });
+
+  it("ticking it leaves a Trim that is already wide enough as it is", () => {
+    const n = smallNesting();
+    n.settings = { ...n.settings, trim: IN };
+    const p = props({ nesting: n });
+    render(<NestingSection {...p} />);
+    fireEvent.click(screen.getByLabelText("Finish on the saw"));
+    expect(p.onSettings).toHaveBeenLastCalledWith(expect.objectContaining({ trim: IN }), { finishSaw: true, scoreDepth: IN / 16 });
   });
 
   it("on, it shows the score depth (default 1/16 in), takes a typed length, and the layout is table saw", () => {

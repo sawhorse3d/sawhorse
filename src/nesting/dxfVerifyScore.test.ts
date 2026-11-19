@@ -48,8 +48,9 @@ describe("a sheet finished on the saw", () => {
   });
 
   it("a score that is not a part's outer rectangle is caught, whichever way it is off", () => {
-    const off = (pts: Pt[]) => codes(file(stock, poly("PROFILE_THRU", SIDE), poly("PROFILE_THRU", SHELF), poly("SCORE_1.5MM", pts), poly("SCORE_1.5MM", SHELF)));
-    expect(off(rectAt(20, 20, 220, 120.02))).toEqual(["score"]);
+    const off = (pts: Pt[]) => codes(file(stock, poly("PROFILE_THRU", SIDE), poly("PROFILE_THRU", SHELF), poly("NOTCH_THRU", NOTCH), poly("SCORE_1.5MM", pts), poly("SCORE_1.5MM", SHELF)));
+    // (The side is notched, so a wrong score leaves it with none: both are said.)
+    expect(off(rectAt(20, 20, 220, 120.02))).toEqual(["score", "score"]);
     expect(off(rectAt(20.5, 20, 220, 120))).toContain("score");
     // The notched outline itself is not a score: it is not the rectangle.
     expect(off(SIDE)).toContain("score");
@@ -57,20 +58,66 @@ describe("a sheet finished on the saw", () => {
     expect(off(rectAt(20.005, 20, 220, 119.995))).toEqual([]);
   });
 
-  it("with scores in the file, a rectangular part with none is caught; a notched one is not asked for", () => {
+  it("with scores in the file, a part with none is caught, notched or not", () => {
     expect(codes(file(stock, poly("PROFILE_THRU", SIDE), poly("PROFILE_THRU", SHELF), poly("NOTCH_THRU", NOTCH), poly("SCORE_1.5MM", SIDE_BLANK)))).toEqual(["score"]);
-    expect(codes(file(stock, poly("PROFILE_THRU", SIDE), poly("PROFILE_THRU", SHELF), poly("SCORE_1.5MM", SHELF)))).toEqual([]);
-    // No scores at all: a file from before the setting.
+    expect(codes(file(stock, poly("PROFILE_THRU", SIDE), poly("PROFILE_THRU", SHELF), poly("NOTCH_THRU", NOTCH), poly("SCORE_1.5MM", SHELF)))).toEqual(["score"]);
+    // No scores and no notches at all: a file from before the setting.
     expect(codes(file(stock, poly("PROFILE_THRU", SIDE), poly("PROFILE_THRU", SHELF)))).toEqual([]);
   });
 
   it("score lines obey the spacing rule: parts 5 mm apart are too close for a 1/4 in bit", () => {
     const near = rectAt(225, 20, 325, 120);
-    const text = file(stock, poly("PROFILE_THRU", SIDE), poly("PROFILE_THRU", near), poly("SCORE_1.5MM", SIDE_BLANK), poly("SCORE_1.5MM", near));
+    const text = file(stock, poly("PROFILE_THRU", SIDE), poly("PROFILE_THRU", near), poly("NOTCH_THRU", NOTCH), poly("SCORE_1.5MM", SIDE_BLANK), poly("SCORE_1.5MM", near));
     // Once for the profiles, once for the scores.
     expect(codes(text)).toEqual(["spacing", "spacing"]);
     // Parts far enough apart: nothing.
     const wide = rectAt(240, 20, 340, 120);
-    expect(codes(file(stock, poly("PROFILE_THRU", SIDE), poly("PROFILE_THRU", wide), poly("SCORE_1.5MM", SIDE_BLANK), poly("SCORE_1.5MM", wide)))).toEqual([]);
+    expect(codes(file(stock, poly("PROFILE_THRU", SIDE), poly("PROFILE_THRU", wide), poly("NOTCH_THRU", NOTCH), poly("SCORE_1.5MM", SIDE_BLANK), poly("SCORE_1.5MM", wide)))).toEqual([]);
+  });
+
+  // ---- the notch's own checks ---------------------------------------------------------------------
+
+  /** The good file with the notch replaced (null: left out). */
+  const withNotch = (notch: Pt[][] | null, opts: SheetCheckOptions = OPTS) => checkSheetDxf(file(stock, poly("PROFILE_THRU", SIDE), poly("PROFILE_THRU", SHELF), ...(notch ?? []).map((n) => poly("NOTCH_THRU", n)), poly("SCORE_1.5MM", SIDE_BLANK), poly("SCORE_1.5MM", SHELF)), opts).map((p) => p.code).filter((c, i, all) => all.indexOf(c) === i);
+
+  it("a notch as wide as the overcut is still on its part (3/8 in bit, metric: overcut 5.5, notch 5.5 mm)", () => {
+    // The part's notch region is 5.5 mm wide at its low left corner; drawn 5.5 mm past the edge, its
+    // centre is on the part's edge.
+    const side: Pt[] = [[25.5, 50], [25.5, 20], [220, 20], [220, 120], [20, 120], [20, 50]];
+    const notch = rectAt(14.5, 14.5, 25.5, 50);
+    const text = file(stock, poly("PROFILE_THRU", side), poly("PROFILE_THRU", SHELF), poly("NOTCH_THRU", notch), poly("SCORE_1.5MM", SIDE_BLANK), poly("SCORE_1.5MM", SHELF));
+    expect(checkSheetDxf(text, { ...OPTS, overcut: 5.5 })).toEqual([]);
+  });
+
+  it("a notch moved into a neighbouring part, or cut deeper into its own, is caught", () => {
+    expect(withNotch([rectAt(225, 20, 245, 40)])).toContain("intrudes");
+    expect(withNotch([rectAt(20 - 4.5, 20 - 4.5, 70, 60)])).toContain("intrudes");
+    // Narrower than a bit's overlap is not read: 0.1 mm is a sliver.
+    expect(withNotch([rectAt(20 - 4.5, 20 - 4.5, 70, 50.1)])).toEqual([]);
+  });
+
+  it("a deleted notch is caught, whole or in part, as is one moved off its corner", () => {
+    expect(withNotch(null)).toEqual(["notch"]);
+    expect(withNotch([rectAt(20 - 4.5, 20 - 4.5, 40, 50)])).toEqual(["notch"]);
+    expect(withNotch([rectAt(20 - 4.5, 20 - 4.5, 70, 40)])).toEqual(["notch"]);
+  });
+
+  it("a notch that stops at the edge, with no overcut, is caught", () => {
+    expect(withNotch([rectAt(20, 20, 70, 50)])).toEqual(["notch"]);
+    // Past one edge but not the other.
+    expect(withNotch([rectAt(20 - 4.5, 20, 70, 50)])).toEqual(["notch"]);
+    // Too far past is still the overcut's fault.
+    expect(withNotch([rectAt(20 - 8, 20 - 8, 70, 50)])).toContain("overcut");
+  });
+
+  it("a notch on no part is an orphan, and the notch of a stepped outline is one polygon", () => {
+    expect(withNotch([NOTCH, rectAt(400, 150, 430, 180)])).toContain("orphan");
+    // An L: 50 x 30 at the corner and 20 x 60 along the edge.
+    const step: Pt[] = [[20, 80], [40, 80], [40, 50], [70, 50], [70, 20], [220, 20], [220, 120], [20, 120]];
+    const one = [[15.5, 15.5], [70, 15.5], [70, 50], [40, 50], [40, 80], [15.5, 80]] as Pt[];
+    const file2 = (notches: Pt[][]) => file(stock, poly("PROFILE_THRU", step), poly("PROFILE_THRU", SHELF), ...notches.map((n) => poly("NOTCH_THRU", n)), poly("SCORE_1.5MM", SIDE_BLANK), poly("SCORE_1.5MM", SHELF));
+    expect(checkSheetDxf(file2([one]), OPTS)).toEqual([]);
+    // Half of it left out.
+    expect(new Set(checkSheetDxf(file2([rectAt(15.5, 15.5, 70, 50)]), OPTS).map((p) => p.code))).toEqual(new Set(["notch"]));
   });
 });

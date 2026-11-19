@@ -6,7 +6,7 @@ import { bitProblem, spacingProblem, type NestProblem, type SpacingBit } from ".
 import { pocketOvercut } from "./dxf";
 import { checkSheetDxf, type SheetProblem } from "./dxfVerify";
 import { pieceNumber, type Units } from "./format";
-import { scoreTooDeep } from "./sawFinish";
+import { finishOn, scoreTooDeep } from "./sawFinish";
 
 const MM = 1000;
 
@@ -23,6 +23,7 @@ const SHORT: Record<SheetProblem["code"], string> = {
   intrudes: "a cut runs into a neighbouring part.",
   hole: "a hole is not inside its part.",
   score: "a score line is not on a part's edge.",
+  notch: "a notch is missing, or not cut past the part's edge.",
 };
 
 export interface SheetFile {
@@ -39,6 +40,8 @@ export interface SheetFile {
  */
 export function sheetGate(n: Nesting, files: readonly SheetFile[], bit: SpacingBit): NestProblem[] {
   const out: NestProblem[] = [];
+  const margin = marginProblem(n);
+  if (margin) out.push(margin);
   for (const f of files) {
     const p = n.pieces[f.index];
     if (!p || p.saw) continue;
@@ -51,10 +54,18 @@ export function sheetGate(n: Nesting, files: readonly SheetFile[], bit: SpacingB
   return out;
 }
 
+/** Finish on the saw with no overcut (no margin at the sheet's edge, or parts touching): the notches'
+ * ends would keep the bit's round corners. Null when it is off or there is room. Fixed by the same
+ * "Re-nest for my bit" as the spacing. */
+export function marginProblem(n: Nesting): NestProblem | null {
+  if (!finishOn(n) || !n.pieces.some((p) => !p.saw && p.placements.length > 0 && pocketOvercut(p) <= 0)) return null;
+  return { kind: "spacing", tag: "", name: "Every sheet", text: "Finish on the saw needs a sheet margin." };
+}
+
 /** What blocks a CNC export before anything is measured or asked: no profile bit, or parts
  * closer than the bit needs. Empty when neither. */
 export function leadProblems(n: Nesting, units: Units, bit: SpacingBit | null): NestProblem[] {
-  const first = bitProblem(n, bit) ?? (bit ? spacingProblem(n, units, bit) : null);
+  const first = bitProblem(n, bit) ?? (bit ? spacingProblem(n, units, bit) : null) ?? marginProblem(n);
   return first ? [first] : [];
 }
 

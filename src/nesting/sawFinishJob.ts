@@ -36,16 +36,10 @@ export function scoreShape(piece: StockPiece, q: Placement, f: BlankFeatures | u
 }
 
 /** A part's notch pockets as the file draws them, past the part's edges: each as wide as its
- * narrower side. */
-export function notchShapes(piece: StockPiece, q: Placement, f: BlankFeatures | undefined): LayerShape[] {
+ * narrowest place (`measure`, the job sheet's own). */
+export function notchShapes(piece: StockPiece, q: Placement, f: BlankFeatures | undefined, measure: (loop: [number, number][]) => { width: number; approx: boolean }): LayerShape[] {
   const e = pocketOvercut(piece);
-  return (notchLoops(f, q.dx, q.dy) ?? []).map((loop) => {
-    const d = overcutLoop(loop, q.dx, q.dy, e);
-    const us = d.map((p) => p[0]);
-    const vs = d.map((p) => p[1]);
-    const width = Math.min(Math.max(...us) - Math.min(...us), Math.max(...vs) - Math.min(...vs));
-    return { tag: q.tag, name: q.name, width, approx: false, what: "the notch" };
-  });
+  return (notchLoops(f, q.dx, q.dy) ?? []).map((loop) => ({ tag: q.tag, name: q.name, ...measure(overcutLoop(loop, q.dx, q.dy, e)), what: "the notch" }));
 }
 
 /** Parts the saw cannot finish: their outline is not made of straight notches, so the router cuts

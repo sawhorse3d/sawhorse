@@ -3,7 +3,7 @@
 // DXF files and the PDF booklet all say exactly the same thing.
 import type { CutRow, GlueUp, Item, NestAlgorithm, NestCut, Nesting, Placement, Rounding, StockDef, StockPiece, Unplaced } from "../kernel/types";
 import { formatArea, formatSteps, sizeUnit as unitOf, type SizeStyle } from "../cutlist/format";
-import { scoreDepthOf } from "./sawFinish";
+import { finishOn, scoreDepthOf } from "./sawFinish";
 
 /** How lengths are written: a rounding (fractions for inches, mm for metric), or a rounding
  * and the cut list's size style (decimal inches when the model works in decimal inches). */
@@ -257,6 +257,27 @@ export function cutText(c: NestCut, r: Units): string {
   const run = len(c.to - c.from, r);
   if (c.trim) return `Trim ${c.dir === "rip" ? "a long edge" : "an end"} (${fineU(c.size, r)} off)`;
   return c.dir === "rip" ? `Rip to ${lenU(c.size, r)} (cut ${run} long)` : `Crosscut to ${lenU(c.size, r)} (cut ${run} across)`;
+}
+
+/** Finish on the saw: a router sheet's cuts are made along the score lines, so no fence size is
+ * given (the blade's kerf is not the gap between parts: a size from a fresh edge would land inside
+ * the next part). Said once under the cut list. */
+export const SAW_CUT_NOTES = ["Lay the track's edge on the part side of each score line. A gap between two parts takes two cuts, one per part.", "Never carry a line past its panel."];
+
+/** Whether a piece's cuts are the saw's after the score: a router sheet, in this mode. */
+export const sawAfterScore = (n: Pick<Nesting, "settings">, piece: Pick<StockPiece, "saw">): boolean => finishOn(n) && !piece.saw;
+
+/** One cut as the list says it: its size in the table saw mode, "along the score, rip, stop at the
+ * panel's end" when the saw follows the score. */
+export function cutBody(c: NestCut, r: Units, afterScore: boolean): string {
+  return afterScore ? `along the score, ${c.dir}, stop at the panel's end` : cutText(c, r);
+}
+
+/** A piece's cut sequence, one line a cut: "3. Rip to 11 in (cut 34 in long)", or in this mode
+ * "Cut 3: along the score, rip, stop at the panel's end". */
+export function cutSequence(n: Pick<Nesting, "settings">, piece: StockPiece, r: Units): string[] {
+  const after = sawAfterScore(n, piece);
+  return piece.cuts.map((c) => (after ? `Cut ${c.n}: ${cutBody(c, r, true)}` : `${c.n}. ${cutText(c, r)}`));
 }
 
 /** Why a part is not on any stock, in plain words. */

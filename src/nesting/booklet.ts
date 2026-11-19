@@ -8,12 +8,12 @@ import type { Nesting, StockPiece } from "../kernel/types";
 import { fit, LETTER, PdfDoc, textWidth, winAnsi, type PdfPage } from "../cutlist/pdf";
 import { NOT_SOLID_NOTE } from "../cutlist/format";
 import type { JobPrefs } from "../cam/jobs";
-import { finishOn, SAW_CUTS_HEADING } from "./sawFinish";
+import { SAW_CUTS_HEADING } from "./sawFinish";
 import { bitName, feedText, LAYER_ZERO, narrowestText, orderSummary, stepBefore, stepText, type JobSheet } from "./jobsheet";
 import { labelPages, paperSize, partLabels } from "./partlabels";
 import { amountText, BANDING_PLACEHOLDER, boughtText, moneyText, ROUNDING_NOTE, SHOP_CATEGORIES, type PricedList, type ShopPrefs } from "../cutlist/shopping";
 import { diagram } from "./diagram";
-import { area, cutText, dims, glueText, len, nestNote, nestSummary, pct, pieceCount, pieceNumber, pieceTitle, pieceYield, placedSize, reasonText, settingsText, sizeUnit, stockSize, stripText, type Units } from "./format";
+import { area, cutSequence, dims, SAW_CUT_NOTES, sawAfterScore, glueText, len, nestNote, nestSummary, pct, pieceCount, pieceNumber, pieceTitle, pieceYield, placedSize, reasonText, settingsText, sizeUnit, stockSize, stripText, type Units } from "./format";
 
 const LANDSCAPE: [number, number] = [LETTER[1], LETTER[0]];
 
@@ -225,7 +225,8 @@ function piecePages(doc: PdfDoc, n: Nesting, piece: StockPiece, title: string, r
   const colW = (right - left - 24) / 2;
   const startY = y;
   const parts = piece.placements.map((q) => `${q.tag}  ${q.name}${stripText(q)}  ${dims(...placedSize(q), r)} ${sizeUnit(r)}${q.turned ? " (turned)" : ""}${q.not_solid ? ` · ${NOT_SOLID_NOTE}` : ""}`);
-  const cuts = piece.cuts.map((c) => `${c.n}. ${cutText(c, r)}`);
+  const afterScore = sawAfterScore(n, piece);
+  const cuts = cutSequence(n, piece, r);
   const lineH = 11.5;
   const bottom = 40;
   const first = p;
@@ -252,7 +253,9 @@ function piecePages(doc: PdfDoc, n: Nesting, piece: StockPiece, title: string, r
   };
   write(parts, `Parts (${parts.length})`, left);
   // Finish on the saw: a router sheet's straight cuts are what the saw does after the score.
-  write(cuts, finishOn(n) && !piece.saw ? `${SAW_CUTS_HEADING} (${cuts.length})` : `Cut sequence (${cuts.length})`, left + colW + 24);
+  // The saw's notes (no fence sizes) come first, wrapped to the column.
+  const notes = afterScore ? SAW_CUT_NOTES.flatMap((t) => wrap(t, 9, colW)) : [];
+  write([...notes, ...cuts], afterScore ? `${SAW_CUTS_HEADING} (${cuts.length})` : `Cut sequence (${cuts.length})`, left + colW + 24);
 }
 
 /** A router sheet's job sheet, on portrait pages: the same as its text file, with a box to

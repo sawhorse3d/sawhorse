@@ -113,6 +113,19 @@ run("finish on the saw, through the kernel", () => {
     }, 300_000);
   }
 
+  it("a 3/8 in bit, whose spacing makes the overcut as wide as the narrowest notch, still passes the last check", async () => {
+    for (const metric of [false, true]) {
+      const bit = { diameter: 0.375 * 0.0254, name: "3/8 in" };
+      // The gap the bit needs (bit + 1/16 in), rounded up to a step the Kerf field takes: 11.5 mm, 7/16 in.
+      const kerf = metric ? 0.0115 : (7 / 16) * 0.0254;
+      for (const id of ["base", "drawers", "tall"]) {
+        const { n, measured } = await cabinetNest(id, metric, { finishSaw: true, scoreDepth: metric ? SCORE_METRIC : SCORE_INCH, kerf });
+        const files = n.pieces.map((_, i) => ({ index: i, text: nestingDxf(n, "lwpolyline", measured.features, { piece: i, overcut: true }) }));
+        expect(sheetGate(n, files, bit), `${id} ${metric ? "metric" : "inch"}`).toEqual([]);
+      }
+    }
+  });
+
   it("the setting is saved and hashed only when set, and the score depth with it", async () => {
     const d = await newDoc();
     const nest = () => JSON.parse(d.nest("{}")) as Nesting;
