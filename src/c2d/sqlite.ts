@@ -3,11 +3,11 @@
 // varints) and overflow pages. It reads nothing else (no indexes, no WAL, no WITHOUT ROWID) and
 // throws SqliteError on anything it does not understand, so a caller fails closed.
 // Format: https://www.sqlite.org/fileformat2.html
+import { fail, parseColumns, record, varint, SqliteError, type SqlValue } from "./sqlite-record";
 
-export type SqlValue = null | number | string | Uint8Array;
+export { SqliteError, type SqlValue };
+
 export interface SqlRow { rowid: number; values: SqlValue[] }
-export class SqliteError extends Error {}
-
 export interface SqliteDb {
   /** Declared column names of a table (null: no such table). */
   columns(table: string): string[] | null;
@@ -16,54 +16,6 @@ export interface SqliteDb {
 }
 
 const MAGIC = "SQLite format 3\0";
-
-function fail(why: string): never {
-  throw new SqliteError(why);
-}
-
-/** A varint at `at`: its value and its length (1 to 9 bytes). */
-function varint(b: Uint8Array, at: number): [number, number] {
-  let v = 0;
-  for (let i = 0; i < 8; i++) {
-    const c = b[at + i];
-    if (c === undefined) fail("truncated varint");
-    v = v * 128 + (c & 0x7f);
-    if (c < 0x80) return [v, i + 1];
-  }
-  const c = b[at + 8];
-  if (c === undefined) fail("truncated varint");
-  return [v * 256 + c, 9];
-}
-
-/** The column names of a CREATE TABLE and the index of its rowid alias (-1: none). */
-export function parseColumns(sql: string): { names: string[]; alias: number } {
-  const s = sql.replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
-  const open = s.indexOf("(");
-  const close = s.lastIndexOf(")");
-  if (open < 0 || close < open) fail("unreadable table definition");
-  const defs: string[] = [];
-  let depth = 0;
-  let from = open + 1;
-  for (let i = from; i <= close; i++) {
-    const ch = s[i];
-    if (ch === "(") depth++;
-    else if (ch === ")" && depth > 0) depth--;
-    else if ((ch === "," && depth === 0) || i === close) {
-      defs.push(s.slice(from, i).trim());
-      from = i + 1;
-    }
-  }
-  const names: string[] = [];
-  let alias = -1;
-  for (const d of defs) {
-    if (/^(?:PRIMARY|UNIQUE|CHECK|FOREIGN|CONSTRAINT)\b/i.test(d)) continue;
-    const m = /^(?:"([^"]+)"|\[([^\]]+)\]|`([^`]+)`|(\S+))/.exec(d);
-    if (!m) fail("unreadable column definition");
-    if (/\bINTEGER\s+PRIMARY\s+KEY\b/i.test(d)) alias = names.length;
-    names.push(m[1] ?? m[2] ?? m[3] ?? m[4]);
-  }
-  return { names, alias };
-}
 
 export function openSqlite(bytes: Uint8Array): SqliteDb {
   if (bytes.length < 512 || new TextDecoder("latin1").decode(bytes.subarray(0, 16)) !== MAGIC) fail("not a SQLite 3 file");
@@ -101,48 +53,6 @@ export function openSqlite(bytes: Uint8Array): SqliteDb {
     return out;
   }
 
-  function record(buf: Uint8Array): SqlValue[] {
-    const [hlen, hn] = varint(buf, 0);
-    const types: number[] = [];
-    for (let i = hn; i < hlen; ) {
-      const [t, n] = varint(buf, i);
-      types.push(t);
-      i += n;
-    }
-    const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-    const out: SqlValue[] = [];
-    let at = hlen;
-    const need = (n: number) => {
-      if (at + n > buf.length) fail("record runs past its payload");
-    };
-    const int = (n: number): number => {
-      need(n);
-      let v = view.getInt8(at);
-      for (let i = 1; i < n; i++) v = v * 256 + view.getUint8(at + i);
-      return v;
-    };
-    for (const t of types) {
-      if (t === 0) out.push(null);
-      else if (t >= 1 && t <= 6) {
-        const n = [0, 1, 2, 3, 4, 6, 8][t];
-        out.push(int(n));
-        at += n;
-      } else if (t === 7) {
-        need(8);
-        out.push(view.getFloat64(at));
-        at += 8;
-      } else if (t === 8 || t === 9) out.push(t - 8);
-      else if (t >= 12) {
-        const n = t % 2 === 0 ? (t - 12) / 2 : (t - 13) / 2;
-        need(n);
-        const body = buf.subarray(at, at + n);
-        out.push(t % 2 === 0 ? body.slice() : decoder.decode(body));
-        at += n;
-      } else fail("reserved serial type");
-    }
-    return out;
-  }
-
   /** The rows under a table b-tree page, in rowid order. */
   function walk(n: number, into: SqlRow[], seen: Set<number>): void {
     if (seen.has(n)) fail("a b-tree page is reached twice");
@@ -172,7 +82,7 @@ export function openSqlite(bytes: Uint8Array): SqliteDb {
         local = k <= maxLocal ? k : minLocal;
       }
       if (at + local > base + usable) fail("a cell runs past its page");
-      into.push({ rowid, values: record(payload(total, local, at, maxLocal)) });
+      into.push({ rowid, values: record(payload(total, local, at, maxLocal), decoder) });
     }
   }
 

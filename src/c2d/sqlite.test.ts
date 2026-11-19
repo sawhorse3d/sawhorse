@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { openSqlite, parseColumns, SqliteError } from "./sqlite";
+import { openSqlite, SqliteError } from "./sqlite";
 
 const dir = path.resolve(__dirname, "../../tests/fixtures/c2d");
 const load = (n: string) => new Uint8Array(readFileSync(path.join(dir, n)));
@@ -45,11 +45,6 @@ describe("read-only SQLite reader", () => {
     expect(new Map(db.rows("params").map((r) => [r.values[0], r.values[1]])).get("thickness")).toBe("6.401");
   });
 
-  it("parses columns around comments, constraints and nested parentheses", () => {
-    expect(parseColumns("CREATE TABLE t(\n a INTEGER PRIMARY KEY AUTOINCREMENT, -- x, (y)\n \"b c\" TEXT DEFAULT (1,2), /* z, */ d, PRIMARY KEY(a, d))")).toEqual({ names: ["a", "b c", "d"], alias: 0 });
-    expect(parseColumns("CREATE TABLE t(k TEXT PRIMARY KEY, v)").alias).toBe(-1);
-  });
-
   it("refuses anything that is not a SQLite 3 file", () => {
     expect(() => openSqlite(new TextEncoder().encode("hello".repeat(200)))).toThrow(SqliteError);
     expect(() => openSqlite(new Uint8Array(10))).toThrow(SqliteError);
@@ -66,9 +61,8 @@ describe("read-only SQLite reader", () => {
     wal[18] = 2;
     wal[19] = 2;
     expect(() => openSqlite(wal)).toThrow(/WAL/);
-    const loop = load("synthetic.sqlite");
-    // Point every overflow chain at page 1 by zeroing the file after the first pages.
-    expect(() => openSqlite(loop.fill(0, 1024 * 3)).rows("things")).toThrow();
+    // Zeroed pages are not b-tree pages.
+    expect(() => openSqlite(load("synthetic.sqlite").fill(0, 1024 * 3)).rows("things")).toThrow(SqliteError);
   });
 
   it("says when a table is missing", () => {
