@@ -1,7 +1,7 @@
 // How the nesting reads (lane 9): lengths in the cut list's rounding, the cut sequence in
 // shop words, why a part is not on any stock, and the totals tiles. The pane, the SVG and
 // DXF files and the PDF booklet all say exactly the same thing.
-import type { GlueUp, NestAlgorithm, NestCut, Nesting, Placement, Rounding, StockDef, StockPiece, Unplaced } from "../kernel/types";
+import type { CutRow, GlueUp, Item, NestAlgorithm, NestCut, Nesting, Placement, Rounding, StockDef, StockPiece, Unplaced } from "../kernel/types";
 import { formatArea, formatSteps, sizeUnit as unitOf, type SizeStyle } from "../cutlist/format";
 
 /** How lengths are written: a rounding (fractions for inches, mm for metric), or a rounding
@@ -26,6 +26,15 @@ export const M_PER_IN = 0.0254;
 /** #49: the kernel's default joint loss, 1/8 in (a document stores none until it is changed). */
 export const JOINT_LOSS_DEFAULT = M_PER_IN / 8;
 
+/** #58: the kernel's default kerf, 1/8 in (Built-in stock puts it back). */
+export const KERF_DEFAULT = M_PER_IN / 8;
+
+/** #58: what Built-in stock puts back, in the document's units as the Kerf field writes them:
+ * "kerf 1/8 in, no trim, joint loss 1/8 in, minimum strip auto, table saw". */
+export function builtInStockText(u: Units): string {
+  return `kerf ${fineU(KERF_DEFAULT, u)}, no trim, joint loss ${fineU(JOINT_LOSS_DEFAULT, u)}, minimum strip auto, table saw`;
+}
+
 /** One rounding step, metres. */
 export function stepOf(r: Rounding): number {
   return r === "half_mm" ? 0.0005 : r === "thirty_second" ? M_PER_IN / 32 : M_PER_IN / 16;
@@ -42,16 +51,26 @@ export function lenU(m: number, r: Units): string {
   return `${len(m, r)} ${sizeUnit(r)}`;
 }
 
+function roundFineSteps(steps: number): number {
+  // Allow for floating-point error when a converted length lands on a midpoint.
+  return Math.round(steps + Math.abs(steps) * Number.EPSILON);
+}
+
 /** A small length the saw is set to (kerf, trim) with the precision it needs, whatever the
  * cut list's rounding: inches to the nearest 1/64 ("3/32 in"), decimal inches to 0.001,
  * millimetres to 0.01 ("2.38 mm"). A negative length keeps its sign ("-1/8 in"). */
 export function fineU(m: number, u: Units): string {
   const r = roundingOf(u);
   const style = styleOf(u);
-  if (r === "half_mm" || style === "mm") return `${Number((m * 1000).toFixed(2))} mm`;
-  const inches = m / M_PER_IN;
-  if (style === "decimal") return `${Number(inches.toFixed(3))} in`;
-  return `${sixtyFourths(Math.round(inches * 64))} in`;
+  if (r === "half_mm" || style === "mm") {
+    const hundredths = Math.abs(m) * 100_000;
+    return `${Math.sign(m) * roundFineSteps(hundredths) / 100} mm`;
+  }
+  if (style === "decimal") {
+    const thousandths = Math.abs(m) / (M_PER_IN / 1000);
+    return `${Math.sign(m) * roundFineSteps(thousandths) / 1000} in`;
+  }
+  return `${sixtyFourths(Math.sign(m) * roundFineSteps(Math.abs(m) / (M_PER_IN / 64)))} in`;
 }
 
 /** A whole number of 64ths of an inch as a shop writes it: "4 23/32", "3/8", "0", "-1/8". */
@@ -170,6 +189,60 @@ export function pieceYield(p: StockPiece, r: Units): string {
   return `${pct(p.efficiency)} used · ${area(p.waste_area, r)} waste`;
 }
 
+/** #56: what a sheet or board holds. "2 parts" when nothing on it is a strip, as before. A
+ * glued part with all its strips here counts once, and the pieces of wood are counted too:
+ * "1 part in 2 strips" when all are strips, "2 parts in 3 pieces" when some are whole parts.
+ * A glued part with only some of its strips here (strips too long to share a board) is not a
+ * part of this board, since the totals count it once, on the board of its first strip: it is
+ * named instead, "1 part, 1 strip of 1a", or "1 strip of 1a" alone. */
+export function pieceCount(p: StockPiece): string {
+  const s = (k: number, word: string) => `${k} ${word}${k === 1 ? "" : "s"}`;
+  const strips = new Map<string, { here: number; of: number }>();
+  let whole = 0;
+  for (const q of p.placements) {
+    if (!q.strip) {
+      whole++;
+      continue;
+    }
+    const tag = q.tag.slice(0, q.tag.lastIndexOf("."));
+    const g = strips.get(tag) ?? { here: 0, of: q.strip.of };
+    g.here++;
+    strips.set(tag, g);
+  }
+  if (!strips.size) return s(whole, "part");
+  const all = [...strips].filter(([, g]) => g.here === g.of);
+  const some = [...strips].filter(([, g]) => g.here < g.of);
+  const parts = whole + all.length;
+  const inAll = all.reduce((t, [, g]) => t + g.here, 0);
+  const bits: string[] = [];
+  if (parts) bits.push(all.length ? `${s(parts, "part")} in ${whole ? s(whole + inAll, "piece") : s(inAll, "strip")}` : s(parts, "part"));
+  for (const [tag, g] of some) bits.push(`${s(g.here, "strip")} of ${tag}`);
+  return bits.join(", ");
+}
+
+/** #56: the note on a glued part's cut list row, from the nesting's glue-ups: "glued from 2
+ * (4/4 x 12 x 96)". The kernel plans every copy of a row alike today; should copies ever
+ * differ, they are counted apart ("1 glued from 2 (...)", "2 glued from 2 (...), 1 from 3
+ * (...)") rather than any being misnamed. Null without a nesting, or when none of the row's
+ * copies is glued. A glue-up counts for the row only when its item is one of the row's, a
+ * guard against a row that now holds other parts; that the nesting is of the model as it is
+ * now is the caller's to check (App passes one only for the scene it was worked out for). */
+export function glueNote(row: CutRow, index: number, n: Nesting | null | undefined): string | null {
+  const key = (i: Item) => ("object" in i ? `o${i.object}` : `n${i.node}`);
+  const mine = new Set(row.occurrences.map((o) => key(o.item)));
+  const ways: { strips: number; stock: string; copies: number }[] = [];
+  for (const g of n?.glue_ups ?? []) {
+    if (g.row !== index || !mine.has(key(g.item))) continue;
+    const way = ways.find((w) => w.strips === g.widths.length && w.stock === g.stock);
+    if (way) way.copies++;
+    else ways.push({ strips: g.widths.length, stock: g.stock, copies: 1 });
+  }
+  if (!ways.length) return null;
+  const glued = ways.reduce((t, w) => t + w.copies, 0);
+  if (ways.length === 1 && glued === row.qty) return `glued from ${ways[0].strips} (${ways[0].stock})`;
+  return ways.map((w, k) => `${w.copies} ${k ? "" : "glued "}from ${w.strips} (${w.stock})`).join(", ");
+}
+
 /** A stock's size as a shop writes it: "48 × 96 × 23/32 in" (width × length × thickness).
  * The thickness is the actual one at the saw's precision ([`fineU`]), not the cut list's
  * rounding: rounded to 1/16 in, 23/32, 15/32 and 7/32 plywood all read as 3/4, 1/2 and 1/4,
@@ -261,7 +334,9 @@ export function nestSummary(n: Nesting, r: Units): NestSummary {
 export function settingsText(n: Nesting, r: Units): string {
   const alg = n.algorithm === "guillotine" ? "table saw" : "tightest layout (CNC)";
   // #49: the joint loss only when something is glued up, so every other footer reads as before.
-  const joint = n.glue_ups?.length ? ` · joint loss ${fineU(n.settings.jointLoss ?? JOINT_LOSS_DEFAULT, r)}` : "";
+  // #57: a set minimum strip beside it (absent, the rule needs no word).
+  const min = n.settings.minStrip !== undefined ? ` · min strip ${fineU(n.settings.minStrip, r)}` : "";
+  const joint = n.glue_ups?.length ? ` · joint loss ${fineU(n.settings.jointLoss ?? JOINT_LOSS_DEFAULT, r)}${min}` : "";
   // Mixed: the track saw's own kerf and trim, when anything went to it.
   const o = n.settings.overflow;
   const saw = o && n.pieces.some((p) => p.saw) ? ` · track saw: kerf ${fineU(o.kerf, r)}, trim ${o.trim > 0 ? `${fineU(o.trim, r)} per edge` : "none"}, straight cuts` : "";

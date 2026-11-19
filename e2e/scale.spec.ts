@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 
 // Scale (lane 4): grips on the selection's bounding box, a face grip with a typed factor,
 // an absolute size with a unit, a mirror (-1), and a tapered leg: the top face of a post
@@ -81,4 +82,241 @@ test("a tapered leg: the top face scaled about its centre", async ({ page }) => 
   near(s[0].min, [0, 0, 0]);
   near(s[0].max, [2, 2, 28]);
   await expect(vp).toHaveAttribute("data-watertight", "true");
+});
+
+/** #76: a 24 x 4 x 2 in board stretched to 36 in by its +red face grip, then Ctrl+Z with
+ * Scale still the tool. */
+async function scaledThenUndone(page: Page) {
+  await box(page, "24,4", "2");
+  await selectSolid(page, [12, 2, 2]);
+  await page.keyboard.press("s");
+  const g = await grip(page, [24, 2, 1]);
+  await page.mouse.click(g.x, g.y);
+  await page.mouse.move(g.x + 40, g.y, { steps: 3 });
+  await type(page, "1.5");
+  await expect(page.locator("#hint")).toContainText("×1.5 along red");
+  near((await solids(page))[0].max, [36, 4, 2]);
+  // The grips are on the scaled solid.
+  await grip(page, [36, 2, 1]);
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("#hint")).toContainText("Undone");
+  near((await solids(page))[0].max, [24, 4, 2]);
+}
+
+test("after Undo the box and its grips are back round the shape; New leaves none over the empty model (#76)", async ({ page }) => {
+  const vp = await ready(page);
+  page.on("dialog", (d) => void d.accept());
+  await scaledThenUndone(page);
+  // The solid is 24 in again, and so is the box with its grips (before, they stayed at
+  // 36 in, where nothing was).
+  await expect(page.locator(".vlabel.grip")).toHaveCount(26);
+  await grip(page, [24, 2, 1]);
+  // File > New with Scale still the tool: no box over the empty model.
+  await page.getByRole("button", { name: "File", exact: true }).click();
+  await page.getByRole("menuitem", { name: "New", exact: true }).click();
+  await expect(vp).toHaveAttribute("data-objects", "0");
+  await expect(page.locator(".vlabel.grip")).toHaveCount(0);
+});
+
+test("a value typed after Undo scales the selection and undoes nothing more (#76)", async ({ page }) => {
+  const vp = await ready(page);
+  await scaledThenUndone(page);
+  // About the centre, as when no grip has been picked. Before, the tool began with an Undo of
+  // its own, as if the scale were still the last step, and that took the step before it.
+  await type(page, "2");
+  await expect(page.locator("#hint")).toContainText("×2 uniform");
+  const s = await solids(page);
+  expect(s).toHaveLength(1);
+  near(s[0].min, [-12, -2, -1]);
+  near(s[0].max, [36, 6, 3]);
+  await expect(vp).toHaveAttribute("data-watertight", "true");
+});
+
+test("Edit > Restore Unsaved Work with Scale active leaves no box and nothing to redo (#76)", async ({ page }) => {
+  // With autosave on: a 24 x 16 x 12 in box is kept, and offered back after a reload.
+  await page.goto("/");
+  const vp = page.locator("main.vp");
+  await expect(vp).toHaveAttribute("data-kernel", "ready", { timeout: 15_000 });
+  await box(page, "24,16", "12");
+  const kept = () =>
+    page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const req = indexedDB.open("sawhorse", 1);
+          req.onupgradeneeded = () => req.result.createObjectStore("autosave");
+          req.onsuccess = () => {
+            const get = req.result.transaction("autosave", "readonly").objectStore("autosave").get("current-meta");
+            get.onsuccess = () => resolve((get.result?.steps as number | undefined) ?? 0);
+            get.onerror = () => resolve(0);
+          };
+          req.onerror = () => resolve(0);
+        }),
+    );
+  await expect.poll(kept).toBe(3);
+  await page.reload();
+  await expect(vp).toHaveAttribute("data-kernel", "ready", { timeout: 15_000 });
+  await expect(page.locator("#hint")).toContainText("Restore unsaved work?");
+  // Meanwhile a board is drawn and stretched to 36 in, and Scale stays the tool.
+  await box(page, "24,4", "2");
+  await selectSolid(page, [12, 2, 2]);
+  await page.keyboard.press("s");
+  const g = await grip(page, [24, 2, 1]);
+  await page.mouse.click(g.x, g.y);
+  await page.mouse.move(g.x + 40, g.y, { steps: 3 });
+  await type(page, "1.5");
+  await expect(page.locator("#hint")).toContainText("×1.5 along red");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Restore Unsaved Work" }).click();
+  await expect(page.locator("#hint")).toContainText("Restored your unsaved work");
+  // Nothing is selected in the restored model, so no box (before, the board's stayed).
+  await expect(page.locator(".vlabel.grip")).toHaveCount(0);
+  // Before, the tool began with an Undo of its own, which took the restored box's Push/Pull.
+  await type(page, "2");
+  await expect(page.locator("#hint")).toContainText("Select something");
+  const s = await solids(page);
+  expect(s).toHaveLength(1);
+  near(s[0].max, [24, 16, 12]);
+});
+
+/** A 24 x 4 x 2 in board selected, with Scale the tool and its 26 grips shown. */
+async function scaleOnBoard(page: Page) {
+  await box(page, "24,4", "2");
+  await selectSolid(page, [12, 2, 2]);
+  await page.keyboard.press("s");
+  await expect(page.locator(".vlabel.grip")).toHaveCount(26);
+}
+
+test("Delete clears the box and grips of the solid it removes (#85)", async ({ page }) => {
+  const vp = await ready(page);
+  await scaleOnBoard(page);
+  const [x, y] = await at(page, [24, 2, 1]);
+  await page.keyboard.press("Delete");
+  await expect(page.locator("#hint")).toContainText("Erased 1 item");
+  await expect(vp).toHaveAttribute("data-objects", "0");
+  await expect(page.locator(".vlabel.grip")).toHaveCount(0);
+  // The issue's last step: a press, a move and a click where the right end's grip was. Before,
+  // the grip lit up and the click was refused with "that solid no longer exists"; now there is
+  // no grip there, and the press gets the words a press off a grip always gets.
+  const hash = await vp.getAttribute("data-hash");
+  await page.mouse.move(x, y, { steps: 2 });
+  await expect(page.locator(".vlabel.grip")).toHaveCount(0);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.mouse.move(x + 40, y, { steps: 3 });
+  await page.mouse.click(x + 40, y);
+  await expect(page.locator("#hint")).toContainText("Press on a grip");
+  await expect(page.locator("#hint")).not.toContainText("no longer exists");
+  await expect(page.locator(".vlabel.grip")).toHaveCount(0);
+  await expect(vp).toHaveAttribute("data-hash", hash!);
+  await expect(vp).toHaveAttribute("data-objects", "0");
+});
+
+test("Edit > Delete clears the box too, and Undo brings the board back unselected, its box on hover (#85)", async ({ page }) => {
+  const vp = await ready(page);
+  await scaleOnBoard(page);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Delete( Delete)?$/ }).click();
+  await expect(page.locator("#hint")).toContainText("Erased 1 item");
+  await expect(vp).toHaveAttribute("data-objects", "0");
+  await expect(page.locator(".vlabel.grip")).toHaveCount(0);
+  // Undo with Scale still the tool: the board is back, not selected (Delete had emptied the
+  // selection), so no box until the cursor is over it, as with nothing selected.
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("#hint")).toContainText("Undone");
+  await expect(vp).toHaveAttribute("data-objects", "1");
+  await expect(vp).toHaveAttribute("data-selection", "0");
+  await expect(page.locator(".vlabel.grip")).toHaveCount(0);
+  await grip(page, [24, 2, 1]);
+  await expect(page.locator(".vlabel.grip")).toHaveCount(26);
+});
+
+test("a factor typed after Delete does not undo the Delete (#85)", async ({ page }) => {
+  const vp = await ready(page);
+  await scaleOnBoard(page);
+  const g = await grip(page, [24, 2, 1]);
+  await page.mouse.click(g.x, g.y);
+  await page.mouse.move(g.x + 40, g.y, { steps: 3 });
+  await type(page, "1.5");
+  await expect(page.locator("#hint")).toContainText("×1.5 along red");
+  await page.keyboard.press("Delete");
+  await expect(page.locator("#hint")).toContainText("Erased 1 item");
+  await expect(vp).toHaveAttribute("data-objects", "0");
+  // Before, the tool took this as the last scale typed again: it began with an Undo, which
+  // took the Delete back, and scaled the board to 72 in.
+  await type(page, "2");
+  await expect(page.locator("#hint")).toContainText("Select something");
+  await expect(vp).toHaveAttribute("data-objects", "0");
+  expect(await solids(page)).toHaveLength(0);
+  await expect(page.locator(".vlabel.grip")).toHaveCount(0);
+});
+
+test("Delete in the middle of a scale drops it, and the box's factor goes too (#85)", async ({ page }) => {
+  const vp = await ready(page);
+  await scaleOnBoard(page);
+  const g = await grip(page, [24, 2, 1]);
+  await page.mouse.click(g.x, g.y);
+  await page.mouse.move(g.x + 60, g.y, { steps: 3 });
+  // The live factor is in the measurements box while the grip moves.
+  await expect(page.locator("#vcb")).not.toHaveValue("");
+  await page.keyboard.press("Delete");
+  await expect(page.locator("#hint")).toContainText("Erased 1 item");
+  await expect(vp).toHaveAttribute("data-objects", "0");
+  await expect(page.locator(".vlabel.grip")).toHaveCount(0);
+  await expect(page.locator("#vcb")).toHaveValue("");
+  await type(page, "2");
+  await expect(page.locator("#hint")).toContainText("Select something");
+  expect(await solids(page)).toHaveLength(0);
+});
+
+test("after Redo the box and its grips are round the scaled shape again (#76)", async ({ page }) => {
+  await ready(page);
+  await scaledThenUndone(page);
+  await page.keyboard.press("Control+y");
+  await expect(page.locator("#hint")).toContainText("Redone");
+  near((await solids(page))[0].max, [36, 4, 2]);
+  // The box follows the shape out to 36 in again (without the app telling the tool, it
+  // stayed at 24 in, round the shape as it was before the Redo).
+  await expect(page.locator(".vlabel.grip")).toHaveCount(26);
+  await grip(page, [36, 2, 1]);
+});
+
+test("File > Close with Scale active leaves no box over the empty model (#76)", async ({ page }) => {
+  const vp = await ready(page);
+  page.on("dialog", (d) => void d.accept());
+  await scaleOnBoard(page);
+  await page.getByRole("button", { name: "File", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Close", exact: true }).click();
+  await expect(page.locator("#hint")).toContainText("Closed Untitled.");
+  await expect(vp).toHaveAttribute("data-objects", "0");
+  await expect(page.locator(".vlabel.grip")).toHaveCount(0);
+});
+
+test("Open with Scale active leaves no box, and what was selected scales nothing in the opened model (#76)", async ({ page }) => {
+  // io=basic: Save is a download the test can catch.
+  await page.goto("/?io=basic&autosave=0");
+  const vp = page.locator("main.vp");
+  await expect(vp).toHaveAttribute("data-kernel", "ready", { timeout: 15_000 });
+  page.on("dialog", (d) => void d.accept());
+  // A 12 x 12 x 6 in box saved. Its solid has the number the board drawn next will have.
+  await box(page);
+  const [d] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("Control+s")]);
+  const saved = readFileSync((await d.path())!);
+  const number = (await solids(page))[0].number;
+  await page.getByRole("button", { name: "File", exact: true }).click();
+  await page.getByRole("menuitem", { name: "New", exact: true }).click();
+  await expect(vp).toHaveAttribute("data-objects", "0");
+  await scaleOnBoard(page);
+  expect((await solids(page))[0].number).toBe(number);
+  await page.getByTestId("file-input").setInputFiles({ name: "box.shz", mimeType: "application/vnd.sawhorse.shz", buffer: saved });
+  await expect(page).toHaveTitle("box - Sawhorse");
+  near((await solids(page))[0].max, [12, 12, 6]);
+  // Nothing is selected in the opened model, so no box: not the board's, and not one round
+  // the box, which the board's selection would name if it outlived the Open.
+  await expect(page.locator(".vlabel.grip")).toHaveCount(0);
+  await type(page, "2");
+  await expect(page.locator("#hint")).toContainText("Select something");
+  const s = await solids(page);
+  expect(s).toHaveLength(1);
+  near(s[0].min, [0, 0, 0]);
+  near(s[0].max, [12, 12, 6]);
 });

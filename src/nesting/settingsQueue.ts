@@ -16,6 +16,8 @@ export type NestSettingsPatch = Partial<Omit<NestSettings, "overflow">> & { over
 export function patchSettings(current: NestSettings, patch: NestSettingsPatch): NestSettings {
   const { overflow, ...rest } = patch;
   const next: NestSettings = { ...current, ...rest };
+  // A field patched to undefined is cleared (#57's Minimum strip back to auto), not left as a key.
+  for (const k of Object.keys(rest)) if ((rest as Record<string, unknown>)[k] === undefined) delete (next as unknown as Record<string, unknown>)[k];
   if (overflow === undefined) return next;
   if (overflow === null) return { ...next, overflow: null };
   if (current.overflow) return { ...next, overflow: { ...current.overflow, ...overflow } };

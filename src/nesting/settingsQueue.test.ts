@@ -43,6 +43,13 @@ function queue() {
 const set = (patch: NestSettingsPatch) => (lib: StockLibrary): KernelOp => ({ op: "set_nest_settings", settings: patchSettings(lib.settings, patch) });
 
 describe("a change to some nesting settings", () => {
+  it("clears a field patched to undefined (the minimum strip back to auto) and keeps the rest", () => {
+    const set: NestSettings = { ...tableSaw, minStrip: 2 * IN, overflow: saw };
+    const out = patchSettings(set, { minStrip: undefined });
+    expect("minStrip" in out).toBe(false);
+    expect(out).toEqual({ ...tableSaw, overflow: saw });
+    expect(JSON.parse(JSON.stringify(out))).toEqual(out);
+  });
   it("changes those and keeps the rest", () => {
     expect(patchSettings(tableSaw, { kerf: 0.01 })).toEqual({ ...tableSaw, kerf: 0.01 });
     expect(patchSettings(tableSaw, cnc)).toEqual({ ...tableSaw, ...cnc });

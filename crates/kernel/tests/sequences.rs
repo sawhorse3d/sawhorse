@@ -1929,6 +1929,10 @@ fn resolve(f: &Fuzz, d: &Document) -> Op {
                 joint_loss: NEST_LENGTHS[(*k as usize / 3 + *t as usize) % NEST_LENGTHS.len()],
                 sheet_size: None,
                 overflow: None,
+                // #57: a third of the time a minimum strip from the same lengths, else the
+                // #56 rule.
+                min_strip: (*t % 3 == 1)
+                    .then(|| NEST_LENGTHS[(*k as usize + *t as usize / 3) % NEST_LENGTHS.len()]),
             },
         },
         Fuzz::ResetStock => Op::ResetStockLibrary,
