@@ -181,7 +181,8 @@ export function migrateDraft(raw, version, metric) {
   const draft = normalize(/** @type {Partial<Sizes> | null} */ (raw && typeof raw === "object" ? raw : null), metric);
   if (version >= DRAFT_VERSION) return { draft, version, changed: false };
   const said = raw && typeof raw === "object" && typeof (/** @type {{ fit?: unknown }} */ (raw).fit) === "number" ? /** @type {{ fit: number }} */ (raw).fit : null;
-  const old = metric ? 0.2 * 0.001 : 0.008 * 0.0254;
-  if (said === null || Math.abs(said - old) > 1e-12) return { draft, version: DRAFT_VERSION, changed: false };
+  // Either unit system's old default (a draft may have been kept in the other units).
+  const olds = [0.2 * 0.001, 0.008 * 0.0254];
+  if (said === null || !olds.some((old) => Math.abs(said - old) <= 1e-12)) return { draft, version: DRAFT_VERSION, changed: false };
   return { draft: { ...draft, fit: defaults(metric).fit }, version: DRAFT_VERSION, changed: true };
 }
