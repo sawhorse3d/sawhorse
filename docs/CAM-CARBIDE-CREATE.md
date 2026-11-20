@@ -156,20 +156,33 @@ Do this for every DXF, every time. Print the sheet's **job sheet** first: **CNC 
 
 ## Check the file before you cut
 
-Save the `.c2d`, then in the Nesting section press **Check Carbide Create file** and pick it. It says **Ready to cut**, or lists what would waste the sheet, one line each: `<layer>: <problem>. <fix>.` It only reads the file: nothing is changed or sent. A file it cannot read, or a part of one it does not understand, is a problem, never a pass.
+Save the `.c2d`, then in the Nesting section press **Check Carbide Create file** and pick it, or drop the file on the box. It says **Ready to cut** or **Do not cut yet**, then lists what would waste the sheet under each layer's plain name (`Dados and grooves, 7.94 mm deep`), each problem with its **Fix** on its own line. **What this file cuts** underneath is one row per layer and toolpath: the toolpath's kind, its bit and its depth, with a mark for good, check or problem. It only reads the file: nothing is changed or sent. A file it cannot read, or a part of one it does not understand, is a problem, never a pass.
 
 It stops you for:
 - a layer with shapes and no enabled toolpath (a toolpath that is switched off counts as none);
 - a Drilling toolpath on a hole wider than its bit (it plunges once, so the hole comes out the bit's size) or on a pocket or notch (one plunge, the joint is not cut): use a Pocket toolpath;
 - Stock to Leave above 0 on a joint or hole pocket (the joint comes out undersized by twice that);
 - a shape the bit plus its Stock to Leave cannot fit into (Carbide Create makes no path for it), or one the check cannot decide;
-- a depth that is not the one in the layer's name, a shallow cut as deep as the sheet, or a through cut under the thickness plus 0.25 mm (cut the thickness plus 0.5 mm);
+- a shape the bit fits into but cannot reach all of: an arm or neck narrower than the bit, which Carbide Create leaves uncut without saying so. The line says how much is left and how wide the narrow part is. Ordinary rounded inside corners are not counted;
+- a depth that is not the one in the layer's name, a shallow cut as deep as the sheet, or a through cut under the thickness plus 0.25 mm (cut the thickness plus 0.5 mm). Two toolpaths that share a cut, one from the top and one from where it stops, count together;
+- a Start Depth below the top with no toolpath cutting the stock above it (the bit plunges into solid stock);
+- the wrong side of the line: a `PROFILE_THRU` or `SCORE_` Contour that is not **Outside / Right**, a `CUTOUT_THRU` Contour that is, or a Cutout toolpath on `PROFILE_THRU` with Inside/Outside flipped;
+- a depth per pass, stepover, feed, plunge rate or spindle speed of 0, and a pocket stepover as wide as the bit (strips are left on the floor);
 - an outline, drilled hole or `CUTOUT_THRU` toolpath whose bit is not the bit in the layer name's suffix;
 - a cut shape off the sheet (an outline counts with the bit's width added), a sheet with no thickness, and a toolpath on `STOCK` or `LABELS`.
 
-It warns, without stopping you, when `PROFILE_THRU` is not the last enabled toolpath, when a pocket or hole is cut with a different bit from the one in its name (one that fits every shape: a larger bit rounds the corners), and when the `STOCK` outline is not on the sheet (more than 0.5 mm out: the layout was moved, so check the parts are on your real sheet).
+It warns, without stopping you, when:
+- `PROFILE_THRU` is not the last enabled toolpath;
+- a pocket or hole is cut with a different bit from the one in its name (one that fits every shape: a larger bit rounds the corners);
+- the `STOCK` outline is not on the sheet (more than 0.5 mm out: the layout was moved, so check the parts are on your real sheet);
+- parts have no tabs, or their toolpath ignores them, so nothing in the file holds them at the last pass ([Hold the parts down](#hold-the-parts-down));
+- a Cutout toolpath's negative Breakthrough leaves a skin (it says how thick);
+- a pass is deeper than the bit is wide;
+- a Cutout toolpath alone on `CUTOUT_THRU` picks its side by itself: look at the simulation.
 
-**What it does not check.** A shape that fits in one place but has a part narrower than the bit is not flagged: Carbide Create leaves that part uncut. It does not read tabs, the contour side, feeds, Z zero, or whether the shapes are this sheet's. It reads files saved by build 876; it was written from nine of the shop's files, not from Carbide's documentation (§ 7). **Ready to cut** means it found none of the above, not that the job is right: still [cut one small part first](CNC-CABINETS.md#7-cut-one-small-part-first).
+A depth typed as a sum in the thickness (`t`, `t+0.5`) is worked out from the job's thickness.
+
+**What it does not check.** It reads the toolpaths' settings, not the paths Carbide Create works out from them: the G-code kept in the file is not readable. So it does not see the order of cuts inside a toolpath, ramps, or where the tabs sit. It does not read Z zero, or whether the shapes are this sheet's. It takes **Outside / Right** to be the value every one of the shop's nine files holds (`ofset_dir` 1): **check on your screen** that those say Outside / Right. It reads files saved by build 876; it was written from nine of the shop's files, not from Carbide's documentation (§ 7). **Ready to cut** means it found none of the above, not that the job is right: still [cut one small part first](CNC-CABINETS.md#7-cut-one-small-part-first).
 
 ## Hold the parts down
 
