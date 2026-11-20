@@ -21,8 +21,8 @@ export function varint(b: Uint8Array, at: number): [number, number] {
   return [v * 256 + c, 9];
 }
 
-/** The column names of a CREATE TABLE and the index of its rowid alias (-1: none). */
-export function parseColumns(sql: string): { names: string[]; alias: number } {
+/** The comma-separated definitions inside a CREATE TABLE's outer parentheses, comments removed. */
+export function tableDefinitions(sql: string): string[] {
   const s = sql.replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
   const open = s.indexOf("(");
   const close = s.lastIndexOf(")");
@@ -39,6 +39,12 @@ export function parseColumns(sql: string): { names: string[]; alias: number } {
       from = i + 1;
     }
   }
+  return defs;
+}
+
+/** The column names of a CREATE TABLE and the index of its rowid alias (-1: none). */
+export function parseColumns(sql: string): { names: string[]; alias: number } {
+  const defs = tableDefinitions(sql);
   const names: string[] = [];
   let alias = -1;
   for (const d of defs) {

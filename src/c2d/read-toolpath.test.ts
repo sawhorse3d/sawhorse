@@ -8,6 +8,11 @@ const base = { type: "contour", enabled: true, tool: { diameter: 6.35, number: 2
 const read = (o: Record<string, unknown>, t: number | null = 19.075) => readToolpath(1, { ...base, ...o }, t) as C2dToolpath;
 
 describe("readToolpath", () => {
+  it("the tool's maker is read as text, and is empty when the tool says none", () => {
+    expect(read({ tool: { ...base.tool, vendor: "Carbide 3D" } }).toolVendor).toBe("Carbide 3D");
+    expect(read({}).toolVendor).toBe("");
+    expect(read({ tool: { ...base.tool, vendor: 3 } }).toolVendor).toBe("");
+  });
   it("a contour: offset direction, tabs, passes, speeds, tool number", () => {
     const tp = read({ start_depth: "0.000", end_depth: "19.075", stepdown: 1.5, stepover: 3, ofset_dir: 1, ignore_tabs: true, tab_height: 6.35, speeds: { feedrate: 1905, plungerate: 381, rpm: 18000 } });
     expect(tp).toMatchObject({ depth: 19.075, startDepth: 0, offsetDir: 1, flipped: false, ignoreTabs: true, tabHeight: 6.35, breakThrough: null, passDepth: 1.5, stepover: 3, feed: 1905, plunge: 381, rpm: 18000, toolNumber: "201" });

@@ -60,12 +60,12 @@ describe("Check Carbide Create file", () => {
     pick(file("2of3.c2d"));
     const box = await screen.findByTestId("c2d-problems");
     expect(box.textContent).toContain("2 problems");
-    expect(box.textContent).toContain("1 to check");
+    expect(box.textContent).toContain("2 to check");
     expect(headings(box)).toEqual(["Do not cut yet", "Part outlines, cut throughPROFILE_THRU", "35 mm holes, 13 mm deepDRILL_D35MM_13MM"]);
     expect(within(box).getAllByRole("listitem").length).toBe(2);
     expect(texts(box, ".c2d-fix")).toContain("Fix: Set Stock to Leave to 0.");
     const warn = screen.getByTestId("c2d-warnings");
-    expect(headings(warn)).toEqual(["Check these", "35 mm holes, 13 mm deepDRILL_D35MM_13MM"]);
+    expect(headings(warn)).toEqual(["Check these", "Part outlines, cut throughPROFILE_THRU", "35 mm holes, 13 mm deepDRILL_D35MM_13MM"]);
     expect(warn.textContent).toContain("corners come out rounder");
     expect(warn.textContent).toContain("Fix: Pick the named bit");
     const rows = within(screen.getByText("What this file cuts").closest("details")!).getAllByRole("row");

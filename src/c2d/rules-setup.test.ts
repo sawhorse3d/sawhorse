@@ -164,6 +164,11 @@ describe("S3 hold-down", () => {
       ready: true,
     });
   });
+  it("more than 3 mm left is not a skin: it is a cut that stops short, and a block", () => {
+    expect(run(set(3, { breakThrough: -8, depth: 11.075, ignoreTabs: true })).problems).toEqual([
+      "PROFILE_THRU: depth 11.075 mm is less than the 19.075 mm sheet, so parts won't cut free. Cut 19.575 mm deep.",
+    ]);
+  });
   it("only a deliberate skin: a contour too shallow, or a cutout with no negative break-through, is still a block", () => {
     const shallow = "PROFILE_THRU: depth 16.075 mm is less than the 19.075 mm sheet, so parts won't cut free. Cut 19.575 mm deep.";
     expect(run(set(3, { type: "contour", offsetDir: 1, depth: 16.075 })).problems).toEqual([shallow]);

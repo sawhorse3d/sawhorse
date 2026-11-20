@@ -8,7 +8,11 @@ import { checkC2d, problemLine } from "./check";
 const dir = path.resolve(__dirname, "../../tests/fixtures/c2d");
 const check = (f: string) => checkC2d(new Uint8Array(readFileSync(path.join(dir, `${f}.c2d`))));
 const lines = (f: string) => check(f).problems.map(problemLine);
-const warns = (f: string) => check(f).warnings.map(problemLine);
+/** Every file was planned for a 1/4 in down-cut bit and has the up-cut #201 picked: that warning is
+ * pinned by itself below, and left out of `warns`. */
+const PLANNED = "Carbide Create has the up-cut #201 picked, but this cut was planned for a down-cut or compression bit. Pick the bit you planned, and check which one is in the router.";
+const planned = (f: string) => check(f).warnings.map(problemLine).filter((w) => w.endsWith(PLANNED)).map((w) => w.slice(0, w.indexOf(":")));
+const warns = (f: string) => check(f).warnings.map(problemLine).filter((w) => !w.endsWith(PLANNED));
 const moved = (n: string) => `STOCK: outline moved ${n} mm: the parts no longer sit where Sawhorse nested them on the sheet. Check they're on your real sheet.`;
 
 const loose = "PROFILE_THRU: no part has tabs, so nothing in the file holds them when the last pass frees them. Add tabs, or hold the parts with tape, screws or vacuum.";
@@ -73,6 +77,15 @@ describe("the nine Carbide Create files", () => {
     expect(warns("shifted-batch01")).toContain(loose);
     expect(warns("rotated")).toContain(loose);
     for (const f of ["2of3", "3of3-3-4", "half-inch", "half-inch-rotated", "hlaf-inve-v3", "quarter-inch"]) expect(warns(f), f).not.toContain(loose);
+  });
+  it("the up-cut #201 is picked where the layer was planned for the 1/4 in down-cut bit: a warning on each such layer of every file", () => {
+    const all = ["PROFILE_THRU", "POCKET_7.94MM", "POCKET_6.35MM"];
+    for (const f of ["test-3-4-01", "shifted-batch01", "rotated"]) expect(planned(f), f).toEqual(all);
+    for (const f of ["half-inch", "half-inch-rotated", "hlaf-inve-v3"]) expect(planned(f), f).toEqual(["PROFILE_THRU", "POCKET_6.35MM"]);
+    expect(planned("3of3-3-4")).toEqual(["PROFILE_THRU", "POCKET_7.94MM"]);
+    // 2of3's hinge-cup layer was planned for the 1/8 in end mill, so only its outline is named.
+    expect(planned("2of3")).toEqual(["PROFILE_THRU"]);
+    expect(planned("quarter-inch")).toEqual(["PROFILE_THRU"]);
   });
   it("3of3-3-4: pocket leave 0.5 on 6.553 grooves, contour at the sheet", () => {
     expect(lines("3of3-3-4")).toEqual([skin("19.075", "19.575"), leave("POCKET_7.94MM"), tight("POCKET_7.94MM", "2 shapes")]);

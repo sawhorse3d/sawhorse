@@ -6,6 +6,7 @@ import { describeLayer } from "./layers";
 import type { Link } from "./link";
 import type { C2dModel, C2dShape } from "./model";
 import type { C2dProblem } from "./problem";
+import { overlapRules, type Placed } from "./rules-overlap";
 
 /** A shape this far past the sheet's edge counts as on it (mm). */
 const EDGE = 0.01;
@@ -32,6 +33,8 @@ export function shapeRules(m: C2dModel, k: Link): { problems: C2dProblem[]; warn
   const reach = margins(k);
   const off = new Map<string, { n: number; by: number; bit: boolean }>();
   const bad = new Map<string, number>();
+  const open = new Map<string, number>();
+  const placed: Placed[] = [];
   for (const s of m.shapes) {
     // STOCK, LABELS and DEFAULT are drawn, not cut: only cut layers can run off the sheet.
     const info = describeLayer(s.layerName);
@@ -42,6 +45,10 @@ export function shapeRules(m: C2dModel, k: Link): { problems: C2dProblem[]; warn
       continue;
     }
     const b = bounds(rings);
+    // An open shape on an outline layer is not cut all the way round; pocket and hole layers say so in the fit rules.
+    if (rings.some((r) => !r.closed)) {
+      if (info.kind === "profile") open.set(info.short, (open.get(info.short) ?? 0) + 1);
+    } else placed.push({ layer: info.short, kind: info.kind, rings, b });
     const grow = reach.get(s) ?? 0;
     const by = sized ? Math.max(grow - b.minX, grow - b.minY, b.maxX + grow - m.width!, b.maxY + grow - m.height!) : 0;
     if (by > EDGE) {
@@ -50,6 +57,8 @@ export function shapeRules(m: C2dModel, k: Link): { problems: C2dProblem[]; warn
     }
   }
   for (const [layer, n] of bad) problems.push({ layer, text: `${many(n)} cannot be read`, fix: "Redraw or re-import the layer" });
+  for (const [layer, n] of open) problems.push({ layer, text: `${many(n)} not closed, so the cut does not go all the way round`, fix: "Close the shape" });
+  problems.push(...overlapRules(placed));
   for (const [layer, o] of off) problems.push({ layer, text: `${many(o.n)} off the sheet by up to ${mm(o.by)} mm${o.bit ? " once the bit's width is counted" : ""}`, fix: "Move them onto the sheet" });
 
   // The sheet is the biggest STOCK outline; the smaller one is the trim line.

@@ -616,6 +616,16 @@ button.chip:hover{border-color:var(--accent)}
 .c2d-check .c2d-file{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .c2d-check .c2d-file small{color:var(--muted);overflow-wrap:anywhere}
 .c2d-check .c2d-hint{flex-basis:100%;margin-top:-2px}
+.c2d-settings{margin-top:8px}
+.c2d-settings summary{cursor:pointer;color:var(--muted)}
+.c2d-settings .c2d-row,.c2d-settings .c2d-chips{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;margin-top:6px}
+.c2d-settings .c2d-row label{flex:1 1 9em}
+.c2d-settings select,.c2d-settings input[type="number"]{font:12px var(--body);padding:2px 4px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg);min-width:0;max-width:100%}
+.c2d-settings input[type="number"]{width:5em}
+.c2d-settings .c2d-mm{display:inline-flex;align-items:center;gap:4px}
+.c2d-settings .c2d-chips{flex-wrap:nowrap;align-items:flex-start}
+.c2d-settings .c2d-chips input{margin:2px 0 0;accent-color:var(--accent)}
+.c2d-settings .c2d-chips>span:last-child{flex:1 1 auto}
 .c2d-verdict{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;margin-top:8px}
 .c2d-ok{margin:0;padding:4px 10px;border:1px solid var(--ok);border-radius:6px;background:color-mix(in srgb,var(--ok) 10%,transparent);font-size:14px;font-weight:700;color:var(--ok)}
 .c2d-bad{margin-top:8px;padding:7px 9px;border:1px solid var(--bad);border-radius:6px;background:color-mix(in srgb,var(--bad) 9%,transparent)}
@@ -643,3 +653,13 @@ button.chip:hover{border-color:var(--accent)}
 .c2d-cuts tr[data-state="ok"] .c2d-mark{color:var(--ok)}
 .c2d-cuts tr[data-state="warning"] .c2d-mark{color:var(--warn)}
 .c2d-cuts tr[data-state="problem"] .c2d-mark{color:var(--bad)}
+/* Save a fixed copy: what Sawhorse will change, and one button. */
+.c2d-fixcopy{margin-top:8px;padding:7px 9px;border:1px solid var(--accent);border-radius:6px;background:color-mix(in srgb,var(--accent) 7%,transparent)}
+.c2d-fixcopy h4{margin:0;font-size:12px;font-weight:700}
+.c2d-fixcopy ul{margin:4px 0;padding:0;list-style:none}
+.c2d-fixcopy li{margin:4px 0}
+.c2d-fixlayer{display:block;font-weight:600}
+.c2d-thick{margin:4px 0;color:var(--muted)}
+.c2d-after{margin:4px 0 6px;font-weight:600}
+.c2d-saved{margin:6px 0 0;color:var(--ok)}
+.c2d-nofix{margin:8px 0 0;color:var(--muted)}

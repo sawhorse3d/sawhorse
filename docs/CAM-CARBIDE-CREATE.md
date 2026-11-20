@@ -169,6 +169,13 @@ It stops you for:
 - the wrong side of the line: a `PROFILE_THRU` or `SCORE_` Contour that is not **Outside / Right**, a `CUTOUT_THRU` Contour that is, or a Cutout toolpath on `PROFILE_THRU` with Inside/Outside flipped;
 - a depth per pass, stepover, feed, plunge rate or spindle speed of 0, and a pocket stepover as wide as the bit (strips are left on the floor);
 - an outline, drilled hole or `CUTOUT_THRU` toolpath whose bit is not the bit in the layer name's suffix;
+- a through cut more than 2 mm deeper than it needs to be (it goes into the table);
+- an outline, opening or score shape that is not closed, a shape drawn twice on one layer (Carbide Create cuts neither copy of a doubled pocket or hole), and a shape inside another on a pocket or hole layer (it is left as an island);
+- Stock to Leave above 0 on an outline, opening or score (the cut is that far off the line all round);
+- a Drilling toolpath whose bit is wider than the hole;
+- a bit that is not a flat end mill (a V or ball bit);
+- a toolpath in a toolpath group that is switched off (it counts as none), and a toolpath linked to shapes on `STOCK`, `LABELS` or the default layer;
+- a toolpath setting that is there but cannot be read as a number;
 - a cut shape off the sheet (an outline counts with the bit's width added), a sheet with no thickness, and a toolpath on `STOCK` or `LABELS`.
 
 It warns, without stopping you, when:
@@ -176,13 +183,31 @@ It warns, without stopping you, when:
 - a pocket or hole is cut with a different bit from the one in its name (one that fits every shape: a larger bit rounds the corners);
 - the `STOCK` outline is not on the sheet (more than 0.5 mm out: the layout was moved, so check the parts are on your real sheet);
 - parts have no tabs, or their toolpath ignores them, so nothing in the file holds them at the last pass ([Hold the parts down](#hold-the-parts-down));
-- a Cutout toolpath's negative Breakthrough leaves a skin (it says how thick);
+- a Cutout toolpath's negative Breakthrough leaves a skin of 3 mm or less (it says how thick; more than that is a cut that stops short, and stops you);
 - a pass is deeper than the bit is wide;
 - a Cutout toolpath alone on `CUTOUT_THRU` picks its side by itself: look at the simulation.
 
 A depth typed as a sum in the thickness (`t`, `t+0.5`) is worked out from the job's thickness.
 
-**What it does not check.** It reads the toolpaths' settings, not the paths Carbide Create works out from them: the G-code kept in the file is not readable. So it does not see the order of cuts inside a toolpath, ramps, or where the tabs sit. It does not read Z zero, or whether the shapes are this sheet's. It takes **Outside / Right** to be the value every one of the shop's nine files holds (`ofset_dir` 1): **check on your screen** that those say Outside / Right. It reads files saved by build 876; it was written from nine of the shop's files, not from Carbide's documentation (§ 7). **Ready to cut** means it found none of the above, not that the job is right: still [cut one small part first](CNC-CABINETS.md#7-cut-one-small-part-first).
+**Check settings**, under the button, are kept on this device:
+- **Parts held by.** *Not said*: parts with no tabs are a warning. *Tabs*: they stop you. *Onion skin*: an outline that cuts through stops you, and one that leaves a skin is fine. *Tape, screws or vacuum*: tabs are not asked for.
+- **Cut through by** (0.3 to 3 mm, 0.5 at first): how far past the bottom a through cut should go. The fix lines and the fixed copy use it.
+- **Sheet chips easily (melamine, laminate):** every cut with one of Carbide's up-cut end mills (#102, #112, #122, #201, #274Z, #278Z, #282Z) is a warning. Other bits are not judged.
+
+Whatever the settings, a layer that Sawhorse planned for a down-cut or compression bit (its name says so) and that Carbide Create cuts with one of those up-cut bits is a warning: pick the bit you planned, and check which one is in the router.
+
+**Save a fixed copy.** When Sawhorse can put a problem right by itself, a box under the problems lists each change (`Stock to Leave 0.5 mm → 0`) and has one button, **Save a fixed copy**. It saves a new file, `<name>-fixed.c2d`; the file you picked is never changed. It fixes only what has one right answer:
+- Stock to Leave on a joint or hole pocket, or on an outline or score Contour, to 0;
+- a through cut that stops short, or goes into the table, to the thickness plus your **Cut through by** (a Cutout toolpath gets that as its Breakthrough);
+- a depth that is not the one in the layer's name, to that depth;
+- a Drilling toolpath on a joint or on a hole wider than its bit, to a Pocket toolpath with the same bit, when that bit fits and reaches every shape;
+- a Start Depth with nothing cut above it, to 0;
+- an outline or score contour on the wrong side, to Outside / Right, and a flipped Cutout on the outline, to unflipped;
+- a pocket stepover of 0 or the bit's width, to half the bit.
+
+It leaves the rest to you and says how many are left: a layer with no enabled toolpath (it does not switch one on), a bit that does not fit or reach, a different bit, shapes off the sheet, speeds of 0, and tabs. The copy is checked again before it is offered: if it would have a problem the first file did not, nothing is saved. The copy holds no G-code (the first file's was made from the old settings): **open the copy in Carbide Create, look at the simulation, and save it there before you cut.** Carbide Create build 876 opened such a copy with every change in place and the cuts in its simulation (the shop's test, 2026-11-19).
+
+**What it does not check.** It reads the toolpaths' settings, not the paths Carbide Create works out from them: the G-code kept in the file is not readable. So it does not see the order of cuts inside a toolpath, ramps, or where the tabs sit. It does not read Z zero, tiling, the bit's cutting length, or whether the shapes are this sheet's. It cannot tell which side an opening's contour cuts unless it is set to Outside / Right (which it stops), so look at the openings in the simulation. It takes **Outside / Right** to be the value every one of the shop's nine files holds (`ofset_dir` 1); those contours were set to Outside / Right, by their owner's account. It reads files saved by build 876; it was written from nine of the shop's files, not from Carbide's documentation (§ 7). **Ready to cut** means it found none of the above, not that the job is right: still [cut one small part first](CNC-CABINETS.md#7-cut-one-small-part-first).
 
 ## Hold the parts down
 

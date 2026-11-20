@@ -17,12 +17,22 @@ function cutoutDepth(cut: number | null, through: unknown, breakThrough: number 
   return breakThrough === null ? null : cut + breakThrough;
 }
 
+const NUMBERS = ["stock_to_leave", "stepdown", "depth_per_pass", "stepover", "tab_height", "ofset_dir"];
+const FLAGS = ["ignore_tabs", "flip_inside_outside"];
+
+/** A setting that is there but is not a number (or not a true/false) is not read as a default. */
+function garbled(j: Record<string, unknown>): boolean {
+  const sp = isObj(j.speeds) ? j.speeds : {};
+  const badNum = (o: Record<string, unknown>, k: string) => o[k] !== undefined && num(o[k]) === null;
+  return NUMBERS.some((k) => badNum(j, k)) || ["feedrate", "plungerate", "rpm"].some((k) => badNum(sp, k)) || FLAGS.some((k) => j[k] !== undefined && typeof j[k] !== "boolean");
+}
+
 export function readToolpath(id: number, j: Record<string, unknown>, thickness: number | null): C2dToolpath | string {
   const tool = j.tool;
   const layers = strs(j.toolpath_layers ?? []);
   const shapes = strs(j.elements ?? []);
   const d = isObj(tool) ? num(tool.diameter) : null;
-  if (typeof j.type !== "string" || typeof j.enabled !== "boolean" || !layers || !shapes || !isObj(tool) || d === null || d <= 0) return "a toolpath's fields";
+  if (typeof j.type !== "string" || typeof j.enabled !== "boolean" || !layers || !shapes || !isObj(tool) || d === null || d <= 0 || garbled(j)) return "a toolpath's fields";
   const cutout = j.type === "cutout";
   const speeds = isObj(j.speeds) ? j.speeds : {};
   const breakThrough = cutout ? depthNum(j.break_through, thickness) : null;
@@ -32,6 +42,7 @@ export function readToolpath(id: number, j: Record<string, unknown>, thickness: 
     name: typeof j.name === "string" ? j.name : j.type,
     type: j.type,
     enabled: j.enabled,
+    groupOff: false,
     layers,
     shapes,
     depth: cutout ? cutoutDepth(cut, j.break_through, breakThrough) : depthNum(j.end_depth, thickness),
@@ -49,5 +60,9 @@ export function readToolpath(id: number, j: Record<string, unknown>, thickness: 
     plunge: num(speeds.plungerate),
     rpm: num(speeds.rpm),
     toolNumber: toolNumber(tool),
+    toolVendor: typeof tool.vendor === "string" ? tool.vendor : "",
+    toolType: num(tool.type),
+    toolAngle: num(tool.angle),
+    toolCorner: num(tool.corner_radius),
   };
 }

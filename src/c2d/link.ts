@@ -18,8 +18,11 @@ export interface Link {
   byLayer: Map<string, C2dShape[]>;
 }
 
+/** Does this toolpath run: it is enabled, and so is its group. */
+export const isLive = (t: C2dToolpath): boolean => t.enabled && !t.groupOff;
+
 export function link(m: C2dModel): Link {
-  const enabled = m.toolpaths.filter((t) => t.enabled);
+  const enabled = m.toolpaths.filter(isLive);
   const cuts: Cut[] = [];
   const byLayer = new Map<string, C2dShape[]>();
   const uncovered = new Map<string, C2dShape[]>();

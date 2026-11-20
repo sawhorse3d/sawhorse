@@ -2,6 +2,7 @@
 // problems grouped by layer each with its fix on its own line, what to look at, and a small table
 // of what the file cuts. One-line forms of a problem are `problemLine` (src/c2d/problem.ts).
 import { plainLayer } from "../c2d/summary";
+import type { ReactNode } from "react";
 import type { C2dCutRow, C2dProblem, C2dResult } from "../c2d/problem";
 
 /** A sentence: first letter capital, ending in a full stop. */
@@ -95,7 +96,8 @@ function CutsTable({ rows, open }: { rows: C2dCutRow[]; open: boolean }) {
   );
 }
 
-export function C2dResultView({ result: r }: { result: C2dResult }) {
+/** `afterProblems` is drawn straight under the problems (the fixed-copy box), above the warnings. */
+export function C2dResultView({ result: r, afterProblems }: { result: C2dResult; afterProblems?: ReactNode }) {
   const n = r.problems.length;
   const check = r.warnings.length ? <span className="c2d-tocheck">{r.warnings.length} to check</span> : null;
   return (
@@ -119,6 +121,7 @@ export function C2dResultView({ result: r }: { result: C2dResult }) {
           <Groups list={r.problems} />
         </div>
       )}
+      {afterProblems}
       {r.warnings.length ? (
         <div className="c2d-warn" role="status" data-testid="c2d-warnings">
           <h4>Check these</h4>

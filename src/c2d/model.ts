@@ -4,7 +4,7 @@
 import { unzlibSync } from "fflate";
 import { readToolpath } from "./read-toolpath";
 import { isObj, num } from "./read-util";
-import { openSqlite, type SqlRow, type SqliteDb } from "./sqlite";
+import { openSqlite, type SqlRow, type SqlValue } from "./sqlite";
 
 export interface C2dLayer { key: string; name: string }
 export interface C2dShape {
@@ -27,6 +27,8 @@ export interface C2dToolpath {
   name: string;
   type: string;
   enabled: boolean;
+  /** Its group exists in the file and is not enabled (a group uuid the file does not have is not off). */
+  groupOff: boolean;
   layers: string[];
   shapes: string[];
   /** Depth of the cut in mm: end_depth, or a cutout's cut_depth plus break_through. */
@@ -51,6 +53,12 @@ export interface C2dToolpath {
   plunge: number | null;
   rpm: number | null;
   toolNumber: string;
+  /** The bit's maker as the tool record says it ("Carbide 3D"); "" when it does not. */
+  toolVendor: string;
+  /** The bit's type, angle and corner radius as the tool record says (all 0: a flat end mill); null: not there. */
+  toolType: number | null;
+  toolAngle: number | null;
+  toolCorner: number | null;
 }
 export interface C2dModel {
   width: number | null;
@@ -94,13 +102,18 @@ function json(r: SqlRow, cols: string[]): unknown {
   return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
 }
 
-export function decodeC2d(file: Uint8Array): C2dModel {
-  let db: SqliteDb;
+/** One `items` row: its type and its JSON (null: the row could not be read). */
+export interface C2dItem { rowid: number; type: string; json: Record<string, unknown> | null }
+/** The file read, before it is understood: the `params` and the `items` in list order. */
+export interface C2dSource { params: Map<string, SqlValue>; items: C2dItem[] }
+
+/** Open the SQLite file and unpack each item's JSON. Throws NotC2dError when it is not a .c2d. */
+export function readSource(file: Uint8Array): C2dSource {
   let params: SqlRow[];
   let items: SqlRow[];
   let cols: string[];
   try {
-    db = openSqlite(file);
+    const db = openSqlite(file);
     cols = db.columns("items") ?? [];
     if (!db.columns("params") || ["type", "data"].some((c) => !cols.includes(c))) throw new Error("tables");
     params = db.rows("params");
@@ -108,30 +121,49 @@ export function decodeC2d(file: Uint8Array): C2dModel {
   } catch {
     throw new NotC2dError("Not a Carbide Create file");
   }
-  const p = new Map(params.map((r) => [String(r.values[0]), r.values[1]]));
+  return {
+    params: new Map(params.map((r) => [String(r.values[0]), r.values[1]])),
+    items: items.map((r) => {
+      let j: unknown = null;
+      try {
+        j = json(r, cols);
+      } catch {
+        /* unreadable: json stays null */
+      }
+      return { rowid: r.rowid, type: String(r.values[cols.indexOf("type")]), json: isObj(j) ? j : null };
+    }),
+  };
+}
+
+/** The model from the items: what `decodeC2d` does after reading the file. */
+export function buildModel(src: C2dSource): C2dModel {
+  const p = src.params;
   const m: C2dModel = { width: num(p.get("width")), height: num(p.get("height")), thickness: num(p.get("thickness")), layers: [], shapes: [], toolpaths: [], unreadable: [] };
-  for (const r of items) {
-    const type = r.values[cols.indexOf("type")];
+  const groups = new Map<string, boolean>();
+  for (const { rowid, type, json: o } of src.items) {
+    if (type !== "toolpath_group" || !o) continue;
+    if (typeof o.enabled === "boolean" && typeof o.uuid === "string") groups.set(o.uuid, o.enabled);
+    else m.unreadable.push(`item ${rowid} (a toolpath group's fields) cannot be read`);
+  }
+  for (const { rowid, type, json: o } of src.items) {
     if (type === "model") continue;
-    let j: unknown;
-    try {
-      j = json(r, cols);
-      if (!isObj(j)) throw new Error("not an object");
-    } catch {
-      m.unreadable.push(`item ${r.rowid} (${String(type)}) cannot be read`);
+    if (!o) {
+      m.unreadable.push(`item ${rowid} (${type}) cannot be read`);
       continue;
     }
-    const o = j as Record<string, unknown>;
     if (type === "layer" && typeof o.name === "string") m.layers.push({ key: typeof o.uuid === "string" && o.uuid ? o.uuid : `name:${o.name}`, name: o.name });
     else if (type === "element") {
       const s = readShape(o);
       if (typeof s === "string") m.unreadable.push(`${s} cannot be read`);
       else if (s) m.shapes.push(s);
     } else if (type === "toolpath") {
-      const t = readToolpath(r.rowid, o, m.thickness);
-      if (typeof t === "string") m.unreadable.push(`item ${r.rowid} (${t}) cannot be read`);
-      else m.toolpaths.push(t);
-    } else if (type !== "layer" && type !== "toolpath_group") m.unreadable.push(`item ${r.rowid} has an unknown type (${String(type)})`);
+      const t = readToolpath(rowid, o, m.thickness);
+      if (typeof t === "string") m.unreadable.push(`item ${rowid} (${t}) cannot be read`);
+      else m.toolpaths.push({ ...t, groupOff: typeof o.toolpath_group === "string" && groups.get(o.toolpath_group) === false });
+    } else if (type !== "layer" && type !== "toolpath_group") m.unreadable.push(`item ${rowid} has an unknown type (${type})`);
   }
   return m;
 }
+
+/** Read a .c2d file into the model the rules check. */
+export const decodeC2d = (file: Uint8Array): C2dModel => buildModel(readSource(file));

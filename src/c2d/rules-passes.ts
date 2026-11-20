@@ -4,7 +4,7 @@ import type { Link } from "./link";
 import type { C2dProblem } from "./problem";
 
 /** A pass or stepover this much past the bit's width, or short of it, counts as equal (mm). */
-const SLACK = 0.001;
+export const SLACK = 0.001;
 const mm = (n: number) => String(Number(n.toFixed(3)));
 const SPEEDS_FIX = "Set it in the toolpath's speeds";
 
