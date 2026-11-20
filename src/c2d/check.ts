@@ -5,14 +5,16 @@ import { decodeC2d, NotC2dError, type C2dModel } from "./model";
 import { link } from "./link";
 import { depthRules } from "./rules-depth";
 import { fitRules } from "./rules-fit";
+import { setupRules } from "./rules-setup";
 import { shapeRules } from "./rules-shape";
 import { toolRules } from "./rules-tool";
 import { describeLayer } from "./layers";
+import { cutRows } from "./summary";
 import type { C2dProblem, C2dResult } from "./problem";
 
 export { problemLine, type C2dProblem, type C2dResult } from "./problem";
 
-const failed = (text: string, fix: string): C2dResult => ({ ready: false, problems: [{ layer: null, text, fix }], warnings: [] });
+const failed = (text: string, fix: string): C2dResult => ({ ready: false, problems: [{ layer: null, text, fix }], warnings: [], cuts: [] });
 
 /** Drop a problem said twice, keeping the order its layer has in the file. */
 function tidy(list: C2dProblem[], m: C2dModel): C2dProblem[] {
@@ -24,13 +26,14 @@ function tidy(list: C2dProblem[], m: C2dModel): C2dProblem[] {
 /** The rules on a decoded file (the SQLite and zlib part is `decodeC2d`). */
 export function checkModel(m: C2dModel): C2dResult {
   const k = link(m);
+  const unreadable: C2dProblem[] = m.unreadable.map((u) => ({ layer: null, text: u, fix: "Save the file again in Carbide Create" }));
   const depth = depthRules(m, k);
-  const problems: C2dProblem[] = m.unreadable.map((u) => ({ layer: null, text: u, fix: "Save the file again in Carbide Create" }));
   const shape = shapeRules(m, k);
   const fit = fitRules(k);
-  problems.push(...toolRules(m, k), ...depth.problems, ...shape.problems, ...fit.problems);
-  const out = tidy(problems, m);
-  return { ready: out.length === 0, problems: out, warnings: tidy([...depth.warnings, ...shape.warnings, ...fit.warnings], m) };
+  const setup = setupRules(m, k);
+  const problems = tidy([...unreadable, ...toolRules(m, k), ...depth.problems, ...shape.problems, ...fit.problems, ...setup.problems], m);
+  const warnings = tidy([...depth.warnings, ...shape.warnings, ...fit.warnings, ...setup.warnings], m);
+  return { ready: problems.length === 0, problems, warnings, cuts: cutRows(m, k, problems, warnings) };
 }
 
 export function checkC2d(file: Uint8Array): C2dResult {

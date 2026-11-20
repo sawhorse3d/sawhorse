@@ -11,6 +11,7 @@ const lines = (f: string) => check(f).problems.map(problemLine);
 const warns = (f: string) => check(f).warnings.map(problemLine);
 const moved = (n: string) => `STOCK: outline moved ${n} mm: the parts no longer sit where Sawhorse nested them on the sheet. Check they're on your real sheet.`;
 
+const loose = "PROFILE_THRU: no part has tabs, so nothing in the file holds them when the last pass frees them. Add tabs, or hold the parts with tape, screws or vacuum.";
 const skin = (d: string, fix: string) => `PROFILE_THRU: depth ${d} mm only reaches the bottom, so parts may not cut free and a thin skin tears the edge. Cut ${fix} mm deep.`;
 const leave = (l: string) => `${l}: Stock to Leave is 0.5 mm, so the joint comes out 1 mm small. Set Stock to Leave to 0.`;
 const tight = (l: string, n: string) => `${l}: cut won't be made for ${n}: the bit needs 7.35 mm and the shape is 6.55 mm wide. Set Stock to Leave to 0.`;
@@ -62,10 +63,16 @@ describe("the nine Carbide Create files", () => {
     expect(warns("2of3")).toEqual(["DRILL_D35MM_13MM: bit is 6.35 mm, the name says 3.175 mm: corners come out rounder. Pick the named bit if that was not on purpose."]);
   });
   it("the STOCK outline moved off the sheet is a warning in the four moved layouts", () => {
-    expect(warns("shifted-batch01")).toEqual([moved("177.8")]);
-    expect(warns("rotated")).toEqual([moved("25.4")]);
+    expect(warns("shifted-batch01")).toEqual([moved("177.8"), loose]);
+    expect(warns("rotated")).toEqual([moved("25.4"), loose]);
     expect(warns("hlaf-inve-v3")).toEqual([moved("48")]);
     expect(warns("half-inch-rotated")).toEqual([moved("48")]);
+  });
+  it("no tabs: the four parts of the two cutouts (ignore_tabs) and of rotated's contour (shapes with no tabs) are held by nothing", () => {
+    expect(warns("test-3-4-01")).toEqual([loose]);
+    expect(warns("shifted-batch01")).toContain(loose);
+    expect(warns("rotated")).toContain(loose);
+    for (const f of ["2of3", "3of3-3-4", "half-inch", "half-inch-rotated", "hlaf-inve-v3", "quarter-inch"]) expect(warns(f), f).not.toContain(loose);
   });
   it("3of3-3-4: pocket leave 0.5 on 6.553 grooves, contour at the sheet", () => {
     expect(lines("3of3-3-4")).toEqual([skin("19.075", "19.575"), leave("POCKET_7.94MM"), tight("POCKET_7.94MM", "2 shapes")]);
@@ -76,7 +83,7 @@ describe("the nine Carbide Create files", () => {
   it("none is ready, the rest are quiet, and the whole thing is quick", () => {
     const t = Date.now();
     for (const f of ["2of3", "3of3-3-4", "half-inch", "half-inch-rotated", "hlaf-inve-v3", "quarter-inch", "rotated", "shifted-batch01", "test-3-4-01"]) expect(check(f).ready, f).toBe(false);
-    for (const f of ["3of3-3-4", "half-inch", "quarter-inch", "test-3-4-01"]) expect(warns(f), f).toEqual([]);
+    for (const f of ["3of3-3-4", "half-inch", "quarter-inch"]) expect(warns(f), f).toEqual([]);
     expect(Date.now() - t).toBeLessThan(5000);
   });
   it("a file that is not a Carbide Create file says so", () => {

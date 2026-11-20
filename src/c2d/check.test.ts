@@ -14,7 +14,16 @@ const tp = (m: C2dModel, id: number) => m.toolpaths.find((t) => t.id === id)!;
 
 describe("C2D checker: a job that is right", () => {
   it("is ready to cut with nothing to say", () => {
-    expect(checkModel(cleanJob())).toEqual({ ready: true, problems: [], warnings: [] });
+    expect(checkModel(cleanJob())).toEqual({
+      ready: true,
+      problems: [],
+      warnings: [],
+      cuts: [
+        { layer: "PROFILE_THRU", what: "Part outlines, cut through", shapes: 2, toolpath: "Cutout", bit: 6.35, depth: 19.575, state: "ok" },
+        { layer: "POCKET_6.35MM", what: "Dados and grooves, 6.35 mm deep", shapes: 1, toolpath: "Pocket", bit: 6.35, depth: 6.35, state: "ok" },
+        { layer: "DRILL_D5MM_13MM", what: "5 mm holes, 13 mm deep", shapes: 1, toolpath: "Pocket", bit: 3.175, depth: 13, state: "ok" },
+      ],
+    });
   });
 });
 
@@ -205,9 +214,17 @@ describe("C2D checker: shapes", () => {
   it("a shape with a point type nobody knows cannot be read", () => {
     expect(lines((m) => (m.shapes[3].pointType[1] = 7))).toEqual(["POCKET_6.35MM: 1 shape cannot be read. Redraw or re-import the layer."]);
   });
-  it("LIMIT: a shape that fits in one place but has an arm narrower than the bit is not flagged", () => {
-    // Carbide Create leaves the 4 mm arm uncut; the fit test only asks if the bit goes anywhere.
+  it("an arm narrower than the bit on a shape the bit fits is left uncut, and said so", () => {
+    // Carbide Create cuts the 4 mm arm only as far as the 6.35 mm bit's centre can go.
     const arm = polygon(POCKET, [[100, 100], [140, 100], [140, 140], [100, 140], [100, 122], [40, 122], [40, 118], [100, 118]], "arm");
-    expect(lines((m) => (m.shapes[3] = arm))).toEqual([]);
+    expect(lines((m) => (m.shapes[3] = arm))).toEqual(["POCKET_6.35MM: the bit can't reach part of 1 shape: up to 59.36 mm is left uncut where the shape is 4 mm wide. Use a smaller bit or redraw the shape."]);
+  });
+  it("an unreached arm on a pocket with another bit gets that problem and no bit-mismatch warning", () => {
+    const m = cleanJob();
+    m.shapes[3] = polygon(POCKET, [[100, 100], [140, 100], [140, 140], [100, 140], [100, 122], [40, 122], [40, 118], [100, 118]], "arm");
+    tp(m, 2).toolDiameter = 12;
+    const r = checkModel(m);
+    expect(r.problems.map(problemLine)).toEqual([expect.stringContaining("POCKET_6.35MM: the bit can't reach part of 1 shape")]);
+    expect(r.warnings).toEqual([]);
   });
 });

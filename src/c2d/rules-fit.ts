@@ -1,11 +1,13 @@
 // Does each shape a Pocket toolpath must clear have room for the bit? With the bit's radius and
-// Stock to Leave, Carbide Create makes no path for a shape that cannot take it. Not checked: a
-// shape that fits in one place but has a part narrower than the bit (no 2D offset library is
-// available here; see the "LIMIT" test). A search that cannot decide is a problem too.
+// Stock to Leave, Carbide Create makes no path for a shape that cannot take it. A shape that fits
+// in one place but has an arm or neck narrower than the bit is cut only where the bit goes, so
+// the rest is left uncut: that is checked too (see reach.ts). A search that cannot decide is a
+// problem as well.
 import { bitFits, fitBit } from "./fit";
 import { flatten, type Ring } from "./geometry";
 import type { Link } from "./link";
 import type { C2dProblem } from "./problem";
+import { unreached } from "./reach";
 
 /** A bit this much off the one in the name is a different bit (mm). */
 const SAME_BIT = 0.02;
@@ -38,6 +40,9 @@ export function fitRules(k: Link): { problems: C2dProblem[]; warnings: C2dProble
     let tight = 0;
     let unsure = 0;
     let room = Infinity;
+    let cannotReach = 0;
+    let left = 0;
+    let narrow = Infinity;
     for (const s of c.shapes) {
       const rings = flatten(s);
       if (!rings) continue;
@@ -50,6 +55,14 @@ export function fitRules(k: Link): { problems: C2dProblem[]; warnings: C2dProble
       else if (f === "no") {
         tight++;
         room = Math.min(room, widest(rings, reach));
+      } else {
+        const u = unreached(rings, reach);
+        if (u === "unsure") unsure++;
+        else if (u) {
+          cannotReach++;
+          left = Math.max(left, u.left);
+          if (u.width !== null) narrow = Math.min(narrow, u.width);
+        }
       }
     }
     if (open) problems.push({ layer, text: `${many(open)} not closed, so no pocket is made`, fix: "Close the shape" });
@@ -59,8 +72,12 @@ export function fitRules(k: Link): { problems: C2dProblem[]; warnings: C2dProble
       const fix = leave && tp.toolDiameter <= room + 0.02 ? "Set Stock to Leave to 0" : `Use a bit under ${wide(room)} mm`;
       problems.push({ layer, text: `cut won't be made for ${many(tight)}: the bit needs ${mm(reach * 2)} mm and the shape is ${wide(room)} mm wide`, fix });
     }
+    if (cannotReach) {
+      const where = narrow < Infinity ? ` where the shape is ${wide(narrow)} mm wide` : "";
+      problems.push({ layer, text: `the bit can't reach part of ${many(cannotReach)}: up to ${wide(left)} mm is left uncut${where}`, fix: "Use a smaller bit or redraw the shape" });
+    }
     // A different bit that fits every shape only changes the corners (a larger one rounds them).
-    if (c.info.bit !== null && Math.abs(c.info.bit - tp.toolDiameter) > SAME_BIT && !open && !unsure && !tight)
+    if (c.info.bit !== null && Math.abs(c.info.bit - tp.toolDiameter) > SAME_BIT && !open && !unsure && !tight && !cannotReach)
       warnings.push({ layer, text: `bit is ${mm(tp.toolDiameter)} mm, the name says ${mm(c.info.bit)} mm: ${tp.toolDiameter > c.info.bit ? "corners come out rounder" : "the cut takes longer"}`, fix: "Pick the named bit if that was not on purpose" });
   }
   return { problems, warnings };
