@@ -177,6 +177,11 @@ export interface PickOptions {
   requireActivation?: boolean;
   /** Aborted: the picker's answer is dropped (null), the file input taken away. */
   signal?: AbortSignal;
+  /**
+   * Desktop (#134): false for a file that is not work on a model (a plugin's package). The
+   * dialog starts where Open starts, and the folder of the file picked is not kept.
+   */
+  keepFolder?: boolean;
 }
 
 /** Ask for one file of `types`. */
@@ -195,7 +200,7 @@ export async function pickFile(types: FileType[], opts: PickOptions = {}): Promi
       ...(folder ? { defaultPath: folder } : {}),
     });
     if (typeof path !== "string" || signal?.aborted) return null;
-    rememberFolder(path);
+    if (opts.keepFolder !== false) rememberFolder(path);
     return { name: baseName(path), bytes: await readTauriFile(path), handle: { kind: "tauri", path } };
   }
   const api = fsa();

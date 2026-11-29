@@ -161,7 +161,9 @@ export function usePlugins({ bridge, toolHost, scene, selection, toolId, units, 
   const installZip = useCallback(
     async (session: boolean) => {
       try {
-        const f = await pickFile([ZIP]);
+        // #134: installing a plugin is not work on a model. The dialog starts where Open
+        // starts, and the zip's folder (often Downloads) is not kept for the next Open or Save.
+        const f = await pickFile([ZIP], { keepFolder: false });
         if (!f) return;
         const e = await manager.installZip(f.bytes, { session });
         bridge.status(`${e.name} ${e.version} ${session ? "loaded for this session" : "installed"}${e.enabled ? "" : ": enable it in the Plugins pane (its permissions are shown first)"}.`, "info");
