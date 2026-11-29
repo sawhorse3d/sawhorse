@@ -11,7 +11,7 @@ import { applyToShop, defaultBits, defaultSetup } from "../cam/project";
 import { OFF_FOR_SAW, sheetC2d, toolNumber, wholePasses, type SheetC2dResult } from "./c2dJob";
 import { nestingDxf } from "./dxf";
 import { parseDxfEntities } from "./dxfVerify";
-import { jobSheets } from "./jobsheet";
+import { jobSheets, sheetScoreDepth } from "./jobsheet";
 import type { BlankFeatures, MachineDrill, MachineLoop } from "./machine";
 import type { MeasuredNest } from "./measure";
 import { cncDxfOptions } from "./tool-layers";
@@ -229,11 +229,12 @@ describe("an outline that could not be set up on a sheet finished on the saw", (
 describe("project setup's bits: the compression bit on the outlines and dados, a 1/8 in down-cut for the rest", () => {
   const IN = 0.0254;
   const setup = { ...defaultSetup(), ...defaultBits("router"), thickness: { carcass: 18 * MM, box: null, back: null } };
+  // The bits as project setup has them (measured: src/cam/project.ts); the score typed in Nesting.
   const bits = (s: Shop) => {
     Object.assign(s, applyToShop(s, setup));
-    s.tools = s.tools.map((t) => (setup.owned.includes(t.id) ? { ...t, confirmedOwned: true, flutes: 2, shank: IN / 4, cuttingLength: IN, upcut: t.type === "compression" ? 0.2 * IN : null } : t));
-    s.collets = [IN / 4];
+    s.jobs = { ...s.jobs, scoreWithProfile: false };
   };
+  const scoring = (s: Shop) => Object.assign(s, applyToShop(s, setup));
   const on = ok(make({ finish: true, hold: "other", shop: bits, scoreDepth: IN / 16 }).res);
   const off = ok(make({ finish: false, hold: "other", shop: bits, scoreDepth: IN / 16 }).res);
 
@@ -253,6 +254,64 @@ describe("project setup's bits: the compression bit on the outlines and dados, a
   it("what finishing on the saw saves is the difference between the two files", () => {
     expect(off.time.sawSaves!).toBeCloseTo(off.time.total - on.time.total, 3);
     expect(on.time.sawSaves).toBeNull();
+  });
+
+  describe("score with the outline bit (project setup turns it on for a compression bit with its up-cut length)", () => {
+    const first = ok(make({ finish: true, hold: "other", shop: scoring, scoreDepth: IN / 16 }).res);
+    const full = ok(make({ finish: false, hold: "other", shop: scoring, scoreDepth: IN / 16 }).res);
+
+    it("an 18 mm sheet is scored by the compression bit's first pass: 5.55 mm, past its 5 mm up-cut part and the 0.5 mm it may be off, in one pass", () => {
+      const score = first.steps.find((s) => s.layer.startsWith("SCORE_"))!;
+      expect(score.layer.split("__")[0]).toBe("SCORE_5.55MM");
+      expect(score.bit).toMatch(/1\/4 in compression/);
+      expect(score.passDepth).toBeGreaterThanOrEqual(5.55);
+      expect(score.passDepth).toBeLessThanOrEqual(6.35);
+      expect(first.check.problems).toEqual([]);
+    });
+
+    it("is quicker than the 1/8 in bit's 1/16 in score, and the saving said on the full file is the difference", () => {
+      const time = (r: typeof first) => r.steps.find((s) => s.layer.startsWith("SCORE_"))!.minutes;
+      expect(time(first)).toBeLessThan(time(on));
+      expect(full.time.sawSaves!).toBeCloseTo(full.time.total - first.time.total, 3);
+    });
+  });
+});
+
+describe("a hole at least twice the dado bit across goes to the dado bit", () => {
+  const CUPS = feat({ pockets: SIDE.pockets, drills: [...SIDE.drills, hole(0.5, 0.1, 35 * MM, 13 * MM), hole(0.5, 0.3, 35 * MM, 13 * MM), hole(0.6, 0.2, 8 * MM, 13 * MM), hole(0.6, 0.3, 12.7 * MM, 4 * MM)] });
+  const setup = { ...defaultSetup(), ...defaultBits("router") };
+  const sheet = ok(make({ finish: true, hold: "other", features: { "1": CUPS }, shop: (s) => Object.assign(s, applyToShop(s, setup)) }).res);
+  const step = (what: string) => sheet.steps.find((s) => s.what === what)!;
+
+  it("35 mm hinge cups 13 mm deep: the 1/4 in compression bit in 3 passes, with the dados, and still one bit change", () => {
+    expect(step("Holes 35 mm").bit).toMatch(/1\/4 in compression/);
+    expect(Math.ceil(13 / step("Holes 35 mm").passDepth - 1e-9)).toBe(3);
+    expect(sheet.steps.filter((s) => s.changeBit)).toHaveLength(1);
+    expect(sheet.check.problems).toEqual([]);
+  });
+
+  it("5 and 8 mm holes stay with the 1/8 in bit, and so does a wide hole no deeper than the compression bit's up-cut part", () => {
+    for (const what of ["Holes 5 mm", "Holes 8 mm", "Holes 12.7 mm"]) expect(step(what).bit, what).toMatch(/1\/8 in down-cut/);
+  });
+});
+
+describe("the score's depth, sheet by sheet", () => {
+  const IN = 0.0254;
+  const shop = applyToShop(defaultShop(), { ...defaultSetup(), ...defaultBits("router") });
+  const n = { settings: { scoreDepth: IN / 16 } } as Nesting;
+
+  it("the outline bit's first pass on a sheet at least twice that thick, the typed depth on a thinner one or with the option off", () => {
+    expect(shop.jobs.scoreWithProfile).toBe(true);
+    expect(sheetScoreDepth(n, { thickness: 0.752 * IN }, shop)).toBeCloseTo(0.00555, 9);
+    expect(sheetScoreDepth(n, { thickness: 0.5 * IN }, shop)).toBeCloseTo(0.00555, 9);
+    expect(sheetScoreDepth(n, { thickness: 0.25 * IN }, shop)).toBe(IN / 16);
+    expect(sheetScoreDepth(n, { thickness: 0.752 * IN }, { ...shop, jobs: { ...shop.jobs, scoreWithProfile: false } })).toBe(IN / 16);
+  });
+
+  it("the typed depth when the outline bit is not a compression bit, or its up-cut length is not known", () => {
+    const blind = { ...shop, tools: shop.tools.map((t) => (t.id === shop.profileTool ? { ...t, upcut: null } : t)) };
+    expect(sheetScoreDepth(n, { thickness: 0.752 * IN }, blind)).toBe(IN / 16);
+    expect(sheetScoreDepth(n, { thickness: 0.752 * IN }, { ...shop, profileTool: "sharpro-downcut-18" })).toBe(IN / 16);
   });
 });
 

@@ -115,6 +115,9 @@ export interface DxfOptions {
   overcut?: boolean;
   /** Pockets (`pocketKey`) the small pocket bit cuts: on POCKET_<depth>MM_SMALL. */
   small?: ReadonlySet<string>;
+  /** The score's depth on this sheet when it is not the nesting's (`JobSheet.scoreDepth`: the
+   * outline bit's first pass). With `piece`. */
+  scoreDepth?: number;
 }
 
 /** 0.25 mm: what an overcut stops short of the middle of the gap between two parts, so the
@@ -156,15 +159,15 @@ function smallOf(small: ReadonlySet<string> | undefined, tag: string): ((flip: b
 }
 
 /** The score layer of a sheet finished on the saw: "SCORE_1.59MM". */
-export function scoreLayer(n: Pick<Nesting, "settings">, r12 = false): string {
-  return `SCORE_${layerMm(scoreDepthOf(n.settings), r12)}MM`;
+export function scoreLayer(n: Pick<Nesting, "settings">, r12 = false, depth?: number): string {
+  return `SCORE_${layerMm(depth ?? scoreDepthOf(n.settings), r12)}MM`;
 }
 
 /** Every layer a DXF of the nesting (or, with `piece`, of one sheet) holds, in the file's
  * order: STOCK, LABELS, the outlines' layers, CUTOUT_THRU when a part has an opening, NOTCH_THRU
  * and the score layer when the sheet is finished on the saw, then the
  * pocket and drill layers sorted by name. A sheet's job sheet lists exactly these. */
-export function dxfLayers(n: Nesting, flavour: DxfFlavour = "lwpolyline", features?: ReadonlyMap<string, BlankFeatures>, options: Pick<DxfOptions, "piece" | "layerNames" | "small"> = {}): string[] {
+export function dxfLayers(n: Nesting, flavour: DxfFlavour = "lwpolyline", features?: ReadonlyMap<string, BlankFeatures>, options: Pick<DxfOptions, "piece" | "layerNames" | "small" | "scoreDepth"> = {}): string[] {
   const r12 = flavour === "r12";
   const sheet = options.piece;
   const pieces = sheet === undefined ? n.pieces : [n.pieces[sheet]];
@@ -183,7 +186,7 @@ export function dxfLayers(n: Nesting, flavour: DxfFlavour = "lwpolyline", featur
     }
   }
   const profiles = sheet === undefined ? n.pieces.map(pieceLayer) : ["PROFILE_THRU"];
-  return ["STOCK", "LABELS", ...profiles, ...(cutouts ? ["CUTOUT_THRU"] : []), ...(notches ? ["NOTCH_THRU"] : []), ...(saw ? [scoreLayer(n, r12)] : []), ...[...featureNames].sort()].map((name) => options.layerNames?.get(name) ?? name);
+  return ["STOCK", "LABELS", ...profiles, ...(cutouts ? ["CUTOUT_THRU"] : []), ...(notches ? ["NOTCH_THRU"] : []), ...(saw ? [scoreLayer(n, r12, sheet === undefined ? undefined : options.scoreDepth)] : []), ...[...featureNames].sort()].map((name) => options.layerNames?.get(name) ?? name);
 }
 
 /** The whole nesting as one DXF. Without `features` the file is the rectangles only.
@@ -346,7 +349,7 @@ export function nestingDxf(n: Nesting, flavour: DxfFlavour = "lwpolyline", featu
       text("LABELS", ox + (q.x + q.dx / 2) * MM, fy(q.y + q.dy / 2) - h / 2, h, label);
       // Finish on the saw: the part's blank, scored; a part with no straight notches is not.
       const notches = saw ? notchLoops(f, q.dx, q.dy) : [];
-      if (saw && notches) poly(scoreLayer(n, r12), rect(ox + q.x * MM, fy(q.y + q.dy), q.dx * MM, q.dy * MM));
+      if (saw && notches) poly(scoreLayer(n, r12, options.piece === undefined ? undefined : options.scoreDepth), rect(ox + q.x * MM, fy(q.y + q.dy), q.dx * MM, q.dy * MM));
       if (!f) continue;
       const l = featureLayers(f, r12, smallOf(options.small, q.tag));
       for (const c of f.cutouts) poly("CUTOUT_THRU", c.map(([u, v]) => place(u, v)));

@@ -23,10 +23,10 @@ import { layerJob } from "../cam/layers";
 import { labelJobSheet } from "./tool-layers";
 import { SOURCES, type Confidence, type Source, type SourceId } from "../cam/sources";
 import { feedsForLayer, machineOf, profileTool, routerOf, tableOf, toolById, type Shop } from "../cam/shop";
-import { seedField, type Tool } from "../cam/tools";
+import { pastUpcut, seedField, type Tool } from "../cam/tools";
 import { MATERIALS, type BitType } from "../cam/chipload";
 import { dxfLayers, featureLayers, overcutLoop, pieceLabel, pocketKey, pocketOvercut, reachesEdge, scoreLayer, SMALL } from "./dxf";
-import { finishOn, SAW_OPTIONAL, SAW_ORDER_NOTE } from "./sawFinish";
+import { finishOn, SAW_OPTIONAL, SAW_ORDER_NOTE, scoreDepthOf, scoreLimit } from "./sawFinish";
 import { compressionScoreNote, notchShapes, optionalProfile, routerOnlyNote, sawToolpath, scoreShape } from "./sawFinishJob";
 import { cncFileName, notchRectangles, routerShare, spacingNeeded } from "./cnc";
 import { dims, exactU, fineU, len, lenU, pieceNumber, placedSize, sizeUnit, type Units } from "./format";
@@ -281,6 +281,9 @@ export interface JobSheet {
   metric: boolean;
   /** The pockets on the small pocket bit's layers (`pocketKey`): the DXF must draw them there. */
   small: string[];
+  /** The score's depth on this sheet finished on the saw (`sheetScoreDepth`), metres: the DXF
+   * names its score layer by it. Also what it would be, on a sheet that is not. */
+  scoreDepth: number;
 }
 
 export interface JobSheetInput {
@@ -671,6 +674,19 @@ export function layerFeeds(name: string, tool: Tool, piece: Pick<StockPiece, "th
   return feedsForLayer(tool, materialFor(shop.jobs, piece.stock), name, { thickness: piece.thickness, metric, ...own }, shop);
 }
 
+/**
+ * How deep a sheet finished on the saw is scored. With CNC setup's "score with the outline bit"
+ * and a compression outline bit whose up-cut length is known: its first pass (`pastUpcut`), on a
+ * sheet at least twice that thick, so the bit that is in for the dados scores too and its
+ * down-cut flutes cut the top edge. Any other sheet: the nesting's Score depth.
+ */
+export function sheetScoreDepth(n: Pick<Nesting, "settings">, piece: Pick<StockPiece, "thickness">, shop: Shop): number {
+  const typed = scoreDepthOf(n.settings);
+  const t = shop.jobs.scoreWithProfile ? profileTool(shop) : null;
+  const first = t ? pastUpcut(t) : null;
+  return first !== null && first <= scoreLimit(piece) + 1e-9 ? first : typed;
+}
+
 /** The job sheet of one router sheet. */
 export function jobSheet(input: JobSheetInput): JobSheet {
   const { n, index, measured, shop, units, file, ownerOf } = input;
@@ -678,12 +694,13 @@ export function jobSheet(input: JobSheetInput): JobSheet {
   const metric = sizeUnit(units) === "mm";
   const features = measured?.features;
   const finish = finishOn(n) && !piece.saw;
-  const score = finish ? scoreLayer(n) : null;
+  const scoreDepth = sheetScoreDepth(n, piece, shop);
+  const score = finish ? scoreLayer(n, false, scoreDepth) : null;
   const measuredShapes = layerShapes(piece, measured, score);
   // The dado bit cuts each pocket it can; the small bit the rest, on their own layers.
   const small = smallPockets(measuredShapes, bitFor(shop, "pocket").tool, bitFor(shop, "narrow").tool);
   const shapes = splitShapes(measuredShapes, small);
-  const names = dxfLayers(n, "lwpolyline", features, { piece: index, small });
+  const names = dxfLayers(n, "lwpolyline", features, { piece: index, small, scoreDepth });
   const materialId = materialFor(shop.jobs, piece.stock);
   const material = MATERIALS.find((m) => m.id === materialId)!;
   const thick = `${exactU(piece.thickness, units)}${metric ? "" : ` (${Number((piece.thickness * 1000).toFixed(2))} mm)`}`;
@@ -716,6 +733,16 @@ export function jobSheet(input: JobSheetInput): JobSheet {
       const widest = pick.tool.diameter;
       const down = [bitFor(shop, "pocket").tool, bitFor(shop, "narrow").tool].find((t) => t?.type === "downcut" && t.diameter !== null && t.diameter <= widest + 1e-9);
       if (down) pick = { tool: down, why: "the down-cut pocket bit: a compression bit's up-cut tip would lift the laminate on a shallow score" };
+    }
+    // A hole at least twice the dado bit across is a pocket like any other: the dado bit clears
+    // it in a fraction of the passes (a 35 mm hinge cup 13 mm deep: 3 passes of a 1/4 in bit,
+    // not 9 of a 1/8 in one at half the feed). A smaller hole stays with the hole bit; so does
+    // one a compression dado bit would cut with its up-cut part, or its flutes do not reach.
+    if (kind === "hole" && job?.hole && pick.tool?.diameter != null) {
+      const dado = bitFor(shop, "pocket").tool;
+      if (dado && dado.diameter !== null && dado.diameter > pick.tool.diameter + 1e-9 && job.hole.diameter >= 2 * dado.diameter - 1e-9 && !tooShallowFor(dado, reach) && dado.cuttingLength !== null && dado.cuttingLength >= reach - 1e-9) {
+        pick = { tool: dado, why: "the dado bit: the hole is at least twice as wide as it, so it clears it in fewer passes (CNC setup > Bits)" };
+      }
     }
     const w = narrowest?.width ?? Infinity;
     const where = narrowest ? shapeWhere(narrowest) : "";
@@ -850,6 +877,7 @@ export function jobSheet(input: JobSheetInput): JobSheet {
     notes,
     metric,
     small: [...small].sort(),
+    scoreDepth,
   };
 }
 

@@ -51,6 +51,10 @@ export interface JobPrefs {
   /** Flag parts this narrow or narrower for hold-down (metres). Null: Sawhorse's default,
    * 4 in, or 100 mm in a metric document. Not a standard: none was found. */
   holdDown: number | null;
+  /** Finish on the saw: score with the outline bit where it is a compression bit and the sheet
+   * is thick enough, as deep as its first pass (`pastUpcut`): no second bit for the score, and
+   * the top edge is cut by its down-cut flutes. Thinner sheets keep the typed Score depth. */
+  scoreWithProfile?: boolean;
   /** Label paper and size, and whether to draw a light cut line round each label (for plain
    * paper). */
   labels: { paper: LabelPaper; size: string; outlines: boolean };
@@ -101,6 +105,7 @@ export function readJobs(x: unknown, tools: Tool[]): JobPrefs {
         .slice(0, 200),
     ) as Record<string, MaterialId>,
     holdDown: typeof hd === "number" && Number.isFinite(hd) && hd > 0 && hd <= 1 ? hd : null,
+    ...(o.scoreWithProfile === true ? { scoreWithProfile: true } : {}),
     labels: {
       paper: l.paper === "a4" ? "a4" : "letter",
       size: typeof l.size === "string" && LABEL_SIZES.some((s) => s.id === l.size) ? l.size : d.labels.size,

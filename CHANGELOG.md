@@ -4,6 +4,14 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (My bits, built in; the outline bit scores; hinge cups on the dado bit, 2026-11-29)
+
+- **The bits as measured, with nothing to type.** The Sharpro 1/4 in compression (2 flutes, 1/4 in shank, up-cut 5 mm, flutes 25 mm) and 1/8 in down-cut (2 flutes, 1/4 in shank, flutes 15 mm), and the Carbide 3D #213 and #214 with the sizes Carbide Create's own library gives (the #214's up-cut length is still asked for). A browser with no CNC setup kept starts with the Sharpro bits in hand, each on its job, and the router's collets. Project setup sets the head's collets too (the spindle: 1/8, 1/4, 3/8 in and 8 mm).
+- **Finish on the saw: the outline bit scores.** CNC setup > Job sheet > **Score with the outline bit** (on with a compression outline bit whose up-cut length is known). Each sheet at least twice as thick as the bit's first pass is scored that deep, just past the up-cut part (5.55 mm for the Sharpro), in one pass: the down-cut flutes cut the top edge and the bit is already in for the dados. Thinner sheets (1/4 in backs) keep Nesting's Score depth and the down-cut bit.
+- **A hole at least twice the dado bit across is cut with the dado bit.** A 35 mm hinge cup 13 mm deep takes 3 passes of the 1/4 in compression bit, about 20 s, in place of 9 passes of the 1/8 in bit, about 3 min. Smaller holes stay with the hole bit.
+
+  How: `src/cam/project.ts` (`PROJECT_BITS`, `HEAD_COLLETS`, `starterShop`), `src/cam/tools.ts` (`pastUpcut`), `src/nesting/jobsheet.ts` (`sheetScoreDepth`, the hole's bit), `dxf.ts` (`DxfOptions.scoreDepth`), `src/main.tsx` (the start).
+
 ### Fixed (CNC speed work, reviewed, 2026-11-29)
 
 - **A sheet out of square.** A router sheet with less than 1/2 in (12 mm) at its edge is not saved: a sheet set down a little crooked, or short, would lose the parts at its edge. The Nesting section says so above the diagrams, and **Re-nest for my bit** raises Trim.

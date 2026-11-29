@@ -31,6 +31,14 @@ export interface Tool {
   note?: string;
 }
 
+/** A compression bit's first pass, in metres: just past its up-cut part and that length's
+ * tolerance (0.05 mm more, rounded up to 0.01 mm), so the down-cut flutes cut the top face.
+ * Null: not a compression bit, or its up-cut length is not known. */
+export function pastUpcut(t: Pick<Tool, "type" | "upcut" | "upcutTol">): number | null {
+  if (t.type !== "compression" || t.upcut === null) return null;
+  return Math.ceil(((t.upcut + (t.upcutTol ?? 0)) * 1000 + 0.05) * 100 - 1e-9) / 100 / 1000;
+}
+
 interface SeedTool {
   id: string;
   name: string;

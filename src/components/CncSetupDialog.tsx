@@ -1053,6 +1053,11 @@ function JobsTab({ shop, set, units, stocks = [] }: { shop: Shop; set: (s: Shop)
       <p className="note" data-testid="hold-down-note">
         Empty = {metric ? "125 mm" : "5 in"}, Sawhorse's guess (not a standard).
       </p>
+      <h5>Finish on the saw</h5>
+      <label className="check" title="A compression outline bit scores with its own first pass, just past its up-cut part, on sheets at least twice that thick. Thinner sheets keep Nesting's Score depth.">
+        <input type="checkbox" checked={!!j.scoreWithProfile} onChange={(e) => setJ({ scoreWithProfile: e.currentTarget.checked })} data-field="score-with-profile" />
+        <span>Score with the outline bit</span>
+      </label>
       <h5>Part labels</h5>
       <div className="cam-form">
         <label>

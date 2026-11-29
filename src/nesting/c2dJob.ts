@@ -25,11 +25,11 @@ import { CannotWriteError, writeC2d, type WriteJob, type WriteLayer, type WriteS
 import { depthFactor } from "../cam/feeds";
 import { layerJob } from "../cam/layers";
 import type { Shop } from "../cam/store";
-import type { Tool } from "../cam/tools";
+import { pastUpcut, type Tool } from "../cam/tools";
 import type { Nesting } from "../kernel/types";
 import { parseDxfEntities } from "./dxfVerify";
 import { layerFeeds, type JobLayer, type JobSheet } from "./jobsheet";
-import { finishOn, scoreDepthOf } from "./sawFinish";
+import { finishOn } from "./sawFinish";
 import { toolpathMinutes } from "./cutTime";
 
 export const C2D_TYPE = { description: "Carbide Create project", mime: "application/octet-stream", extensions: [".c2d"] };
@@ -211,7 +211,7 @@ function planCut(l: JobLayer, input: SheetC2dInput, count: number): Planned | st
   let passMm = Math.min(pass! * 1000, d);
   let feedMm = feeds!.feedMmMin!;
   if (tool.type === "compression" && tool.upcut !== null && !drills) {
-    const past = Math.ceil(((tool.upcut + (tool.upcutTol ?? 0)) * 1000 + 0.05) * 100) / 100;
+    const past = Number((pastUpcut(tool)! * 1000).toFixed(2));
     if (past > passMm) {
       const was = depthFactor(passMm / 1000, tool.diameter);
       const now = depthFactor(past / 1000, tool.diameter);
@@ -314,8 +314,8 @@ function timeOf(planned: readonly Planned[], shapes: readonly WriteShape[], fini
   return { total, outlines, sawSaves: finish || !outline.length ? null : Math.max(0, outlines - score) };
 }
 
-/** The score's depth (mm) a sheet would get finished on the saw: the nesting's, or the default. */
-const scoreMm = (input: SheetC2dInput): number => scoreDepthOf(input.n.settings, input.sheet.metric) * 1000;
+/** The score's depth (mm) a sheet gets, or would get, finished on the saw. */
+const scoreMm = (input: SheetC2dInput): number => Number((input.sheet.scoreDepth * 1000).toFixed(2));
 
 /** About how long the router cuts a sheet, from the toolpaths its Carbide Create file would have,
  * without writing the file; or why it cannot be worked out. */

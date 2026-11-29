@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { KernelOp, Nesting, StockDef, StockLibrary } from "../kernel/types";
-import { applyToShop, cabinetDraft, defaultSetup, drawnCheck, readSetup, setupProblem, stockPlan, withProjectBits, type ProjectSetup } from "./project";
+import { applyToShop, cabinetDraft, defaultBits, defaultSetup, drawnCheck, readSetup, setupProblem, starterShop, stockPlan, withProjectBits, type ProjectSetup } from "./project";
+import { pastUpcut } from "./tools";
 import { COMPACT_ROUTER, SHAPEOKO_5_PRO_4X4 } from "./data";
 import { CUSTOM_ROUTER, defaultShop } from "./store";
 
@@ -122,5 +123,52 @@ describe("readSetup", () => {
     expect(r.head).toBe("router");
     expect(r.thickness.carcass).toBeNull();
     expect(r.sheet).toEqual(defaultSetup().sheet);
+  });
+});
+
+describe("the bits as measured", () => {
+  const tool = (id: string) => withProjectBits([]).find((t) => t.id === id)!;
+
+  it("the Sharpro bits come with their flutes, shank and lengths: nothing is left to type", () => {
+    expect(tool("sharpro-compression-14")).toMatchObject({ flutes: 2, shank: IN / 4, upcut: 5 * 0.001, upcutTol: 0.5 * 0.001, cuttingLength: 25 * 0.001 });
+    expect(tool("sharpro-downcut-18")).toMatchObject({ flutes: 2, shank: IN / 4, cuttingLength: 15 * 0.001, upcut: null });
+    // 5 mm, perhaps 5.5: the first pass is 5.55 mm, under the bit's diameter.
+    expect(pastUpcut(tool("sharpro-compression-14"))).toBeCloseTo(0.00555, 9);
+    expect(pastUpcut(tool("sharpro-downcut-18"))).toBeNull();
+  });
+
+  it("the spindle bits have Carbide Create's sizes, and the #214's up-cut length is still asked for", () => {
+    for (const [id, flutes] of [["c3d-213-rougher-8", 3], ["c3d-214-compression-8", 2]] as const) {
+      expect(tool(id).flutes).toBe(flutes);
+      expect(tool(id).shank).toBeCloseTo(0.008, 9);
+      expect(tool(id).cuttingLength).toBeCloseTo(0.026, 9);
+    }
+    expect(tool("c3d-214-compression-8").upcut).toBeNull();
+    expect(pastUpcut(tool("c3d-214-compression-8"))).toBeNull();
+  });
+
+  it("a bit kept from before gains what is measured and keeps what was typed", () => {
+    const old = withProjectBits([]).map((t) => (t.id === "sharpro-compression-14" ? { ...t, flutes: null, shank: null, cuttingLength: 0.03, upcut: null, upcutTol: null } : t));
+    const now = withProjectBits(old).find((t) => t.id === "sharpro-compression-14")!;
+    expect(now).toMatchObject({ flutes: 2, shank: IN / 4, cuttingLength: 0.03, upcut: 5 * 0.001, upcutTol: 0.5 * 0.001 });
+  });
+});
+
+describe("starterShop: a device with no CNC setup kept", () => {
+  const s = starterShop(defaultShop());
+
+  it("has the Sharpro bits in hand and on their jobs, the router's collets, and the score on the outline bit", () => {
+    expect(s.router).toBe(COMPACT_ROUTER.id);
+    expect(s.profileTool).toBe("sharpro-compression-14");
+    expect(s.jobs.tools).toEqual({ cutout: null, pocket: "sharpro-compression-14", narrow: "sharpro-downcut-18", hole: "sharpro-downcut-18" });
+    expect(s.tools.filter((t) => t.confirmedOwned).map((t) => t.id).sort()).toEqual(["sharpro-compression-14", "sharpro-downcut-18"]);
+    expect(s.collets).toEqual([IN / 8, IN / 4]);
+    expect(s.jobs.scoreWithProfile).toBe(true);
+  });
+
+  it("the spindle has its ER-16 collets and the 8 mm one, and no score with a #214 whose up-cut length is not measured", () => {
+    const sp = applyToShop(defaultShop(), measured({ head: "spindle", spindleRpm: 18000, ...defaultBits("spindle") }));
+    expect(sp.collets!.map((c) => Number((c * 1000).toFixed(3)))).toEqual([3.175, 6.35, 9.525, 8]);
+    expect(sp.jobs.scoreWithProfile).toBe(false);
   });
 });

@@ -19,9 +19,9 @@ export function labelJobSheet(js: JobSheet, shop: Shop): JobSheet {
 }
 
 /** The options a sheet's CNC DXF is written with, so its layers are its job sheet's: the
- * tool-labelled names and the small pocket bit's pockets. */
-export function cncDxfOptions(js: JobSheet): { layerNames: Map<string, string>; small: Set<string> } {
-  return { layerNames: toolLayerNames(js), small: new Set(js.small ?? []) };
+ * tool-labelled names, the small pocket bit's pockets and the score's depth. */
+export function cncDxfOptions(js: JobSheet): { layerNames: Map<string, string>; small: Set<string>; scoreDepth: number } {
+  return { layerNames: toolLayerNames(js), small: new Set(js.small ?? []), scoreDepth: js.scoreDepth };
 }
 
 export function toolLayerNames(js: JobSheet): Map<string, string> {
