@@ -13,6 +13,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
   How: `src/nesting/spacingFix.ts` (`marginShort`), `sheetGate.ts` (`squareProblem`), `jobsheet.ts` (the score's bit), `c2dJob.ts` (`wholePasses`, `timeOf`).
 
+### Fixed (Room layout, reviewed, 2026-11-29)
+
+- **The check stops for more.** A cabinet in a wall (it counted as on its run up to 1 1/2 in inside), one turned to face the wall or tilted (2 degrees passed as square), one higher than the walls, runs overlapping on one wall or past its end, and openings overlapping.
+- A wall cabinet placed on a base run comes down to the floor (it was left 12 in up). A run depth or height of 0 is not taken (the run vanished on the next change). Countertops switched off stay off when a room is read back.
+
+  Tests: `src/plugins/room.test.ts` (38).
+
 ### Added (Room layout, 2026-11-29)
 
 - **Room layout plugin: draw the kitchen, then place the cabinets in it** (bundled sample, off until enabled). Draw the room's walls on the floor by their inside corners, typing lengths. Mark cabinet runs (base, wall, tall) and doors, windows and walkways on the walls. **Place** puts a cabinet on a run: its back on the wall, against its neighbour or the run's end, else on a 1/2 in (10 mm) grid. It is named by its place (**A1 · Base 1**), and the name carries into the Cut list, the job sheets and the part labels.

@@ -437,11 +437,11 @@ panel = await ui.registerPanel({
       if (longest > num + TOL && id === "halfEditLength") return ui.notify(`H${h.id}'s runs reach ${fmt(longest)} along it: shorten them first.`, { kind: "error" });
       return rebuild({ ...room, halves: room.halves.map((x) => (x.id === h.id ? next : x)) }, `Change half wall H${h.id}`);
     } else if (id === "topOn" && typeof v === "boolean") return rebuild({ ...room, top: { ...room.top, on: v } }, v ? "Countertops on" : "Countertops off");
-    else if ((id === "topThickness" || id === "topOverhang") && num != null && (id === "topOverhang" || num > 0)) return rebuild({ ...room, top: { ...room.top, [id === "topThickness" ? "thickness" : "overhang"]: num } }, id === "topThickness" ? "Top thickness" : "Top overhang");
+    else if ((id === "topThickness" || id === "topOverhang") && num != null && (id === "topOverhang" ? num >= 0 : num > 0)) return rebuild({ ...room, top: { ...room.top, [id === "topThickness" ? "thickness" : "overhang"]: num } }, id === "topThickness" ? "Top thickness" : "Top overhang");
     else if (id === "runKind" && typeof v === "string" && (v === "base" || v === "wall" || v === "tall")) {
       settings.runKind = v;
       await saveSettings();
-    } else if ((id === "runDepth" || id === "runHeight" || id === "runBottom") && num != null) {
+    } else if ((id === "runDepth" || id === "runHeight" || id === "runBottom") && num != null && (id === "runBottom" ? num >= 0 : num > 0)) {
       const key = id === "runDepth" ? "depth" : id === "runHeight" ? "height" : "bottom";
       settings[settings.runKind][key] = num;
       await saveSettings();
@@ -462,6 +462,7 @@ panel = await ui.registerPanel({
       if (id === "runFrom") next = { ...r, from: num, to: num + (r.to - r.from) };
       else if (id === "runLength") next = { ...r, to: r.from + num };
       else next = { ...r, depth: num };
+      if (!(next.depth > 0)) return ui.notify(`Run ${r.id}'s depth must be more than 0.`, { kind: "error" });
       if (next.from < -TOL || next.to > len + TOL || next.to - next.from <= TOL) return ui.notify(`Run ${r.id} must stay on wall ${wallName(r.wall)} (${fmt(len)} long).`, { kind: "error" });
       return rebuild({ ...room, runs: room.runs.map((x) => (x.id === r.id ? next : x)) }, `Change run ${r.id}`);
     } else if ((id === "openFrom" || id === "openWidth" || id === "openEditSill" || id === "openEditHead") && num != null) {
@@ -957,7 +958,9 @@ function spotFor(p, c, cabs) {
   const others = cabs.filter((x) => x.id !== c.id);
   const taken = (membership(room, others).byRun.get(r.id) ?? []).map((m) => /** @type {[number, number]} */ ([m.t0, m.t1]));
   const snap = snapAlong(want, w, length, taken, settings.grid, near());
-  const z0 = r.kind === "wall" ? r.bottom : Math.min(Math.max(footprint(c).z0, 0), 12 * IN);
+  // On the floor, or the base frame it stood on (under 12 in); one that hung on a wall comes down.
+  const stood = footprint(c).z0;
+  const z0 = r.kind === "wall" ? r.bottom : stood > 12 * IN ? 0 : Math.max(stood, 0);
   const frame = frameOnRun(room, r, c, snap.t, z0);
   // Fail closed: say why it would not fit before it is dropped.
   const moved = { ...c, world: frame };

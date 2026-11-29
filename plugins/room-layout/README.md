@@ -16,7 +16,7 @@ Enable **Room layout** in the Plugins pane (it asks to read and change the model
 3. **Doors and windows.** Choose **Door**, **Window** or **Walkway**, its top (and a window's sill), then click its two edges on a wall or type its width. The wall is built around it: open full height to the top for a door or walkway, below and above for a window.
 4. **Cabinets.** Make a cabinet with the Cabinet generator, then **Place a cabinet** (or the **Place** tool). The selected cabinet is picked up, or click one. Move over a run: an outline shows where it goes, green when it fits. It snaps against the cabinet beside it or the run's end within 2 in, else to the grid from the run's left end. Click to drop it. Its back goes on the wall, its width along the run, left to right as you face the wall, on the floor (or the base frame it stood on) or at a wall run's height. Every cabinet on that run is labelled again in the same undo step.
 
-**Which run.** A cabinet is on a run when its back is within 1 1/2 in of the run's wall, it is square to it, it overlaps the run, and it stands at the run's height (base and tall runs under 12 in from the floor, wall runs above). That is found from where it stands, so it survives moves, rebuilds and saves. **Labels** count left to right along each run.
+**Which run.** A cabinet is on a run when its back is on the run's wall or up to 1 1/2 in in front of it (never in the wall), it is square to it and faces the room, it overlaps the run, and it stands at the run's height (base and tall runs under 12 in from the floor, wall runs above). That is found from where it stands, so it survives moves, rebuilds and saves. **Labels** count left to right along each run.
 
 ## The check
 
@@ -31,6 +31,11 @@ It runs after every change. Errors (red) are things that would not fit or would 
 | A wall or tall cabinet over a window | error | Place it elsewhere |
 | A base or tall run crossing a door | error | **Stop run A at the door** (split in two when the door is in its middle) |
 | A cabinet standing in a half wall | error | Place it elsewhere |
+| A cabinet in a wall, even a little (over 0.5 mm) | error | Place it again |
+| A cabinet by a run but turned to face the wall, or tilted | error | Place it again |
+| A cabinet higher than the walls | error | a shorter cabinet, or a lower run |
+| Two runs overlapping on one wall (base and tall share the floor, wall and tall the wall), or a run past its wall's end | error | **Change run** |
+| Two openings overlapping on one wall | error | change one |
 | A half wall higher than the base cabinets under its shared top | warning | **Make H1 34 1/2" high** |
 | A countertop over a base cabinet above a window's sill (the panel's top thickness) | warning | |
 | A cabinet deeper than its run | warning | |
@@ -53,4 +58,4 @@ Every change rebuilds the group, one undo step each ("Run A", "Mark a door", "Pl
 - Only cabinets at the top of the model count (components, shown, not on the tag *Test cuts*, not a base frame).
 - A cabinet's size is its component's box: doors, end panels and fillers included, the back at the box's back.
 - The cabinet generator names a cabinet again when it rebuilds it from outside, and its label goes. The check says so, and **Label cabinets** puts it back.
-- No appliance or ceiling is modelled. Windows are checked against the cabinets' boxes and the top's thickness.
+- No appliance is modelled, and the ceiling is the walls' height. Windows are checked against the cabinets' boxes and the top's thickness.

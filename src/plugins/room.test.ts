@@ -402,3 +402,86 @@ describe("half walls, tops and uppers", () => {
     expect(old.runs).toHaveLength(1);
   });
 });
+
+describe("check: what a layout must not get past", () => {
+  const errors = (rm: Room, cabs: Cab[]) => check(rm, cabs, fmt).filter((f) => f.tone === "error").map((f) => f.text);
+  /** The cabinet turned by `deg` about its box's middle, where it stands. */
+  const turned = (c: Cab, deg: number): Cab => {
+    const [co, si] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+    const L = c.world.linear;
+    const linear = [0, 1, 2].map((i) => [0, 1, 2].map((j) => (i === 0 ? co * L[0][j] - si * L[1][j] : i === 1 ? si * L[0][j] + co * L[1][j] : L[2][j])));
+    const mid = [0, 1, 2].map((k) => (c.min[k] + c.max[k]) / 2) as [number, number, number];
+    const was = apply(c.world, mid);
+    const now = apply({ linear, translation: [0, 0, 0] }, mid);
+    return { ...c, world: { linear, translation: [was[0] - now[0], was[1] - now[1], was[2] - now[2]] } };
+  };
+
+  it("a clean run has no error, and the same cabinet turned to face the wall, or tilted 2 degrees, is one", () => {
+    const rm = room();
+    const A = run("A", 0, 0, 96);
+    rm.runs = [A];
+    const c = cabOn(rm, A, 1, "A1 · Base 1", 24, 12);
+    expect(errors(rm, [c])).toEqual([]);
+    expect(membership(rm, [c]).loose).toHaveLength(0);
+    for (const deg of [180, 2, -2]) {
+      const t = turned(c, deg);
+      expect(membership(rm, [t]).loose, `${deg}`).toHaveLength(1);
+      expect(errors(rm, [t]).join(" "), `${deg}`).toMatch(/not square to run A|is in wall 1/);
+    }
+    expect(errors(rm, [turned(c, 180)])).toEqual(["A1 · Base 1 is not square to run A, or faces the wall: Place it again."]);
+  });
+
+  it("a cabinet pushed into the wall is an error, and no longer on its run", () => {
+    const rm = room();
+    const A = run("A", 0, 0, 96);
+    rm.runs = [A];
+    const c = cabOn(rm, A, 1, "A1 · Base 1", 24, 12);
+    const inside: Cab = { ...c, world: { ...c.world, translation: [c.world.translation[0], c.world.translation[1] - IN, c.world.translation[2]] } };
+    expect(errors(rm, [inside])).toContain("A1 · Base 1 is in wall 1: move it (Place).");
+    expect(membership(rm, [inside]).loose).toHaveLength(1);
+  });
+
+  it("a wall cabinet higher than the walls is an error", () => {
+    const rm = room();
+    rm.walls.height = 80 * IN;
+    const A = run("A", 0, 0, 96, "wall");
+    rm.runs = [A];
+    const c = cabOn(rm, A, 1, "A1 · Wall 1", 24, 0, { min: [0, 0, 0], max: [24 * IN, 12 * IN, 30 * IN] });
+    expect(errors(rm, [c])).toEqual(["A1 · Wall 1 is 4 higher than the walls (80)."]);
+    rm.walls.height = 96 * IN;
+    expect(errors(rm, [c])).toEqual([]);
+  });
+
+  it("runs on one wall may not overlap where they share the floor or the wall, and none runs past its wall", () => {
+    const rm = room();
+    rm.runs = [run("A", 0, 0, 60), run("B", 0, 40, 100)];
+    expect(errors(rm, [])).toEqual(["Runs A and B overlap on wall 1: shorten one (Change run)."]);
+    // Uppers over a base run are as meant; a tall run takes both.
+    rm.runs = [run("A", 0, 0, 60), run("B", 0, 0, 60, "wall")];
+    expect(errors(rm, [])).toEqual([]);
+    rm.runs = [run("A", 0, 0, 60, "tall"), run("B", 0, 40, 100, "wall")];
+    expect(errors(rm, [])).toHaveLength(1);
+    rm.runs = [run("A", 0, 0, 60), run("B", 0, 60, 100), run("C", 1, 0, 60)];
+    expect(errors(rm, [])).toEqual([]);
+    rm.runs = [run("A", 0, 100, 200)];
+    expect(errors(rm, [])).toEqual(["Run A runs past the end of wall 1: change it (Change run)."]);
+  });
+
+  it("openings on one wall may not overlap, but one window may be over another", () => {
+    const rm = room();
+    const door = { id: 1, wall: 0, from: 24 * IN, to: 60 * IN, kind: "door" as const, sill: 0, head: 80 * IN };
+    const window = { id: 2, wall: 0, from: 40 * IN, to: 76 * IN, kind: "window" as const, sill: 42 * IN, head: 78 * IN };
+    rm.openings = [door, window];
+    expect(errors(rm, [])).toEqual(["The door and the window on wall 1 overlap: change one."]);
+    rm.openings = [window, { ...window, id: 3, sill: 80 * IN, head: 92 * IN }];
+    expect(errors(rm, [])).toEqual([]);
+    rm.openings = [door, { ...window, from: 60 * IN, to: 90 * IN }];
+    expect(errors(rm, [])).toEqual([]);
+  });
+
+  it("a room read back keeps countertops off when its top's sizes are no good", () => {
+    const rm = room();
+    const raw = JSON.parse(JSON.stringify({ ...rm, top: { on: false, thickness: 0.03, overhang: -0.01 } }));
+    expect(readRoom(raw)!.top.on).toBe(false);
+  });
+});

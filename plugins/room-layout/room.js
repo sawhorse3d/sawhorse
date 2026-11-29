@@ -91,7 +91,7 @@ export function readRoom(raw) {
   const halves = (Array.isArray(r.halves) ? r.halves : []).filter((/** @type {any} */ h) => h && Number.isInteger(h.id) && pt(h.a) && pt(h.b) && pos(h.thickness) && pos(h.height)).map((/** @type {Half} */ h) => ({ id: h.id, a: /** @type {V2} */ ([h.a[0], h.a[1]]), b: /** @type {V2} */ ([h.b[0], h.b[1]]), thickness: h.thickness, height: h.height }));
   const t = r.top;
   /** @type {Top} */
-  const top = t && typeof t === "object" && pos(t.thickness) && finite(t.overhang) && t.overhang >= 0 ? { on: !!t.on, thickness: t.thickness, overhang: t.overhang } : { ...defaults(false).top };
+  const top = t && typeof t === "object" && pos(t.thickness) && finite(t.overhang) && t.overhang >= 0 ? { on: !!t.on, thickness: t.thickness, overhang: t.overhang } : { ...defaults(false).top, ...(t && typeof t === "object" && typeof t.on === "boolean" ? { on: t.on } : {}) };
   const isRoomWall = (/** @type {unknown} */ k) => Number.isInteger(k) && /** @type {number} */ (k) >= 0 && /** @type {number} */ (k) < n;
   const isKey = (/** @type {unknown} */ k) => isRoomWall(k) || (typeof k === "string" && halves.some((h) => k === `h${h.id}a` || k === `h${h.id}b`));
   const span = (/** @type {any} */ x) => x && finite(x.from) && finite(x.to) && x.to - x.from > TOL;
@@ -441,6 +441,14 @@ export function alongRun(room, r, c) {
  * below 12 in (a base frame lifts them a little), wall runs ones hung above it. @param {Run} r @param {number} z0 */
 const bandTakes = (r, z0) => (r.kind === "wall" ? z0 > 12 * IN : z0 <= 12 * IN);
 
+/** Square to a wall and facing the room: its box's width runs along the wall, left to right as
+ * you face it. Not turned round (front to the wall), and not tilted (1 part in a million of its
+ * width's direction, under 0.1 degrees). @param {Seg} g @param {Cab} c */
+const squareTo = (g, c) => {
+  const x = /** @type {V2} */ ([c.world.linear[0][0], c.world.linear[1][0]]);
+  return dot(x, g.u) >= (1 - 1e-6) * len2(x);
+};
+
 /** The run a cabinet stands on, if any: its back within ON_WALL of the run's wall, square to it,
  * along the run's span, at its height. The run it overlaps most when several do. @param {Room} room @param {Cab} c */
 export function runOf(room, c) {
@@ -449,11 +457,9 @@ export function runOf(room, c) {
   let most = 0;
   for (const r of room.runs) {
     const a = alongRun(room, r, c);
-    if (a.back < -ON_WALL || a.back > ON_WALL || !bandTakes(r, a.z0)) continue;
-    // Square to the wall: its box's width runs along the run.
-    const g = face(room, r.wall);
-    const x = /** @type {V2} */ ([c.world.linear[0][0], c.world.linear[1][0]]);
-    if (Math.abs(dot(x, g.u)) < 0.999 * len2(x)) continue;
+    // Its back on the wall's face or in front of it, never in the wall.
+    if (a.back < -TOL || a.back > ON_WALL || !bandTakes(r, a.z0)) continue;
+    if (!squareTo(face(room, r.wall), c)) continue;
     const over = Math.min(a.t1, r.to - r.from) - Math.max(a.t0, 0);
     if (over > most) {
       most = over;
@@ -652,8 +658,38 @@ export function check(room, cabs, fmt) {
       for (const o of doors) out.push({ tone: "error", text: `Run ${r.id} crosses the ${o.kind} on wall ${wallName(r.wall)}.`, fix: { kind: "shorten", run: r.id } });
     }
   }
+  // Runs and openings that do not make sense: past the wall's end, or in each other.
+  for (const r of room.runs) if (r.from < -TOL || r.to > face(room, r.wall).len + TOL) out.push({ tone: "error", text: `Run ${r.id} runs past the end of wall ${wallName(r.wall)}: change it (Change run).` });
+  const cross = (/** @type {{ from: number, to: number }} */ a, /** @type {{ from: number, to: number }} */ b) => a.from < b.to - TOL && b.from < a.to - TOL;
+  // Base and tall runs share the floor, wall and tall runs the wall above; a base run under a wall run is as meant.
+  const share = (/** @type {Run} */ a, /** @type {Run} */ b) => a.kind === b.kind || a.kind === "tall" || b.kind === "tall";
+  room.runs.forEach((a, i) => {
+    for (const b of room.runs.slice(i + 1)) if (a.wall === b.wall && share(a, b) && cross(a, b)) out.push({ tone: "error", text: `Runs ${a.id} and ${b.id} overlap on wall ${wallName(a.wall)}: shorten one (Change run).` });
+  });
+  room.openings.forEach((a, i) => {
+    for (const b of room.openings.slice(i + 1)) if (a.wall === b.wall && cross(a, b) && (a.kind !== "window" || b.kind !== "window" || (a.sill < b.head - TOL && b.sill < a.head - TOL))) out.push({ tone: "error", text: `The ${a.kind} and the ${b.kind} on wall ${wallName(a.wall)} overlap: change one.` });
+  });
+  // A cabinet by a run but turned round or tilted is on no run: say so, not only "not on a run".
+  for (const c of loose)
+    for (const r of room.runs) {
+      const a = alongRun(room, r, c);
+      if (a.back < -ON_WALL || a.back > ON_WALL || !bandTakes(r, a.z0) || Math.min(a.t1, r.to - r.from) - Math.max(a.t0, 0) <= TOL) continue;
+      if (squareTo(face(room, r.wall), c)) continue;
+      out.push({ tone: "error", text: `${c.name} is not square to run ${r.id}, or faces the wall: Place it again.` });
+      break;
+    }
   // Cabinets in each other.
   const fps = cabs.map((c) => ({ c, ...footprint(c) }));
+  // In a wall, or above the ceiling.
+  const inWall = new Set();
+  for (const w of wallPieces(room))
+    for (const f of fps) {
+      const key = `${f.c.id}|${w.wall}`;
+      if (inWall.has(key) || Math.min(f.z1, w.z1) - Math.max(f.z0, w.z0) <= TOL || !overlaps(f.corners, w.poly)) continue;
+      inWall.add(key);
+      out.push({ tone: "error", text: `${f.c.name} is in wall ${w.wall + 1}: move it (Place).` });
+    }
+  if (wallCount(room.walls) > 0) for (const f of fps) if (f.z1 > room.walls.height + TOL) out.push({ tone: "error", text: `${f.c.name} is ${fmt(f.z1 - room.walls.height)} higher than the walls (${fmt(room.walls.height)}).` });
   for (let i = 0; i < fps.length; i++)
     for (let j = i + 1; j < fps.length; j++) {
       const a = fps[i];
