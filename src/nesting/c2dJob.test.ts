@@ -7,7 +7,8 @@ import { decodeC2d } from "../c2d/model";
 import type { CheckOptions } from "../c2d/options";
 import { defaultShop, type Shop } from "../cam/store";
 import type { Nesting, Placement, StockPiece } from "../kernel/types";
-import { OFF_FOR_SAW, sheetC2d, toolNumber, type SheetC2dResult } from "./c2dJob";
+import { applyToShop, defaultBits, defaultSetup } from "../cam/project";
+import { OFF_FOR_SAW, sheetC2d, toolNumber, wholePasses, type SheetC2dResult } from "./c2dJob";
 import { nestingDxf } from "./dxf";
 import { parseDxfEntities } from "./dxfVerify";
 import { jobSheets } from "./jobsheet";
@@ -23,11 +24,11 @@ const pocket = (loop: P2[], depth: number): MachineLoop => ({ loop, depth });
 const hole = (u: number, v: number, d: number, depth: number, through = false): MachineDrill => ({ loop: Array.from({ length: 16 }, (_, k): P2 => [u + (d / 2) * Math.cos((k * Math.PI) / 8), v + (d / 2) * Math.sin((k * Math.PI) / 8)]), depth, center: [u, v], diameter: d, through });
 const feat = (f: Partial<BlankFeatures>): BlankFeatures => ({ profile: null, cutouts: [], pockets: [], drills: [], flip: { pockets: [], drills: [] }, skipped: false, ...f });
 
-function nesting(placements: Placement[], finish: boolean): Nesting {
+function nesting(placements: Placement[], finish: boolean, scoreDepth = 0.0015): Nesting {
   const piece: StockPiece = { index: 1, group: 0, seq: 1, count: 1, stock: "1220 x 1220 sheet, 18 mm", kind: "sheet", material: "Cabinet plywood", length: 1.22, width: 1.22, thickness: 18 * MM, grain: "length", trim: 0.012, kerf: 0.01, usable: [0.012, 0.012, 1.208, 1.208], placements, cuts: [], guillotine: false, parts_area: 0, stock_area: 0, waste_area: 0, efficiency: 0.5 };
   return {
     algorithm: "maxrects",
-    settings: { algorithm: "maxrects", kerf: 0.01, trim: 0.012, ...(finish ? { finishSaw: true, scoreDepth: 0.0015 } : {}) } as Nesting["settings"],
+    settings: { algorithm: "maxrects", kerf: 0.01, trim: 0.012, ...(finish ? { finishSaw: true, scoreDepth } : { scoreDepth }) } as Nesting["settings"],
     visible_only: false,
     library: { stocks: [], settings: {} } as unknown as Nesting["library"],
     pieces: [piece],
@@ -41,9 +42,9 @@ function nesting(placements: Placement[], finish: boolean): Nesting {
 const SIDE = feat({ pockets: [pocket(rect(0.1, 0.05, 0.1184, 0.3), 6 * MM)], drills: [hole(0.3, 0.1, 5 * MM, 13 * MM), hole(0.3, 0.2, 5 * MM, 13 * MM)] });
 const parts = () => [part("1", "Left side", 0.02, 0.02, 0.4, 0.7), part("2", "Rail", 0.02, 0.45, 0.1, 0.6)];
 
-interface Setup { finish?: boolean; hold?: CheckOptions["hold"]; features?: Record<string, BlankFeatures>; shop?: (s: Shop) => void }
+interface Setup { finish?: boolean; hold?: CheckOptions["hold"]; features?: Record<string, BlankFeatures>; shop?: (s: Shop) => void; scoreDepth?: number }
 function make(o: Setup = {}): { res: SheetC2dResult; dxf: string; shop: Shop } {
-  const n = nesting(parts(), o.finish ?? true);
+  const n = nesting(parts(), o.finish ?? true, o.scoreDepth);
   const measured: MeasuredNest = { features: new Map(Object.entries(o.features ?? { "1": SIDE })), skipped: [], flipped: [] };
   const shop = { ...defaultShop(), profileTool: "seed-downcut" };
   o.shop?.(shop);
@@ -222,5 +223,50 @@ describe("an outline that could not be set up on a sheet finished on the saw", (
     const sheet = ok(sheetC2d({ n, index: 0, sheet: sheets[0], dxf, shop, options: { hold: "skin", through: 0.5, chips: true } }));
     expect(sheet.steps.map((s) => [s.name, s.bit])).toEqual([["1. Score the outlines - outside, 1.5 mm deep", "1/4 in down-cut"]]);
     expect(sheet.check.ready).toBe(true);
+  });
+});
+
+describe("project setup's bits: the compression bit on the outlines and dados, a 1/8 in down-cut for the rest", () => {
+  const IN = 0.0254;
+  const setup = { ...defaultSetup(), ...defaultBits("router"), thickness: { carcass: 18 * MM, box: null, back: null } };
+  const bits = (s: Shop) => {
+    Object.assign(s, applyToShop(s, setup));
+    s.tools = s.tools.map((t) => (setup.owned.includes(t.id) ? { ...t, confirmedOwned: true, flutes: 2, shank: IN / 4, cuttingLength: IN, upcut: t.type === "compression" ? 0.2 * IN : null } : t));
+    s.collets = [IN / 4];
+  };
+  const on = ok(make({ finish: true, hold: "other", shop: bits, scoreDepth: IN / 16 }).res);
+  const off = ok(make({ finish: false, hold: "other", shop: bits, scoreDepth: IN / 16 }).res);
+
+  it("finished on the saw: the score goes to the down-cut bit, not the compression bit's up-cut tip, with one bit change", () => {
+    const score = on.steps.find((s) => s.layer.startsWith("SCORE_"))!;
+    expect(score.bit).toMatch(/1\/8 in down-cut/);
+    expect(on.steps.filter((s) => s.changeBit)).toHaveLength(1);
+    expect(on.steps.find((s) => s.what === "Dados and grooves")!.bit).toMatch(/compression/);
+  });
+
+  it("a 1/16 in score is one pass of the 1/8 in bit, not two for the layer name's rounding (SCORE_1.59MM, a 1.5875 mm pass)", () => {
+    const score = on.steps.find((s) => s.layer.startsWith("SCORE_"))!;
+    expect(score.layer.split("__")[0]).toBe("SCORE_1.59MM");
+    expect(score.passDepth).toBe(1.59);
+  });
+
+  it("what finishing on the saw saves is the difference between the two files", () => {
+    expect(off.time.sawSaves!).toBeCloseTo(off.time.total - on.time.total, 3);
+    expect(on.time.sawSaves).toBeNull();
+  });
+});
+
+describe("wholePasses", () => {
+  it("takes a hair more a pass where that saves a whole pass, and never more than the bit", () => {
+    expect(wholePasses(1.5875, 1.59, 3.175)).toBe(1.59);
+    // 3/8 in is POCKET_9.53MM: three passes of 3.175 mm stop 0.005 mm short.
+    expect(wholePasses(3.175, 9.53, 6.35)).toBe(3.177);
+    expect(Math.ceil(9.53 / 3.177 - 1e-9)).toBe(3);
+    // Not a hair: left alone.
+    expect(wholePasses(3.175, 9.6, 6.35)).toBe(3.175);
+    expect(wholePasses(6.35, 18.5, 6.35)).toBe(6.35);
+    expect(wholePasses(6.35, 6, 6.35)).toBe(6.35);
+    // A pass already the bit's diameter is not made deeper.
+    expect(wholePasses(6.35, 6.355, 6.35)).toBe(6.35);
   });
 });

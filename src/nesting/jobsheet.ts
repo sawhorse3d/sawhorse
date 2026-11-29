@@ -711,9 +711,11 @@ export function jobSheet(input: JobSheetInput): JobSheet {
     let pick = bitFor(shop, kind);
     // A shallow score with a compression bit cuts only with its up-cut tip, which lifts a laminate
     // face: score with the down-cut pocket bit when it is no wider (the gap is sized for the wider).
+    // With a compression bit on the dados too, that is the small pocket bit.
     if (name === score && pick.tool?.type === "compression" && pick.tool.diameter !== null && (pick.tool.upcut === null || (job?.depth ?? 0) <= pick.tool.upcut + (pick.tool.upcutTol ?? 0))) {
-      const down = bitFor(shop, "pocket").tool;
-      if (down?.type === "downcut" && down.diameter !== null && down.diameter <= pick.tool.diameter + 1e-9) pick = { tool: down, why: "the down-cut pocket bit: a compression bit's up-cut tip would lift the laminate on a shallow score" };
+      const widest = pick.tool.diameter;
+      const down = [bitFor(shop, "pocket").tool, bitFor(shop, "narrow").tool].find((t) => t?.type === "downcut" && t.diameter !== null && t.diameter <= widest + 1e-9);
+      if (down) pick = { tool: down, why: "the down-cut pocket bit: a compression bit's up-cut tip would lift the laminate on a shallow score" };
     }
     const w = narrowest?.width ?? Infinity;
     const where = narrowest ? shapeWhere(narrowest) : "";

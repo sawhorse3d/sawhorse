@@ -29,7 +29,7 @@ import type { Tool } from "../cam/tools";
 import type { Nesting } from "../kernel/types";
 import { parseDxfEntities } from "./dxfVerify";
 import { layerFeeds, type JobLayer, type JobSheet } from "./jobsheet";
-import { finishOn } from "./sawFinish";
+import { finishOn, scoreDepthOf } from "./sawFinish";
 import { toolpathMinutes } from "./cutTime";
 
 export const C2D_TYPE = { description: "Carbide Create project", mime: "application/octet-stream", extensions: [".c2d"] };
@@ -90,8 +90,9 @@ export interface SheetTime {
   total: number;
   /** Minutes the outlines (PROFILE_THRU) cut, on or off. */
   outlines: number;
-  /** What finishing on the saw would save: the outlines less one pass round them, the score that
-   * replaces them (null: the sheet is already finished on the saw, or has no outlines). */
+  /** What finishing on the saw would save: the outlines less the score that replaces them, once
+   * round at the score's depth with the bit that would score (null: the sheet is already
+   * finished on the saw, or has no outlines). */
   sawSaves: number | null;
 }
 
@@ -117,6 +118,19 @@ const PLUNGE_SHARE = 0.2;
 /** Carbide 3D's own end mills have flutes three diameters long (#201); a bit whose cutting length
  * is not typed is written with that, and CNC setup already asks for the real one. */
 const FLUTE_DIAMETERS = 3;
+
+/** A cut deeper than a whole number of passes by no more than this (mm) is cut in that many: a
+ * 1/16 in score is SCORE_1.59MM, and a 1/8 in bit's 1.5875 mm pass would go round it twice. */
+const PASS_HAIR = 0.011;
+
+/** The pass depth as the file has it (mm, three decimals): `pass`, or a hair more where that
+ * saves a whole pass for the last few microns of `depth` (never more than the bit's diameter). */
+export function wholePasses(pass: number, depth: number, diameter: number): number {
+  const k = Math.round(depth / pass);
+  const over = depth - k * pass;
+  const even = k >= 1 && over > 0 && over <= PASS_HAIR ? Math.ceil((depth / k) * 1000 - 1e-9) / 1000 : null;
+  return even !== null && even <= diameter + 1e-9 ? even : Number(pass.toFixed(3));
+}
 
 /** A bit's tool number in the file and at the machine: its place in CNC setup's tool list, from 1,
  * so one bit has one number on every sheet of every job. */
@@ -215,7 +229,7 @@ function planCut(l: JobLayer, input: SheetC2dInput, count: number): Planned | st
   if (held) return [held];
   const bit: WriteTool = { number: toolNumber(input.shop, tool), name: tool.name, diameter: d, flutes: tool.flutes!, cuttingLength: Number(((tool.cuttingLength ?? tool.diameter * FLUTE_DIAMETERS) * 1000).toFixed(3)) };
   const named = job.depth === null ? null : Number((job.depth * 1000).toFixed(3));
-  const shared = { layer: name, tool: bit, feed, plunge, rpm: Math.round(rpm!), passDepth: Number(passMm.toFixed(3)) };
+  const shared = { layer: name, tool: bit, feed, plunge, rpm: Math.round(rpm!), passDepth: wholePasses(passMm, named ?? through, d) };
   const step = { layer: name, shapes: count, bit: tool.name, toolNumber: bit.number, enabled: true, off: null, feed: shared.feed, plunge: shared.plunge, rpm: shared.rpm, passDepth: shared.passDepth, dial: feeds!.dial?.dial ?? null, push: feeds!.push?.used ?? 1 };
   if (hole !== null) {
     const depth = named ?? through;
@@ -283,14 +297,25 @@ function planSheet(input: SheetC2dInput): SheetPlan {
 
 const minutesOf = (p: Planned, shapes: readonly WriteShape[]): number => toolpathMinutes(p.path, shapes.filter((s) => s.layer === p.path.layer));
 
-function timeOf(planned: readonly Planned[], shapes: readonly WriteShape[], finish: boolean): SheetTime {
+function timeOf(planned: readonly Planned[], shapes: readonly WriteShape[], finish: boolean, scoreDepth: number): SheetTime {
   const total = planned.filter((p) => p.step.enabled).reduce((t, p) => t + minutesOf(p, shapes), 0);
   const outline = planned.filter((p) => base(p.path.layer) === "PROFILE_THRU");
   const outlines = outline.reduce((t, p) => t + minutesOf(p, shapes), 0);
-  // One pass round the outlines: the score that would replace them.
-  const score = outline.reduce((t, p) => t + minutesOf({ ...p, path: { ...p.path, depth: Math.min(p.path.passDepth, p.path.depth) } }, shapes), 0);
+  // The score that would replace them: once round the outlines, that deep, with the bit that
+  // would score. A compression bit gives a score no deeper than its up-cut part to a down-cut
+  // bit no wider (jobsheet.ts), which is slower: one of this sheet's, at its speeds here.
+  const score = outline.reduce((t, p) => {
+    const shallow = p.tool.type === "compression" && (p.tool.upcut === null || scoreDepth <= (p.tool.upcut + (p.tool.upcutTol ?? 0)) * 1000);
+    const down = shallow ? planned.find((q) => q.tool.type === "downcut" && q.path.tool.diameter <= p.path.tool.diameter + 1e-6) : undefined;
+    const by = down ?? p;
+    const path = { ...by.path, kind: "contour" as const, side: "outside" as const, depth: scoreDepth, passDepth: wholePasses(by.path.passDepth, scoreDepth, by.path.tool.diameter) };
+    return t + toolpathMinutes(path, shapes.filter((s) => s.layer === p.path.layer));
+  }, 0);
   return { total, outlines, sawSaves: finish || !outline.length ? null : Math.max(0, outlines - score) };
 }
+
+/** The score's depth (mm) a sheet would get finished on the saw: the nesting's, or the default. */
+const scoreMm = (input: SheetC2dInput): number => scoreDepthOf(input.n.settings, input.sheet.metric) * 1000;
 
 /** About how long the router cuts a sheet, from the toolpaths its Carbide Create file would have,
  * without writing the file; or why it cannot be worked out. */
@@ -299,7 +324,7 @@ export function sheetTime(input: SheetC2dInput): { ok: true; time: SheetTime } |
   if (!piece || piece.saw) return { ok: false, why: ["This sheet is cut on the track saw."] };
   const plan = planSheet(input);
   if (plan.why.length) return { ok: false, why: plan.why };
-  return { ok: true, time: timeOf(plan.planned, plan.shapes, finishOn(input.n)) };
+  return { ok: true, time: timeOf(plan.planned, plan.shapes, finishOn(input.n), scoreMm(input)) };
 }
 
 /** The sheet's Carbide Create file, or why there is none. */
@@ -339,5 +364,5 @@ export function sheetC2d(input: SheetC2dInput): SheetC2dResult {
   }
   const check = checkC2d(file, options);
   if (!check.ready) return { ok: false, why: check.problems.map(problemLine) };
-  return { ok: true, sheet: { name: input.sheet.file.replace(/\.dxf$/i, "") + ".c2d", file, steps, groups, thickness: job.thickness, check, time: timeOf(planned, shapes, finishOn(n)) } };
+  return { ok: true, sheet: { name: input.sheet.file.replace(/\.dxf$/i, "") + ".c2d", file, steps, groups, thickness: job.thickness, check, time: timeOf(planned, shapes, finishOn(n), scoreMm(input)) } };
 }
