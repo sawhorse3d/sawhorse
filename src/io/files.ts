@@ -33,6 +33,7 @@ export interface PickedFile {
 
 /** Largest file read whole (lane 16): a .shz (the kernel reads at most 1 GB from inside
  * one), an import (the kernel's readers take 256 MB), a plugin package (.zip). */
+import { zipSync } from "fflate";
 export const MAX_READ_BYTES = { shz: 512 * 1024 * 1024, import: 256 * 1024 * 1024, zip: 64 * 1024 * 1024 };
 
 /** A file over the size Sawhorse reads. */
@@ -326,17 +327,75 @@ export async function saveFile(name: string, bytes: Uint8Array, type: FileType, 
   return { name };
 }
 
+/** Downloads go one after another, a moment apart: a browser handed several at once keeps one
+ * (Safari the last) or blocks the rest. */
+let downloads: Promise<void> = Promise.resolve();
+const DOWNLOAD_GAP_MS = 400;
+
 /** Hand the browser a file to save (its downloads folder, or its own Save dialog). */
 export function download(name: string, bytes: Uint8Array, mime: string): void {
+  // Made now, so a browser that cannot make it says so to the caller, as it always did.
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.style.display = "none";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  downloads = downloads
+    .catch(() => undefined)
+    .then(
+      () =>
+        new Promise<void>((next) => {
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = name;
+          a.style.display = "none";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 30_000);
+          setTimeout(next, DOWNLOAD_GAP_MS);
+        }),
+    );
+}
+
+/** Whether a save here opens the system's save dialog (the desktop app, or a browser with the
+ * File System Access API). Without one a save is a download. */
+export function savesWithDialog(): boolean {
+  return isTauri() || fsa() !== null;
+}
+
+/** Files as one .zip, each under its own name (a second of the same name gets " (2)"). */
+export function zipFiles(files: readonly { name: string; bytes: Uint8Array }[]): Uint8Array {
+  const entries: Record<string, Uint8Array> = {};
+  for (const f of files) {
+    let name = f.name;
+    for (let k = 2; name in entries; k++) name = f.name.replace(/(\.[^.]*)?$/, ` (${k})$1`);
+    entries[name] = f.bytes;
+  }
+  return zipSync(entries, { level: 6 });
+}
+
+/**
+ * Several files saved together (a sheet set and its run sheet). Where a save opens the system's
+ * dialog, each file gets its own, as `saveFile` does. Where a save is a download, a row of them
+ * is dropped by the browser, so they are kept until `finish` and handed over as one .zip (one
+ * file alone is downloaded as it is). `finish` returns the name of what was downloaded, or null
+ * when the dialogs did the saving or nothing was saved.
+ */
+export function fileSet(zipName: string): { save: (name: string, bytes: Uint8Array, type: FileType) => Promise<{ name: string } | null>; finish: () => string | null } {
+  if (savesWithDialog()) return { save: (name, bytes, type) => saveFile(name, bytes, type), finish: () => null };
+  const kept: { name: string; bytes: Uint8Array; mime: string }[] = [];
+  return {
+    save: async (name, bytes, type) => {
+      kept.push({ name, bytes, mime: type.mime });
+      return { name };
+    },
+    finish: () => {
+      if (!kept.length) return null;
+      if (kept.length === 1) {
+        download(kept[0].name, kept[0].bytes, kept[0].mime);
+        return kept[0].name;
+      }
+      download(zipName, zipFiles(kept), "application/zip");
+      return zipName;
+    },
+  };
 }
 
 // ---- drag and drop in Tauri -------------------------------------------------------------

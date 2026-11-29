@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { expect, test, type Download, type Page } from "@playwright/test";
+import { savedFiles } from "./saved-files";
+import { expect, test, type Page } from "@playwright/test";
 
 // A sheet's job sheet (src/nesting/jobsheet.ts), driven as a person would: a Base cabinet from
 // the Cabinet generator, nested on 4 x 4 plywood with CNC spacing; the Nesting section's Job
@@ -29,20 +29,7 @@ async function enableCabinet(page: Page) {
 
 /** Files the page downloads while `click` runs (io=basic saves are downloads), in order. */
 async function downloads(page: Page, count: number, click: () => Promise<void>): Promise<{ name: string; text: string }[]> {
-  const got: Download[] = [];
-  const done = new Promise<void>((resolve) => {
-    const on = (d: Download) => {
-      got.push(d);
-      if (got.length === count) {
-        page.off("download", on);
-        resolve();
-      }
-    };
-    page.on("download", on);
-  });
-  await click();
-  await done;
-  return Promise.all(got.map(async (d) => ({ name: d.suggestedFilename(), text: readFileSync((await d.path())!, "utf8") })));
+  return (await savedFiles(page, count, click)).map((f) => ({ name: f.name, text: f.bytes.toString("utf8") }));
 }
 
 /** The layer table of a DXF, but layer 0. */

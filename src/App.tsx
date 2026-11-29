@@ -83,7 +83,7 @@ import { InferenceMemory, kernelResolver, ToolDriver } from "./tools/driver";
 import { friendlyError, setNameSource } from "./lib/names";
 import { explodeOps } from "./lib/curves";
 import { adoptOffered, autosaveEnabled, clearAutosave, clearOffered, describeAutosave, droppedNote, loadOffered, logIsWorth, MAX_AUTOSAVE_BYTES, olderNote, saveAutosave, setAside, takeAutosaves, type Offer } from "./lib/autosave";
-import { ALL_EXTENSIONS, askYesNo, extensionOf, IMPORT_TYPES, isTauri, onTauriDrop, pickFile, readBrowserFile, saveFile, SHZ, stem, takeTauriPaths, type FileHandle, type PickedFile } from "./io/files";
+import { ALL_EXTENSIONS, askYesNo, extensionOf, fileSet, IMPORT_TYPES, isTauri, onTauriDrop, pickFile, readBrowserFile, saveFile, SHZ, stem, takeTauriPaths, type FileHandle, type PickedFile } from "./io/files";
 import { closeHandler, desktopShell, discardQuestion } from "./io/closing";
 import { notOpenedNote, openLabel, startupOrder, takeStartupFile, waitingNote } from "./io/startup";
 import { showTitle } from "./io/title";
@@ -2911,10 +2911,11 @@ export function App() {
         const sawSheets = all.pieces.filter((p) => p.saw).length;
         const items = prepared.saw ? handWork(sawShare(all), prepared.saw.measured?.features, nestUnits) : [];
         const hand = prepared.saw ? { parts: items.length, saved: false, note: handWorkNote(prepared.saw.measured) } : null;
+        const set = fileSet(safeName(`${cutTitle} CNC files`) + ".zip");
         let saved = 0;
         let stoppedAt: string | null = null;
         for (const f of files) {
-          const res = await saveFile(f.name, new TextEncoder().encode(f.text), DXF_TYPE);
+          const res = await set.save(f.name, new TextEncoder().encode(f.text), DXF_TYPE);
           if (!res) {
             stoppedAt = f.name;
             break;
@@ -2923,7 +2924,7 @@ export function App() {
         }
         // The track saw's parts with dados and holes: a list of them to do by hand.
         if (stoppedAt === null && hand && items.length) {
-          const res = await saveFile(safeName(`${cutTitle} track saw hand work`) + ".txt", new TextEncoder().encode(handWorkText(cutTitle, items, nestUnits)), HAND_WORK_TYPE);
+          const res = await set.save(safeName(`${cutTitle} track saw hand work`) + ".txt", new TextEncoder().encode(handWorkText(cutTitle, items, nestUnits)), HAND_WORK_TYPE);
           hand.saved = !!res;
         }
         // A save the questions were answered for is not an error: what the files get wrong is
@@ -2933,11 +2934,12 @@ export function App() {
         let jobs: { name: string; saved: boolean; sheets: number } | null = null;
         if (stoppedAt === null && files.length) {
           const name = safeName(jobSheetsFileName(cutTitle, new Date()).replace(/\.txt$/, "")) + ".txt";
-          const res = await saveFile(name, new TextEncoder().encode(sheetsText), JOB_SHEETS_TYPE);
+          const res = await set.save(name, new TextEncoder().encode(sheetsText), JOB_SHEETS_TYPE);
           jobs = { name: res?.name ?? name, saved: !!res, sheets: sheets.length };
         }
+        const zipped = set.finish();
         const text = cncSaveMessage({ saved, total: files.length, stoppedAt, hand, sawSheets, jobSheets: jobs }, cncNotes(all, features, nestUnits, shopToolById(prepared.shop, prepared.shop.jobs.tools.pocket)?.diameter ?? null));
-        if (text) setMessage({ text, error: false });
+        if (text || zipped) setMessage({ text: [text, zipped ? `All in ${zipped}, in your downloads.` : ""].filter(Boolean).join(" "), error: false });
       } catch (e) {
         setMessage({ text: `Could not save the CNC files: ${e instanceof Error ? e.message : String(e)}`, error: true });
       }
@@ -2966,20 +2968,25 @@ export function App() {
         if (refused.length) return blockSave(what, refused);
         const runs: RunSheet[] = made.flatMap((r, i) => (r.ok ? [{ piece: n.pieces[i], job: sheets[i], c2d: r.sheet }] : []));
         const runText = runSheetsText(runs, all, nestUnits, cutTitle, ownerOf);
+        // One save dialog a file where there is one; in a browser with none, one .zip of them all
+        // (a row of downloads is dropped: only the last, the run sheet, arrived).
+        const set = fileSet(safeName(`${cutTitle} Carbide Create files`) + ".zip");
         let saved = 0;
         for (const r of runs) {
-          if (!(await saveFile(r.c2d.name, r.c2d.file, C2D_TYPE))) break;
+          if (!(await set.save(r.c2d.name, r.c2d.file, C2D_TYPE))) break;
           saved += 1;
         }
         if (!saved) return setMessage({ text: "No Carbide Create files were saved: the first save was cancelled.", error: false });
         const said = [`${savedCount(saved, runs.length, "Carbide Create file")}, toolpaths set up: open each, watch the simulation, save it there, then cut.`];
         if (saved === runs.length) {
           const name = safeName(runSheetFileName(cutTitle, new Date()).replace(/\.txt$/, "")) + ".txt";
-          const res = await saveFile(name, new TextEncoder().encode(runText), RUN_SHEET_TYPE);
+          const res = await set.save(name, new TextEncoder().encode(runText), RUN_SHEET_TYPE);
           said.push(res ? `Saved the run sheet as ${res.name}.` : "The run sheet was not saved: save again for it.");
           const sawSheets = all.pieces.filter((p) => p.saw).length;
           if (sawSheets) said.push(`${sawSheets === 1 ? "1 sheet is" : `${sawSheets} sheets are`} for the track saw: CNC files saves their hand work list.`);
         }
+        const zipped = set.finish();
+        if (zipped) said.push(`All in ${zipped}, in your downloads.`);
         setMessage({ text: said.join(" "), error: false });
       } catch (e) {
         setMessage({ text: `Could not save ${what}: ${e instanceof Error ? e.message : String(e)}`, error: true });

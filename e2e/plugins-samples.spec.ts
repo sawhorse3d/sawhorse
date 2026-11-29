@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { savedFiles } from "./saved-files";
 import { expect, test, type Download, type Page } from "@playwright/test";
 import { box, chooseProfileBit, hover, at, IN, solids, type V3 } from "./helpers";
 
@@ -271,20 +272,7 @@ test("cabinet generator: new cabinets stand in a row; the row goes on a base fra
 
 /** Files the page downloads while `click` runs (io=basic saves are downloads). */
 async function downloads(page: Page, count: number, click: () => Promise<void>): Promise<{ name: string; text: string }[]> {
-  const got: Download[] = [];
-  const done = new Promise<void>((resolve) => {
-    const on = (d: Download) => {
-      got.push(d);
-      if (got.length === count) {
-        page.off("download", on);
-        resolve();
-      }
-    };
-    page.on("download", on);
-  });
-  await click();
-  await done;
-  return Promise.all(got.map(async (d) => ({ name: d.suggestedFilename(), text: readFileSync((await d.path())!, "utf8") })));
+  return (await savedFiles(page, count, click)).map((f) => ({ name: f.name, text: f.bytes.toString("utf8") }));
 }
 
 test("mixed CNC and track saw: a pantry too tall for a 4 x 4 goes to the saw, the CNC files are the router's, its dados are hand work", async ({ page }) => {

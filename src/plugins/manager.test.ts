@@ -589,7 +589,8 @@ describe("the browser's file paths (lane 17, F2)", () => {
       // The app's own saves (no confirmDownload) download as before.
       expect(await saveFile("b.md", new Uint8Array(3), type)).toEqual({ name: "b.md" });
       expect(created.length).toBe(2);
-      expect(click).toHaveBeenCalledTimes(2);
+      // Downloads go a moment apart (a row of them is dropped by a real browser).
+      await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(2));
     } finally {
       click.mockRestore();
       url.createObjectURL = was.create;

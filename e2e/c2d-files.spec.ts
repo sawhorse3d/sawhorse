@@ -1,9 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { savedFiles } from "./saved-files";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { inflateSync } from "node:zlib";
-import { expect, test, type Download, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 // Carbide Create files (src/nesting/c2dJob.ts), driven as a person would: a Base cabinet from the
 // Cabinet generator, nested on 4 x 4 plywood with CNC spacing and Finish on the saw; a profile
@@ -24,20 +25,7 @@ async function start(page: Page) {
 
 /** Files the page downloads while `click` runs, in order, as bytes. */
 async function downloads(page: Page, count: number, click: () => Promise<void>): Promise<{ name: string; bytes: Buffer }[]> {
-  const got: Download[] = [];
-  const done = new Promise<void>((resolve) => {
-    const on = (d: Download) => {
-      got.push(d);
-      if (got.length === count) {
-        page.off("download", on);
-        resolve();
-      }
-    };
-    page.on("download", on);
-  });
-  await click();
-  await done;
-  return Promise.all(got.map(async (d) => ({ name: d.suggestedFilename(), bytes: readFileSync((await d.path())!) })));
+  return savedFiles(page, count, click);
 }
 
 /** A .c2d's toolpaths as real SQLite reads them, in list order, and whether the file is sound. */

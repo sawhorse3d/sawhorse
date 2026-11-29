@@ -62,12 +62,13 @@ type Measured = Partial<Pick<Tool, "flutes" | "shank" | "cuttingLength" | "upcut
  * compression bit's up-cut part is 5 mm from the tip (read by eye, so 0.5 mm is allowed either
  * way) and its flutes end 20 mm above that; the down-cut's flutes are 15 mm long; both have two
  * flutes and a 1/4 in shank. The Carbide 3D bits as Carbide Create's own tool library has them
- * (flutes, a 26 mm flute length, an 8 mm shank); the #214's up-cut length is in no source, so
- * it is still asked for.
+ * (the #201: 3 flutes, 3/4 in of flute, a 1/4 in shank; the 8 mm bits: a 26 mm flute length, an
+ * 8 mm shank); the #214's up-cut length is in no source, so it is still asked for.
  */
 export const PROJECT_BITS: { id: string; name: string; type: BitType; diameter: number; head: Head | "both"; note: string; measured: Measured }[] = [
   { id: "sharpro-compression-14", name: "Sharpro 1/4 in compression (SPWS2FLX14141212C)", type: "compression", diameter: IN / 4, head: "both", note: "Outlines, cutouts and the dados deeper than its up-cut part. Measured: up-cut 5 mm, flutes 25 mm.", measured: { flutes: 2, shank: IN / 4, cuttingLength: 25 * MM, upcut: 5 * MM, upcutTol: 0.5 * MM } },
   { id: "sharpro-downcut-18", name: "Sharpro 1/8 in down-cut (SPWS2LXD14116122)", type: "downcut", diameter: IN / 8, head: "both", note: "Holes, narrow grooves and shallow dados: a clean top edge. Measured: flutes 15 mm.", measured: { flutes: 2, shank: IN / 4, cuttingLength: 15 * MM } },
+  { id: "c3d-201-endmill-14", name: "Carbide 3D #201 1/4 in end mill", type: "upcut", diameter: IN / 4, head: "both", note: "An up-cut end mill, in hand but on no job to start: fine in plain plywood, lifts a laminate or melamine face. Sizes from Carbide Create's tool library.", measured: { flutes: 3, shank: IN / 4, cuttingLength: 0.75 * IN } },
   { id: "c3d-213-rougher-8", name: "Carbide 3D #213 8 mm rougher (C3D213E)", type: "upcut", diameter: 8 * MM, head: "spindle", note: "For the VFD spindle. A roughing end mill, kept as an up-cut: it lifts a laminate face. Sizes from Carbide Create's tool library.", measured: { flutes: 3, shank: 8 * MM, cuttingLength: 26 * MM } },
   { id: "c3d-214-compression-8", name: "Carbide 3D #214 8 mm compression (C3D214E)", type: "compression", diameter: 8 * MM, head: "spindle", note: "For the VFD spindle: outlines and cutouts. Sizes from Carbide Create's tool library: count its flutes when it arrives, and measure its up-cut length (CNC setup > Tools).", measured: { flutes: 2, shank: 8 * MM, cuttingLength: 26 * MM } },
 ];

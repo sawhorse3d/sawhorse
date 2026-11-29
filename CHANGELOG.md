@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Carbide Create files and CNC files in a browser with no save dialog, 2026-11-29)
+
+- **Only the run sheet arrived.** Where a save is a download (Safari, Firefox), the files went one after another in the same instant and the browser kept the last. A set of sheet files and its run sheet or job sheets is now one .zip (`Kitchen Carbide Create files.zip`, `Kitchen CNC files.zip`), and the status line says so. Downloads anywhere else go a moment apart. With a save dialog (Chrome, Edge, the desktop app) each file still gets its own.
+- **The Carbide 3D #201 is one of the bits** (3 flutes, 1/4 in shank, 3/4 in of flute, from Carbide Create's library): in hand, on no job until chosen.
+
+  How: `src/io/files.ts` (`fileSet`, `zipFiles`, `download`'s queue). The specs read a .zip as its files (`e2e/saved-files.ts`).
+
 ### Changed (Nesting groups a few parts in the corner, 2026-11-29)
 
 - **A sheet that is not full keeps its offcut whole.** A router layout (CNC spacing) put each part where it fit an edge most snugly, which strung a few parts along the sheet's edges: four drawer-box parts on a 4 x 4 sheet lay two along the top and two down the left. The layout is now also tried in rows and in columns from the corner, and among layouts on the same number of sheets, the one whose last sheet keeps the largest clean rectangle wins. Those four parts are one block, 42 5/16 x 9 5/16 in, and the rest is one offcut the sheet's full width (47 x 37 3/8 in). Fewer sheets still comes first, grain is kept as set, and a full sheet nests as before unless a tie is broken.

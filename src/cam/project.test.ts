@@ -67,7 +67,10 @@ describe("applyToShop", () => {
     expect(shop.profileTool).toBe("sharpro-compression-14");
     expect(shop.jobs.tools).toEqual({ cutout: null, pocket: "sharpro-compression-14", narrow: "sharpro-downcut-18", hole: "sharpro-downcut-18" });
     const owned = shop.tools.filter((t) => t.confirmedOwned).map((t) => t.id);
-    expect(owned).toEqual(["sharpro-compression-14", "sharpro-downcut-18"]);
+    expect([...owned].sort()).toEqual(["c3d-201-endmill-14", "sharpro-compression-14", "sharpro-downcut-18"]);
+    // The #201 is in hand and on no job: an up-cut bit is chosen, never assumed.
+    expect(Object.values(shop.jobs.tools)).not.toContain("c3d-201-endmill-14");
+    expect(shop.tools.find((t) => t.id === "c3d-201-endmill-14")).toMatchObject({ type: "upcut", flutes: 3, shank: IN / 4, cuttingLength: 0.75 * IN });
     // The spindle bits are in the library, not in hand.
     expect(shop.tools.some((t) => t.id === "c3d-214-compression-8" && !t.confirmedOwned)).toBe(true);
   });
@@ -161,7 +164,7 @@ describe("starterShop: a device with no CNC setup kept", () => {
     expect(s.router).toBe(COMPACT_ROUTER.id);
     expect(s.profileTool).toBe("sharpro-compression-14");
     expect(s.jobs.tools).toEqual({ cutout: null, pocket: "sharpro-compression-14", narrow: "sharpro-downcut-18", hole: "sharpro-downcut-18" });
-    expect(s.tools.filter((t) => t.confirmedOwned).map((t) => t.id).sort()).toEqual(["sharpro-compression-14", "sharpro-downcut-18"]);
+    expect(s.tools.filter((t) => t.confirmedOwned).map((t) => t.id).sort()).toEqual(["c3d-201-endmill-14", "sharpro-compression-14", "sharpro-downcut-18"]);
     expect(s.collets).toEqual([IN / 8, IN / 4]);
     expect(s.jobs.scoreWithProfile).toBe(true);
   });
