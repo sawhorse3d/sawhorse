@@ -17,6 +17,12 @@
 //!    `POINT_MERGE` apart.
 //! 4. **Face on face**: two faces in one plane must not overlap in area (a zero-thickness
 //!    fin can share every vertex and edge with its twin, so 1 to 3 cannot see it).
+//! 5. **Faces across a shared line** (#38): two faces in different planes that share two
+//!    corners meet along the line between them; where that line is an edge of neither, no
+//!    edge crosses a face (each one there leaves a shared corner off the other's plane), so
+//!    1 to 3 cannot see the faces cross along it. A stretch of it longer than twice
+//!    `POINT_MERGE` inside both faces, clear of their edges, is a crossing (a corner moved
+//!    with autofold in front of the solid's own face once folded a face through it).
 //!
 //! An edge with both ends on a face that is not one of the face's edges (a chord) is tested
 //! along its interior in check 1.
