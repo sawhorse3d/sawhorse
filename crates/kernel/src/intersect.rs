@@ -1016,9 +1016,9 @@ mod tests {
     #[test]
     fn faces_sharing_many_corners_along_one_edge_are_checked_once_not_per_pair_of_corners() {
         // Check 5 once tried every pair of shared corners, each walking both faces' rings:
-        // with 2,000 vertices split along one edge (an import can hold that) the check took
-        // about 16 s in release; main took 0.01 s. The pair is now checked once, along the
-        // stretch from the first shared corner to the last.
+        // with 1,000 vertices split along one edge (an import can hold that) the check took
+        // 2.1 s in release and with 3,000, 55 s; main takes 2 to 14 ms. The pair is now checked
+        // once, along the stretch from the first shared corner to the last.
         let b = Brep::build(&split_edge_box(2000)).unwrap();
         let t = std::time::Instant::now();
         assert_eq!(self_intersection(&b), None);
