@@ -180,6 +180,12 @@ pub enum SelfHit {
         a: usize,
         b: usize,
     },
+    /// #38: two faces in different planes cross (or touch) along the line between two
+    /// corners they share that is an edge of neither (check 5).
+    FacesCross {
+        a: usize,
+        b: usize,
+    },
 }
 
 struct FaceData {
@@ -491,6 +497,39 @@ fn detail(b: &Brep, grid: bool) -> Option<SelfHit> {
         }
     }
 
+    // 5. #38: faces in different planes crossing along the line between two corners they
+    //    share. That line is where their planes meet; when it is an edge of neither face,
+    //    every edge near it starts at one of the two corners and leaves the other face's
+    //    plane there, so checks 1 to 3 cannot see the faces cross along it. Where both faces
+    //    cover a stretch of it longer than the merge distance either way, they meet there
+    //    through their insides.
+    for a in 0..faces.len() {
+        for &b in near(faces[a].lo, faces[a].hi, POINT_MERGE * 2.0).iter() {
+            if b <= a {
+                continue;
+            }
+            let (fa, fb) = (&faces[a], &faces[b]);
+            if fa.plane.normal.dot(fb.plane.normal).abs() >= 1.0 - 1e-9 {
+                continue;
+            }
+            let shared: Vec<usize> = fa.verts.intersection(&fb.verts).copied().collect();
+            if shared.len() < 2 {
+                continue;
+            }
+            for (x, &u) in shared.iter().enumerate() {
+                for &w in &shared[x + 1..] {
+                    let key = (u.min(w), u.max(w));
+                    if fa.edges.contains(&key) || fb.edges.contains(&key) {
+                        continue;
+                    }
+                    if covered_by_both(pos[u], pos[w], fa, fb) {
+                        return Some(SelfHit::FacesCross { a, b });
+                    }
+                }
+            }
+        }
+    }
+
     // 3. Edges sharing no vertex must keep their distance.
     let lo_x = |k: usize| pos[edges[k].0].x.min(pos[edges[k].1].x);
     let mut order: Vec<usize> = (0..edges.len()).collect();
@@ -520,6 +559,54 @@ fn detail(b: &Brep, grid: bool) -> Option<SelfHit> {
         }
     }
     None
+}
+
+/// Check 5 (#38): whether the segment from `p` to `q`, two corners faces `fa` and `fb` share,
+/// has a stretch longer than twice the merge distance inside both faces and clear of both
+/// faces' boundaries by more than the merge distance. The segment is cut wherever it meets an
+/// edge of either face, in that face's plane; inside each piece every point is inside a face
+/// or outside it alike, so the piece's middle decides.
+fn covered_by_both(p: DVec3, q: DVec3, fa: &FaceData, fb: &FaceData) -> bool {
+    let len = p.distance(q);
+    if len <= 2.0 * POINT_MERGE {
+        return false;
+    }
+    let mut cuts = vec![0.0, 1.0];
+    for f in [fa, fb] {
+        let (p2, q2) = (f.plane.to_local(p), f.plane.to_local(q));
+        let d = q2 - p2;
+        for r in &f.rings2 {
+            for k in 0..r.len() {
+                let (c, e) = (r[k], r[(k + 1) % r.len()]);
+                let s = e - c;
+                let den = d.perp_dot(s);
+                if den.abs() <= f64::EPSILON * d.length() * s.length() {
+                    continue;
+                }
+                let t = (c - p2).perp_dot(s) / den;
+                let u = (c - p2).perp_dot(d) / den;
+                if t > 0.0 && t < 1.0 && (-1e-12..=1.0 + 1e-12).contains(&u) {
+                    cuts.push(t);
+                }
+            }
+        }
+    }
+    cuts.sort_by(f64::total_cmp);
+    let inside = |f: &FaceData, m: DVec3| {
+        let m2 = f.plane.to_local(m);
+        let clear = f
+            .rings2
+            .iter()
+            .flat_map(|r| (0..r.len()).map(move |k| (r[k], r[(k + 1) % r.len()])))
+            .all(|(a, b)| point_segment_distance(m2, a, b) > POINT_MERGE);
+        clear && point_in_ring(m2, &f.rings2[0]) && !f.rings2[1..].iter().any(|r| point_in_ring(m2, r))
+    };
+    cuts.windows(2).any(|w| {
+        (w[1] - w[0]) * len > 2.0 * POINT_MERGE && {
+            let m = p + (q - p) * ((w[0] + w[1]) / 2.0);
+            inside(fa, m) && inside(fb, m)
+        }
+    })
 }
 
 /// True when the solid's boundary touches or crosses itself (see the module docs).
@@ -747,6 +834,64 @@ mod tests {
                 } | SelfHit::FacesOverlap { .. }
             )
         ));
+    }
+
+    /// #38: a board 1.75 x 0.25 x 1.75 m with its top back corner moved with autofold to
+    /// (1.25, -0.5, 0.5), in front of its own front face. Face 2 (the folded slope, on the
+    /// plane x + z = 1.75) and face 3 (the front, y = 1e-6) share two corners, (1.75, 0, 0) and
+    /// (0, 0, 1.75), and no edge: the segment between them is a diagonal of both, and the slope
+    /// passes through the front along it. No edge crosses a face (each edge involved leaves a
+    /// shared corner off the other face's plane), so checks 1 to 4 saw nothing; a section
+    /// through it then found a cross-section winding round part of the plane the wrong way.
+    fn folded_board(corner: DVec3) -> Polys {
+        let points = vec![
+            v(0.0, 0.250001, 0.0),
+            v(1.75, 0.250001, 0.0),
+            v(1.75, 1e-6, 0.0),
+            v(0.0, 1e-6, 0.0),
+            v(0.0, 0.250001, 1.75),
+            v(0.0, 1e-6, 1.75),
+            corner,
+            v(1.75, 1e-6, 1.75),
+        ];
+        let f = |r: &[usize]| PolyFace::new(r.to_vec(), vec![]);
+        Polys {
+            points,
+            faces: vec![
+                f(&[0, 1, 2, 3]),
+                f(&[2, 1, 4, 5, 6]),
+                f(&[6, 5, 7]),
+                f(&[3, 2, 7, 5]),
+                f(&[6, 7, 2]),
+                f(&[4, 1, 0]),
+                f(&[0, 3, 5, 4]),
+            ],
+            user_edges: Default::default(),
+        }
+    }
+
+    #[test]
+    fn faces_crossing_along_a_line_between_two_corners_they_share_are_caught() {
+        let b = Brep::build(&folded_board(v(1.25, -0.499999, 0.5))).unwrap();
+        assert!(crate::validate::validate(&b).unwrap().watertight);
+        assert_eq!(self_intersection(&b), Some(SelfHit::FacesCross { a: 1, b: 3 }));
+        assert_eq!(detail(&b, false), Some(SelfHit::FacesCross { a: 1, b: 3 }));
+        // The same board with its corner where it was (a plain box, face 2 then a rectangle
+        // on its own plane sharing the two corners with nothing) is clean.
+        let plain = Brep::from_polygons(&cube_polys(v(0.0, 0.0, 0.0), 1.0).points, &cube_polys(v(0.0, 0.0, 0.0), 1.0).faces).unwrap();
+        assert_eq!(self_intersection(&plain), None);
+    }
+
+    #[test]
+    fn faces_sharing_two_corners_whose_diagonal_runs_outside_one_of_them_are_not_a_crossing() {
+        // The fold the other way: the corner pulled back behind the front face (y = 0.1), so
+        // the slope is notched there and the line between the two shared corners runs outside
+        // it, through the notch: the two faces meet only at those corners.
+        let b = Brep::build(&folded_board(v(1.25, 0.1, 0.5))).unwrap();
+        assert_ne!(
+            detail(&b, false).filter(|h| matches!(h, SelfHit::FacesCross { .. })),
+            Some(SelfHit::FacesCross { a: 1, b: 3 })
+        );
     }
 
     #[test]

@@ -473,6 +473,39 @@ fn moving_part_of_a_solid() {
     );
 }
 
+/// #38: a board 1.75 x 0.25 x 1.75 m whose top back corner is moved with autofold to in front
+/// of its own front face. The folded slope would pass through the front along the line
+/// between two corners the two faces share (an edge of neither), which the self-intersection
+/// check did not see: the move was taken, and a section through the board then found a
+/// cross-section winding the wrong way round part of the plane. Refused now, the model as it
+/// was; the same corner moved only down the back stays a valid fold.
+#[test]
+fn a_corner_folded_through_the_boards_own_front_face_is_refused() {
+    let mut m = Model::with_ground_sketch();
+    let o = box_at(&mut m, 0.0, 1e-6, 1.75, 0.25, 1.75);
+    let corner = [1.75, 0.250001, 1.75];
+    let e = refused(
+        &mut m,
+        Op::TransformGeometry {
+            object: o,
+            points: vec![corner],
+            xform: Xform::translation(DVec3::new(-0.5, -0.75, -1.25)),
+            autofold: true,
+        },
+    );
+    assert_eq!(e, TransformError::SelfIntersects);
+    apply(
+        &mut m,
+        Op::TransformGeometry {
+            object: o,
+            points: vec![corner],
+            xform: Xform::translation(DVec3::new(0.0, 0.0, -0.5)),
+            autofold: true,
+        },
+    );
+    sawhorse_kernel::testing::check_model(&m).unwrap();
+}
+
 #[test]
 fn a_through_cut_severs_the_board_into_two_solids() {
     let mut m = Model::with_ground_sketch();
