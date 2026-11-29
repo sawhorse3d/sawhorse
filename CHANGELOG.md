@@ -4,6 +4,12 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Nesting groups a few parts in the corner, 2026-11-29)
+
+- **A sheet that is not full keeps its offcut whole.** A router layout (CNC spacing) put each part where it fit an edge most snugly, which strung a few parts along the sheet's edges: four drawer-box parts on a 4 x 4 sheet lay two along the top and two down the left. The layout is now also tried in rows and in columns from the corner, and among layouts on the same number of sheets, the one whose last sheet keeps the largest clean rectangle wins. Those four parts are one block, 42 5/16 x 9 5/16 in, and the rest is one offcut the sheet's full width (47 x 37 3/8 in). Fewer sheets still comes first, grain is kept as set, and a full sheet nests as before unless a tie is broken.
+
+  How: `crates/kernel/src/nesting.rs` (`Fit`, `largest_free`, `better`). The nesting golden and the default CNC files' snapshot are those of the new layouts.
+
 ### Fixed (My bits through the kernel, 2026-11-29)
 
 - **A through hole the bit cannot reach no longer stops the sheet.** A 3/16 in pull hole through a 3/4 in door, with a 1/8 in bit whose flutes are 15 mm long, left the whole sheet with no Carbide Create file. It is now bored 1 mm short of the flutes (14 mm), on a layer named for that depth (`DRILL_D4.76MM_14MM`), and the job sheet and the run sheet say **Drill through by hand**, how many and from which face.
