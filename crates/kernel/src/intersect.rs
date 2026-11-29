@@ -508,29 +508,35 @@ fn detail(b: &Brep, grid: bool) -> Option<SelfHit> {
     //    every edge near it starts at one of the two corners and leaves the other face's
     //    plane there, so checks 1 to 3 cannot see the faces cross along it. Where both faces
     //    cover a stretch of it longer than the merge distance either way, they meet there
-    //    through their insides.
-    for a in 0..faces.len() {
-        for &b in near(faces[a].lo, faces[a].hi, POINT_MERGE * 2.0).iter() {
-            if b <= a {
-                continue;
+    //    through their insides. Only faces sharing two corners can, so the pairs are found
+    //    through each corner's faces (a few per corner), not by trying every face near each.
+    let mut of_vertex: Vec<Vec<usize>> = vec![Vec::new(); pos.len()];
+    for (fi, f) in faces.iter().enumerate() {
+        for &v in &f.verts {
+            of_vertex[v].push(fi);
+        }
+    }
+    let mut shared: std::collections::BTreeMap<(usize, usize), Vec<usize>> = Default::default();
+    for (v, fs) in of_vertex.iter().enumerate() {
+        for (x, &a) in fs.iter().enumerate() {
+            for &b in &fs[x + 1..] {
+                shared.entry((a.min(b), a.max(b))).or_default().push(v);
             }
-            let (fa, fb) = (&faces[a], &faces[b]);
-            if fa.plane.normal.dot(fb.plane.normal).abs() >= 1.0 - 1e-9 {
-                continue;
-            }
-            let shared: Vec<usize> = fa.verts.intersection(&fb.verts).copied().collect();
-            if shared.len() < 2 {
-                continue;
-            }
-            for (x, &u) in shared.iter().enumerate() {
-                for &w in &shared[x + 1..] {
-                    let key = (u.min(w), u.max(w));
-                    if fa.edges.contains(&key) || fb.edges.contains(&key) {
-                        continue;
-                    }
-                    if covered_by_both(pos[u], pos[w], fa, fb) {
-                        return Some(SelfHit::FacesCross { a, b });
-                    }
+        }
+    }
+    for (&(a, b), corners) in &shared {
+        let (fa, fb) = (&faces[a], &faces[b]);
+        if corners.len() < 2 || fa.plane.normal.dot(fb.plane.normal).abs() >= 1.0 - 1e-9 {
+            continue;
+        }
+        for (x, &u) in corners.iter().enumerate() {
+            for &w in &corners[x + 1..] {
+                let key = (u.min(w), u.max(w));
+                if fa.edges.contains(&key) || fb.edges.contains(&key) {
+                    continue;
+                }
+                if covered_by_both(pos[u], pos[w], fa, fb) {
+                    return Some(SelfHit::FacesCross { a, b });
                 }
             }
         }
