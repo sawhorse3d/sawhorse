@@ -1385,6 +1385,7 @@ describe("the spacing line above the diagrams", () => {
   it("says nothing when the gap is enough, or when the parent does not pass a bit", () => {
     const n = smallNesting();
     n.settings = { ...n.settings, kerf: (5 * IN) / 16 };
+    for (const p of n.pieces) p.trim = IN / 2;
     render(<NestingSection {...props({ nesting: n, bit })} />);
     expect(screen.queryByTestId("nest-spacing")).toBeNull();
     cleanup();

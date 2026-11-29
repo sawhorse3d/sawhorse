@@ -5,7 +5,8 @@ import type { Nesting } from "../kernel/types";
 import { bitProblem, spacingProblem, type NestProblem, type SpacingBit } from "./cnc";
 import { pocketOvercut } from "./dxf";
 import { checkSheetDxf, type SheetProblem } from "./dxfVerify";
-import { pieceNumber, type Units } from "./format";
+import { pieceNumber, sizeUnit, type Units } from "./format";
+import { marginShort, marginText } from "./spacingFix";
 import { finishOn, scoreTooDeep } from "./sawFinish";
 
 const MM = 1000;
@@ -64,11 +65,23 @@ export function marginProblem(n: Nesting): NestProblem | null {
   return { kind: "spacing", tag: "", name: "Every sheet", text: MARGIN_TEXT };
 }
 
-/** What blocks a CNC export before anything is measured or asked: no profile bit, or parts
- * closer than the bit needs. Empty when neither. */
+/** What blocks a CNC export before anything is measured or asked: no profile bit, parts
+ * closer than the bit needs, or a margin too small for a sheet out of square. Empty when neither. */
 export function leadProblems(n: Nesting, units: Units, bit: SpacingBit | null): NestProblem[] {
-  const first = bitProblem(n, bit) ?? (bit ? spacingProblem(n, units, bit) : null) ?? marginProblem(n);
+  const first = bitProblem(n, bit) ?? (bit ? spacingProblem(n, units, bit) : null) ?? marginProblem(n) ?? squareProblem(n, units);
   return first ? [first] : [];
+}
+
+/** A router sheet's margin under the least (`trimMin`): a sheet a little out of square on the
+ * machine, or short, would lose the parts at its edge. Fixed by "Re-nest for my bit", which
+ * raises Trim. */
+export const MARGIN_NAME = "Sheet margin";
+
+export function squareProblem(n: Nesting, units: Units): NestProblem | null {
+  const short = marginShort(n, sizeUnit(units) === "mm");
+  if (!short) return null;
+  const text = marginText(short, units);
+  return { kind: "spacing", tag: "", name: MARGIN_NAME, text: text[0].toLowerCase() + text.slice(1) };
 }
 
 /** The last check, with the bit as it is now: no bit is a problem of its own (nothing can be

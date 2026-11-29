@@ -5,7 +5,7 @@
 // bit, a thickness that is not the drawing's, a thickness not yet measured and a file that fails
 // its last check are blocking: no "Save anyway", only their fix, a way to change it, and Cancel.
 import { isBlocking, type NestProblem } from "../nesting/cnc";
-import { MARGIN_TEXT } from "../nesting/sheetGate";
+import { MARGIN_NAME, MARGIN_TEXT } from "../nesting/sheetGate";
 
 export interface NestProblemRequest {
   /** What is about to be saved ("the CNC files"). */
@@ -23,7 +23,7 @@ function heading(problems: NestProblem[]): string {
   const kinds = new Set(problems.map((p) => p.kind));
   if (kinds.has("measure")) return "Measured with calipers?";
   if (kinds.has("nobit")) return "No profile bit chosen";
-  if (kinds.has("spacing")) return problems.every((p) => p.kind !== "spacing" || p.text === MARGIN_TEXT) ? "No sheet margin" : "Parts too close for the bit";
+  if (kinds.has("spacing")) return problems.every((p) => p.kind !== "spacing" || p.text === MARGIN_TEXT) ? "No sheet margin" : problems.every((p) => p.kind !== "spacing" || p.name === MARGIN_NAME) ? "Sheet margin too small" : "Parts too close for the bit";
   if (kinds.has("sheetcheck")) return "A file failed its check";
   if ([...kinds].every((k) => k === "toolfit")) return "Check your bits";
   if ([...kinds].every((k) => k === "thickness")) return "Sheet thickness doesn't match the drawing";

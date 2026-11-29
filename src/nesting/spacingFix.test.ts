@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { smallNesting } from "./fixture";
-import { renestKerf, renestPatch, spacingLine } from "./spacingFix";
+import { marginShort, renestKerf, renestPatch, spacingLine } from "./spacingFix";
 
 const IN = 0.0254;
 
@@ -42,19 +42,41 @@ describe("the line above the diagrams", () => {
   it("asks for a bit when none is chosen", () => {
     expect(spacingLine(smallNesting(), null, "sixteenth")).toEqual({ text: "Choose the bit that cuts the outlines.", action: "cnc" });
   });
-  it("says nothing when the gap is enough, or no sheet has two parts", () => {
+  it("says nothing when the gap and the margin are enough, or no sheet has two parts", () => {
     const n = smallNesting();
     n.settings = { ...n.settings, kerf: (5 * IN) / 16 };
+    for (const p of n.pieces) p.trim = IN / 2;
     expect(spacingLine(n, bit, "sixteenth")).toBeNull();
     n.settings = { ...n.settings, kerf: IN / 8 };
     for (const p of n.pieces) p.placements = p.placements.slice(0, 1);
     expect(spacingLine(n, bit, "sixteenth")).toBeNull();
     expect(spacingLine(n, null, "sixteenth")).toBeNull();
   });
+  it("a margin under 1/2 in (12 mm): a sheet out of square would lose the parts at its edge, and the re-nest raises it", () => {
+    const n = smallNesting();
+    n.settings = { ...n.settings, kerf: (5 * IN) / 16 };
+    expect(spacingLine(n, bit, "sixteenth")).toEqual({ text: "No margin at the sheet's edge; a sheet out of square needs 1/2 in.", action: "renest" });
+    for (const p of n.pieces) p.trim = IN / 4;
+    expect(marginShort(n, false)).toEqual({ trim: IN / 4, need: IN / 2 });
+    expect(spacingLine(n, bit, "sixteenth")!.text).toBe("1/4 in at the sheet's edge; a sheet out of square needs 1/2 in.");
+    // The gap is said first: one fix does both.
+    n.settings = { ...n.settings, kerf: IN / 8 };
+    expect(spacingLine(n, bit, "sixteenth")!.text).toMatch(/^Parts are/);
+    // 12 mm in a metric document, 1/2 in in an inch one; one sheet short is enough.
+    for (const p of n.pieces) p.trim = 0.012;
+    expect(marginShort(n, true)).toBeNull();
+    expect(marginShort(n, false)).not.toBeNull();
+    for (const p of n.pieces) p.trim = IN / 2;
+    expect(marginShort(n, false)).toBeNull();
+    n.pieces[0].trim = IN / 2 - 0.001;
+    expect(marginShort(n, false)).not.toBeNull();
+    expect(renestPatch(IN / 4, false, n.pieces[0].trim).trim).toBe(IN / 2);
+  });
   it("ignores the track saw's sheets", () => {
     const n = smallNesting();
     n.settings = { ...n.settings, kerf: IN / 8 };
     for (const p of n.pieces) p.saw = true;
     expect(spacingLine(n, bit, "sixteenth")).toBeNull();
+    expect(marginShort(n, false)).toBeNull();
   });
 });

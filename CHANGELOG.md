@@ -4,6 +4,15 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (CNC speed work, reviewed, 2026-11-29)
+
+- **A sheet out of square.** A router sheet with less than 1/2 in (12 mm) at its edge is not saved: a sheet set down a little crooked, or short, would lose the parts at its edge. The Nesting section says so above the diagrams, and **Re-nest for my bit** raises Trim.
+- **Finish on the saw with the compression bit on the dados** (project setup's bits) had no Carbide Create file: the score stayed on the compression bit and was refused. It goes to the 1/8 in down-cut.
+- **One pass, not two, for a hair.** A 1/16 in score is `SCORE_1.59MM`, and a 1/8 in bit's 1.5875 mm pass went round every part twice; a 3/8 in dado took four passes for three. A cut within 0.011 mm of a whole number of passes is cut in that many.
+- **What finishing on the saw saves** is worked out with the bit and depth that would score, so it is the difference between the two files.
+
+  How: `src/nesting/spacingFix.ts` (`marginShort`), `sheetGate.ts` (`squareProblem`), `jobsheet.ts` (the score's bit), `c2dJob.ts` (`wholePasses`, `timeOf`).
+
 ### Added (Room layout, 2026-11-29)
 
 - **Room layout plugin: draw the kitchen, then place the cabinets in it** (bundled sample, off until enabled). Draw the room's walls on the floor by their inside corners, typing lengths. Mark cabinet runs (base, wall, tall) and doors, windows and walkways on the walls. **Place** puts a cabinet on a run: its back on the wall, against its neighbour or the run's end, else on a 1/2 in (10 mm) grid. It is named by its place (**A1 · Base 1**), and the name carries into the Cut list, the job sheets and the part labels.

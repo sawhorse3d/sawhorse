@@ -40,12 +40,12 @@ describe("the last check on a sheet's file", () => {
 });
 
 describe("an export with the parts too close for the bit saves nothing", () => {
-  const exportOnce = async (kerf: number, chosen: typeof bit | null) => {
+  const exportOnce = async (kerf: number, chosen: typeof bit | null, trim = IN / 2) => {
     const n = smallNesting();
     n.settings = { ...n.settings, kerf };
     for (const p of n.pieces) {
       p.kerf = kerf;
-      p.trim = IN / 2;
+      p.trim = trim;
     }
     const board = n.pieces[0];
     board.placements.forEach((q, i) => { q.x = IN / 2 + i * (q.dx + kerf); q.y = IN / 2; });
@@ -66,6 +66,13 @@ describe("an export with the parts too close for the bit saves nothing", () => {
     });
     return { save, asked };
   };
+
+  it("a margin of 1/4 in: a sheet out of square would lose the parts at its edge, so it is blocking, and nothing is saved", async () => {
+    const { save, asked } = await exportOnce((5 * IN) / 16, bit, IN / 4);
+    expect(save).not.toHaveBeenCalled();
+    expect(asked).toEqual([[{ kind: "spacing", tag: "", name: "Sheet margin", text: "1/4 in at the sheet's edge; a sheet out of square needs 1/2 in." }]]);
+    expect(isBlocking(asked[0])).toBe(true);
+  });
 
   it("kerf 1/8 in with a 1/4 in bit: the question is blocking, and nothing is saved", async () => {
     const { save, asked } = await exportOnce(IN / 8, bit);

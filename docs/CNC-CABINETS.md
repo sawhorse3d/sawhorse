@@ -644,7 +644,7 @@ Step by step in your CAM program: [Carbide Create](CAM-CARBIDE-CREATE.md) and [V
 
 The file is in millimetres and says so in its header, but not every CAM program reads that header. Choose millimetres if the program asks. Then measure the outer rectangle on the `STOCK` layer. It is your sheet, so for a 48 x 48 in sheet it must measure 1219.2 x 1219.2 mm, and for a metric document's 1220 x 1220 sheet, 1220 x 1220 mm. If it is 25.4 times too big or too small, the program has the units wrong: fix the import before you make a toolpath.
 
-The sheet's lower-left corner is at 0,0. Set the job's X and Y zero at that corner of the real sheet, with the sheet square to the machine. The inner rectangle on `STOCK` is the trim line: every part's outline lies inside it.
+The sheet's lower-left corner is at 0,0. Set the job's X and Y zero at that corner of the real sheet, with the sheet square to the machine. Every part is at least 1/2 in (12 mm) inside the sheet's edge, so a sheet up to 1/2 in out of square at its far corner, or that much short, still gives whole parts; past that, a part runs off the edge. **CNC files** and **Carbide Create files** are not saved with a smaller Trim: the Nesting section says so, and **Re-nest for my bit** raises it. The inner rectangle on `STOCK` is the trim line: every part's outline lies inside it.
 
 ### 2. Give each layer its toolpath
 
