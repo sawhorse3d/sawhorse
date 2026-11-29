@@ -83,8 +83,8 @@ run("a sheet's job sheet, through the real kernel", () => {
         const units = metric ? "half_mm" : "sixteenth";
         n.pieces.forEach((_, i) => {
           const file = cncFileName("Kitchen", n, i, measured.features, () => "Base 1");
-          const dxf = nestingDxf(n, "lwpolyline", measured.features, { piece: i, overcut: true });
           const js = jobSheet({ n, index: i, measured, shop, units, file, ownerOf: () => "Base 1", all });
+          const dxf = nestingDxf(n, "lwpolyline", measured.features, { piece: i, overcut: true, small: new Set(js.small) });
           expect(js.layers.map((l) => l.name), `${id} ${metric ? "metric" : "inch"} sheet ${i}`).toEqual(layerNames(dxf));
           // The file's name and label, as the DXF says them.
           expect(js.file).toBe(file);
@@ -134,12 +134,12 @@ run("a sheet's job sheet, through the real kernel", () => {
     const shop = defaultShop();
     shop.profileTool = "seed-compression";
     const sheets = n.pieces.map((_, i) => jobSheet({ n, index: i, measured, shop, units: "sixteenth", file: `sheet ${i}.dxf`, ownerOf: () => "Base 1", all }));
-    const back = sheets.flatMap((js) => js.layers.filter((l) => l.name === "POCKET_7.94MM"));
+    const back = sheets.flatMap((js) => js.layers.filter((l) => l.name === "POCKET_7.94MM_SMALL"));
     expect(back.length).toBeGreaterThan(0);
     for (const l of back) {
-      // 7/32 in back plus the 0.015 in joint clearance: narrower than the 1/4 in down-cut.
+      // 7/32 in back plus the 0.015 in joint clearance: narrower than the 1/4 in down-cut, so on
+      // the small bit's own layer.
       expect(l.narrowest!.width / IN).toBeCloseTo(0.23375, 4);
-      expect(l.tooWide?.id).toBe("seed-downcut");
       expect(l.kind).toBe("narrow");
       expect(l.tool?.id).toBe("seed-endmill");
     }

@@ -3,6 +3,7 @@ import type { C2dModel, C2dToolpath } from "./model";
 import { describeLayer, type LayerInfo } from "./layers";
 import { isLive, type Link } from "./link";
 import type { C2dProblem } from "./problem";
+import { leftForSaw } from "./rules-saw";
 
 const KIND: Record<string, string> = { pocket_toolpath: "Pocket", drilling_toolpath: "Drilling", contour: "Contour", cutout: "Cutout" };
 const mm = (n: number) => String(Number(n.toFixed(3)));
@@ -23,8 +24,10 @@ export function toolRules(m: C2dModel, k: Link): C2dProblem[] {
   for (const [name, shapes] of k.byLayer) {
     if (describeLayer(name).kind === "unknown") add(name, `${shapes.length} shape${shapes.length === 1 ? "" : "s"} on a layer Sawhorse did not name, so it cannot be checked`, "Rename the layer as in the DXF, or delete the shapes");
   }
+  // Outlines with no toolpath that are all scored are left for the saw (rules-saw.ts): a warning there.
+  const saw = leftForSaw(k);
   for (const [name, shapes] of k.uncovered) {
-    if (describeLayer(name).kind === "unknown") continue;
+    if (describeLayer(name).kind === "unknown" || saw.has(name)) continue;
     const all = k.byLayer.get(name)?.length ?? shapes.length;
     const short = describeLayer(name).short;
     add(short, all === shapes.length ? "cut won't be made, no enabled toolpath" : `cut won't be made for ${shapes.length} of ${all} shapes, no enabled toolpath`, "Link an enabled toolpath to this layer");

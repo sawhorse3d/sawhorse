@@ -81,6 +81,9 @@ export interface FeedsOptions {
   hole?: Hole | null;
   /** A feed you mean to run (IPM), to check its chipload. */
   feedIpm?: number | null;
+  /** Your push: the starting chipload times this (1.25 is 25% faster), from your test cuts.
+   * Never past the bit makers' own figure or the machine's feed limit (`FeedsResult.push`). */
+  push?: number | null;
   /** Say lengths in millimetres first (a metric document). */
   metric?: boolean;
 }
@@ -136,9 +139,32 @@ export interface FeedsResult {
   depth: { used: number | null; recommended: number | null; rule: DepthRule | "chart"; chartBasis: number | null; community: number | null };
   /** A compression bit's first pass: deeper than this (metres), at this feed. */
   firstPass: { deeperThan: number; feedIpm: number | null } | null;
+  /** The push: what you asked, what is used, and the most it may be here (null: it may not go
+   * past the starting value) with why. Null when a feed is typed to check. */
+  push: Push | null;
   warnings: Warning[];
   notes: Note[];
 }
+
+/** How a push is held back: "maker", at the bit makers' figure; "machine", at the machine's feed
+ * limit; "none", no bit maker's figure to push against; null, not held back. */
+export interface Push {
+  asked: number;
+  used: number;
+  /** The bit makers' cap (null: none to push against). */
+  cap: number | null;
+  capWhy: string;
+  limit: "maker" | "machine" | "none" | null;
+  /** The most a push can be here: the cap, or the machine's feed limit if that comes first. */
+  max: number;
+  maxWhy: string;
+}
+
+/** The slowest push: half the starting chipload. */
+export const PUSH_MIN = 0.5;
+
+/** The share of cutting time a push saves (feed × p takes 1/p of the time). */
+export const timeSaved = (push: number): number => 1 - 1 / push;
 
 const EPS_M = 1e-5; // 0.01 mm: diameters match within this
 
@@ -251,6 +277,27 @@ export function computeFeeds(tool: Tool, material: MaterialId, op: Operation, ma
       };
     }
   }
+  // How far the start may be pushed: to the highest bit maker's figure for this bit and material
+  // (for a 1/8 in bit, only to the printed figure a light machine starts at half of, §8b). The
+  // machine's feed limit holds it too, below.
+  let pushCap: { times: number; why: string } | null = null;
+  if (start && makerFigures.length && opts.feedIpm == null) {
+    if (eighth) {
+      const amana = makerFigures.filter((f) => makerOf(f.src) === "amana");
+      const pool = amana.length ? amana : makerFigures;
+      const base = pool.reduce((a, b) => (clMin(b) < clMin(a) ? b : a));
+      pushCap = { times: Math.max(1, clMin(base) / start.chipload), why: `${makerLabel(base.src)}'s printed figure for this 1/8 in bit, ${fmtCl(clMin(base))}, which a light machine starts at half of` };
+    } else {
+      // A bit whose own maker's chart is carried is held to it; any other, to the highest maker's.
+      const own = tool.maker ? makerFigures.filter((f) => makerOf(f.src) === tool.maker) : [];
+      const pool = own.length ? own : makerFigures;
+      const top = pool.reduce((a, b) => (clMax(b) > clMax(a) ? b : a));
+      pushCap = {
+        times: Math.max(1, clMax(top) / start.chipload),
+        why: own.length ? `${makerLabel(top.src)}'s own figure for this bit and material, ${fmtCl(clMax(top))}` : `the highest bit maker's figure for this bit and material, ${makerLabel(top.src)}'s ${fmtCl(clMax(top))} (an industrial machine's chart)`,
+      };
+    }
+  }
   if (tool.type === "oflute") {
     warnings.push({ id: "no-figure", level: "caution", text: "No bit maker's chipload for an O-flute in wood, MDF or laminate was found (Amana's O-flute charts are for aluminum and plastic). Sawhorse does not know a starting value: ask the bit's maker.", src: ["amana-a1"] });
   } else if (!figures.length) {
@@ -306,6 +353,17 @@ export function computeFeeds(tool: Tool, material: MaterialId, op: Operation, ma
     warnings.push({ id: "no-rpm", level: "caution", text: "Type your router's RPM in Machine.", src: [] });
   }
 
+  // The push: down to half, up to the cap.
+  const asked = opts.feedIpm != null && opts.feedIpm > 0 ? null : (opts.push ?? 1);
+  let pushed = 1;
+  let limit: Push["limit"] = null;
+  if (asked !== null && asked < 1) pushed = Math.max(PUSH_MIN, asked);
+  else if (asked !== null && asked > 1) {
+    if (!pushCap) limit = "none";
+    else if (asked > pushCap.times + 1e-9) [pushed, limit] = [pushCap.times, "maker"];
+    else pushed = asked;
+  }
+
   // Feed, and what it is made of.
   let chipload: number | null = null;
   let feedIpm: number | null = null;
@@ -319,10 +377,23 @@ export function computeFeeds(tool: Tool, material: MaterialId, op: Operation, ma
       feedFrom.push(rpmInput, { what: "chipload = feed ÷ (RPM × flutes)", src: "amana-a1", confidence: "high" });
     }
   } else if (start && factor !== null && rpm !== null && flutes !== null) {
-    chipload = cl(start.chipload);
+    // Pushed past the machine's limit: held at the limit (never under the start).
+    if (pushed > 1 && warn !== null && feedRate(rpm, flutes, cl(start.chipload) * pushed) > warn + 1e-9) {
+      const most = Math.max(1, warn / feedRate(rpm, flutes, cl(start.chipload)));
+      if (most < pushed - 1e-9) [pushed, limit] = [most, "machine"];
+    }
+    chipload = cl(start.chipload) * pushed;
     feedIpm = feedRate(rpm, flutes, chipload);
     feedFrom.push({ what: "the starting chipload", src: start.from.src, confidence: confidenceOf(start.from) }, rpmInput, { what: "feed = RPM × flutes × chipload", src: "amana-a1", confidence: "high" });
     if (factor < 1) feedFrom.push({ what: `× ${factor} for a pass deeper than the bit's diameter`, src: "amana-charts", confidence: "high" });
+    if (Math.abs(pushed - 1) > 1e-9) feedFrom.push({ what: `× ${Math.round(pushed * 100)}%, your push`, src: null, confidence: null });
+  }
+  // The most a push can be here, whichever holds it first.
+  let pushMax = pushCap ? pushCap.times : 1;
+  let pushMaxWhy = pushCap ? pushCap.why : "no bit maker's figure for this bit and material";
+  if (pushCap && start && factor && rpm !== null && flutes !== null && warn !== null) {
+    const machineMax = Math.max(1, warn / feedRate(rpm, flutes, cl(start.chipload)));
+    if (machineMax < pushMax) [pushMax, pushMaxWhy] = [machineMax, `the machine's ${warn} IPM limit at this speed`];
   }
   const rampIpm = feedIpm !== null && flutes !== null ? rampFeed(feedIpm, flutes) : null;
   const rampFrom: FeedInput[] = rampIpm === null ? [] : [...feedFrom, { what: "ramp = feed ÷ flutes", src: "amana-a1", confidence: "high" }];
@@ -355,7 +426,7 @@ export function computeFeeds(tool: Tool, material: MaterialId, op: Operation, ma
       const fromDepth = opts.firstPass == null && opts.depth != null;
       const fpDepth = typed !== null && typed > deeperThan + 1e-9 ? typed : deeperThan;
       const fpFactor = D !== null ? depthFactor(fpDepth, D) : null;
-      const fpChip = start && fpFactor ? start.chipload * fpFactor : null;
+      const fpChip = start && fpFactor ? start.chipload * fpFactor * pushed : null;
       const fpFeed = fpChip !== null && rpm !== null && flutes !== null ? feedRate(rpm, flutes, fpChip) : null;
       firstPass = { deeperThan, feedIpm: fpFeed };
       const what = `the up-cut part (${fmtIn(tool.upcut)}${tol ? ` ± ${fmtIn(tol, 3)}` : ""})`;
@@ -418,7 +489,11 @@ export function computeFeeds(tool: Tool, material: MaterialId, op: Operation, ma
       const ownMax = own.length ? Math.max(...own.map(clMax)) : null;
       const [consMaker, consMax] = [...byMaker.entries()].reduce((a, b) => (b[1] < a[1] ? b : a));
       const ref = ownMax ?? consMax;
-      if (chipload > ref * factor + 1e-12) {
+      // A push within its cap is your test cuts' number: said once, as a note, not as a warning.
+      const pushedOk = pushed > 1 + 1e-9 && pushCap && chipload <= start!.chipload * factor * pushCap.times + 1e-12;
+      if (pushedOk && chipload > ref * factor + 1e-12) {
+        notes.push({ text: `Pushed to ${Math.round(pushed * 100)}%: ${fmtCl(chipload)} is above the most careful maker's figure (${fmtCl(ref * factor)}) and within ${pushCap!.why}. Keep it only where your test cuts on scrap were clean.`, src: (ownMax !== null ? own : makerFigures).map((f) => f.src) });
+      } else if (chipload > ref * factor + 1e-12) {
         const name = (id: string) => MAKERS.find((m) => m.id === id)!.label;
         const said = ownMax !== null ? `${name(tool.maker!)}'s own figure for this bit and material (${fmtCl(ref * factor)}), ${(chipload / (ref * factor)).toFixed(1)} times it` : `the most conservative bit maker's figure for this bit and material (${name(consMaker)}'s ${fmtCl(ref * factor)}; the highest, ${fmtCl(makerRange.max * factor)}, is another maker's chart for its own bits)`;
         warnings.push({ id: "chipload-high", level: "caution", text: `${fmtCl(chipload)} is above ${said}: the bit can break or the cut tear. Slow the feed or raise the dial.`, src: (ownMax !== null ? own : makerFigures).map((f) => f.src) });
@@ -499,6 +574,18 @@ export function computeFeeds(tool: Tool, material: MaterialId, op: Operation, ma
     rampFrom,
     depth: { used, recommended, rule, chartBasis, community },
     firstPass,
+    push:
+      asked === null
+        ? null
+        : {
+            asked,
+            used: pushed,
+            cap: pushCap ? pushCap.times : null,
+            capWhy: limit === "machine" ? `the machine's ${warn} IPM limit` : pushCap ? pushCap.why : "no bit maker's figure for this bit and material",
+            limit,
+            max: pushMax,
+            maxWhy: pushMaxWhy,
+          },
     warnings,
     notes,
   };

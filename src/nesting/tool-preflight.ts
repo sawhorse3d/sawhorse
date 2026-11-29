@@ -7,9 +7,26 @@ import { findPocketCutters } from "./gcode/tool-inventory";
 import { jobSheet } from "./jobsheet";
 import type { MeasuredNest } from "./measure";
 
-/** Checks the same per-layer assignments as the job sheet; never silently substitutes a bit. */
+/** What CNC setup still has to be told about one bit, over every layer of every sheet it cuts. */
+interface BitNeeds {
+  name: string;
+  own: boolean;
+  /** The deepest cut its flutes do not reach (or are not known to), and the layer that asks for it. */
+  reach: { depth: number; layer: string } | null;
+  collet: boolean;
+  layers: Set<string>;
+  sheets: Set<number>;
+}
+
+/**
+ * Checks the same per-layer assignments as the job sheet; never silently substitutes a bit.
+ * What a bit lacks in CNC setup (ownership, cutting length, shank and collet) is said once for the
+ * bit, with the deepest cut it must reach, not once for every layer of every sheet it cuts. What
+ * is wrong with one layer (no bit, a bit that does not fit) is said for that layer.
+ */
 export function cncToolProblems(n: Nesting, measured: MeasuredNest | null, shop: Shop, units: Units, options: { profiles?: boolean } = {}): NestProblem[] {
   const out: NestProblem[] = [];
+  const bits = new Map<string, BitNeeds>();
   for (const [index, piece] of n.pieces.entries()) {
     if (piece.saw) continue;
     const js = jobSheet({ n, index, measured, shop, units, file: "", ownerOf: () => null });
@@ -21,13 +38,22 @@ export function cncToolProblems(n: Nesting, measured: MeasuredNest | null, shop:
       const depth = layerJob(layer.name)?.depth ?? piece.thickness + 0.0005;
       if (!tool) reasons.push("no bit chosen: choose a bit in CNC setup");
       else {
-        if (tool.confirmedOwned !== true) reasons.push(`confirm you own ${tool.name}`);
+        const own = tool.confirmedOwned !== true;
+        const short = tool.cuttingLength == null || tool.cuttingLength < depth - 1e-9;
+        const collet = tool.shank == null || !shop.collets?.length || !shop.collets.some((s) => Number.isFinite(s) && tool.shank != null && Math.abs(s - tool.shank) <= 1e-6);
+        if (own || short || collet) {
+          const b = bits.get(tool.id) ?? { name: tool.name, own: false, reach: null, collet: false, layers: new Set<string>(), sheets: new Set<number>() };
+          b.own ||= own;
+          b.collet ||= collet;
+          if (short && (!b.reach || depth > b.reach.depth)) b.reach = { depth, layer: layer.name };
+          b.layers.add(layer.name);
+          b.sheets.add(index);
+          bits.set(tool.id, b);
+        }
         if (layer.fits !== true) reasons.push(tool.diameter == null ? `${tool.name}'s diameter is unknown` : `${tool.name} does not fit`);
-        if (tool.cuttingLength == null || tool.cuttingLength < depth - 1e-9) reasons.push(`needs a cutting length of ${Number((depth * 1000).toFixed(3))} mm or more`);
         const match = findPocketCutters({ width, depth }, [{ ...tool, confirmedOwned: true }], shop.collets ?? null);
-        if (tool.shank == null || !shop.collets?.length || !shop.collets.some((s) => Number.isFinite(s) && tool.shank != null && Math.abs(s - tool.shank) <= 1e-6)) reasons.push("confirm its shank and collet");
         // The matcher also rejects malformed dimensions and collet lists.
-        if (!match.found && !reasons.length) reasons.push("its size or the collet sizes are incomplete");
+        if (!match.found && !reasons.length && !own && !short && !collet) reasons.push("its size or the collet sizes are incomplete");
       }
       if (layer.narrowest?.approx) reasons.push("width is approximate: check it in CAM");
       if (!reasons.length) continue;
@@ -36,5 +62,14 @@ export function cncToolProblems(n: Nesting, measured: MeasuredNest | null, shop:
       out.push({ kind: "toolfit", tag: pieceNumber(piece), name: layer.name, text, ...(fix && layer.kind ? { bit: { kind: layer.kind, id: fix.id, name: fix.name } } : {}) });
     }
   }
-  return out;
+  // One line a bit, first: what to tick and type for it in CNC setup > Tools.
+  const perBit: NestProblem[] = [...bits.values()].map((b) => {
+    const reasons = [
+      b.own ? `confirm you own ${b.name}` : "",
+      b.reach ? `needs a cutting length of ${Number((b.reach.depth * 1000).toFixed(3))} mm or more (${b.reach.layer})` : "",
+      b.collet ? "confirm its shank and collet" : "",
+    ].filter(Boolean);
+    return { kind: "toolfit", tag: "", name: b.name, text: `${reasons.join("; ")}.`, detail: `In CNC setup > Tools. It cuts ${[...b.layers].join(", ")} on ${b.sheets.size} ${b.sheets.size === 1 ? "sheet" : "sheets"}.` };
+  });
+  return [...perBit, ...out];
 }

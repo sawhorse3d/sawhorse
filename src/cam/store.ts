@@ -46,7 +46,13 @@ export interface Shop {
   /** A sheet's job sheet and part labels: a bit per kind of layer, the material, the
    * hold-down width, the label paper (src/cam/jobs.ts). */
   jobs: JobPrefs;
+  /** Your push for a bit in a material, from your test cuts: the starting chipload times this
+   * (src/cam/feeds.ts caps it). By tool id, then material. */
+  push?: Record<string, Partial<Record<MaterialId, number>>>;
 }
+
+/** The most a push is kept as: three times the start (the calculator caps it far lower). */
+export const PUSH_MAX = 3;
 
 export function defaultShop(): Shop {
   const tools = seedTools();
@@ -62,6 +68,7 @@ export function defaultShop(): Shop {
     profileTool: null,
     feeds: { tool: tools[0].id, material: "baltic-birch", op: "profile" },
     jobs: defaultJobs(tools),
+    push: {},
   };
 }
 
@@ -105,7 +112,39 @@ export function readShop(x: unknown): Shop {
       op: OPERATIONS.some((p) => p.id === f.op) ? (f.op as Operation) : d.feeds.op,
     },
     jobs: readJobs(o.jobs, unique),
+    push: readPush(o.push, unique),
   };
+}
+
+function readPush(x: unknown, tools: Tool[]): Shop["push"] {
+  const out: NonNullable<Shop["push"]> = {};
+  if (!x || typeof x !== "object") return out;
+  for (const [id, byMat] of Object.entries(x as Record<string, unknown>)) {
+    if (!tools.some((t) => t.id === id) || !byMat || typeof byMat !== "object") continue;
+    const m: Partial<Record<MaterialId, number>> = {};
+    for (const [mat, v] of Object.entries(byMat as Record<string, unknown>)) {
+      if (MATERIALS.some((k) => k.id === mat) && typeof v === "number" && Number.isFinite(v) && v >= 0.5 && v <= PUSH_MAX && v !== 1) m[mat as MaterialId] = v;
+    }
+    if (Object.keys(m).length) out[id] = m;
+  }
+  return out;
+}
+
+/** Your push for a bit in a material (1: none). */
+export function pushOf(shop: Shop, toolId: string, material: MaterialId): number {
+  return shop.push?.[toolId]?.[material] ?? 1;
+}
+
+/** The shop with a bit's push in a material set (1 clears it). */
+export function withPush(shop: Shop, toolId: string, material: MaterialId, v: number): Shop {
+  const push = { ...(shop.push ?? {}) };
+  const m = { ...(push[toolId] ?? {}) };
+  const r = Math.round(v * 100) / 100;
+  if (Math.abs(r - 1) < 1e-9) delete m[material];
+  else m[material] = Math.min(PUSH_MAX, Math.max(0.5, r));
+  if (Object.keys(m).length) push[toolId] = m;
+  else delete push[toolId];
+  return { ...shop, push };
 }
 
 /** The shop kept on this device, or the built-in one. */

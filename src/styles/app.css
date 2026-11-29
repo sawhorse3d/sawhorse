@@ -471,6 +471,7 @@ button.chip:hover{border-color:var(--accent)}
 .cam-form{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
 .cam-form label + label{margin-top:0}
 .cam-form input{width:110px}
+.cam-form input[type="checkbox"],.cam-form input[type="radio"]{width:auto}
 .cam-form input[aria-label="Bit name"],.cam-form input[aria-label="Machine name"]{width:220px}
 .cam-form label.err input{border-color:var(--warn);outline:1px solid var(--warn)}
 .cam-table{width:100%;border-collapse:collapse;margin:6px 0}
@@ -502,6 +503,33 @@ button.chip:hover{border-color:var(--accent)}
 .cam-scrap li + li{margin-top:5px}
 .cam-scrap small{display:block;color:var(--muted);font-size:10.5px}
 @media (max-width:560px){.cam-result{grid-template-columns:1fr}}
+.cam-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
+.cam-summary > div{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg)}
+.cam-summary small{display:block;color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.04em}
+.cam-push{display:flex;align-items:center;gap:6px;margin:0 0 10px;flex-wrap:wrap}
+.cam-push > span{font-weight:600;margin-right:2px}
+.cam-push .btn{min-width:28px;padding:2px 8px}
+.cam-push b{min-width:44px;text-align:center;font-size:15px}
+.cam-push small{color:var(--muted)}
+.cam-time{margin-left:6px;color:var(--muted)}
+.cam-time.none{font-style:italic}
+.cam-summary b{display:block;font-size:16px;font-family:var(--display);margin:1px 0}
+.cam-summary .cam-low-pill{color:var(--warn);text-transform:none;letter-spacing:0}
+.cam-more{margin:8px 0;font-size:12px}
+.cam-more > summary{cursor:pointer;color:var(--muted);font-size:11.5px;user-select:none}
+.cam-more > summary:hover{color:var(--fg)}
+.cam-more[open] > summary{margin-bottom:6px}
+.cam-checks{display:flex;flex-wrap:wrap;gap:4px 14px}
+.cam-checks label.check{margin:0}
+.cam-dialog label.check,.project-dialog label.check{flex-direction:row;align-items:center;gap:6px;color:var(--fg);font-size:12px}
+.cam-form label.check{align-self:flex-end;padding-bottom:6px}
+.cam-dialog select.cam-need{border-color:var(--warn);outline:1px solid var(--warn)}
+.cam-measure{color:var(--warn)!important}
+.cam-editor{border:1px solid var(--line);border-radius:6px;padding:8px;margin:6px 0}
+.cam-jobs select{max-width:240px}
+.cam-tools td:nth-child(2){text-align:center;width:56px}
+.cam-saved{margin-left:auto;align-self:center}
+@media (max-width:560px){.cam-summary{grid-template-columns:repeat(2,1fr)}}
 
 /* Lane 14: the browser demo's notice (only in the build served at /app/). Floats over the
    bottom of the viewport; never part of the grid, so the layout is the desktop app's. */

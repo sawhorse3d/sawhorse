@@ -120,7 +120,7 @@ These settings are saved with the model, so set them in each new model (or start
 
 ### 5. Tell Sawhorse your machine and bits
 
-In the Nesting section, click **CNC setup…**. Pick your machine and router under **Machine**, check your bits under **Tools** (type the shank and flute length of any bit that says unknown), and pick your **Profile bit**: spacing and the check before saving read it, and nothing is saved without one. This is kept on this device, not in the model, so you do it once. [Feeds, speeds and your bits](#feeds-speeds-and-your-bits) says what each tab holds.
+In the Nesting section, click **CNC setup…**. Pick your machine, router and collets under **Machine**. Under **Bits**, tick **Have it** for each bit you own (fill in what a bit's orange **Measure** line asks for), and under **Which bit cuts what** pick the **Outlines** bit (the profile bit): spacing and the check before saving read it, and nothing is saved without one. **Project setup…** sets all of this in one go. This is kept on this device, not in the model, so you do it once. [Feeds, speeds and your bits](#feeds-speeds-and-your-bits) says what each tab holds.
 
 ## Make and edit a cabinet
 
@@ -579,7 +579,7 @@ Blocking:
 Warnings you may save anyway (**Save the CNC files anyway**):
 - **Parts on no stock** or the wrong stock: fix them in **Stock…** first.
 - Cuts that could not be placed, a sheet that is not the router's, and the bit warnings below.
-- **Check the assigned cutters before export.** In **CNC setup > Tools**, tick **I own this bit**, enter each bit's shank and cutting length, and enter the collet sizes you have checked, in millimetres. Starter entries alone do not count as owned; changing a router clears its collet confirmations, and editing a bit clears its ownership confirmation. **Job sheet** assigns a bit to pockets, narrow grooves, holes and cutouts; profiles use the **Profile bit**. Before saving DXF or CNC files, Sawhorse warns for missing or unconfirmed tools, insufficient reach (including 0.5 mm breakthrough on through cuts), unsuitable diameters and unconfirmed collets. It uses the job sheet's measured narrowest places and narrow-groove fallback; approximate outlines still need CAM review. **Open CNC setup...** goes to these settings. You can explicitly save after reviewing the warning. This is a geometry and inventory check; DXF has no G-code or toolpaths to validate.
+- **Check the assigned cutters before export.** In **CNC setup > Bits**, tick **Have it** for each bit and enter its shank and flute length; tick your collets under **Machine**. Starter entries alone do not count as owned; changing a router clears its collet confirmations, and editing a bit clears its ownership confirmation. **Bits > Which bit cuts what** assigns a bit to outlines (the profile bit), dados, the dados it can't cut, holes and cutouts. Before saving DXF or CNC files, Sawhorse warns for missing or unconfirmed tools, insufficient reach (including 0.5 mm breakthrough on through cuts), unsuitable diameters and unconfirmed collets. It uses the job sheet's measured narrowest places and its split of each pocket between the dado bit and the small bit; approximate outlines still need CAM review. **Open CNC setup...** goes to these settings. You can explicitly save after reviewing the warning. This is a geometry and inventory check; DXF has no G-code or toolpaths to validate.
 
 **Tool details in layer names.** CNC files now append the assigned tool name and diameter to every cutting layer, for example `DRILL_D4.76MM_THRU__POCKET_WITH_MY_1_8_INCH_END_MILL_D3P175MM`. The first diameter is the required hole; the second is the cutter. `POCKET_WITH` explicitly means to pocket the circle, not drill with that cutter. An unset tool says `TOOL_UNSET`; an unconfirmed tool says `OWNERSHIP_UNCONFIRMED`. The job sheet and cut order use the same names and the same captured shop settings as the DXF. Name a bit with its actual library/catalog number in Tools to carry that identity into CAM; a generic starter row does not establish a particular Carbide tool or its reach. Existing CAM layer-selection templates must be updated, or turn off **CNC setup > Job sheet > Tool details in CNC layer names**. The combined **DXF** and **DXF R12** exports retain their original layer names.
 
@@ -600,12 +600,17 @@ The other exports in the Nesting section:
 - **DXF R12**: the same with old-style polylines.
 - **PDF**: a booklet with what to buy and a page per sheet with its cut sequence; after each router sheet's page, its job sheet; at the end, the part labels.
 
+### Or save Carbide Create files, already set up
+
+**Carbide Create files**, beside **CNC files**, saves each router sheet as a `.c2d` with its toolpaths set from CNC setup, and a short run sheet in place of the job sheets. Open each file, watch the simulation, save it there, cut. What is in the files, what is refused and what was checked: [Skip the setup](CAM-CARBIDE-CREATE.md#skip-the-setup-carbide-create-files).
+
 ### Finish on the saw
 
 Full outlines take the router hours. **Nesting > Finish on the saw** has it do the tricky work first, then mark every part's edge and stop; you cut the straight outlines on a track saw or table saw. It is off until you tick it, and the files are exactly as before without it.
 - The sheets are laid out as for a table saw: every edge comes free in straight cuts from edge to edge. Kerf is held to the bit plus 1/16 in as ever.
 - Each sheet's file gains `NOTCH_THRU`, each outline notch (a side's toe kick, a rail's corners) as a closed shape drawn past the part's edges like a dado's end: pocket it through. It also gains `SCORE_<depth>MM`, each part's outer rectangle: an outside profile that shallow. **Score depth** is 1/16 in (1.5 mm in a metric document), 0.5 mm to half the sheet's thickness.
 - `PROFILE_THRU` stays, last, and is optional: the job sheet says "Optional: or stop here and finish on the saw." Cut order: drills and pockets, `NOTCH_THRU`, cutouts, the score, then the profile. Stop after the score and lay the track's edge on the part side of each score line.
+- **How much time it saves.** Each router sheet in the Nesting list says about how long it cuts and, with this off, how much less it would be with it on: the outlines' minutes less one pass round them (the score). The run sheet says the same at the top of each sheet. These are Sawhorse's estimates from the toolpaths it writes (the length at the feed, a plunge each pass; moves between cuts not counted, so the real run is longer). Carbide Create shows its own estimate but does not save it in the `.c2d`.
 - The score is cut with the down-cut pocket bit (a compression bit's up-cut tip would lift the laminate). Ticking the box raises Trim to 1/2 in (12 mm) if it is lower: the notches need that margin, and without it the last check stops the save ("Finish on the saw needs a sheet margin"), with **Re-nest for my bit**.
 - The PDF, the SVG and the Nesting list call a router sheet's cuts **Saw cuts (after the score)** and give no fence sizes: a blade removes less than the gap between parts, so a size from a fresh edge would land inside the next part. Lay the track on the part side of each score line, and never carry a line past its panel. A part with a slanted edge is not scored: the job sheet names it, and the profile pass cuts it.
 - The last check reads each score line (a part's outer rectangle, closed, spaced like the profiles) and each notch (on its own part, past its edge by the overcut, never in a part's wood, none missing).
@@ -716,14 +721,14 @@ The track saw's sheets are not router sheets: they have no DXF and no job sheet.
 
 ### Which bit each layer gets
 
-Set in **CNC setup > Job sheet**:
+Set in **CNC setup > Bits > Which bit cuts what**:
 
 | Layer | Bit | Starts as |
 |---|---|---|
-| `PROFILE_THRU` | the **Profile bit** (CNC setup > Tools) | none chosen: the job sheet says **CHOOSE A BIT** |
+| `PROFILE_THRU` | the **Outlines** bit (CNC setup > Bits) | none chosen: the job sheet says **CHOOSE A BIT** |
 | `CUTOUT_THRU` | **Cutouts** | the profile bit |
-| `POCKET_…` | **Pockets** | the 1/4 in down-cut |
-| a `POCKET_…` layer with a shape narrower than the pocket bit | **Narrow grooves** | the 1/8 in end mill |
+| `POCKET_…` | **Dados** | the 1/4 in down-cut |
+| `POCKET_…_SMALL`: the pockets the dado bit cannot cut | **Dados it can't cut** | the 1/8 in end mill |
 | `DRILL_…` | **Holes** | the 1/8 in end mill |
 
 These follow the research's starting rows: a compression bit to profile, a down-cut for dados and pockets, a 1/8 in end mill for 5 mm and 6 mm holes and fine features ([The starting values](#feeds)).
@@ -735,7 +740,14 @@ These follow the research's starting rows: a compression bit to profile, a down-
 
 A deeper pocket that crosses a shape, an opening, and the waste outside a notched part are cut anyway, so they do not count as narrow places. A shape with slanted edges is measured across its outline and says so: check its narrowest place on the drawing. A bit exactly as wide as a shape does not fit: it could cut it only as a slot along its centre line (an on-line toolpath), and the sheet says that too.
 
-When a pocket layer's shape is narrower than the pocket bit, the job sheet says so, names the shape, and cuts the layer with the narrow-groove bit if that fits. In an inch document the back's groove and the drawer bottoms' grooves are 0.234 in wide: a 1/4 in bit does not fit, and the sheet says it.
+**The dado bit cuts each pocket it can; the small bit cuts only the rest, shape by shape.** A pocket goes to the small bit's own layer, `POCKET_<depth>MM_SMALL` (in the same file, its own toolpath in the `.c2d`), when the dado bit:
+- is not narrower than it (it would cut the dado wider). In an inch document the back's groove and the drawer bottoms' grooves are 0.234 in wide: a 1/4 in bit does not fit, so those grooves go to the 1/8 in bit while the 3/4 in dados beside them keep the 1/4 in bit;
+- cannot square its end where it runs out of the part: the dado is drawn past the edge by just under half the gap between parts (never into the next part's), and a bit whose radius is more than that leaves the end round. Parts 6 mm apart leave 2.75 mm; a 1/4 in bit needs 3.175 mm. **Re-nest for my bit** widens the gap;
+- is a compression bit and the pocket is no deeper than its up-cut part (it would cut as an up-cut bit and chip the top face), or its up-cut length is not typed. A 1/4 in dado in a 3/4 in sheet is 6.35 mm deep, shallower than most 1/4 in compression bits' up-cut part (the Amana 46170's is 7 mm): measure yours from the tip to where the flutes change direction.
+
+In a Carbide Create file every pass of a compression bit is written deeper than its up-cut part (a toolpath has one depth per pass), at the feed for that depth; one whose up-cut length is not typed is refused until you measure it.
+
+With no small bit set, or one no smaller than the dado bit, nothing is split: a layer the dado bit cannot cut does not fit, and the sheet says why and what to do. The outline bit is checked against the gap between parts the same way: a bit as wide as the gap or wider would cut the next part, and does not fit.
 
 **When the bit does not fit, or none is set,** the sheet names the largest bit in your library that does fit and whose flutes reach the layer's depth (for a through cut, the sheet's thickness plus 0.5 mm), of the layer's own type first: a compression bit for a profile or cutout in a faced sheet, a down-cut for pockets, an end mill for holes and narrow grooves. A bit of another type is named as such. A bit whose cutting length is not typed is never said to reach: the sheet names it as one that would fit if its flutes reach that deep. When no bit is suitable, it says so. When the bit set for a layer fits and a larger one in your library fits too, the sheet says so (fewer passes); it never changes the bit for you.
 
@@ -831,7 +843,7 @@ The compression bit is that one Amana bit. Other compression bits have other up-
 
 Each bit has a name, a type (up-cut, down-cut, compression, end mill or O-flute), a **Maker** (Amana Tool, Onsrud, Freud, or unknown: the chipload is then checked against that maker's own figures), a cutting diameter, flutes, a shank, a cutting length, and for a compression bit its up-cut length and tolerance. A size left empty is unknown, and Sawhorse then says what it cannot check: a collet for an unknown shank, a hole deeper than unknown flutes. A size you type over loses its source label, since it is now yours. **Built-in bits** puts the three back, after asking: bits you added or changed are lost.
 
-**Profile bit** is the bit you cut the outlines with. The spacing check before **CNC files** saves reads its diameter ([Save the CNC files](#save-the-cnc-files)). With none chosen, it assumes 1/4 in. Each job sheet gives the outlines this bit, and the other layers the bits set in **Job sheet** ([Which bit each layer gets](#which-bit-each-layer-gets)).
+**Profile bit** is the bit you cut the outlines with. The spacing check before **CNC files** saves reads its diameter ([Save the CNC files](#save-the-cnc-files)). With none chosen, it assumes 1/4 in. Each job sheet gives the outlines this bit, and the other layers the bits set in **Bits > Which bit cuts what** ([Which bit each layer gets](#which-bit-each-layer-gets)).
 
 ### Feeds
 
@@ -902,6 +914,13 @@ The scrap test at the foot of **Feeds**, each step with who says it:
 6. **Back off and write it down:** go back from the first step that chatters or spoils the edge, and record the last good feed for that bit, material and machine (ToolsToday).
 7. **Only then cut deeper**, with 25% off the feed past 1 × the diameter and 50% off past 2 × (Amana, Onsrud, Freud).
 
+### Push: keep the number you found
+
+**Push** under the four boxes on **Feeds** keeps your scrap test's number for the bit and material shown: − and + move it 5% a step, from 50% of the starting chipload upward. It is saved on this device and used everywhere that bit cuts that material: the job sheet (a **Push** line under the feed), the Carbide Create files and the run sheet (`pushed 120%`). It is never more than:
+- the bit's own maker's figure, when that maker's chart is carried (the Amana 46170 starts at Amana's figure, so it does not push); for any other bit, the highest bit maker's figure for the bit and material (Onsrud's and Freud's charts run up to five times Amana's for a 1/4 in compression bit in Baltic birch); for a 1/8 in bit, only Amana's printed figure, which the research starts a light machine at half of, because a 1/8 in bit breaks first;
+- the machine's feed limit (200 IPM on the Shapeoko, a forum figure). On the Compact Router that usually comes first.
+
+The plunge is not pushed: a test cut of the feed says nothing about plunging. **Max** says how far it can go for the cut shown, and the % less cutting time (a 25% faster feed is 20% less time). A bit with no bit maker's figure cannot be pushed. A push past the most careful maker's figure is said as a note, not a warning: it is your test cuts' number. Keep it only where they were clean.
 ### What Sawhorse does not know
 
 The research looked and found no source it could open for these, so Sawhorse gives no number:

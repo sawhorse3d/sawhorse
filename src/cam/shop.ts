@@ -9,10 +9,10 @@ import type { MaterialId } from "./chipload";
 import { ROUTERS, SHAPEOKO_5_PRO_4X4, metres, type DialTable, type Router } from "./data";
 import { computeFeeds, type FeedsOptions, type FeedsResult, type MachineView, type Spindle } from "./feeds";
 import { layerJob, type Operation } from "./layers";
-import { CUSTOM_MACHINE, CUSTOM_ROUTER, loadShop, type Shop } from "./store";
+import { CUSTOM_MACHINE, CUSTOM_ROUTER, loadShop, pushOf, type Shop } from "./store";
 import type { Tool } from "./tools";
 
-export { loadShop, saveShop, onShop, defaultShop, SHOP_KEY, CUSTOM_MACHINE, CUSTOM_ROUTER, type Shop } from "./store";
+export { loadShop, saveShop, onShop, defaultShop, pushOf, withPush, SHOP_KEY, CUSTOM_MACHINE, CUSTOM_ROUTER, type Shop } from "./store";
 export { layerJob, holeOf, HOLE_LAYERS, OPERATIONS, type Operation, type Hole, type LayerJob } from "./layers";
 export { MATERIALS, BIT_TYPES, type MaterialId, type BitType } from "./chipload";
 export type { Tool } from "./tools";
@@ -65,7 +65,8 @@ export function profileBit(shop: Shop = loadShop()): { diameter: number; name: s
 
 /** Feeds and speeds for a bit, a material and a cut, on the shop's machine and router. */
 export function feedsFor(tool: Tool, material: MaterialId, op: Operation, opts: FeedsOptions = {}, shop: Shop = loadShop()): FeedsResult {
-  return computeFeeds(tool, material, op, machineOf(shop), spindleOf(shop), opts);
+  // Your push for this bit in this material, unless one is given (or a feed is typed to check).
+  return computeFeeds(tool, material, op, machineOf(shop), spindleOf(shop), { push: pushOf(shop, tool.id, material), ...opts });
 }
 
 /** Feeds and speeds for a CNC file's layer (PROFILE_THRU, POCKET_6.35MM, DRILL_D5MM_10MM),

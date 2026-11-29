@@ -73,10 +73,10 @@ async function cut(s: Sizes, metric: boolean) {
   expect(measured.skipped).toEqual([]);
   // Every joint hole is in the face the router cuts: no part needs a second setup.
   expect(measured.flipped).toEqual([]);
-  const files = n.pieces.map((_, i) => nestingDxf(n, "lwpolyline", measured.features, { piece: i, overcut: true }));
   const shop = defaultShop();
   shop.profileTool = "seed-compression";
   const sheets = n.pieces.map((_, i) => jobSheet({ n, index: i, measured, shop, units: metric ? "half_mm" : "sixteenth", file: cncFileName("Kitchen", n, i, measured.features, () => s.name), ownerOf: () => s.name, all }));
+  const files = n.pieces.map((_, i) => nestingDxf(n, "lwpolyline", measured.features, { piece: i, overcut: true, small: new Set(sheets[i].small) }));
   /** Each named part's drilled holes, as measured. */
   const drills = (name: string) => n.pieces.flatMap((piece) => piece.placements.filter((q) => q.name === name).flatMap((q) => measured.features.get(q.tag)?.drills ?? []));
   return { p, n, files, sheets, drills };
@@ -104,8 +104,9 @@ run("dowels, Confirmat screws and full-height line boring, through the real kern
       expect(p.rows.filter((r) => r[4] === "Jig")).toHaveLength(2);
       const layers = new Set(files.flatMap(layerNames));
       expect(layers.has("DRILL_D8MM_11MM")).toBe(true);
-      // Blind dados off: the only pockets are the back's groove.
-      expect([...layers].filter((l) => l.startsWith("POCKET_"))).toEqual([metric ? "POCKET_8MM" : "POCKET_7.94MM"]);
+      // Blind dados off: the only pockets are the back's groove (inch: 0.234 in, narrower than the
+      // 1/4 in dado bit, so the small bit's layer).
+      expect([...layers].filter((l) => l.startsWith("POCKET_"))).toEqual([metric ? "POCKET_8MM" : "POCKET_7.94MM_SMALL"]);
       expect(files.join("\n")).not.toContain("DRILL_D7MM_THRU");
       files.forEach((f, i) => {
         const js = sheets[i];

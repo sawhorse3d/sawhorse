@@ -28,6 +28,7 @@ test("CNC setup works out a feed, warns about a shallow compression cut, and kee
   const undo = await page.evaluate(() => (window as unknown as { __sawhorse: { graph(): unknown } }).__sawhorse.graph());
 
   // Feeds: the seeded compression bit, Baltic birch, a profile.
+  await dialog.getByRole("tab", { name: "Feeds" }).click();
   await expect(dialog.getByTestId("feeds-on")).toContainText("Shapeoko 5 Pro 4×4, Carbide Compact Router (Carbide's shop page)");
   await expect(dialog.getByTestId("feed")).toContainText("113 IPM");
   await dialog.getByRole("combobox", { name: "Material" }).selectOption("mdf");
@@ -46,11 +47,11 @@ test("CNC setup works out a feed, warns about a shallow compression cut, and kee
   // Machine: Carbide's two dial tables, and the low-confidence feed limit.
   await dialog.getByRole("tab", { name: "Machine" }).click();
   await expect(dialog.getByTestId("dial-gap")).toContainText("dial 5: 2,250 RPM");
-  await expect(dialog.getByTestId("feed-warn")).toContainText("Not published by Carbide; forum figure 200 IPM");
+  await expect(dialog.getByTestId("feed-warn")).toContainText("Above 200 IPM");
 
-  // Tools: the 1/8 in end mill is the profile bit.
-  await dialog.getByRole("tab", { name: "Tools" }).click();
-  await dialog.getByLabel("Profile bit: 1/8 in end mill").check();
+  // Bits: the 1/8 in end mill cuts the outlines.
+  await dialog.getByRole("tab", { name: "Bits" }).click();
+  await dialog.getByRole("combobox", { name: "Outlines" }).selectOption("seed-endmill");
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(dialog).toBeHidden();
 
@@ -60,6 +61,6 @@ test("CNC setup works out a feed, warns about a shallow compression cut, and kee
   const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("sawhorse.cam.shop") ?? "null"));
   expect(kept.profileTool).toBe("seed-endmill");
   const again = await open(page);
-  await again.getByRole("tab", { name: "Tools" }).click();
-  await expect(again.getByLabel("Profile bit: 1/8 in end mill")).toBeChecked();
+  await again.getByRole("tab", { name: "Bits" }).click();
+  await expect(again.getByRole("combobox", { name: "Outlines" })).toHaveValue("seed-endmill");
 });

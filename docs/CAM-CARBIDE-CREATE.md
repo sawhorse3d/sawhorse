@@ -58,6 +58,36 @@ Sawhorse's files work in Core: "SVG and DXF import" is in both (§ 1b). These di
 
 A forum thread adds that Core has no climb or conventional setting at all (§ 4; the report saw it in search results only). **Check on your screen.**
 
+## Skip the setup: Carbide Create files
+
+**Nesting > Carbide Create files** saves each router sheet as a `.c2d` with every toolpath already set up, and a **run sheet** to follow at the machine. You open the file, watch the simulation, save it there (that makes its G-code) and cut. The template, the import and the per-layer setup below are for a DXF; with these files there is nothing to build.
+
+What is in each file:
+
+- **The sheet.** Job Setup has the sheet's size and the stock's thickness, zero at the lower-left corner and the top. Measure the sheet first: every depth is a number worked out from that thickness, so if yours differs, set the stock's thickness in Sawhorse and save the files again.
+- **The shapes.** Exactly the sheet's DXF, read back from the text that passed the [last check](CNC-CABINETS.md#save-the-cnc-files): the two cannot differ. The part labels are not in the file (Carbide Create keeps text as outlines Sawhorse cannot draw); the run sheet has a map of the sheet with each part's tag.
+- **A toolpath for every cut layer**, in the job sheet's cut order, named for what it does: `1. Holes 5 mm - pocket 13 mm deep`, `4. Dados and grooves - pocket 6.35 mm deep`, `6. Score the outlines - outside, 1.59 mm deep`. The layer names are the DXF's; the toolpath's name is what to read.
+
+| Layer | Toolpath | Depth |
+| --- | --- | --- |
+| `DRILL_…` | Pocket, with an end mill smaller than the hole. Drilling only when the bit is the hole's own size | The depth in the name, or through |
+| `POCKET_…` | Pocket, no Stock to Leave, stepover half the bit | The depth in the name |
+| `NOTCH_THRU` | Pocket | Through |
+| `SCORE_…` | Contour, Outside / Right | The depth in the name |
+| `CUTOUT_THRU` | Contour, Inside / Left: the opening comes out the size drawn | Through |
+| `PROFILE_THRU` | Cutout, last | Through |
+
+- **Through** is the thickness plus **Cut through by** in the [check settings](#check-the-file-before-you-cut) (0.5 mm to start).
+- **The bits** are CNC setup's, by name, each with a tool number: its place in CNC setup's tool list, the same on every sheet. They are not Carbide 3D catalogue bits, so Carbide Create shows them as generic end mills of that diameter. Feed, RPM and depth per pass are the job sheet's starting points; the plunge rate is the lesser of the ramp feed and a fifth of the feed (Carbide Create's own ratio for its 1/4 in end mill). They are not tested on your machine: watch the first cuts.
+- **The groups** in the toolpath list are one per bit, in order: `1 - 1/8 in end mill`, `2 - CHANGE BIT - 1/4 in down-cut`.
+- **The outline.** With [Finish on the saw](CNC-CABINETS.md#finish-on-the-saw) the `PROFILE_THRU` toolpath is in the file switched off, in a last group `SWITCHED OFF - finish on the saw instead`: stop after the score. Without it the outline is on and last, for parts held by tape, screws or vacuum. Parts held by tabs or a skin are refused: Sawhorse does not draw tabs, and does not know how thick your skin is.
+
+**Nothing is saved unless every sheet is complete.** A sheet is refused, with the layer and the reason, when a layer has no bit, the bit does not fit, the feeds could not be worked out or carry a "stop" (an up-cut bit on a laminate face, flutes shorter than the hole), or the part has cuts in its other face (`FLIP_`: use the DXF). Each file is then read by the same check as [Check the file before you cut](#check-the-file-before-you-cut), and one problem stops the save.
+
+**The run sheet** (`<model> run sheet <date>.txt`) has a page per sheet: what to check before cutting, the toolpaths in the file's order under each bit with its dial, RPM and feeds, where to stop, a map of the sheet from above with each part's tag, and the parts to label as they come off, front row first. Its last page lists every part by cabinet with the sheet it comes from.
+
+**What was checked in Carbide Create.** On 2026-11-25 a file with these contents (every item written from scratch, by a script using real SQLite) was opened in build 876 by the shop it was written for: it opened, the named groups, the plain-word names, a switched-off toolpath and bits from outside Carbide 3D's catalogue all showed, and they were still there after a save. Offset Direction (1 for Outside / Right, -1 for Inside / Left) was read from that save. Not checked there yet: a file from the app's own file writer (real SQLite reads its files and finds no fault, in the tests), a sheet that is not 48 x 48 in, and a Drilling toolpath written by Sawhorse.
+
 ## Templates and layer names: the safety rule
 
 **CNC tool labels:** CNC files now append the assigned cutter's name and diameter to each cutting layer. For example, `DRILL_D4.76MM_THRU__POCKET_WITH_MY_1_8_INCH_END_MILL_D3P175MM` still requests a 4.76 mm through-hole, pocketed with the named 3.175 mm end mill. The tables below show the operation prefixes; select the complete imported names when making toolpaths or templates. `TOOL_UNSET` and `OWNERSHIP_UNCONFIRMED` need attention in **CNC setup** before CAM. A change of cutter name, diameter or ownership confirmation changes the complete layer name. For existing exact-name templates, turn off **CNC setup > Job sheet > Tool details in CNC layer names**. Combined DXF and R12 exports retain their original names.
@@ -208,6 +238,8 @@ Whatever the settings, a layer that Sawhorse planned for a down-cut or compressi
 It leaves the rest to you and says how many are left: a layer with no enabled toolpath (it does not switch one on), a bit that does not fit or reach, a different bit, shapes off the sheet, speeds of 0, and tabs. The copy is checked again before it is offered: if it would have a problem the first file did not, nothing is saved. The copy holds no G-code (the first file's was made from the old settings): **open the copy in Carbide Create, look at the simulation, and save it there before you cut.** Carbide Create build 876 opened such a copy with every change in place and the cuts in its simulation (the shop's test, 2026-11-19).
 
 **What it does not check.** It reads the toolpaths' settings, not the paths Carbide Create works out from them: the G-code kept in the file is not readable. So it does not see the order of cuts inside a toolpath, ramps, or where the tabs sit. It does not read Z zero, tiling, the bit's cutting length, or whether the shapes are this sheet's. It cannot tell which side an opening's contour cuts unless it is set to Outside / Right (which it stops), so look at the openings in the simulation. It takes **Outside / Right** to be the value every one of the shop's nine files holds (`ofset_dir` 1); those contours were set to Outside / Right, by their owner's account. It reads files saved by build 876; it was written from nine of the shop's files, not from Carbide's documentation (§ 7). **Ready to cut** means it found none of the above, not that the job is right: still [cut one small part first](CNC-CABINETS.md#7-cut-one-small-part-first).
+
+**Outlines left for the saw.** A file with no enabled toolpath on `PROFILE_THRU` is ready, with a warning that says so, when every outline has its score line cut: a shape on a `SCORE_…` layer with the outline's own bounds, cut by an enabled Contour. One part with no score, or a score that no toolpath cuts, and the outline is "cut won't be made" as before.
 
 ## Hold the parts down
 

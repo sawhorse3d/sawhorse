@@ -157,15 +157,15 @@ describe("each layer's bit, checked against the narrowest shape on it in this sh
     expect(groove.fitNotes.join(" ")).toMatch(/1\/8 in end mill \(.*\) would fit if its flutes reach 6\.00 mm/);
   });
 
-  it("with a narrow-groove bit set (the default), the groove goes to it", () => {
+  it("with a small pocket bit set (the default), the groove goes to it on its own layer", () => {
     const { n, measured } = drawerSheet();
     const js = build(n, measured, shopWith(() => {}));
-    const groove = js.layers.find((l) => l.name === "POCKET_6MM")!;
-    expect(groove.tooWide?.id).toBe("seed-downcut");
+    const groove = js.layers.find((l) => l.name === "POCKET_6MM_SMALL")!;
     expect(groove.tool?.id).toBe("seed-endmill");
     expect(groove.kind).toBe("narrow");
     expect(groove.fits).toBe(true);
-    expect(groove.fitNotes[0]).toMatch(/^The pocket bit, 1\/4 in down-cut .* is not narrower than the narrowest shape on this layer: 6\.20 mm/);
+    expect(groove.toolWhy).toContain("small pocket bit");
+    expect(js.small).toEqual(["12a|0|0"]);
   });
 
   it("no bit in the library fits: said so", () => {
@@ -206,7 +206,7 @@ describe("each layer's bit, checked against the narrowest shape on it in this sh
   it("the layers are the DXF's own, and each has the toolpath and depth the docs give", () => {
     const { n, measured } = drawerSheet();
     const js = build(n, measured, shopWith(() => {}));
-    const dxf = nestingDxf(n, "lwpolyline", measured.features, { piece: 0, overcut: true });
+    const dxf = nestingDxf(n, "lwpolyline", measured.features, { piece: 0, overcut: true, small: new Set(js.small) });
     const inFile = [...dxf.matchAll(/\n {2}0\nLAYER\n {2}2\n([^\n]+)/g)].map((m) => m[1]).filter((x) => x !== "0");
     expect(js.layers.map((l) => l.name)).toEqual(inFile);
     const at = (name: string) => js.layers.find((l) => l.name === name)!;
@@ -214,8 +214,8 @@ describe("each layer's bit, checked against the narrowest shape on it in this sh
     expect(at("LABELS").cut).toBe(false);
     expect(at("PROFILE_THRU").toolpath).toBe("Outside profile, through the sheet");
     expect(at("PROFILE_THRU").depth).toMatch(/^Through: this sheet's measured thickness plus about 0\.5 mm/);
-    expect(at("POCKET_6MM").toolpath).toBe("Pocket");
-    expect(at("POCKET_6MM").depth).toMatch(/^6 mm, from the top of the sheet/);
+    expect(at("POCKET_6MM_SMALL").toolpath).toBe("Pocket with the small bit");
+    expect(at("POCKET_6MM_SMALL").depth).toMatch(/^6 mm, from the top of the sheet/);
     expect(at("DRILL_D5MM_13MM").toolpath).toBe("Pocket the circle");
     expect(at("DRILL_D5MM_13MM").depth).toMatch(/^13 mm/);
     // Every cut layer's feeds come from the API, each with a label and a value.
@@ -257,7 +257,7 @@ describe("the cut order and its tool changes", () => {
     expect(phases.indexOf("profiles")).toBeGreaterThan(phases.lastIndexOf("cutouts"));
     // The end mill takes the holes and the narrow back groove in one step.
     const em = js.order.find((s) => s.tool?.id === "seed-endmill")!;
-    expect(em.layers.sort()).toEqual(["DRILL_D5MM_10MM", "POCKET_7.94MM"]);
+    expect(em.layers.sort()).toEqual(["DRILL_D5MM_10MM", "POCKET_7.94MM_SMALL"]);
     // End mill, down-cut, then the compression bit for the cutout and the profile: 2 changes.
     expect(js.changes).toBe(2);
     expect(js.order.filter((s) => s.change)).toHaveLength(2);

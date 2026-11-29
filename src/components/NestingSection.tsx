@@ -8,6 +8,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { onShop } from "../cam/shop";
 import { C2dCheck } from "./C2dCheck";
+import type { SheetTime } from "../nesting/c2dJob";
+import { minutesText } from "../nesting/cutTime";
 import { bitName, LAYER_ZERO, narrowestText, orderSummary, stepBefore, stepText, type JobSheet } from "../nesting/jobsheet";
 import type { Grain, NestAlgorithm, Nesting, NestSettings, Placement, StockPiece } from "../kernel/types";
 import { parseLength, type UnitSystem } from "../lib/units";
@@ -37,6 +39,8 @@ export interface NestingSectionProps {
   onStock: () => void;
   /** Open CNC setup: the machine, the bits, feeds and speeds (shop data, kept on this device). */
   onCncSetup?: () => void;
+  /** Open Project setup: machines, router or spindle, measured sheets and bits, asked once. */
+  onProjectSetup?: () => void;
   /** The profile bit chosen in CNC setup (null: none). Without this prop there is no spacing line. */
   bit?: { diameter: number; name: string } | null;
   /** Space the parts for that bit: Kerf and Trim, one undo step. */
@@ -51,6 +55,8 @@ export interface NestingSectionProps {
   onDxf?: (flavour: "lwpolyline" | "r12") => void;
   /** One DXF per sheet for a CNC router: the sheet's corner at the origin, a layer per cut. */
   onCnc?: () => void;
+  /** One Carbide Create project per router sheet with its toolpaths already set up, and the run sheet. */
+  onC2d?: () => void;
   onPdf?: () => void;
   /** The tag of the part lit up from the model side (its rectangle shows it). */
   lit?: string | null;
@@ -66,6 +72,34 @@ export interface NestingSectionProps {
   /** A router sheet's job sheet (its cuts measured; null when there is none to show). Without
    * it the sheets have no Job sheet button. */
   jobSheetOf?: (piece: StockPiece) => Promise<JobSheet | null>;
+  /** About how long the router cuts a sheet (null: not a router sheet). */
+  sheetTimeOf?: (piece: StockPiece) => Promise<{ ok: true; time: SheetTime } | { ok: false; why: string[] } | null>;
+}
+
+/** A router sheet's cutting time, worked out again when the nesting or CNC setup changes. */
+function SheetTimeTag({ piece, load }: { piece: StockPiece; load: NonNullable<NestingSectionProps["sheetTimeOf"]> }) {
+  const [r, setR] = useState<Awaited<ReturnType<typeof load>> | undefined>(undefined);
+  const [tick, setTick] = useState(0);
+  useEffect(() => onShop(() => setTick((t) => t + 1)), []);
+  useEffect(() => {
+    let stale = false;
+    load(piece).then(
+      (x) => !stale && setR(x),
+      () => !stale && setR(null),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [piece, load, tick]);
+  if (!r) return null;
+  if (!r.ok) return <small className="cam-time none" data-testid="sheet-time" title={r.why.join("\n")}>time: fix the job sheet first</small>;
+  const { total, outlines, sawSaves } = r.time;
+  return (
+    <small className="cam-time" data-testid="sheet-time" title="Sawhorse's estimate of the cutting: moves between cuts are not counted, so the real run is longer">
+      {minutesText(total)}
+      {sawSaves !== null && sawSaves >= 1 ? <span title={`The outlines take ${minutesText(outlines)}. Nesting > Finish on the saw: score them, pull the sheet and cut them on the track saw while the next sheet runs.`}> · finish on saw: {Math.round(sawSaves)} min less</span> : null}
+    </small>
+  );
 }
 
 /**
@@ -477,6 +511,11 @@ export function NestingSection(p: NestingSectionProps) {
         <button type="button" className="btn" onClick={p.onStock} disabled={!n} title="The sheets and boards parts are cut from, and which stock each material uses">
           Stock…
         </button>
+        {p.onProjectSetup ? (
+          <button type="button" className="btn primary" onClick={p.onProjectSetup} data-action="project-setup" title="Machines, router or spindle, your sheets measured with calipers, and your bits: asked once, set everywhere">
+            Project setup…
+          </button>
+        ) : null}
         {p.onCncSetup ? (
           <button type="button" className="btn" onClick={p.onCncSetup} data-action="cnc-setup" title="Your CNC machine, router and bits, and feeds and speeds to start from. Kept on this device, not in the model.">
             CNC setup…
@@ -690,6 +729,7 @@ export function NestingSection(p: NestingSectionProps) {
                   {pieceYield(piece, r)}
                   {piece.guillotine ? "" : " · not all straight cuts"}
                 </small>
+                {p.sheetTimeOf && !piece.saw ? <SheetTimeTag key={`${n.hash}:${piece.index}`} piece={piece} load={p.sheetTimeOf} /> : null}
                 {p.jobSheetOf && !piece.saw ? (
                   <button
                     type="button"
@@ -795,6 +835,18 @@ export function NestingSection(p: NestingSectionProps) {
               title={why("One DXF per sheet, origin at the sheet's lower-left corner. Layers: PROFILE_THRU (outlines), POCKET_<depth> (dados, grooves), DRILL_<size>_<depth> (holes), CUTOUT_THRU (openings).")}
             >
               CNC files
+            </button>
+          ) : null}
+          {p.onC2d ? (
+            <button
+              type="button"
+              className="btn"
+              disabled={off || !n || !n.pieces.length}
+              onClick={() => p.onC2d?.()}
+              data-action="c2d-files"
+              title={why("One Carbide Create file (.c2d) per router sheet with every toolpath already set up from CNC setup: the bit, depth, feeds and cut order. Open it, watch the simulation, save it there and cut. With a run sheet to follow at the machine.")}
+            >
+              Carbide Create files
             </button>
           ) : null}
           <button type="button" className="btn" disabled={off || !n} onClick={() => p.onPdf?.()} title={why("Save a PDF booklet: what to buy, then a page per sheet or board with its diagram and cut sequence")}>

@@ -1,17 +1,18 @@
-// CNC setup (the Nesting section's CNC setup… button): your machine and router, your bits,
-// and feeds and speeds for one bit, material and cut. Shop data, kept on this device
-// (src/cam/store.ts), never in the model: changing it does not mark the document changed.
-// Every built-in number shows its source and how far to trust it.
+// CNC setup (the Nesting section's CNC setup… button): your machine and router, your bits
+// and which cuts what, feeds and speeds for one bit, material and cut, and the job sheet.
+// Shop data, kept on this device (src/cam/store.ts), never in the model. Each tab shows the
+// controls and the answer; every built-in number's source and the reasoning behind it are
+// kept, collapsed under a details row, for whoever wants to check them.
 import { useEffect, useMemo, useState } from "react";
 import { BIT_TYPES, MAKERS, MATERIALS, figureCounts, type BitType, type ChartFigure, type MakerId, type MaterialId } from "../cam/chipload";
 import { COMMUNITY, M_PER_IN, ROUTERS, SHAPEOKO_5_PRO_4X4, confidenceOf, tableGap, type DialTable, type Router, type Sourced } from "../cam/data";
-import { PLUNGE, bothUnits, chiploadText, ipmToMmMin, mmMinToIpm, type FeedInput, type FeedsOptions, type FeedsResult } from "../cam/feeds";
+import { PLUNGE, PUSH_MIN, bothUnits, chiploadText, ipmToMmMin, mmMinToIpm, timeSaved, type FeedInput, type FeedsOptions, type FeedsResult } from "../cam/feeds";
 import { HOLE_LAYERS, OPERATIONS, holeOf, type Operation } from "../cam/layers";
 import { SCRAP_TEST } from "../cam/scrap";
 import { feedsFor, machineOf, routerOf, tableOf, toolById } from "../cam/shop";
-import { HOLD_DOWN_DEFAULT, JOB_KINDS, LABEL_SIZES, type JobKind, type JobPrefs, type LabelPaper } from "../cam/jobs";
+import { HOLD_DOWN_DEFAULT, LABEL_SIZES, type JobKind, type JobPrefs, type LabelPaper } from "../cam/jobs";
 import { SOURCES, type Confidence, type Source, type SourceId } from "../cam/sources";
-import { CUSTOM_MACHINE, CUSTOM_ROUTER, defaultShop, loadShop, saveShop, type Shop } from "../cam/store";
+import { CUSTOM_MACHINE, CUSTOM_ROUTER, defaultShop, loadShop, pushOf, saveShop, withPush, type Shop } from "../cam/store";
 import { seedField, seedTools, toolProblem, type Tool, type ToolField } from "../cam/tools";
 import { askYesNo } from "../io/files";
 import { parseLength, type UnitSystem } from "../lib/units";
@@ -94,7 +95,7 @@ function SrcOf({ s }: { s: Sourced }) {
 }
 
 /** A length typed in the document's units: committed on Enter or on leaving the field. */
-function LenInput({ label, value, units, onCommit, placeholder, field }: { label: string; value: number | null; units: UnitSystem; onCommit: (m: number | null) => void; placeholder?: string; field?: string }) {
+export function LenInput({ label, value, units, onCommit, placeholder, field }: { label: string; value: number | null; units: UnitSystem; onCommit: (m: number | null) => void; placeholder?: string; field?: string }) {
   const metric = isMetric(units);
   const shown = fieldText(value, metric);
   const [text, setText] = useState(shown);
@@ -122,7 +123,7 @@ function LenInput({ label, value, units, onCommit, placeholder, field }: { label
 }
 
 /** A number typed in a field (RPM, IPM, flutes): committed on Enter or on leaving it. */
-function NumInput({ label, value, onCommit, placeholder, field, integer }: { label: string; value: number | null; onCommit: (v: number | null) => void; placeholder?: string; field?: string; integer?: boolean }) {
+export function NumInput({ label, value, onCommit, placeholder, field, integer }: { label: string; value: number | null; onCommit: (v: number | null) => void; placeholder?: string; field?: string; integer?: boolean }) {
   const shown = value === null ? "" : String(Number(value.toFixed(3)));
   const [text, setText] = useState(shown);
   const [err, setErr] = useState<string | null>(null);
@@ -147,8 +148,48 @@ function NumInput({ label, value, onCommit, placeholder, field, integer }: { lab
   );
 }
 
+/** A length short, in the document's units: 1/4 in, 0.2756 in, 6.35 mm. */
+function lenShort(m: number, metric: boolean): string {
+  if (metric) return `${Number((m * 1000).toFixed(2))} mm`;
+  const inch = m / M_PER_IN;
+  const n = Math.round(inch * 64);
+  if (n > 0 && Math.abs(inch - n / 64) < 1e-6) {
+    let a = n;
+    let b = 64;
+    while (a % 2 === 0 && b > 1) {
+      a /= 2;
+      b /= 2;
+    }
+    const whole = Math.floor(a / b);
+    const rest = a % b;
+    return `${whole ? `${whole}${rest ? " " : ""}` : ""}${rest ? `${rest}/${b}` : ""} in`;
+  }
+  return `${Number(inch.toFixed(4))} in`;
+}
+
+/** Collapsed: what most people never need to read. */
+function More({ label, children, testid }: { label: string; children: React.ReactNode; testid?: string }) {
+  return (
+    <details className="cam-more" data-testid={testid}>
+      <summary>{label}</summary>
+      {children}
+    </details>
+  );
+}
+
 // ---------------------------------------------------------------------------------------
 // Machine
+
+/** Collets offered as checkboxes (metres). */
+const COLLETS: { m: number; label: string }[] = [
+  { m: 0.125 * M_PER_IN, label: "1/8 in" },
+  { m: 0.25 * M_PER_IN, label: "1/4 in" },
+  { m: 0.5 * M_PER_IN, label: "1/2 in" },
+  { m: 0.003, label: "3 mm" },
+  { m: 0.006, label: "6 mm" },
+  { m: 0.008, label: "8 mm" },
+];
+const sameSize = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
 function DialTables({ router }: { router: Router }) {
   const [a, b] = router.tables;
@@ -166,29 +207,23 @@ function DialTables({ router }: { router: Router }) {
                 {t.label} <Src id={t.steps[0].rpm.src} />
               </th>
             ))}
-            {b ? <th>Difference</th> : null}
           </tr>
         </thead>
         <tbody>
-          {dials.map((d) => {
-            const x = at(a, d);
-            const y = at(b, d);
-            return (
-              <tr key={d}>
-                <td>{d}</td>
-                {router.tables.map((t) => {
-                  const s = at(t, d);
-                  return <td key={t.id}>{s ? `${num(s.rpm.value)} RPM` : "—"}</td>;
-                })}
-                {b ? <td>{x && y ? `${num(Math.abs(x.rpm.value - y.rpm.value))} RPM` : "—"}</td> : null}
-              </tr>
-            );
-          })}
+          {dials.map((d) => (
+            <tr key={d}>
+              <td>{d}</td>
+              {router.tables.map((t) => {
+                const s = at(t, d);
+                return <td key={t.id}>{s ? `${num(s.rpm.value)} RPM` : "—"}</td>;
+              })}
+            </tr>
+          ))}
         </tbody>
       </table>
       {gap && gap.rpm ? (
         <p className="note" data-testid="dial-gap">
-          Carbide's two tables differ most at dial {gap.dial}: {num(gap.rpm)} RPM. Sawhorse reads the one you pick below; a tachometer gives your router's own.
+          The two charts differ most at dial {gap.dial}: {num(gap.rpm)} RPM.
         </p>
       ) : null}
     </>
@@ -202,15 +237,52 @@ function MachineTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; 
   const custom = shop.machine === CUSTOM_MACHINE;
   const c = shop.custom;
   const setC = (patch: Partial<Shop["custom"]>) => set({ ...shop, custom: { ...c, ...patch } });
+  const have = shop.collets ?? [];
+  const offered = [...COLLETS, ...have.filter((x) => !COLLETS.some((k) => sameSize(k.m, x))).map((x) => ({ m: x, label: `${Number((x * 1000).toFixed(3))} mm` }))];
+  const toggleCollet = (size: number, on: boolean) => set({ ...shop, collets: on ? [...have.filter((x) => !sameSize(x, size)), size] : have.filter((x) => !sameSize(x, size)) });
   return (
     <div role="tabpanel" aria-label="Machine" className="cam-panel">
-      <label>
-        <span>Machine</span>
-        <select aria-label="Machine" value={shop.machine} onChange={(e) => set({ ...shop, machine: e.currentTarget.value })}>
-          <option value={m.id}>{m.name}</option>
-          <option value={CUSTOM_MACHINE}>Custom: type your machine's figures</option>
-        </select>
-      </label>
+      <div className="cam-form">
+        <label>
+          <span>Machine</span>
+          <select aria-label="Machine" value={shop.machine} onChange={(e) => set({ ...shop, machine: e.currentTarget.value })}>
+            <option value={m.id}>{m.name}</option>
+            <option value={CUSTOM_MACHINE}>Other machine</option>
+          </select>
+        </label>
+        <label>
+          <span>Router</span>
+          <select
+            aria-label="Router"
+            value={shop.router}
+            onChange={(e) => {
+              const id = e.currentTarget.value;
+              const nr = ROUTERS.find((x) => x.id === id);
+              set({ ...shop, router: id, table: nr?.tables[0].id ?? "", collets: [] });
+            }}
+          >
+            {ROUTERS.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+            <option value={CUSTOM_ROUTER}>Spindle or other router</option>
+          </select>
+        </label>
+        {r && r.tables.length > 1 ? (
+          <label title="Carbide publishes two RPM charts for this router's dial">
+            <span>Dial chart</span>
+            <select aria-label="Dial table" value={shop.table} onChange={(e) => set({ ...shop, table: e.currentTarget.value })}>
+              {r.tables.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        {!r ? <NumInput label="RPM" value={shop.rpm} onCommit={(v) => set({ ...shop, rpm: v })} placeholder="type it" field="rpm" /> : null}
+      </div>
       {custom ? (
         <div className="cam-form">
           <label>
@@ -229,127 +301,102 @@ function MachineTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; 
           />
           <LenInput label="Largest shank" value={c.maxShank} units={units} onCommit={(v) => setC({ maxShank: v })} placeholder="the router's" />
         </div>
-      ) : (
-        <>
-          <table className="cam-table" aria-label="Machine figures">
-            <tbody>
-              {(
-                [
-                  ["Travel X", m.travelX],
-                  ["Travel Y", m.travelY],
-                  ["Travel Z", m.travelZ],
-                  ...m.extra.map((x) => [x.label, x.value] as const),
-                ] as const
-              ).map(([label, s]) => (
-                <tr key={label}>
-                  <td>{label}</td>
-                  <td>{sourcedText(s, metric)}</td>
-                  <td>
-                    <SrcOf s={s} />
-                  </td>
-                </tr>
-              ))}
-              <tr data-testid="feed-warn">
-                <td>Maximum feed</td>
-                <td>Not published by Carbide; forum figure {sourcedText(m.feedWarn, metric)}. Sawhorse warns above it.</td>
-                <td>
-                  <SrcOf s={m.feedWarn} />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <ul className="cam-notes">
-            {m.notes.map((n) => (
-              <li key={n.text}>
-                {n.text} <Src id={n.src} />
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      <h5>Router</h5>
-      <label>
-        <span>Router</span>
-        <select
-          aria-label="Router"
-          value={shop.router}
-          onChange={(e) => {
-            const id = e.currentTarget.value;
-            const nr = ROUTERS.find((x) => x.id === id);
-            set({ ...shop, router: id, table: nr?.tables[0].id ?? "", collets: [] });
-          }}
-        >
-          {ROUTERS.map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.name}
-            </option>
-          ))}
-          <option value={CUSTOM_ROUTER}>Another router or spindle: type its RPM</option>
-        </select>
-      </label>
-      {r ? (
-        <>
-          {r.tables.length > 1 ? (
-            <label>
-              <span>Read the dial from</span>
-              <select aria-label="Dial table" value={shop.table} onChange={(e) => set({ ...shop, table: e.currentTarget.value })}>
-                {r.tables.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.label}
-                  </option>
+      ) : null}
+      <h5>Collets you have</h5>
+      <div className="cam-checks" role="group" aria-label="Collets you have">
+        {offered.map((k) => (
+          <label key={k.label} className="check">
+            <input type="checkbox" aria-label={`Collet ${k.label}`} checked={have.some((x) => sameSize(x, k.m))} onChange={(e) => toggleCollet(k.m, e.currentTarget.checked)} />
+            <span>{k.label}</span>
+          </label>
+        ))}
+      </div>
+      <More label="Specs and sources">
+        {!custom ? (
+          <>
+            <table className="cam-table" aria-label="Machine figures">
+              <tbody>
+                {(
+                  [
+                    ["Travel X", m.travelX],
+                    ["Travel Y", m.travelY],
+                    ["Travel Z", m.travelZ],
+                    ...m.extra.map((x) => [x.label, x.value] as const),
+                  ] as const
+                ).map(([label, s]) => (
+                  <tr key={label}>
+                    <td>{label}</td>
+                    <td>{sourcedText(s, metric)}</td>
+                    <td>
+                      <SrcOf s={s} />
+                    </td>
+                  </tr>
                 ))}
-              </select>
-            </label>
-          ) : null}
-          <DialTables router={r} />
-          <table className="cam-table" aria-label="Router figures">
-            <tbody>
-              {r.range ? (
-                <tr>
-                  <td>Speed range</td>
+                <tr data-testid="feed-warn">
+                  <td>Feed warning</td>
+                  <td>Above {sourcedText(m.feedWarn, metric)} (a forum figure; Carbide publishes none)</td>
                   <td>
-                    {num(r.range.low.value)}–{num(r.range.high.value)} RPM
-                  </td>
-                  <td>
-                    <SrcOf s={r.range.low} />
+                    <SrcOf s={m.feedWarn} />
                   </td>
                 </tr>
-              ) : null}
-              <tr data-testid="shank-limit">
-                <td>Shank</td>
-                <td>{r.maxShank ? `Up to ${sourcedText(r.maxShank, metric)}${r.collets ? `; collets ${r.collets.map((x) => `${x.value} in`).join(" and ")}` : ""}` : "Not found: check the manual"}</td>
-                <td>{r.maxShank ? <SrcOf s={r.maxShank} /> : null}</td>
-              </tr>
-            </tbody>
-          </table>
-          <ul className="cam-notes">
-            {r.notes.map((n) => (
-              <li key={n.text}>
-                {n.text} <Src id={n.src} />
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : (
-        <div className="cam-form">
-          <NumInput label="RPM" value={shop.rpm} onCommit={(v) => set({ ...shop, rpm: v })} placeholder="type it" field="rpm" />
-          <p className="note">Sawhorse knows no dial table for this router: type the speed you run it at. A tachometer gives the real one.</p>
-        </div>
-      )}
+              </tbody>
+            </table>
+            <ul className="cam-notes">
+              {m.notes.map((n) => (
+                <li key={n.text}>
+                  {n.text} <Src id={n.src} />
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+        {r ? (
+          <>
+            <DialTables router={r} />
+            <table className="cam-table" aria-label="Router figures">
+              <tbody>
+                {r.range ? (
+                  <tr>
+                    <td>Speed range</td>
+                    <td>
+                      {num(r.range.low.value)}–{num(r.range.high.value)} RPM
+                    </td>
+                    <td>
+                      <SrcOf s={r.range.low} />
+                    </td>
+                  </tr>
+                ) : null}
+                <tr data-testid="shank-limit">
+                  <td>Shank</td>
+                  <td>{r.maxShank ? `Up to ${sourcedText(r.maxShank, metric)}${r.collets ? `; collets ${r.collets.map((x) => `${x.value} in`).join(" and ")}` : ""}` : "Not found: check the manual"}</td>
+                  <td>{r.maxShank ? <SrcOf s={r.maxShank} /> : null}</td>
+                </tr>
+              </tbody>
+            </table>
+            <ul className="cam-notes">
+              {r.notes.map((n) => (
+                <li key={n.text}>
+                  {n.text} <Src id={n.src} />
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+      </More>
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------------------
-// Tools
+// Bits
 
 type Draft = { id: string | null; name: string; type: BitType; maker: MakerId | ""; flutes: string } & Record<Exclude<ToolField, "flutes">, string>;
-const LEN_FIELDS: { key: Exclude<ToolField, "flutes">; label: string }[] = [
-  { key: "diameter", label: "Cutting diameter" },
+const LEN_FIELDS: { key: Exclude<ToolField, "flutes">; label: string; title?: string }[] = [
+  { key: "diameter", label: "Diameter" },
   { key: "shank", label: "Shank" },
-  { key: "cuttingLength", label: "Cutting length" },
-  { key: "upcut", label: "Up-cut length" },
-  { key: "upcutTol", label: "Up-cut tolerance (±)" },
+  { key: "cuttingLength", label: "Flute length", title: "How deep the flutes reach: the deepest the bit can cut" },
+  { key: "upcut", label: "Up-cut length", title: "From the tip to where the flutes change direction (the maker's drawing gives it)" },
+  { key: "upcutTol", label: "Up-cut ±" },
 ];
 
 function draftOf(t: Tool | null, metric: boolean): Draft {
@@ -367,30 +414,30 @@ function draftOf(t: Tool | null, metric: boolean): Draft {
   };
 }
 
-function toolLine(t: Tool, metric: boolean): string {
-  const type = BIT_TYPES.find((b) => b.id === t.type)!.label;
-  const len = (m: number | null) => (m === null ? "unknown" : bothUnits(m, metric, 4));
-  const bits = [type, `cuts ${len(t.diameter)}`, `${t.flutes ?? "unknown"} flutes`, `shank ${len(t.shank)}`, `flutes ${len(t.cuttingLength)} long`];
-  if (t.type === "compression") bits.push(`up-cut ${len(t.upcut)}${t.upcutTol ? ` ± ${bothUnits(t.upcutTol, metric, 3)}` : ""}`);
-  return bits.join(" · ");
+/** "Compression · 1/4 in · 2 flutes · 1/4 in shank · 7/8 in flutes · up-cut 0.2756 in ±0.01", and what is not known. */
+function specOf(t: Tool, metric: boolean): { text: string; missing: string[] } {
+  const L = (m: number) => lenShort(m, metric);
+  const parts = [BIT_TYPES.find((b) => b.id === t.type)!.label];
+  const missing: string[] = [];
+  if (t.diameter !== null) parts.push(L(t.diameter));
+  else missing.push("diameter");
+  if (t.flutes !== null) parts.push(`${t.flutes} flute${t.flutes === 1 ? "" : "s"}`);
+  else missing.push("flutes");
+  if (t.shank !== null) parts.push(`${L(t.shank)} shank`);
+  else missing.push("shank");
+  if (t.cuttingLength !== null) parts.push(`${L(t.cuttingLength)} reach`);
+  else missing.push("flute length");
+  if (t.type === "compression") {
+    if (t.upcut !== null) parts.push(`up-cut ${L(t.upcut)}${t.upcutTol ? ` ±${L(t.upcutTol)}` : ""}`);
+    else missing.push("up-cut");
+  }
+  return { text: parts.join(" · "), missing };
 }
 
-function ToolsTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; units: UnitSystem }) {
+function BitEditor({ shop, set, units, editing, onDone }: { shop: Shop; set: (s: Shop) => void; units: UnitSystem; editing: Tool | null; onDone: () => void }) {
   const metric = isMetric(units);
-  const [draft, setDraft] = useState<Draft>(() => draftOf(null, metric));
+  const [draft, setDraft] = useState<Draft>(() => draftOf(editing, metric));
   const [err, setErr] = useState<string | null>(null);
-  const [collets, setCollets] = useState(() => (shop.collets ?? []).map((s) => Number((s * 1000).toFixed(4))).join(", "));
-  const [colletError, setColletError] = useState<string | null>(null);
-  const keepCollets = () => {
-    const sizes = collets.trim() ? collets.split(",").map((s) => Number(s.trim())) : [];
-    if (sizes.length > 20 || sizes.some((s) => !Number.isFinite(s) || s <= 0 || s > 25.4)) {
-      setColletError("Enter collet sizes in mm, separated by commas, each more than 0 and at most 25.4.");
-      return;
-    }
-    setColletError(null);
-    set({ ...shop, collets: [...new Set(sizes.map((s) => s / 1000))] });
-  };
-  const editing = draft.id ? toolById(shop, draft.id) : null;
   const start = useMemo(() => (editing ? draftOf(editing, metric) : null), [editing, metric]);
   const save = () => {
     const out: Partial<Record<ToolField, number | null>> = {};
@@ -433,75 +480,13 @@ function ToolsTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; un
     setErr(null);
     const tools = draft.id ? shop.tools.map((x) => (x.id === t.id ? t : x)) : [...shop.tools, t];
     set({ ...shop, tools, feeds: { ...shop.feeds, tool: shop.feeds.tool ?? t.id } });
-    setDraft(draftOf(null, metric));
+    onDone();
   };
-  const remove = (id: string) => {
-    const tools = shop.tools.filter((x) => x.id !== id);
-    const jobTools = Object.fromEntries(Object.entries(shop.jobs.tools).map(([k, v]) => [k, v === id ? null : v])) as JobPrefs["tools"];
-    set({ ...shop, tools, profileTool: shop.profileTool === id ? null : shop.profileTool, feeds: { ...shop.feeds, tool: shop.feeds.tool === id ? (tools[0]?.id ?? null) : shop.feeds.tool }, jobs: { ...shop.jobs, tools: jobTools } });
-    if (draft.id === id) setDraft(draftOf(null, metric));
-  };
-  const seedNote = (f: ToolField) => {
-    if (!editing) return null;
-    const s = seedField(editing, f);
-    return s ? (
-      <small className="cam-from">
-        {s.note ? `${s.note}. ` : ""}
-        <SrcOf s={s} />
-      </small>
-    ) : null;
-  };
+  // Where the built-in sizes come from: one line, not a tag under every field.
+  const seeded = editing ? [...new Set((Object.keys(editing.from ?? {}) as ToolField[]).map((f) => seedField(editing, f)).filter((x): x is Sourced => !!x).map((x) => x.src))].filter((id, i, all) => all.findIndex((o) => (SOURCES[o] as Source).maker === (SOURCES[id] as Source).maker) === i) : [];
+  const enter = (e: React.KeyboardEvent) => e.key === "Enter" && save();
   return (
-    <div role="tabpanel" aria-label="Tools" className="cam-panel">
-      <p className="note">Starter bits are catalog examples. Check the bits and collets you own before exporting; editing a bit clears its ownership confirmation.</p>
-      <label>
-        <span>Confirmed collet sizes (mm, comma-separated)</span>
-        <input aria-label="Confirmed collet sizes (mm, comma-separated)" value={collets} placeholder="e.g. 3.175, 6.35" onChange={(e) => setCollets(e.currentTarget.value)} onBlur={keepCollets} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
-      </label>
-      {colletError ? <p role="alert">{colletError}</p> : null}
-      <table className="cam-table cam-tools" aria-label="Bits">
-        <thead>
-          <tr>
-            <th>Bit</th>
-            <th title="The bit you cut the profiles with: the spacing check before the CNC files are saved reads its diameter">Profile bit</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {shop.tools.map((t) => (
-            <tr key={t.id} data-tool={t.id} className={draft.id === t.id ? "sel" : undefined}>
-              <td>
-                {t.name}
-                <small>{toolLine(t, metric)}</small>
-                {t.note ? <small className="cam-from">{t.note}</small> : null}
-                <label className="check"><input type="checkbox" aria-label={`I own: ${t.name}`} checked={t.confirmedOwned === true} onChange={(e) => set({ ...shop, tools: shop.tools.map((tool) => tool.id === t.id ? { ...tool, confirmedOwned: e.currentTarget.checked } : tool) })} /> I own this bit</label>
-              </td>
-              <td>
-                <input type="radio" name="profile-bit" aria-label={`Profile bit: ${t.name}`} checked={shop.profileTool === t.id} onChange={() => set({ ...shop, profileTool: t.id })} disabled={t.diameter === null} />
-              </td>
-              <td className="act">
-                <button type="button" className="linkish" onClick={() => (setDraft(draftOf(t, metric)), setErr(null))} aria-label={`Edit ${t.name}`}>
-                  Edit
-                </button>
-                <button type="button" className="linkish" onClick={() => remove(t.id)} aria-label={`Delete ${t.name}`}>
-                  Delete
-                </button>
-              </td>
-            </tr>
-          ))}
-          <tr>
-            <td>
-              None chosen
-              <small>The spacing check assumes a 1/4 in (6.35 mm) bit.</small>
-            </td>
-            <td>
-              <input type="radio" name="profile-bit" aria-label="Profile bit: none" checked={shop.profileTool === null} onChange={() => set({ ...shop, profileTool: null })} />
-            </td>
-            <td />
-          </tr>
-        </tbody>
-      </table>
-      <h5>{editing ? `Edit ${editing.name}` : "Add a bit"}</h5>
+    <div className="cam-editor" aria-label={editing ? `Edit ${editing.name}` : "New bit"} role="group">
       <div className="cam-form">
         <label>
           <span>Name</span>
@@ -517,10 +502,10 @@ function ToolsTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; un
             ))}
           </select>
         </label>
-        <label>
+        <label title="A maker whose chart Sawhorse carries is checked against its own figures">
           <span>Maker</span>
-          <select aria-label="Maker" value={draft.maker} onChange={(e) => setDraft({ ...draft, maker: e.currentTarget.value as MakerId | "" })} title="A bit by a maker whose chart Sawhorse carries is checked against that maker's own figures">
-            <option value="">Unknown or another</option>
+          <select aria-label="Maker" value={draft.maker} onChange={(e) => setDraft({ ...draft, maker: e.currentTarget.value as MakerId | "" })}>
+            <option value="">Other</option>
             {MAKERS.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}
@@ -528,20 +513,24 @@ function ToolsTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; un
             ))}
           </select>
         </label>
+      </div>
+      <div className="cam-form">
         {LEN_FIELDS.filter((f) => draft.type === "compression" || (f.key !== "upcut" && f.key !== "upcutTol")).map((f) => (
-          <label key={f.key}>
+          <label key={f.key} title={f.title}>
             <span>{f.label}</span>
-            <input aria-label={f.label} data-field={f.key} value={draft[f.key]} placeholder="unknown" size={10} onChange={(e) => setDraft({ ...draft, [f.key]: e.currentTarget.value })} onKeyDown={(e) => e.key === "Enter" && save()} />
-            {seedNote(f.key)}
+            <input aria-label={f.label} data-field={f.key} value={draft[f.key]} placeholder="measure" size={10} onChange={(e) => setDraft({ ...draft, [f.key]: e.currentTarget.value })} onKeyDown={enter} />
           </label>
         ))}
         <label>
           <span>Flutes</span>
-          <input aria-label="Flutes" data-field="flutes" value={draft.flutes} placeholder="unknown" size={4} onChange={(e) => setDraft({ ...draft, flutes: e.currentTarget.value })} onKeyDown={(e) => e.key === "Enter" && save()} />
-          {seedNote("flutes")}
+          <input aria-label="Flutes" data-field="flutes" value={draft.flutes} placeholder="count" size={4} onChange={(e) => setDraft({ ...draft, flutes: e.currentTarget.value })} onKeyDown={enter} />
         </label>
       </div>
-      {draft.type === "compression" ? <p className="note">The up-cut length is measured from the tip to where the flutes change direction. Every compression bit has its own: the maker's drawing gives it.</p> : null}
+      {seeded.length ? (
+        <small className="cam-from">
+          Built-in sizes from {seeded.map((id) => <Src key={id} id={id} />)}
+        </small>
+      ) : null}
       {err ? (
         <p className="note err" role="alert">
           {err}
@@ -551,26 +540,108 @@ function ToolsTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; un
         <button type="button" className="btn primary" onClick={save}>
           {editing ? "Save bit" : "Add bit"}
         </button>
-        {editing ? (
-          <button type="button" className="btn" onClick={() => (setDraft(draftOf(null, metric)), setErr(null))}>
-            Cancel edit
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className="btn"
-          title="Put back the three bits the research gives (Amana 46170 compression, 1/4 in down-cut, 1/8 in end mill); bits you added are removed"
-          onClick={async () => {
-            if (!(await askYesNo("Replace your bits with the three built-in ones? Bits you added or changed are lost."))) return;
-            const tools = seedTools();
-            set({ ...shop, tools, profileTool: null, feeds: { ...shop.feeds, tool: tools[0].id } });
-            setDraft(draftOf(null, metric));
-          }}
-        >
-          Built-in bits
+        <button type="button" className="btn" onClick={onDone}>
+          Cancel
         </button>
       </div>
-      <p className="note">Your bits are kept on this device, not in the model. A size left empty is unknown: Sawhorse then says what it cannot check, rather than guess.</p>
+    </div>
+  );
+}
+
+function ToolsTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; units: UnitSystem }) {
+  const metric = isMetric(units);
+  /** The bit being edited: its id, "new", or null. */
+  const [open, setOpen] = useState<string | null>(null);
+  const editing = open && open !== "new" ? toolById(shop, open) : null;
+  const remove = (id: string) => {
+    const tools = shop.tools.filter((x) => x.id !== id);
+    const jobTools = Object.fromEntries(Object.entries(shop.jobs.tools).map(([k, v]) => [k, v === id ? null : v])) as JobPrefs["tools"];
+    set({ ...shop, tools, profileTool: shop.profileTool === id ? null : shop.profileTool, feeds: { ...shop.feeds, tool: shop.feeds.tool === id ? (tools[0]?.id ?? null) : shop.feeds.tool }, jobs: { ...shop.jobs, tools: jobTools } });
+    if (open === id) setOpen(null);
+  };
+  const j = shop.jobs;
+  const usable = shop.tools.filter((t) => t.diameter !== null);
+  const jobPick = (label: string, value: string | null, onPick: (v: string | null) => void, none: string, field: string, need = false, title?: string) => (
+    <label title={title}>
+      <span>{label}</span>
+      <select aria-label={label} data-field={field} className={need && !value ? "cam-need" : undefined} value={value ?? ""} onChange={(e) => onPick(e.currentTarget.value || null)}>
+        <option value="">{none}</option>
+        {usable.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name}
+            {t.confirmedOwned ? "" : " (not owned)"}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const setJob = (k: JobKind, v: string | null) => set({ ...shop, jobs: { ...j, tools: { ...j.tools, [k]: v } } });
+  return (
+    <div role="tabpanel" aria-label="Bits" className="cam-panel">
+      <h5>Your bits</h5>
+      <table className="cam-table cam-tools" aria-label="Bits">
+        <thead>
+          <tr>
+            <th>Bit</th>
+            <th title="Check the bits you actually own: CNC files only use bits you have">Have it</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {shop.tools.map((t) => {
+            const spec = specOf(t, metric);
+            return (
+              <tr key={t.id} data-tool={t.id} className={open === t.id ? "sel" : undefined}>
+                <td title={t.note}>
+                  {t.name}
+                  <small>{spec.text}</small>
+                  {spec.missing.length ? <small className="cam-measure">Measure: {spec.missing.join(", ")}</small> : null}
+                </td>
+                <td>
+                  <input type="checkbox" aria-label={`I own: ${t.name}`} checked={t.confirmedOwned === true} onChange={(e) => set({ ...shop, tools: shop.tools.map((x) => (x.id === t.id ? { ...x, confirmedOwned: e.currentTarget.checked } : x)) })} />
+                </td>
+                <td className="act">
+                  <button type="button" className="linkish" onClick={() => setOpen(open === t.id ? null : t.id)} aria-label={`Edit ${t.name}`}>
+                    Edit
+                  </button>
+                  <button type="button" className="linkish" onClick={() => remove(t.id)} aria-label={`Delete ${t.name}`}>
+                    Delete
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {open ? (
+        <BitEditor key={open} shop={shop} set={set} units={units} editing={editing} onDone={() => setOpen(null)} />
+      ) : (
+        <div className="btnrow">
+          <button type="button" className="btn" onClick={() => setOpen("new")}>
+            + Add a bit
+          </button>
+          <button
+            type="button"
+            className="btn"
+            title="Replace your bits with the three built-in ones"
+            onClick={async () => {
+              if (!(await askYesNo("Replace your bits with the three built-in ones? Bits you added or changed are lost."))) return;
+              const tools = seedTools();
+              set({ ...shop, tools, profileTool: null, feeds: { ...shop.feeds, tool: tools[0].id } });
+            }}
+          >
+            Built-in bits
+          </button>
+        </div>
+      )}
+      <h5>Which bit cuts what</h5>
+      <div className="cam-form cam-jobs">
+        {jobPick("Outlines", shop.profileTool, (v) => set({ ...shop, profileTool: v }), "Pick a bit (needed for CNC files)", "job-profile", true)}
+        {jobPick("Dados", j.tools.pocket, (v) => setJob("pocket", v), "None", "job-pocket", false, "Cuts every dado, groove and rabbet it can")}
+        {jobPick("Dados it can't cut", j.tools.narrow, (v) => setJob("narrow", v), "None", "job-narrow", false, "A smaller bit for the rest: too narrow for the dado bit, an end at a part's edge it can't square, or (a compression bit) too shallow. Each on its own _SMALL layer.")}
+        {jobPick("Holes", j.tools.hole, (v) => setJob("hole", v), "None", "job-hole")}
+        {jobPick("Cutouts", j.tools.cutout, (v) => setJob("cutout", v), "Same as outlines", "job-cutout")}
+      </div>
     </div>
   );
 }
@@ -586,6 +657,35 @@ function figureRange(f: ChartFigure): string {
 function holeLabel(layer: string): string {
   const h = holeOf(layer)!;
   return `${Number((h.diameter * 1000).toFixed(2))} mm × ${h.depth === null ? "through" : `${Number((h.depth * 1000).toFixed(2))} mm deep`} (${layer})`;
+}
+
+/** Your push for the bit and material shown: 5% a step, never past the cap. */
+function PushRow({ push, asked, onPush }: { push: NonNullable<FeedsResult["push"]>; asked: number; onPush: (v: number) => void }) {
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  const held = push.asked > push.used + 1e-9;
+  const top = push.used >= push.max - 1e-9;
+  const note = push.limit === "none" ? "No maker figure to push against" : held ? `Held at ${pct(push.used)}: ${push.capWhy}` : `Max ${pct(push.max)}`;
+  return (
+    <div className="cam-push" data-testid="push">
+      <span title="Your test cuts' number, saved for this bit in this material. It never goes past the bit maker's figure or the machine's limit.">Push</span>
+      <button type="button" className="btn" aria-label="Push less" disabled={push.used <= PUSH_MIN + 1e-9} onClick={() => onPush(Math.max(PUSH_MIN, Math.min(asked, push.used) - 0.05))}>
+        −
+      </button>
+      <b data-testid="push-value">{pct(push.used)}</b>
+      <button type="button" className="btn" aria-label="Push more" disabled={top} onClick={() => onPush(Math.min(push.max, push.used + 0.05))}>
+        +
+      </button>
+      <small title={held ? push.capWhy : `Held by ${push.maxWhy}`}>
+        {note}
+        {push.used > 1 + 1e-9 ? ` · ${Math.round(timeSaved(push.used) * 100)}% less cutting time` : ""}
+      </small>
+      {Math.abs(asked - 1) > 1e-9 ? (
+        <button type="button" className="linkish" onClick={() => onPush(1)}>
+          Reset
+        </button>
+      ) : null}
+    </div>
+  );
 }
 
 function FeedsTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; units: UnitSystem }) {
@@ -608,19 +708,17 @@ function FeedsTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; un
   const res: FeedsResult | null = tool ? feedsFor(tool, material, op, opts, shop) : null;
   const ipm = (v: number) => (metric ? `${num(ipmToMmMin(v))} mm/min (${num(v)} IPM)` : `${num(v)} IPM (${num(ipmToMmMin(v))} mm/min)`);
   const len = (m: number, d = 4) => bothUnits(m, metric, d);
+  const short = (v: number) => (metric ? `${num(ipmToMmMin(v))} mm/min` : `${num(v)} IPM`);
   const other = r && r.tables.length > 1 && res?.dial ? r.tables.find((t) => t.id !== table?.id)?.steps.find((s) => s.dial === res.dial!.dial) : null;
   if (!tool) {
     return (
       <div role="tabpanel" aria-label="Feeds" className="cam-panel">
-        <p className="note">Add a bit in Tools first.</p>
+        <p className="note">Add a bit under Bits first.</p>
       </div>
     );
   }
   return (
     <div role="tabpanel" aria-label="Feeds" className="cam-panel">
-      <p className="note" data-testid="feeds-on">
-        On the {machine.name}, {r ? `${r.name}${r.tables.length > 1 && table ? ` (${table.label})` : ""}` : `your router at ${shop.rpm ? `${num(shop.rpm)} RPM` : "an RPM you have not typed"}`}. Change them in Machine.
-      </p>
       <div className="cam-form">
         <label>
           <span>Bit</span>
@@ -656,7 +754,7 @@ function FeedsTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; un
           <label>
             <span>Dial</span>
             <select aria-label="Dial" value={dial === null ? "" : String(dial)} onChange={(e) => setDial(e.currentTarget.value === "" ? null : Number(e.currentTarget.value))}>
-              <option value="">Automatic{res?.autoDial && res.dial ? ` (dial ${res.dial.dial})` : ""}</option>
+              <option value="">Auto{res?.autoDial && res.dial ? ` (${res.dial.dial})` : ""}</option>
               {table.steps.map((s) => (
                 <option key={s.dial} value={String(s.dial)}>
                   {s.dial} · {num(s.rpm.value)} RPM
@@ -678,28 +776,62 @@ function FeedsTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; un
           </label>
         ) : null}
         {op === "pocket" ? <LenInput label="Pocket depth" value={cutDepth} units={units} onCommit={setCutDepth} placeholder="optional" field="cut-depth" /> : null}
-        <LenInput label="Sheet thickness" value={thickness} units={units} onCommit={setThickness} placeholder="optional" field="thickness" />
-        <LenInput label="Depth per pass" value={depth} units={units} onCommit={setDepth} placeholder={res?.depth.recommended ? fieldText(res.depth.recommended, metric) : "optional"} field="depth" />
-        {tool.type === "compression" ? <LenInput label="First pass" value={firstPass} units={units} onCommit={setFirstPass} placeholder="optional" field="first-pass" /> : null}
-        <NumInput
-          label={metric ? "Check a feed (mm/min)" : "Check a feed (IPM)"}
-          value={feed === null ? null : metric ? ipmToMmMin(feed) : feed}
-          onCommit={(v) => setFeed(v === null ? null : metric ? mmMinToIpm(v) : v)}
-          placeholder="optional"
-          field="check-feed"
-        />
       </div>
+      {res ? (
+        <div className="cam-summary" data-testid="feeds-summary">
+          <div>
+            <small>Speed</small>
+            <b>{res.dial && table ? `Dial ${res.dial.dial}` : res.rpm ? `${num(res.rpm)} RPM` : "—"}</b>
+            {res.dial && table ? <small>{num(res.dial.rpm.value)} RPM</small> : null}
+          </div>
+          <div>
+            <small>Feed</small>
+            <b>{res.feedIpm !== null ? short(res.feedIpm) : "—"}</b>
+            {res.feedConfidence === "low" ? <small className="cam-low-pill">low confidence</small> : null}
+          </div>
+          <div>
+            <small>Ramp</small>
+            <b>{res.rampIpm !== null ? short(res.rampIpm) : "—"}</b>
+          </div>
+          <div>
+            <small>Per pass</small>
+            <b>{res.depth.recommended !== null ? lenShort(res.depth.recommended, metric) : "—"}</b>
+            {res.firstPass ? <small>first &gt; {lenShort(res.firstPass.deeperThan, metric)}</small> : null}
+          </div>
+        </div>
+      ) : null}
+      {res?.push ? <PushRow push={res.push} asked={pushOf(shop, tool.id, material)} onPush={(v) => set(withPush(shop, tool.id, material, v))} /> : null}
+      <details className="cam-more">
+        <summary>More inputs</summary>
+        <div className="cam-form">
+          <LenInput label="Sheet thickness" value={thickness} units={units} onCommit={setThickness} placeholder="optional" field="thickness" />
+          <LenInput label="Depth per pass" value={depth} units={units} onCommit={setDepth} placeholder={res?.depth.recommended ? fieldText(res.depth.recommended, metric) : "optional"} field="depth" />
+          {tool.type === "compression" ? <LenInput label="First pass" value={firstPass} units={units} onCommit={setFirstPass} placeholder="optional" field="first-pass" /> : null}
+          <NumInput
+            label={metric ? "Check a feed (mm/min)" : "Check a feed (IPM)"}
+            value={feed === null ? null : metric ? ipmToMmMin(feed) : feed}
+            onCommit={(v) => setFeed(v === null ? null : metric ? mmMinToIpm(v) : v)}
+            placeholder="optional"
+            field="check-feed"
+          />
+        </div>
+      </details>
       {res ? (
         <>
           {res.warnings.length ? (
             <ul className="cam-warnings" role="alert" data-testid="feeds-warnings">
               {res.warnings.map((w, i) => (
                 <li key={`${w.id}-${i}`} data-warning={w.id} data-level={w.level}>
-                  <b>{w.level === "stop" ? "Stop" : "Check"}</b> {w.text} {w.src.map((s) => <Src key={s} id={s} />)}
+                  <b>{w.level === "stop" ? "Stop" : "Check"}</b> {w.text}
                 </li>
               ))}
             </ul>
           ) : null}
+          <details className="cam-more">
+            <summary>How it's worked out</summary>
+            <p className="note" data-testid="feeds-on">
+              {machine.name}, {r ? `${r.name}${r.tables.length > 1 && table ? ` (${table.label})` : ""}` : `your router at ${shop.rpm ? `${num(shop.rpm)} RPM` : "an RPM you have not typed"}`}
+            </p>
           <dl className="cam-result" data-testid="feeds-result">
             <dt>Chipload</dt>
             <dd data-testid="chipload">
@@ -846,10 +978,12 @@ function FeedsTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; un
               ))}
             </ul>
           ) : null}
+          </details>
         </>
       ) : null}
+      <details className="cam-more">
+        <summary>Scrap test: find your number</summary>
       <section className="cam-scrap" data-testid="find-your-number" aria-label="Find your number">
-        <h5>Find your number</h5>
         <ol>
           {SCRAP_TEST.map((s) => (
             <li key={s.title}>
@@ -865,6 +999,7 @@ function FeedsTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; un
           ))}
         </ol>
       </section>
+      </details>
     </div>
   );
 }
@@ -876,44 +1011,19 @@ function JobsTab({ shop, set, units, stocks = [] }: { shop: Shop; set: (s: Shop)
   const metric = isMetric(units);
   const j = shop.jobs;
   const setJ = (patch: Partial<JobPrefs>) => set({ ...shop, jobs: { ...j, ...patch } });
-  const setTool = (k: JobKind, v: string) => setJ({ tools: { ...j.tools, [k]: v === "" ? null : v } });
-  const profile = toolById(shop, shop.profileTool);
+  const matOptions = MATERIALS.map((m) => (
+    <option key={m.id} value={m.id}>
+      {m.label}
+    </option>
+  ));
   return (
     <div role="tabpanel" aria-label="Job sheet" className="cam-panel">
-      <label className="check"><input type="checkbox" aria-label="Tool details in CNC layer names" checked={j.toolLayers !== false} onChange={(e) => setJ({ toolLayers: e.currentTarget.checked })} /> Tool details in CNC layer names (turn off for existing CAM layer templates)</label>
-      <p className="note">
-        Each router sheet's job sheet (the Nesting section's Job sheet, the PDF, and the text file CNC files saves beside each DXF) gives every layer a bit from here, and checks that the bit is narrower than the narrowest shape on that layer in that sheet. Profiles take the Profile bit (Tools): {profile ? profile.name : "none is chosen"}.
-      </p>
-      <div className="cam-form">
-        {JOB_KINDS.map((k) => (
-          <label key={k.id} title={k.title}>
-            <span>{k.label}</span>
-            <select aria-label={`Bit for ${k.label}`} data-field={`job-${k.id}`} value={j.tools[k.id] ?? ""} onChange={(e) => setTool(k.id, e.currentTarget.value)}>
-              <option value="">{k.id === "cutout" ? "The profile bit" : "None"}</option>
-              {shop.tools.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
-        <LenInput label="Hold-down width" value={j.holdDown} units={units} onCommit={(v) => setJ({ holdDown: v })} placeholder={metric ? `${HOLD_DOWN_DEFAULT.metric * 1000} mm` : "5 in"} field="hold-down" />
-      </div>
-      <p className="note" data-testid="hold-down-note">
-        Parts this wide or narrower are flagged for hold-down. Left empty it is Sawhorse's default, {metric ? "125 mm" : "5 in"}: not a standard, since none was found. The docs name 3 in nailers, 4 in stretchers and drawer sides as the parts that need hold-down most, and the default takes all three.
-      </p>
       <h5>Material</h5>
-      <p className="note">The feeds on each job sheet are read for its sheet's material. It starts as laminate-faced Baltic birch, the most cautious, so the warnings for a laminate face show until you set it.</p>
       <div className="cam-form">
-        <label>
+        <label title="Feeds on each job sheet are worked out for this">
           <span>Every sheet</span>
           <select aria-label="Job sheet material" value={j.material} onChange={(e) => setJ({ material: e.currentTarget.value as MaterialId })}>
-            {MATERIALS.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
+            {matOptions}
           </select>
         </label>
         {stocks.map((st) => (
@@ -930,16 +1040,19 @@ function JobsTab({ shop, set, units, stocks = [] }: { shop: Shop; set: (s: Shop)
                 setJ({ materials });
               }}
             >
-              <option value="">As every sheet ({MATERIALS.find((m) => m.id === j.material)!.label})</option>
-              {MATERIALS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
+              <option value="">Same as every sheet</option>
+              {matOptions}
             </select>
           </label>
         ))}
       </div>
+      <h5>Hold-down</h5>
+      <div className="cam-form">
+        <LenInput label="Flag parts narrower than" value={j.holdDown} units={units} onCommit={(v) => setJ({ holdDown: v })} placeholder={metric ? `${HOLD_DOWN_DEFAULT.metric * 1000} mm` : "5 in"} field="hold-down" />
+      </div>
+      <p className="note" data-testid="hold-down-note">
+        Empty = {metric ? "125 mm" : "5 in"}, Sawhorse's guess (not a standard).
+      </p>
       <h5>Part labels</h5>
       <div className="cam-form">
         <label>
@@ -959,19 +1072,23 @@ function JobsTab({ shop, set, units, stocks = [] }: { shop: Shop; set: (s: Shop)
             ))}
           </select>
         </label>
-        <label className="check">
+        <label className="check" title="For plain paper">
           <input type="checkbox" aria-label="Cut lines" checked={j.labels.outlines} onChange={(e) => setJ({ labels: { ...j.labels, outlines: e.currentTarget.checked } })} />
-          <span>Cut lines round each label (for plain paper)</span>
+          <span>Cut lines</span>
         </label>
       </div>
-      <p className="note">The PDF lays the labels out edge to edge in a grid centred on the page. Sawhorse names no label product: print one page on plain paper and hold it against your label sheet before printing on labels.</p>
+      <h5>Files</h5>
+      <label className="check" title="Turn off if your CAM template expects the old layer names">
+        <input type="checkbox" aria-label="Tool details in CNC layer names" checked={j.toolLayers !== false} onChange={(e) => setJ({ toolLayers: e.currentTarget.checked })} />
+        <span>Bit names in DXF layer names</span>
+      </label>
     </div>
   );
 }
 
 export function CncSetupDialog(p: CncSetupDialogProps) {
   const [shop, setShop] = useState<Shop>(() => p.initial ?? loadShop());
-  const [tab, setTab] = useState<CncTab>(p.tab ?? "feeds");
+  const [tab, setTab] = useState<CncTab>(p.tab ?? "tools");
   const keep = p.onShop ?? saveShop;
   const set = (s: Shop) => {
     setShop(s);
@@ -979,7 +1096,7 @@ export function CncSetupDialog(p: CncSetupDialogProps) {
   };
   const tabs: [CncTab, string][] = [
     ["machine", "Machine"],
-    ["tools", "Tools"],
+    ["tools", "Bits"],
     ["feeds", "Feeds"],
     ["jobs", "Job sheet"],
   ];
@@ -995,7 +1112,6 @@ export function CncSetupDialog(p: CncSetupDialogProps) {
     >
       <header>
         <b>CNC setup</b>
-        <small> your machine, your bits, and where to start the feeds and speeds</small>
       </header>
       <div className="tabs cam-tabs" role="tablist" aria-label="CNC setup">
         {tabs.map(([id, label]) => (
@@ -1006,12 +1122,12 @@ export function CncSetupDialog(p: CncSetupDialogProps) {
       </div>
       {tab === "machine" ? <MachineTab shop={shop} set={set} units={p.units} /> : tab === "tools" ? <ToolsTab shop={shop} set={set} units={p.units} /> : tab === "jobs" ? <JobsTab shop={shop} set={set} units={p.units} stocks={p.stocks} /> : <FeedsTab shop={shop} set={set} units={p.units} />}
       <div className="btnrow">
-        <button type="button" className="btn" onClick={p.onClose}>
+        <button type="button" className="btn primary" onClick={p.onClose}>
           Done
         </button>
         <button
           type="button"
-          className="btn"
+          className="btn linkish"
           title="Back to the Shapeoko 5 Pro 4x4, the Compact Router and the three built-in bits"
           onClick={async () => {
             if (await askYesNo("Go back to the built-in machine, router and three bits? Your bits and settings here are lost.")) set(defaultShop());
@@ -1019,10 +1135,8 @@ export function CncSetupDialog(p: CncSetupDialogProps) {
         >
           Built-in shop
         </button>
+        <small className="note cam-saved">Saved on this device</small>
       </div>
-      <p className="note">
-        Kept on this device, not in the model. Hover a source for its document and address; all of them are listed in docs/research/feeds-speeds-sources.md.
-      </p>
     </section>
   );
 }

@@ -25,7 +25,7 @@ import { SOURCES, type Confidence, type Source, type SourceId } from "../cam/sou
 import { feedsForLayer, machineOf, profileTool, routerOf, tableOf, toolById, type Shop } from "../cam/shop";
 import { seedField, type Tool } from "../cam/tools";
 import { MATERIALS, type BitType } from "../cam/chipload";
-import { dxfLayers, featureLayers, overcutLoop, pieceLabel, pocketOvercut, scoreLayer } from "./dxf";
+import { dxfLayers, featureLayers, overcutLoop, pieceLabel, pocketKey, pocketOvercut, reachesEdge, scoreLayer, SMALL } from "./dxf";
 import { finishOn, SAW_OPTIONAL, SAW_ORDER_NOTE } from "./sawFinish";
 import { compressionScoreNote, notchShapes, optionalProfile, routerOnlyNote, sawToolpath, scoreShape } from "./sawFinishJob";
 import { cncFileName, notchRectangles, routerShare, spacingNeeded } from "./cnc";
@@ -164,6 +164,11 @@ export interface LayerShape {
   approx: boolean;
   /** What is measured: "the gap between parts", "a notch", or the shape itself. */
   what: string;
+  /** A pocket's key (`pocketKey`), for the small pocket bit's layer. */
+  key?: string;
+  /** A pocket that runs out of its part: how far past the part's edge it is drawn (the
+   * overcut). The bit squares the dado's end there only if its radius is no more. */
+  endRoom?: number | null;
 }
 
 export interface FeedLine {
@@ -274,6 +279,8 @@ export interface JobSheet {
   /** What could not be measured or known. */
   notes: string[];
   metric: boolean;
+  /** The pockets on the small pocket bit's layers (`pocketKey`): the DXF must draw them there. */
+  small: string[];
 }
 
 export interface JobSheetInput {
@@ -310,6 +317,7 @@ function toolpathOf(name: string, metric: boolean, finish: boolean): { toolpath:
   if (n === "LABELS") return { toolpath: "Reference: no toolpath. The parts' tags and the sheet's title. Do not cut.", kind: null, cut: false };
   if (n === "PROFILE_THRU") return { toolpath: finish ? optionalProfile("Outside profile, through the sheet") : "Outside profile, through the sheet", kind: "profile", cut: true };
   if (n === "CUTOUT_THRU") return { toolpath: "Inside profile (cutout), through the sheet", kind: "cutout", cut: true };
+  if (n.startsWith("POCKET_") && n.endsWith(SMALL)) return { toolpath: flip ? "Pocket with the small bit, in the other face" : "Pocket with the small bit", kind: "narrow", cut: true };
   if (n.startsWith("POCKET_")) return { toolpath: flip ? "Pocket, in the other face" : "Pocket", kind: "pocket", cut: true };
   if (n.startsWith("DRILL_")) return { toolpath: flip ? "Pocket the circle, in the other face" : "Pocket the circle", kind: "hole", cut: true };
   return { toolpath: "Not a layer Sawhorse writes: check it", kind: null, cut: true };
@@ -388,23 +396,71 @@ function layerShapes(piece: StockPiece, measured: MeasuredNest | null, score: st
     const outside = f.profile && f.profile.length >= 3 ? f.profile : null;
     // Waste outside a notched outline is cut anyway.
     const mayCut = outside ? (u: number, v: number) => u > 0 && v > 0 && u < q.dx && v < q.dy && !within(u, v, outside) : undefined;
-    const face = (pockets: BlankFeatures["pockets"], names: string[]) => {
+    const face = (pockets: BlankFeatures["pockets"], names: string[], flip: boolean) => {
       pockets.forEach((k, i) => {
         // A pocket as the file draws it (past the part's edge where it reaches it), with the
         // deeper pockets that cross it and the openings: cut whatever this one is.
         const drawn = overcutLoop(k.loop, q.dx, q.dy, e);
         const others = [...pockets.filter((o) => o !== k && o.depth >= k.depth - GRID).map((o) => overcutLoop(o.loop, q.dx, q.dy, e)), ...f.cutouts];
         const w = narrowestWidth(drawn, others, mayCut);
-        add(names[i], { tag: q.tag, name: q.name, width: w.width, approx: w.approx, what: "its narrowest place" });
+        add(names[i], { tag: q.tag, name: q.name, width: w.width, approx: w.approx, what: "its narrowest place", key: pocketKey(q.tag, flip, i), endRoom: reachesEdge(k.loop, q.dx, q.dy) ? e : null });
       });
     };
-    face(f.pockets, l.pockets);
-    face(f.flip.pockets, l.flipPockets);
+    face(f.pockets, l.pockets, false);
+    face(f.flip.pockets, l.flipPockets, true);
     f.drills.forEach((h, i) => add(l.drills[i], { tag: q.tag, name: q.name, width: h.diameter, approx: false, what: "the hole" }));
     f.flip.drills.forEach((h, i) => add(l.flipDrills[i], { tag: q.tag, name: q.name, width: h.diameter, approx: false, what: "the hole" }));
     for (const c of f.cutouts) {
       const w = narrowestWidth(c);
       add("CUTOUT_THRU", { tag: q.tag, name: q.name, width: w.width, approx: w.approx, what: "the opening's narrowest place" });
+    }
+  }
+  return out;
+}
+
+/** Whether a bit squares the end of every pocket here that runs out of its part: its centre
+ * must pass the part's edge by its radius, and the pocket is drawn only `endRoom` past it. */
+export function squaresEnds(t: Tool, shapes: readonly LayerShape[]): boolean {
+  return t.diameter === null || shapes.every((s) => s.endRoom == null || t.diameter! / 2 <= s.endRoom + 1e-9);
+}
+
+/** A compression bit in a pocket no deeper than its up-cut part (or one whose up-cut part is not
+ * typed) cuts it as an up-cut bit, and the top face chips. */
+export function tooShallowFor(t: Tool, depth: number): boolean {
+  return t.type === "compression" && (t.upcut === null || depth <= t.upcut + (t.upcutTol ?? 0) + 1e-9);
+}
+
+/** Whether the dado bit can cut this pocket: narrower than it, squaring its end at the part's
+ * edge, and (a compression bit) deeper than its up-cut part. */
+export function dadoBitCuts(t: Tool, s: LayerShape, depth: number): boolean {
+  return t.diameter !== null && t.diameter < s.width - 1e-9 && squaresEnds(t, [s]) && !tooShallowFor(t, depth);
+}
+
+/**
+ * The pockets the small pocket bit cuts (their `pocketKey`s): every pocket the dado bit cannot
+ * cut (`dadoBitCuts`), so the dado bit cuts each one it can and the small bit only the rest,
+ * shape by shape rather than a whole layer. None when the small bit is not set, not known, or no
+ * smaller than the dado bit.
+ */
+export function smallPockets(shapes: ReadonlyMap<string, readonly LayerShape[]>, dado: Tool | null, small: Tool | null): Set<string> {
+  const out = new Set<string>();
+  if (!dado || !small || dado.id === small.id || dado.diameter === null || small.diameter === null || small.diameter >= dado.diameter - 1e-9) return out;
+  for (const [layer, list] of shapes) {
+    const job = layerJob(layer);
+    if (!job || job.op !== "pocket" || job.depth === null || !/^(FLIP_)?POCKET_/.test(layer)) continue;
+    for (const s of list) if (s.key && !dadoBitCuts(dado, s, job.depth)) out.add(s.key);
+  }
+  return out;
+}
+
+/** The shapes with the small bit's pockets moved to their own layers (POCKET_6.35MM_SMALL). */
+function splitShapes(shapes: Map<string, LayerShape[]>, small: ReadonlySet<string>): Map<string, LayerShape[]> {
+  if (!small.size) return shapes;
+  const out = new Map<string, LayerShape[]>();
+  for (const [layer, list] of shapes) {
+    for (const s of list) {
+      const to = s.key && small.has(s.key) ? layer + SMALL : layer;
+      out.set(to, [...(out.get(to) ?? []), s]);
     }
   }
   return out;
@@ -421,8 +477,9 @@ function bitFor(shop: Shop, kind: LayerKind): { tool: Tool | null; why: string }
     const t = profileTool(shop);
     return { tool: t, why: t ? "the profile bit, as CNC setup > Job sheet sets cutouts" : "cutouts take the profile bit, and none is chosen (CNC setup > Tools > Profile bit)" };
   }
-  const label = JOB_KINDS.find((k) => k.id === kind)!.label.replace(/ \(.*\)$/, "").toLowerCase();
   const t = toolById(shop, id);
+  if (kind === "narrow") return { tool: t, why: t ? "the small pocket bit: the dado bit cannot cut these (CNC setup > Bits)" : "no small pocket bit is set (CNC setup > Bits)" };
+  const label = JOB_KINDS.find((k) => k.id === kind)!.label.replace(/ \(.*\)$/, "").toLowerCase();
   return { tool: t, why: t ? `the bit for ${label} (CNC setup > Job sheet)` : `no bit is set for ${label} (CNC setup > Job sheet)` };
 }
 
@@ -490,6 +547,11 @@ function feedLines(res: FeedsResult, tool: Tool, shop: Shop, metric: boolean): F
   const inputs = (fs: FeedsResult["feedFrom"]) => fs.map((f) => `${f.what}${f.src ? ` (${src(f.src).maker})` : ""}`).join("; ");
   if (res.feedIpm !== null) out.push({ label: "Feed", value: ipm(res.feedIpm), conf: res.feedConfidence, from: inputs(res.feedFrom) });
   else out.push({ label: "Feed", value: "not worked out: see the warnings", conf: null, from: "" });
+  const push = res.push;
+  if (push && (Math.abs(push.used - 1) > 1e-9 || Math.abs(push.asked - 1) > 1e-9)) {
+    const held = push.limit && push.asked > push.used + 1e-9 ? `, held from ${Math.round(push.asked * 100)}% at ${push.capWhy}` : "";
+    out.push({ label: "Push", value: `${Math.round(push.used * 100)}% of the starting chipload${held}`, conf: null, from: "your test cuts (CNC setup > Feeds)" });
+  }
   if (res.rampIpm !== null) out.push({ label: "Ramp", value: ipm(res.rampIpm), conf: lowest(res.rampFrom.map((f) => f.confidence)), from: `${inputs(res.rampFrom.slice(-1))}; ramp in rather than plunge` });
   if (res.firstPass) {
     const seed = seedField(tool, "upcut");
@@ -600,16 +662,28 @@ export function faceUp(f: BlankFeatures | undefined, measured: boolean): string 
   return f.profile ? "Either face: no cuts in its faces. Turned over, its notched outline is its mirror image." : "Either face: no cuts in its faces.";
 }
 
+/** The feeds and speeds one layer of a sheet is cut at with a bit: the job sheet's numbers, and
+ * the ones a Carbide Create file is written with (c2dJob.ts). `finish`: the sheet is finished on
+ * the saw, where the score is as deep as it is and a notch is a pocket through the sheet. */
+export function layerFeeds(name: string, tool: Tool, piece: Pick<StockPiece, "thickness" | "stock">, shop: Shop, metric: boolean, finish: boolean): FeedsResult | null {
+  const job = layerJob(name);
+  const own = finish && name.startsWith("SCORE_") ? { thickness: job?.depth ?? piece.thickness } : name === "NOTCH_THRU" && finish ? { cutDepth: piece.thickness + THROUGH_EXTRA } : {};
+  return feedsForLayer(tool, materialFor(shop.jobs, piece.stock), name, { thickness: piece.thickness, metric, ...own }, shop);
+}
+
 /** The job sheet of one router sheet. */
 export function jobSheet(input: JobSheetInput): JobSheet {
   const { n, index, measured, shop, units, file, ownerOf } = input;
   const piece = n.pieces[index];
   const metric = sizeUnit(units) === "mm";
   const features = measured?.features;
-  const names = dxfLayers(n, "lwpolyline", features, { piece: index });
   const finish = finishOn(n) && !piece.saw;
   const score = finish ? scoreLayer(n) : null;
-  const shapes = layerShapes(piece, measured, score);
+  const measuredShapes = layerShapes(piece, measured, score);
+  // The dado bit cuts each pocket it can; the small bit the rest, on their own layers.
+  const small = smallPockets(measuredShapes, bitFor(shop, "pocket").tool, bitFor(shop, "narrow").tool);
+  const shapes = splitShapes(measuredShapes, small);
+  const names = dxfLayers(n, "lwpolyline", features, { piece: index, small });
   const materialId = materialFor(shop.jobs, piece.stock);
   const material = MATERIALS.find((m) => m.id === materialId)!;
   const thick = `${exactU(piece.thickness, units)}${metric ? "" : ` (${Number((piece.thickness * 1000).toFixed(2))} mm)`}`;
@@ -643,13 +717,20 @@ export function jobSheet(input: JobSheetInput): JobSheet {
     }
     const w = narrowest?.width ?? Infinity;
     const where = narrowest ? shapeWhere(narrowest) : "";
+    const shallowFor = (t: Tool) => !!job && job.op === "pocket" && job.depth !== null && /^(FLIP_)?POCKET_/.test(name) && tooShallowFor(t, job.depth);
+    const shallowNote = (t: Tool) => `${bitName(t, metric)} is a compression bit and this pocket (${depthText(job!.depth!, metric)}) is ${t.upcut === null ? "of a depth its up-cut part, not measured, may reach" : "no deeper than its up-cut part"}: it would cut as an up-cut bit and chip the top face. ${t.upcut === null ? "Measure its up-cut length (CNC setup > Bits), or use" : "Use"} a down-cut bit for these.`;
+    const square = (t: Tool) => squaresEnds(t, list);
+    const round = (t: Tool) => {
+      const room = Math.min(...list.filter((s) => s.endRoom != null).map((s) => s.endRoom!));
+      return `${bitName(t, metric)} cannot square the end of a dado at the part's edge: its radius is ${bothUnits(t.diameter! / 2, metric, 3)} and the dado runs only ${bothUnits(room, metric, 3)} past the edge. Re-nest for your bit (wider gaps), or use a smaller bit.`;
+    };
     const wide = (t: Tool) => `${bitName(t, metric)} is not narrower than the narrowest shape on this layer: ${bothUnits(w, metric, 3)} (${where}${narrowest?.approx ? ", measured across its widest outline: check the drawing" : ""}).`;
     // A pocket too narrow for the pocket bit is a narrow groove: the narrow-groove bit's.
-    if (kind === "pocket" && pick.tool && fitsIn(pick.tool, w) === false) {
+    if (kind === "pocket" && pick.tool && (fitsIn(pick.tool, w) === false || !square(pick.tool) || shallowFor(pick.tool))) {
       const narrow = bitFor(shop, "narrow");
       layer.tooWide = pick.tool;
-      layer.fitNotes.push(`The pocket bit, ${wide(pick.tool)}`);
-      if (narrow.tool && fitsIn(narrow.tool, w)) {
+      layer.fitNotes.push(fitsIn(pick.tool, w) === false ? `The pocket bit, ${wide(pick.tool)}` : !square(pick.tool) ? round(pick.tool) : shallowNote(pick.tool));
+      if (narrow.tool && fitsIn(narrow.tool, w) && square(narrow.tool) && !shallowFor(narrow.tool)) {
         layer.fitNotes.push(`Cut this layer with the narrow-groove bit, ${bitName(narrow.tool, metric)} (CNC setup > Job sheet).`);
         layer.kind = "narrow";
         pick = narrow;
@@ -658,7 +739,15 @@ export function jobSheet(input: JobSheetInput): JobSheet {
     layer.tool = pick.tool;
     layer.toolWhy = pick.why;
     layer.fits = narrowest ? fitsIn(pick.tool, w) : pick.tool && pick.tool.diameter !== null ? true : null;
-    if (pick.tool && layer.fits === false && layer.tooWide !== pick.tool) layer.fitNotes.push(`${layer.kind === "narrow" ? "The narrow-groove bit, " : "This bit, "}${wide(pick.tool)}`);
+    if (pick.tool && layer.fits === false && layer.tooWide !== pick.tool) layer.fitNotes.push(`${layer.kind === "narrow" ? "The small pocket bit, " : "This bit, "}${wide(pick.tool)}`);
+    if (pick.tool && pick.tool.diameter !== null && layer.fits !== false && !square(pick.tool)) {
+      layer.fits = false;
+      if (layer.tooWide !== pick.tool) layer.fitNotes.push(round(pick.tool));
+    }
+    if (pick.tool && layer.fits !== false && shallowFor(pick.tool)) {
+      layer.fits = false;
+      if (layer.tooWide !== pick.tool) layer.fitNotes.push(shallowNote(pick.tool));
+    }
     // A bit as wide as the shape: Sawhorse keeps "narrower than", and says why.
     if ([layer.tooWide, pick.tool].some((t) => t && t.diameter !== null && Number.isFinite(w) && Math.abs(t.diameter - w) <= 1e-6)) {
       layer.fitNotes.push(`A bit exactly as wide as the shape (${bothUnits(w, metric, 3)}) cuts it only as a slot along its centre line (an on-line toolpath), not as a ${kind === "profile" || kind === "cutout" ? "profile beside it" : "pocket"}: Sawhorse counts it as not fitting.`);
@@ -670,7 +759,7 @@ export function jobSheet(input: JobSheetInput): JobSheet {
     else if (layer.fits && pick.tool.diameter !== null) {
       // A larger bit that fits takes fewer passes: say so (never in place of the bit set).
       const own = pick.tool;
-      const bigger = fitting(shop, w, prefer, own).find((t) => t.diameter! > own.diameter! + 1e-9 && (t.cuttingLength === null || t.cuttingLength >= reach - 1e-9));
+      const bigger = fitting(shop, w, prefer, own).find((t) => t.diameter! > own.diameter! + 1e-9 && square(t) && !(job && job.op === "pocket" && job.depth !== null && tooShallowFor(t, job.depth)) && (t.cuttingLength === null || t.cuttingLength >= reach - 1e-9));
       if (bigger) layer.fitNotes.push(`${bitName(bigger, metric)} is larger and also fits${bigger.cuttingLength === null ? `, if its flutes reach ${reachText(reach, metric)}` : ""}: fewer passes. Set it in CNC setup > Job sheet to use it.`);
     }
     if (pick.tool && pick.tool.diameter === null) layer.fitNotes.push(`Type ${pick.tool.name}'s cutting diameter (CNC setup > Tools): Sawhorse cannot check it fits.`);
@@ -678,13 +767,11 @@ export function jobSheet(input: JobSheetInput): JobSheet {
       layer.fitNotes.push(`The parts are ${fineU(piece.kerf, units)} apart; the spacing check wants the bit plus 1/16 in, ${fineU(spacingNeeded(pick.tool.diameter), units)}: the CAM program may cut around neighbouring parts as one.`);
     }
     if (!pick.tool) return layer;
-    // Finish on the saw: the score is as deep as it is, and a notch is a pocket through the sheet.
-    const own = name === score ? { thickness: job?.depth ?? piece.thickness } : name === "NOTCH_THRU" && finish ? { cutDepth: piece.thickness + THROUGH_EXTRA } : {};
     if (name === score) {
       const warn = compressionScoreNote(pick.tool, job?.depth ?? 0);
       if (warn) layer.fitNotes.push(warn);
     }
-    const res = feedsForLayer(pick.tool, materialId, name, { thickness: piece.thickness, metric, ...own }, shop);
+    const res = layerFeeds(name, pick.tool, piece, shop, metric, finish);
     if (res) {
       layer.feeds = feedLines(res, pick.tool, shop, metric);
       layer.warnings = res.warnings;
@@ -760,6 +847,7 @@ export function jobSheet(input: JobSheetInput): JobSheet {
     compression,
     notes,
     metric,
+    small: [...small].sort(),
   };
 }
 

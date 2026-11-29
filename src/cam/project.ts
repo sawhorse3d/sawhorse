@@ -1,0 +1,309 @@
+// Project setup: the questions asked once at the start of a project (which machines, router or
+// spindle, the sheet and its caliper thickness, the bits in hand), and what each answer
+// changes. One answer sets every place that used to be set by hand: the stock library and the
+// nesting (the model), CNC setup (this device) and the cabinet panel's thicknesses and bit (the
+// cabinet plugin's store). Pure, so it is tested on its own; the last answers are kept on this
+// device so the next project starts from them.
+import type { KernelOp, Nesting, StockDef, StockLibrary } from "../kernel/types";
+import { THICKNESS_TOLERANCE } from "../nesting/cnc";
+import { SAME_THICKNESS, feet, millimetres, same, sawDefaults, sawSheet } from "../nesting/sheetset";
+import { patchSettings, type NestSettingsPatch } from "../nesting/settingsQueue";
+import { renestPatch } from "../nesting/spacingFix";
+import type { BitType } from "./chipload";
+import { COMPACT_ROUTER, SHAPEOKO_5_PRO_4X4 } from "./data";
+import { CUSTOM_ROUTER, type Shop } from "./store";
+import type { Tool } from "./tools";
+
+const IN = 0.0254;
+const MM = 0.001;
+export const PROJECT_KEY = "sawhorse.project-setup";
+export const CABINET_PLUGIN = "com.sawhorse3d.cabinet-generator";
+
+/** What turns the bit: the Carbide Compact Router, or a VFD spindle (its RPM typed). */
+export type Head = "router" | "spindle";
+/** The sheets a cabinet is cut from. */
+export type SheetRole = "carcass" | "box" | "back";
+
+export const ROLES: { id: SheetRole; label: string; uses: string; nominal: [string, string] }[] = [
+  { id: "carcass", label: "Carcass and doors", uses: "sides, top, bottom, shelves, doors, drawer faces", nominal: ["3/4", "18 mm"] },
+  { id: "box", label: "Drawer boxes", uses: "drawer sides, fronts and backs", nominal: ["1/2", "12 mm"] },
+  { id: "back", label: "Backs and drawer bottoms", uses: "the back, drawer bottoms", nominal: ["1/4", "6 mm"] },
+];
+
+export interface ProjectSetup {
+  version: 1;
+  cnc: boolean;
+  tableSaw: boolean;
+  trackSaw: boolean;
+  /** With the table saw: the CNC cuts the holes, dados and notches and scores the outlines;
+   * the straight outlines are cut on the saw (`NestSettings.finishSaw`). */
+  finishOnSaw: boolean;
+  head: Head;
+  /** The spindle's RPM (null: not typed; feeds then say they do not know). */
+  spindleRpm: number | null;
+  /** The CNC's sheet (metres). */
+  sheet: { width: number; length: number };
+  /** Each sheet's thickness as the calipers read it (metres); null: none in this project. */
+  thickness: Record<SheetRole, number | null>;
+  /** The bits in hand (tool ids), and the bit for each job. */
+  owned: string[];
+  profile: string | null;
+  pocket: string | null;
+  narrow: string | null;
+  hole: string | null;
+}
+
+/** The user's own bits, as they named them. Only what they said is filled in: the shank, the
+ * flutes and the flute length are left for the calipers (CNC setup > Tools). */
+export const PROJECT_BITS: { id: string; name: string; type: BitType; diameter: number; head: Head | "both"; note: string }[] = [
+  { id: "sharpro-compression-14", name: "Sharpro 1/4 in compression (SPWS2FLX14141212C)", type: "compression", diameter: IN / 4, head: "both", note: "Profiles and cutouts. Type its shank, flutes, flute length and up-cut length in CNC setup > Tools." },
+  { id: "sharpro-downcut-18", name: "Sharpro 1/8 in down-cut (SPWS2LXD14116122)", type: "downcut", diameter: IN / 8, head: "both", note: "Dados, grooves and holes: a clean top edge. Type its shank, flutes and flute length in CNC setup > Tools." },
+  { id: "c3d-213-rougher-8", name: "Carbide 3D #213 8 mm rougher (C3D213E)", type: "upcut", diameter: 8 * MM, head: "spindle", note: "For the VFD spindle. A roughing end mill, kept as an up-cut: it lifts a laminate face. Type its shank, flutes and flute length in CNC setup > Tools." },
+  { id: "c3d-214-compression-8", name: "Carbide 3D #214 8 mm compression (C3D214E)", type: "compression", diameter: 8 * MM, head: "spindle", note: "For the VFD spindle: profiles and cutouts. Type its shank, flutes, flute length and up-cut length in CNC setup > Tools." },
+];
+
+const bitTool = (b: (typeof PROJECT_BITS)[number]): Tool => ({
+  confirmedOwned: false,
+  id: b.id,
+  name: b.name,
+  type: b.type,
+  maker: null,
+  diameter: b.diameter,
+  flutes: null,
+  shank: null,
+  cuttingLength: null,
+  upcut: null,
+  upcutTol: null,
+  from: {},
+  note: b.note,
+});
+
+/** The bits for a head: what goes on each job when nothing was chosen. The compression bit cuts
+ * the dados it can (wide enough, deep enough past its up-cut part, a square end at the part's
+ * edge) and the 1/8 in down-cut the rest (src/nesting/jobsheet.ts `smallPockets`). */
+export function defaultBits(head: Head): Pick<ProjectSetup, "owned" | "profile" | "pocket" | "narrow" | "hole"> {
+  const profile = head === "spindle" ? "c3d-214-compression-8" : "sharpro-compression-14";
+  const down = "sharpro-downcut-18";
+  return { owned: PROJECT_BITS.filter((b) => b.head === "both" || b.head === head).map((b) => b.id), profile, pocket: profile, narrow: down, hole: down };
+}
+
+export function defaultSetup(): ProjectSetup {
+  return {
+    version: 1,
+    cnc: true,
+    tableSaw: false,
+    trackSaw: false,
+    finishOnSaw: false,
+    head: "router",
+    spindleRpm: null,
+    sheet: { width: 48 * IN, length: 48 * IN },
+    // Nothing assumed: the carcass is measured before the setup can be applied.
+    thickness: { carcass: null, box: null, back: null },
+    ...defaultBits("router"),
+  };
+}
+
+const len = (v: unknown, hi: number): number | null => (typeof v === "number" && Number.isFinite(v) && v > 0 && v <= hi ? v : null);
+const idOr = (v: unknown, d: string | null) => (v === null ? null : typeof v === "string" && v.length <= 200 ? v : d);
+
+/** Answers read back from storage: anything that does not make sense is the default's. */
+export function readSetup(x: unknown): ProjectSetup {
+  const d = defaultSetup();
+  if (!x || typeof x !== "object") return d;
+  const o = x as Record<string, unknown>;
+  if (o.version !== 1) return d;
+  const s = (o.sheet && typeof o.sheet === "object" ? o.sheet : {}) as Record<string, unknown>;
+  const t = (o.thickness && typeof o.thickness === "object" ? o.thickness : {}) as Record<string, unknown>;
+  const w = len(s.width, 4);
+  const l = len(s.length, 4);
+  const bool = (v: unknown, b: boolean) => (typeof v === "boolean" ? v : b);
+  return {
+    version: 1,
+    cnc: bool(o.cnc, d.cnc),
+    tableSaw: bool(o.tableSaw, d.tableSaw),
+    trackSaw: bool(o.trackSaw, d.trackSaw),
+    finishOnSaw: bool(o.finishOnSaw, d.finishOnSaw),
+    head: o.head === "spindle" ? "spindle" : "router",
+    spindleRpm: len(o.spindleRpm, 100000),
+    sheet: w && l ? { width: w, length: l } : d.sheet,
+    thickness: { carcass: len(t.carcass, 2 * IN), box: len(t.box, 2 * IN), back: len(t.back, 2 * IN) },
+    owned: Array.isArray(o.owned) ? o.owned.filter((v): v is string => typeof v === "string").slice(0, 100) : d.owned,
+    profile: idOr(o.profile, d.profile),
+    pocket: idOr(o.pocket, d.pocket),
+    narrow: idOr(o.narrow, d.narrow),
+    hole: idOr(o.hole, d.hole),
+  };
+}
+
+export function loadSetup(): ProjectSetup | null {
+  try {
+    const raw = localStorage.getItem(PROJECT_KEY);
+    return raw ? readSetup(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSetup(s: ProjectSetup): void {
+  try {
+    localStorage.setItem(PROJECT_KEY, JSON.stringify(s));
+  } catch {
+    /* storage blocked: asked again next time */
+  }
+}
+
+/** The shop's bits with the project bits added (those missing). */
+export function withProjectBits(tools: Tool[]): Tool[] {
+  return [...tools, ...PROJECT_BITS.filter((b) => !tools.some((t) => t.id === b.id)).map(bitTool)];
+}
+
+/** Why the answers cannot be applied yet, or null. */
+export function setupProblem(s: ProjectSetup, tools: Tool[]): string | null {
+  if (!(s.sheet.width > 0 && s.sheet.length > 0)) return "Type the sheet's width and length.";
+  if (s.thickness.carcass === null) return "Measure the carcass sheet with calipers and type it.";
+  if (s.thickness.back !== null && s.thickness.back >= s.thickness.carcass) return "The back must be thinner than the carcass.";
+  if (s.thickness.box !== null && s.thickness.box > s.thickness.carcass) return "The drawer-box sheet cannot be thicker than the carcass.";
+  if (!s.cnc) return null;
+  const owned = (id: string | null) => id !== null && s.owned.includes(id) && tools.some((t) => t.id === id && t.diameter !== null);
+  if (!owned(s.profile)) return "Pick a bit you have for the outlines.";
+  for (const [id, what] of [
+    [s.pocket, "dados and grooves"],
+    [s.narrow, "narrow grooves"],
+    [s.hole, "holes"],
+  ] as const)
+    if (id !== null && !owned(id)) return `The bit for ${what} is not one you have: check it under Bits, or pick another.`;
+  return null;
+}
+
+/** CNC setup with the answers in: the Shapeoko 5 Pro, the router or spindle, the bits in hand,
+ * and the bit for each job. Bits not in hand stay in the library, unchecked. */
+export function applyToShop(shop: Shop, s: ProjectSetup): Shop {
+  const tools = withProjectBits(shop.tools).map((t) => ({ ...t, confirmedOwned: s.owned.includes(t.id) }));
+  const router = s.head === "spindle" ? CUSTOM_ROUTER : COMPACT_ROUTER.id;
+  const table = s.head === "spindle" ? shop.table : COMPACT_ROUTER.tables.some((t) => t.id === shop.table) ? shop.table : COMPACT_ROUTER.tables[0].id;
+  const has = (id: string | null) => (id !== null && tools.some((t) => t.id === id) ? id : null);
+  return {
+    ...shop,
+    machine: s.cnc ? SHAPEOKO_5_PRO_4X4.id : shop.machine,
+    router,
+    table,
+    rpm: s.head === "spindle" ? (s.spindleRpm ?? shop.rpm) : shop.rpm,
+    tools,
+    profileTool: has(s.profile),
+    feeds: { ...shop.feeds, tool: has(s.profile) ?? shop.feeds.tool },
+    jobs: { ...shop.jobs, tools: { cutout: null, pocket: has(s.pocket), narrow: has(s.narrow), hole: has(s.hole) } },
+  };
+}
+
+const fits = (s: StockDef, size: { width: number; length: number }) => s.kind === "sheet" && ((same(s.width, size.width) && same(s.length, size.length)) || (same(s.width, size.length) && same(s.length, size.width)));
+
+export interface StockPlan {
+  op: KernelOp;
+  /** One line per sheet: "4 x 4 sheet, 3/4: 23/32 in → 0.752 in". */
+  lines: { name: string; from: number | null; to: number }[];
+  /** The router's sheets as measured (stock name and thickness), for the caliper check. */
+  measured: { stock: string; thickness: number }[];
+}
+
+/**
+ * The model's side, as one batch (one undo step): each sheet measured, at the CNC's footprint
+ * (and 4 x 8 for the track saw), set to its caliper thickness. A sheet of the footprint within
+ * 1.5 mm of it is that sheet (23/32 in becomes 0.752 in, its name kept); else one is added.
+ * Then the nesting: sheet goods on the CNC's sheet, spaced for the profile bit, finished on
+ * the table saw or not, the track saw on or off.
+ */
+export function stockPlan(lib: StockLibrary, s: ProjectSetup, metric: boolean, profileDiameter: number | null): StockPlan {
+  const ops: KernelOp[] = [];
+  const lines: StockPlan["lines"] = [];
+  const measured: StockPlan["measured"] = [];
+  const stocks = [...lib.stocks];
+  const footprints = [{ size: s.sheet, router: true }, ...(s.trackSaw ? [{ size: sawSheet(metric), router: false }] : [])];
+  for (const fp of footprints) {
+    const used = new Set<string>();
+    for (const role of ROLES) {
+      const t = s.thickness[role.id];
+      if (t === null) continue;
+      const near = stocks
+        .filter((x) => fits(x, fp.size) && !used.has(x.name) && Math.abs(x.thickness - t) <= SAME_THICKNESS)
+        .sort((a, b) => Math.abs(a.thickness - t) - Math.abs(b.thickness - t))[0];
+      let name: string;
+      if (near) {
+        name = near.name;
+        if (Math.abs(near.thickness - t) > 1e-9) {
+          ops.push({ op: "define_stock", stock: { ...near, thickness: t }, replace: near.name });
+          lines.push({ name, from: near.thickness, to: t });
+        }
+      } else {
+        const nominal = role.nominal[metric ? 1 : 0];
+        const base = `${metric ? millimetres(fp.size.width, fp.size.length) : feet(fp.size.width, fp.size.length)} sheet, ${nominal}`;
+        name = base;
+        for (let k = 2; stocks.some((x) => x.name === name); k++) name = `${base} (${k})`;
+        const stock: StockDef = { name, kind: "sheet", width: fp.size.width, length: fp.size.length, thickness: t, nominal: metric ? null : nominal, grain: "length" };
+        stocks.push(stock);
+        ops.push({ op: "define_stock", stock, replace: null });
+        lines.push({ name, from: null, to: t });
+      }
+      used.add(name);
+      if (fp.router) measured.push({ stock: name, thickness: t });
+    }
+  }
+  const patch: NestSettingsPatch = { sheetSize: { ...s.sheet } };
+  if (s.cnc) {
+    const trim = Math.max(lib.settings.trim, metric ? 0.012 : IN / 2);
+    patch.algorithm = "maxrects";
+    if (profileDiameter !== null) Object.assign(patch, renestPatch(profileDiameter, metric, trim));
+    else Object.assign(patch, metric ? { kerf: 0.01, trim } : { kerf: 0.375 * IN, trim });
+    patch.finishSaw = s.tableSaw && s.finishOnSaw ? true : undefined;
+  }
+  patch.overflow = s.trackSaw ? (lib.settings.overflow ? {} : { sheetSize: sawSheet(metric), ...sawDefaults(metric) }) : null;
+  ops.push({ op: "set_nest_settings", settings: patchSettings(lib.settings, patch) });
+  return { op: { op: "batch", ops }, lines, measured };
+}
+
+/** The cabinet panel's settings for new cabinets: the measured thicknesses, and the bit that
+ * cuts the dados (its notches and "Change bit" notes read it). */
+export function cabinetDraft(s: ProjectSetup, tools: Tool[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  const t = s.thickness;
+  if (t.carcass !== null) {
+    out.thickness = t.carcass;
+    out.frontThickness = t.carcass;
+  }
+  if (t.box !== null) out.drawerThickness = t.box;
+  if (t.back !== null) out.backThickness = t.back;
+  const bit = tools.find((x) => x.id === s.pocket)?.diameter ?? null;
+  // The panel takes 3 mm to 1/2 in.
+  if (s.cnc && bit !== null && bit >= 3 * MM - 1e-9 && bit <= IN / 2) out.bit = bit;
+  return out;
+}
+
+export interface DrawnCheck {
+  /** The thickness the parts are drawn at. */
+  drawn: number;
+  parts: string[];
+  /** The measured sheet it is closest to, within 1/16 in (null: none). */
+  sheet: number | null;
+  status: "ok" | "off" | "none";
+}
+
+/** The model's sheet parts by drawn thickness, against the measured sheets: "ok" within 0.1 mm
+ * (what CNC files allow), "off" within 1/16 in (nested on it, but every dado is cut to the
+ * drawn thickness), "none" when no sheet is near. */
+export function drawnCheck(n: Nesting | null, s: ProjectSetup): DrawnCheck[] {
+  if (!n) return [];
+  const sheets = ROLES.map((r) => s.thickness[r.id]).filter((t): t is number => t !== null);
+  const out: DrawnCheck[] = [];
+  const add = (drawn: number, name: string) => {
+    let m = out.find((x) => Math.abs(x.drawn - drawn) <= 1e-9);
+    if (!m) {
+      const near = [...sheets].sort((a, b) => Math.abs(a - drawn) - Math.abs(b - drawn))[0];
+      const d = near === undefined ? Infinity : Math.abs(near - drawn);
+      m = { drawn, parts: [], sheet: d <= IN / 16 + 1e-9 ? near : null, status: d <= THICKNESS_TOLERANCE ? "ok" : d <= IN / 16 + 1e-9 ? "off" : "none" };
+      out.push(m);
+    }
+    if (!m.parts.includes(name)) m.parts.push(name);
+  };
+  for (const p of n.pieces) if (p.kind === "sheet") for (const q of p.placements) add(q.size[0], q.name);
+  for (const u of n.unplaced) if (u.sheet) add(u.size[0], u.name);
+  return out.sort((a, b) => b.drawn - a.drawn);
+}

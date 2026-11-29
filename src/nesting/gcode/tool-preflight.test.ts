@@ -58,7 +58,24 @@ describe("export checks the assigned shop tools", () => {
   it.each([null, 12.7 * mm, 19.05 * mm])("requires reach through the stock plus breakthrough: %s", (length) => {
     const { n, m, shop } = setup();
     shop.tools[0].cuttingLength = length;
-    expect(cncToolProblems(n, m, shop, "half_mm")).toContainEqual(expect.objectContaining({ name: expect.stringContaining("THRU"), text: expect.stringContaining("19.55 mm") }));
+    expect(cncToolProblems(n, m, shop, "half_mm")).toContainEqual(expect.objectContaining({ name: "My 1/8 inch end mill", text: expect.stringMatching(/needs a cutting length of 19\.55 mm or more \((?:PROFILE|DRILL_D4\.76MM)_THRU\)/) }));
+  });
+  it("says what a bit lacks once for the bit, with its deepest cut, not once a layer", () => {
+    const { n, m, shop } = setup();
+    Object.assign(shop.tools[0], { cuttingLength: 5 * mm, shank: null, confirmedOwned: false });
+    expect(cncToolProblems(n, m, shop, "half_mm")).toEqual([
+      { kind: "toolfit", tag: "", name: "My 1/8 inch end mill", text: "confirm you own My 1/8 inch end mill; needs a cutting length of 19.55 mm or more (PROFILE_THRU); confirm its shank and collet.", detail: "In CNC setup > Tools. It cuts PROFILE_THRU, DRILL_D4.76MM_THRU, POCKET_7.94MM on 1 sheet." },
+    ]);
+    // Long enough for the pocket, not for the through cuts: the same one line, and no line for the pocket.
+    shop.tools[0].cuttingLength = 10 * mm;
+    const again = cncToolProblems(n, m, shop, "half_mm");
+    expect(again).toHaveLength(1);
+    expect(again[0].detail).toBe("In CNC setup > Tools. It cuts PROFILE_THRU, DRILL_D4.76MM_THRU, POCKET_7.94MM on 1 sheet.");
+    // Everything typed: only the layers it cannot reach are named.
+    Object.assign(shop.tools[0], { shank: 3.175 * mm, confirmedOwned: true });
+    expect(cncToolProblems(n, m, shop, "half_mm")).toEqual([
+      { kind: "toolfit", tag: "", name: "My 1/8 inch end mill", text: "needs a cutting length of 19.55 mm or more (PROFILE_THRU).", detail: "In CNC setup > Tools. It cuts PROFILE_THRU, DRILL_D4.76MM_THRU on 1 sheet." },
+    ]);
   });
   it.each([undefined, [], [6.35 * mm], [NaN]])("requires a confirmed compatible collet: %s", (collets) => {
     const { n, m, shop } = setup();

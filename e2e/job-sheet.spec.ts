@@ -69,14 +69,14 @@ test("a router sheet's job sheet in the Nesting section, and one file of job she
   await expect(row.getByRole("button", { name: "CNC files" })).toBeEnabled();
   await expect(row).not.toHaveAttribute("data-blocked", "true");
 
-  // CNC setup: the compression bit is the profile bit; the Job sheet tab gives the pockets the
-  // down-cut, and the hold-down width is Sawhorse's default.
+  // CNC setup: the compression bit cuts the outlines, the pockets get the down-cut (both on
+  // Bits), and the hold-down width is Sawhorse's default (Job sheet).
   await section.locator('[data-action="cnc-setup"]').click();
   const setup = page.getByRole("dialog", { name: "CNC setup" });
-  await setup.getByRole("tab", { name: "Tools" }).click();
-  await setup.getByLabel("Profile bit: Amana 46170, 1/4 in compression").check();
-  await setup.getByRole("tab", { name: "Job sheet" }).click();
+  await setup.getByRole("tab", { name: "Bits" }).click();
+  await setup.getByRole("combobox", { name: "Outlines" }).selectOption("seed-compression");
   await expect(setup.locator('[data-field="job-pocket"]')).toHaveValue("seed-downcut");
+  await setup.getByRole("tab", { name: "Job sheet" }).click();
   await expect(setup.getByTestId("hold-down-note")).toContainText("not a standard");
   await setup.getByRole("button", { name: "Done" }).click();
 
@@ -86,11 +86,15 @@ test("a router sheet's job sheet in the Nesting section, and one file of job she
   const js = sides.getByTestId("job-sheet");
   await expect(js).toBeVisible();
   await expect(js.getByTestId("job-file")).toContainText(" CNC.dxf");
-  for (const layer of ["STOCK", "LABELS", "PROFILE_THRU", "POCKET_6.35MM", "POCKET_7.94MM"]) await expect(js.locator(`li[data-layer="${layer}"]`)).toBeVisible();
-  // The back's 0.227 in groove is too narrow for the 1/4 in down-cut: flagged, and cut with the end mill.
-  const groove = js.locator('li[data-layer="POCKET_7.94MM"]');
-  await expect(groove.getByTestId("job-warnings")).toContainText("is not narrower than the narrowest shape on this layer");
+  for (const layer of ["STOCK", "LABELS", "PROFILE_THRU", "POCKET_6.35MM", "POCKET_7.94MM_SMALL"]) await expect(js.locator(`li[data-layer="${layer}"]`)).toBeVisible();
+  // The back's 0.227 in groove is too narrow for the 1/4 in down-cut: on its own layer, cut with the
+  // end mill, while the dados keep the down-cut.
+  const groove = js.locator('li[data-layer="POCKET_7.94MM_SMALL"]');
   await expect(groove.getByTestId("job-bit")).toContainText("1/8 in end mill");
+  await expect(groove.getByTestId("job-bit")).toContainText("small pocket bit");
+  await expect(js.locator('li[data-layer="POCKET_6.35MM"]').getByTestId("job-bit")).toContainText("1/4 in down-cut");
+  // Each router sheet says about how long it cuts.
+  await expect(sides.getByTestId("sheet-time")).toBeVisible();
   await expect(js.getByTestId("job-order")).toContainText(/\d bits?, \d tool changes?/);
   const profile = js.locator('li[data-layer="PROFILE_THRU"]');
   await profile.getByRole("checkbox").check();

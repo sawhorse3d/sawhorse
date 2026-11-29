@@ -156,7 +156,7 @@ describe("the job sheet", () => {
   it("its layers are the DXF's, with the toolpath and the bit of each new one", () => {
     const { n, measured, features } = sheet(true);
     const js = build(true);
-    expect(js.layers.map((l) => l.name)).toEqual(dxfLayers(n, "lwpolyline", features, { piece: 0 }));
+    expect(js.layers.map((l) => l.name)).toEqual(dxfLayers(n, "lwpolyline", features, { piece: 0, small: new Set(js.small) }));
     const get = (name: string) => js.layers.find((l) => l.name === name)!;
     expect(get("NOTCH_THRU").toolpath).toBe("Pocket, through");
     expect(get("NOTCH_THRU").kind).toBe("pocket");
@@ -174,7 +174,8 @@ describe("the job sheet", () => {
   it("the cut order: drills and pockets, NOTCH_THRU, score, then the optional profile", () => {
     const js = build(true);
     expect(js.order.map((s) => s.phase)).toEqual(["drills and pockets", "notches, through", "score", "profiles, optional"]);
-    expect(js.order.map((s) => s.layers)).toEqual([["POCKET_6MM"], ["NOTCH_THRU"], ["SCORE_1.5MM"], ["PROFILE_THRU"]]);
+    // The 6 mm dado is narrower than the 1/4 in dado bit: the small bit's layer.
+    expect(js.order.map((s) => s.layers)).toEqual([["POCKET_6MM_SMALL"], ["NOTCH_THRU"], ["SCORE_1.5MM"], ["PROFILE_THRU"]]);
     expect(js.order.map((s) => stepBefore(s).includes("Optional: or stop here and finish on the saw."))).toEqual([false, false, false, true]);
     expect(stepText(js.order[3], 3, true)).toMatch(/\(profiles, optional\)$/);
     expect(js.finish).toEqual(SAW_ORDER_NOTE);
