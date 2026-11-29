@@ -25,7 +25,7 @@ export const PLY_THICKNESSES_MM: { nominal: string; actual: number }[] = [
 ];
 
 /** The kernel's `STOCK_EPSILON`: two sheet sides this close are the same footprint. */
-const same = (a: number, b: number) => Math.abs(a - b) <= 1e-6;
+export const same = (a: number, b: number) => Math.abs(a - b) <= 1e-6;
 
 /**
  * 1.5 mm: a sheet of the footprint within this of a thickness is that thickness's sheet
@@ -35,16 +35,16 @@ const same = (a: number, b: number) => Math.abs(a - b) <= 1e-6;
  * next size down or up (5/8 against 3/4, 15 or 16 mm against 18, 9 against 12 or 6) is 2 mm or
  * more away and is not.
  */
-const SAME_THICKNESS = 1.5 * MM;
+export const SAME_THICKNESS = 1.5 * MM;
 
 /** The footprint in feet for a name: "4 x 4". */
-function feet(width: number, length: number): string {
+export function feet(width: number, length: number): string {
   const ft = (m: number) => String(Math.round((m / IN / 12) * 100) / 100);
   return `${ft(Math.min(width, length))} x ${ft(Math.max(width, length))}`;
 }
 
 /** The footprint in millimetres for a name: "1220 x 1220". */
-function millimetres(width: number, length: number): string {
+export function millimetres(width: number, length: number): string {
   const mm = (m: number) => String(Math.round(m / MM));
   return `${mm(Math.min(width, length))} x ${mm(Math.max(width, length))}`;
 }

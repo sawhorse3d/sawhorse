@@ -1,10 +1,10 @@
-// Rewrites a SQLite file with a few rows changed or deleted, built for one job: editing a
+// Rewrites a SQLite file with a few rows changed, deleted or added, built for one job: editing a
 // Carbide Create project. It reads every table, applies the edits, and writes the whole file again
 // compactly (no free pages), copying each untouched record byte for byte. It fails closed: any
 // file feature it does not fully handle throws SqliteError, and the new file is re-read and
 // compared with what was intended before it is returned.
 // Format: https://www.sqlite.org/fileformat2.html
-import { applyEdits, type RowChange, type RowDelete } from "./sqlite-changes";
+import { applyEdits, type RowChange, type RowDelete, type RowInsert } from "./sqlite-changes";
 import { buildRecord, splitRecord, encodeValue } from "./sqlite-encode";
 import { indexEntries } from "./sqlite-index-keys";
 import { buildIndexTree } from "./sqlite-index-tree";
@@ -15,7 +15,7 @@ import { readSchema, type Schema } from "./sqlite-schema";
 import { buildTableTree, tableLeafCell } from "./sqlite-table-tree";
 import { verifyOutput } from "./sqlite-verify";
 
-export { SqliteError, type RowChange, type RowDelete };
+export { SqliteError, type RowChange, type RowDelete, type RowInsert };
 
 /** Builds every table and index tree (page 2 upward); returns each object's root page. */
 function writeTrees(sink: PageSink, schema: Schema): Map<string, number> {
@@ -48,13 +48,13 @@ function writeMaster(sink: PageSink, raw: RawDb, schema: Schema, roots: Map<stri
 }
 
 /**
- * A new database file: the same schema and rows, with these changes made and these rows deleted.
- * Throws SqliteError on anything it does not handle, and returns nothing in that case.
+ * A new database file: the same schema and rows, with these changes made, these rows deleted and
+ * these rows added. Throws SqliteError on anything it does not handle, and returns nothing in that case.
  */
-export function rewriteSqlite(file: Uint8Array, changes: RowChange[], deletes: RowDelete[]): Uint8Array {
+export function rewriteSqlite(file: Uint8Array, changes: RowChange[], deletes: RowDelete[], inserts: RowInsert[] = []): Uint8Array {
   const raw = openRaw(file);
   const schema = readSchema(raw);
-  const planned = applyEdits(schema, raw.decoder, changes, deletes);
+  const planned = applyEdits(schema, raw.decoder, changes, deletes, inserts);
   const sink = new PageSink(raw.pageSize, raw.usable);
   const roots = writeTrees(sink, schema);
   writeMaster(sink, raw, schema, roots);

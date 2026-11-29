@@ -8,6 +8,7 @@ import { bitRules } from "./rules-bit";
 import { depthRules } from "./rules-depth";
 import { fitRules } from "./rules-fit";
 import { linkRules } from "./rules-links";
+import { sawRules } from "./rules-saw";
 import { setupRules } from "./rules-setup";
 import { shapeRules } from "./rules-shape";
 import { toolRules } from "./rules-tool";
@@ -36,7 +37,7 @@ export function checkModel(m: C2dModel, options: CheckOptions = DEFAULT_OPTIONS)
   const setup = setupRules(m, k, options);
   const links = linkRules(m, k);
   const problems = tidy([...unreadable, ...toolRules(m, k), ...links, ...depth.problems, ...shape.problems, ...fit.problems, ...setup.problems], m);
-  const warnings = tidy([...depth.warnings, ...shape.warnings, ...fit.warnings, ...setup.warnings, ...bitRules(k, options)], m);
+  const warnings = tidy([...depth.warnings, ...shape.warnings, ...fit.warnings, ...setup.warnings, ...sawRules(k), ...bitRules(k, options)], m);
   return { ready: problems.length === 0, problems, warnings, cuts: cutRows(m, k, problems, warnings) };
 }
 

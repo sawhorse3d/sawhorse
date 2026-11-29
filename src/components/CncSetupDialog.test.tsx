@@ -18,9 +18,36 @@ const type = (label: string, value: string) => {
 };
 const warnings = () => [...document.querySelectorAll("[data-warning]")].map((li) => li.getAttribute("data-warning"));
 
+describe("CNC setup: push", () => {
+  it("+ raises the feed 5% a step, saves it for the bit and material, and stops at the machine's limit", () => {
+    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="feeds" />);
+    // The 1/4 in down-cut: no maker named, so it may go to the highest maker's figure.
+    pick("Bit", "seed-downcut");
+    const feed = () => Number(screen.getByTestId("feeds-summary").textContent!.match(/Feed(\d+) IPM/)![1]);
+    const start = feed();
+    expect(screen.getByTestId("push-value").textContent).toBe("100%");
+    fireEvent.click(screen.getByRole("button", { name: "Push more" }));
+    fireEvent.click(screen.getByRole("button", { name: "Push more" }));
+    expect(screen.getByTestId("push-value").textContent).toBe("110%");
+    expect(feed()).toBe(Math.round(start * 1.1));
+    expect(loadShop().push).toEqual({ "seed-downcut": { "baltic-birch": 1.1 } });
+    expect(screen.getByTestId("push").textContent).toContain("9% less cutting time");
+    // Up to the top: the + stops where the 200 IPM limit is.
+    for (let k = 0; k < 40; k++) {
+      const more = screen.getByRole("button", { name: "Push more" }) as HTMLButtonElement;
+      if (more.disabled) break;
+      fireEvent.click(more);
+    }
+    expect(feed()).toBeLessThanOrEqual(200);
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(screen.getByTestId("push-value").textContent).toBe("100%");
+    expect(loadShop().push).toEqual({});
+  });
+});
+
 describe("CNC setup: feeds", () => {
   it("opens on Feeds: the Amana 46170 in Baltic birch starts at .0031, dial 3, 113 IPM, ramp 57, with every maker's figure", () => {
-    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} />);
+    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="feeds" />);
     expect(screen.getByRole("tab", { name: "Feeds" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByTestId("chipload").textContent).toContain("0.0031 in/tooth (0.079 mm/tooth)");
     expect(screen.getByTestId("speed").textContent).toContain("Dial 3: 18,250 RPM on Carbide's shop page");
@@ -41,7 +68,7 @@ describe("CNC setup: feeds", () => {
   });
 
   it("MDF turns the dial down to 2 (165 IPM); a metric document says mm/min first", () => {
-    render(<CncSetupDialog units="mm" onClose={vi.fn()} />);
+    render(<CncSetupDialog units="mm" onClose={vi.fn()} tab="feeds" />);
     pick("Material", "mdf");
     expect(screen.getByTestId("speed").textContent).toContain("Dial 2: 13,500 RPM");
     expect(screen.getByTestId("feed").textContent).toContain("4,183 mm/min (165 IPM)"); // 164.7 IPM exactly
@@ -49,7 +76,7 @@ describe("CNC setup: feeds", () => {
   });
 
   it("a dial picked by hand, and a feed to check", () => {
-    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} />);
+    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="feeds" />);
     pick("Dial", "6");
     expect(screen.getByTestId("feed").textContent).toContain("192 IPM");
     type("Check a feed (IPM)", "250");
@@ -58,7 +85,7 @@ describe("CNC setup: feeds", () => {
   });
 
   it("a compression bit in a 1/4 in dado: stop, the up-cut part cuts it", () => {
-    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} />);
+    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="feeds" />);
     pick("Cut", "pocket");
     type("Pocket depth", "1/4");
     const li = document.querySelector('[data-warning="compression-first-pass"]')!;
@@ -68,7 +95,7 @@ describe("CNC setup: feeds", () => {
   });
 
   it("a first pass too shallow, then deep enough", () => {
-    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} />);
+    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="feeds" />);
     type("First pass", "0.28");
     expect(warnings()).toContain("compression-first-pass");
     type("First pass", "0.29");
@@ -76,7 +103,7 @@ describe("CNC setup: feeds", () => {
   });
 
   it("holes: the 1/8 in end mill fits a 5 mm hole, the 1/4 in compression bit does not; the 35 mm cups say never a Forstner", () => {
-    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} />);
+    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="feeds" />);
     pick("Bit", "seed-endmill");
     pick("Cut", "hole");
     pick("Hole", "DRILL_D5MM_10MM");
@@ -90,7 +117,7 @@ describe("CNC setup: feeds", () => {
   });
 
   it("the end mill's starting value is flagged as below the bit makers, on purpose", () => {
-    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} />);
+    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="feeds" />);
     pick("Bit", "seed-endmill");
     expect(screen.getByTestId("feed").textContent).toContain("73 IPM");
     expect(document.querySelector('[data-warning="chipload-low"]')!.textContent).toContain("on purpose");
@@ -104,7 +131,7 @@ describe("CNC setup: machine", () => {
     expect(figs.textContent).toContain("48.70 in (1237.00 mm)");
     expect(figs.textContent).toContain("6.10 in (155.00 mm)");
     const warn = screen.getByTestId("feed-warn");
-    expect(warn.textContent).toContain("Not published by Carbide; forum figure 200 IPM");
+    expect(warn.textContent).toContain("Above 200 IPM (5,080 mm/min) (a forum figure; Carbide publishes none)");
     expect(warn.querySelector(".cam-src")!.getAttribute("data-conf")).toBe("low");
     const dials = screen.getByRole("table", { name: "Carbide Compact Router dial table" });
     expect(dials.textContent).toContain("Carbide's shop page");
@@ -142,8 +169,9 @@ describe("CNC setup: tools", () => {
     render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="tools" />);
     const table = screen.getByRole("table", { name: "Bits" });
     expect(table.textContent).toContain("Amana 46170, 1/4 in compression");
-    expect(table.textContent).toContain("up-cut 0.2756 in (7.00 mm) ± 0.010 in (0.25 mm)");
-    expect(table.textContent).toContain("shank unknown"); // the down-cut's
+    expect(table.textContent).toContain("up-cut 0.2756 in ±0.01 in");
+    // The down-cut's shank and flute length are not known: it says what to measure.
+    expect(table.querySelector('[data-tool="seed-downcut"] .cam-measure')?.textContent).toBe("Measure: shank, flute length");
     fireEvent.click(screen.getByRole("button", { name: "Edit Amana 46170, 1/4 in compression" }));
     expect(document.querySelector(".cam-from [data-src='amana-a5']")).not.toBeNull();
     fireEvent.change(screen.getByLabelText("Up-cut length"), { target: { value: "0.3" } });
@@ -158,15 +186,16 @@ describe("CNC setup: tools", () => {
 
   it("adds a bit, refuses one without a diameter, deletes one, and chooses the profile bit", async () => {
     render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="tools" />);
+    fireEvent.click(screen.getByRole("button", { name: "+ Add a bit" }));
     fireEvent.change(screen.getByLabelText("Bit name"), { target: { value: "3/8 in compression" } });
     pick("Bit type", "compression");
     fireEvent.click(screen.getByRole("button", { name: "Add bit" }));
     expect(screen.getByRole("alert").textContent).toContain("cutting diameter");
-    fireEvent.change(screen.getByLabelText("Cutting diameter"), { target: { value: "3/8" } });
+    fireEvent.change(screen.getByLabelText("Diameter"), { target: { value: "3/8" } });
     fireEvent.change(screen.getByLabelText("Flutes"), { target: { value: "2" } });
     fireEvent.click(screen.getByRole("button", { name: "Add bit" }));
     expect(loadShop().tools.map((t) => t.name)).toContain("3/8 in compression");
-    fireEvent.click(screen.getByLabelText("Profile bit: 1/8 in end mill"));
+    pick("Outlines", "seed-endmill");
     expect(loadShop().profileTool).toBe("seed-endmill");
     fireEvent.click(screen.getByRole("button", { name: "Delete 1/8 in end mill" }));
     expect(loadShop().profileTool).toBeNull();
@@ -179,7 +208,7 @@ describe("CNC setup: tools", () => {
 
   it("keeps the shop on this device under its own key, and nothing else", () => {
     render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="tools" />);
-    fireEvent.click(screen.getByLabelText("Profile bit: Amana 46170, 1/4 in compression"));
+    pick("Outlines", "seed-compression");
     expect(Object.keys(localStorage)).toEqual([SHOP_KEY]);
   });
 
@@ -194,7 +223,7 @@ describe("CNC setup: tools", () => {
 
 describe("CNC setup: the review's findings", () => {
   it("a source label is a control you can reach by keyboard or touch, and it opens to the document", () => {
-    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} />);
+    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="feeds" />);
     const src = document.querySelector('.cam-src[data-src="amana-a1"]') as HTMLDetailsElement;
     expect(src.tagName).toBe("DETAILS");
     const summary = src.querySelector("summary")!;
@@ -205,7 +234,7 @@ describe("CNC setup: the review's findings", () => {
   });
 
   it("the feed shows its own sources and its confidence: the 1/8 in end mill's is low", () => {
-    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} />);
+    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="feeds" />);
     pick("Bit", "seed-endmill");
     const feed = screen.getByTestId("feed");
     expect(feed.textContent).toContain("low confidence");
@@ -215,14 +244,14 @@ describe("CNC setup: the review's findings", () => {
   });
 
   it("the community's half-diameter is never offered for a compression bit's first pass", () => {
-    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} />);
+    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="feeds" />);
     expect(screen.getByTestId("depth").textContent).toContain("never for a compression bit's first pass");
     type("Depth per pass", "1/8");
     expect(document.querySelector('[data-warning="compression-first-pass"]')?.getAttribute("data-level")).toBe("stop");
   });
 
   it("a compression bit in a pocket with no depth typed says to type it", () => {
-    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} />);
+    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="feeds" />);
     pick("Cut", "pocket");
     expect(document.querySelector('[data-warning="compression-depth-unknown"]')?.textContent).toContain("down-cut");
   });
@@ -261,23 +290,21 @@ describe("the Nesting section opens CNC setup", () => {
     const owned = screen.getByRole("checkbox", { name: "I own: Amana 46170, 1/4 in compression" });
     expect((owned as HTMLInputElement).checked).toBe(false);
     fireEvent.click(owned);
-    const collets = screen.getByLabelText("Confirmed collet sizes (mm, comma-separated)");
-    fireEvent.change(collets, { target: { value: "3.175, 6.35" } });
-    fireEvent.blur(collets);
+    fireEvent.click(screen.getByRole("tab", { name: "Machine" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Collet 1/8 in" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Collet 1/4 in" }));
     expect(loadShop().collets).toEqual([.003175, .00635]);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Collet 1/8 in" }));
+    expect(loadShop().collets).toEqual([.00635]);
+    fireEvent.click(screen.getByRole("tab", { name: "Bits" }));
     expect(loadShop().tools[0].confirmedOwned).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Edit Amana 46170, 1/4 in compression" }));
     fireEvent.click(screen.getByRole("button", { name: "Save bit" }));
     expect(loadShop().tools[0].confirmedOwned).toBe(false);
   });
 
-  it("rejects invalid collet sizes and offers legacy CNC layer names", () => {
+  it("offers legacy CNC layer names", () => {
     render(<CncSetupDialog units="mm" onClose={vi.fn()} tab="tools" />);
-    const collets = screen.getByLabelText("Confirmed collet sizes (mm, comma-separated)");
-    fireEvent.change(collets, { target: { value: "0, NaN" } });
-    fireEvent.blur(collets);
-    expect(screen.getByRole("alert").textContent).toContain("collet sizes");
-    expect(loadShop().collets).toEqual([]);
     fireEvent.click(screen.getByRole("tab", { name: "Job sheet" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Tool details in CNC layer names" }));
     expect(loadShop().jobs.toolLayers).toBe(false);
