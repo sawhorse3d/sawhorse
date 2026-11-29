@@ -599,7 +599,9 @@ fn covered_by_both(p: DVec3, q: DVec3, fa: &FaceData, fb: &FaceData) -> bool {
             .iter()
             .flat_map(|r| (0..r.len()).map(move |k| (r[k], r[(k + 1) % r.len()])))
             .all(|(a, b)| point_segment_distance(m2, a, b) > POINT_MERGE);
-        clear && point_in_ring(m2, &f.rings2[0]) && !f.rings2[1..].iter().any(|r| point_in_ring(m2, r))
+        clear
+            && point_in_ring(m2, &f.rings2[0])
+            && !f.rings2[1..].iter().any(|r| point_in_ring(m2, r))
     };
     cuts.windows(2).any(|w| {
         (w[1] - w[0]) * len > 2.0 * POINT_MERGE && {
@@ -874,11 +876,18 @@ mod tests {
     fn faces_crossing_along_a_line_between_two_corners_they_share_are_caught() {
         let b = Brep::build(&folded_board(v(1.25, -0.499999, 0.5))).unwrap();
         assert!(crate::validate::validate(&b).unwrap().watertight);
-        assert_eq!(self_intersection(&b), Some(SelfHit::FacesCross { a: 1, b: 3 }));
+        assert_eq!(
+            self_intersection(&b),
+            Some(SelfHit::FacesCross { a: 1, b: 3 })
+        );
         assert_eq!(detail(&b, false), Some(SelfHit::FacesCross { a: 1, b: 3 }));
         // The same board with its corner where it was (a plain box, face 2 then a rectangle
         // on its own plane sharing the two corners with nothing) is clean.
-        let plain = Brep::from_polygons(&cube_polys(v(0.0, 0.0, 0.0), 1.0).points, &cube_polys(v(0.0, 0.0, 0.0), 1.0).faces).unwrap();
+        let plain = Brep::from_polygons(
+            &cube_polys(v(0.0, 0.0, 0.0), 1.0).points,
+            &cube_polys(v(0.0, 0.0, 0.0), 1.0).faces,
+        )
+        .unwrap();
         assert_eq!(self_intersection(&plain), None);
     }
 
@@ -892,6 +901,86 @@ mod tests {
             detail(&b, false).filter(|h| matches!(h, SelfHit::FacesCross { .. })),
             Some(SelfHit::FacesCross { a: 1, b: 3 })
         );
+    }
+
+    /// A face for [`covered_by_both`] alone: its plane and its ring (3D, wound about the
+    /// plane's normal); the other fields are not read there.
+    fn face_data(plane: crate::plane::Plane, ring: &[DVec3]) -> FaceData {
+        FaceData {
+            verts: BTreeSet::new(),
+            edges: BTreeSet::new(),
+            tris: Vec::new(),
+            rings2: vec![ring.iter().map(|p| plane.to_local(*p)).collect()],
+            rings3: Vec::new(),
+            plane,
+            lo: DVec3::ZERO,
+            hi: DVec3::ZERO,
+        }
+    }
+
+    #[test]
+    fn check_5_cuts_the_line_where_either_face_ends_and_keeps_clear_of_their_edges() {
+        let ground = crate::plane::Plane::GROUND;
+        let upright = crate::plane::Plane::new(DVec3::ZERO, DVec3::new(0.0, -1.0, 0.0)).unwrap();
+        let (p, q) = (v(0.0, 0.0, 0.0), v(4.0, 0.0, 0.0));
+        // On the ground, a face with a notch from above down across the line between x = 1.5
+        // and 2.5: the line's middle is outside it, its two ends' stretches inside.
+        let notched = face_data(
+            ground,
+            &[
+                v(0.0, -1.0, 0.0),
+                v(4.0, -1.0, 0.0),
+                v(4.0, 0.0, 0.0),
+                v(4.0, 1.0, 0.0),
+                v(2.5, 1.0, 0.0),
+                v(2.5, -0.5, 0.0),
+                v(1.5, -0.5, 0.0),
+                v(1.5, 1.0, 0.0),
+                v(0.0, 1.0, 0.0),
+                v(0.0, 0.0, 0.0),
+            ],
+        );
+        // Upright through the line, covering it whole.
+        let wall = |r: &[DVec3]| {
+            let flat: Vec<DVec2> = r.iter().map(|x| upright.to_local(*x)).collect();
+            let ring: Vec<DVec3> = if sawhorse_tessellate::signed_area(&flat) > 0.0 {
+                r.to_vec()
+            } else {
+                r.iter().rev().copied().collect()
+            };
+            face_data(upright, &ring)
+        };
+        let across = wall(&[
+            v(0.0, 0.0, -1.0),
+            v(4.0, 0.0, -1.0),
+            v(4.0, 0.0, 0.0),
+            v(4.0, 0.0, 1.0),
+            v(0.0, 0.0, 1.0),
+            v(0.0, 0.0, 0.0),
+        ]);
+        assert!(
+            covered_by_both(p, q, &notched, &across),
+            "the stretches beside the notch cross"
+        );
+        // Upright but only above the line (its bottom edge runs along it, and on past both
+        // ends): the line is on its boundary, not inside it, so no crossing here.
+        let above = wall(&[
+            v(-1.0, 0.0, 0.0),
+            v(5.0, 0.0, 0.0),
+            v(5.0, 0.0, 1.0),
+            v(-1.0, 0.0, 1.0),
+        ]);
+        assert!(
+            !covered_by_both(p, q, &notched, &above),
+            "along an edge is not through the face"
+        );
+        // A line shorter than twice the merge distance is never a crossing.
+        assert!(!covered_by_both(
+            p,
+            p + DVec3::X * POINT_MERGE,
+            &notched,
+            &across
+        ));
     }
 
     #[test]
