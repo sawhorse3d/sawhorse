@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (My bits through the kernel, 2026-11-29)
+
+- **A through hole the bit cannot reach no longer stops the sheet.** A 3/16 in pull hole through a 3/4 in door, with a 1/8 in bit whose flutes are 15 mm long, left the whole sheet with no Carbide Create file. It is now bored 1 mm short of the flutes (14 mm), on a layer named for that depth (`DRILL_D4.76MM_14MM`), and the job sheet and the run sheet say **Drill through by hand**, how many and from which face.
+- **What finishing on the saw saves counts the notches.** A side's toe-kick notch is pocketed through when the sheet is finished on the saw, which the figure left out: it said 4 min saved on a sheet that took 1.5 min longer. It is now the difference between the two files, and nothing is said when there is none.
+
+  Tests: `src/nesting/myBits.wasm.test.ts` (the starting cabinets through the kernel with the bits as measured: every sheet a checked file, either way).
+
 ### Added (My bits, built in; the outline bit scores; hinge cups on the dado bit, 2026-11-29)
 
 - **The bits as measured, with nothing to type.** The Sharpro 1/4 in compression (2 flutes, 1/4 in shank, up-cut 5 mm, flutes 25 mm) and 1/8 in down-cut (2 flutes, 1/4 in shank, flutes 15 mm), and the Carbide 3D #213 and #214 with the sizes Carbide Create's own library gives (the #214's up-cut length is still asked for). A browser with no CNC setup kept starts with the Sharpro bits in hand, each on its job, and the router's collets. Project setup sets the head's collets too (the spindle: 1/8, 1/4, 3/8 in and 8 mm).

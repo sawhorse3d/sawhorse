@@ -87,15 +87,21 @@ export function layerMm(m: number, r12: boolean): string {
  * can't cut"): POCKET_6.35MM_SMALL holds the dados of that depth the dado bit cannot cut. */
 export const SMALL = "_SMALL";
 
+/** A through hole's key in `DxfOptions.pilot`: its diameter as a layer names it ("4.76"). */
+export const pilotKey = (diameter: number): string => layerMm(diameter, false);
+
 /** A pocket's key in `DxfOptions.small`: its part's tag, the face, its index in that face. */
 export const pocketKey = (tag: string, flip: boolean, k: number): string => `${tag}|${flip ? 1 : 0}|${k}`;
 
 /** CNC layers, one per operation so a CAM program assigns one toolpath to each:
  * POCKET_<depth>MM, DRILL_D<dia>MM_<depth>MM or DRILL_D<dia>MM_THRU, CUTOUT_THRU, and
  * PROFILE_THRU for part outlines in a per-sheet file. Cuts from the other face are FLIP_... */
-export function featureLayers(f: BlankFeatures, r12 = false, small?: (flip: boolean, k: number) => boolean): { pockets: string[]; drills: string[]; flipPockets: string[]; flipDrills: string[] } {
+export function featureLayers(f: BlankFeatures, r12 = false, small?: (flip: boolean, k: number) => boolean, pilot?: ReadonlyMap<string, number>): { pockets: string[]; drills: string[]; flipPockets: string[]; flipDrills: string[] } {
   const pocket = (d: number, flip: boolean, k: number) => `POCKET_${layerMm(d, r12)}MM${small?.(flip, k) ? SMALL : ""}`;
-  const drill = (h: { diameter: number; depth: number; through: boolean }) => `DRILL_D${layerMm(h.diameter, r12)}MM_${h.through ? "THRU" : `${layerMm(h.depth, r12)}MM`}`;
+  const drill = (h: { diameter: number; depth: number; through: boolean }) => {
+    const bored = h.through ? pilot?.get(pilotKey(h.diameter)) : undefined;
+    return `DRILL_D${layerMm(h.diameter, r12)}MM_${bored !== undefined ? `${layerMm(bored, r12)}MM` : h.through ? "THRU" : `${layerMm(h.depth, r12)}MM`}`;
+  };
   return {
     pockets: f.pockets.map((p, k) => pocket(p.depth, false, k)),
     drills: f.drills.map(drill),
@@ -115,6 +121,9 @@ export interface DxfOptions {
   overcut?: boolean;
   /** Pockets (`pocketKey`) the small pocket bit cuts: on POCKET_<depth>MM_SMALL. */
   small?: ReadonlySet<string>;
+  /** Through holes the hole bit's flutes do not reach (`pilotKey` of the diameter), and how deep
+   * each is bored instead (metres): on DRILL_D<dia>MM_<depth>MM, to be drilled through by hand. */
+  pilot?: ReadonlyMap<string, number>;
   /** The score's depth on this sheet when it is not the nesting's (`JobSheet.scoreDepth`: the
    * outline bit's first pass). With `piece`. */
   scoreDepth?: number;
@@ -167,7 +176,7 @@ export function scoreLayer(n: Pick<Nesting, "settings">, r12 = false, depth?: nu
  * order: STOCK, LABELS, the outlines' layers, CUTOUT_THRU when a part has an opening, NOTCH_THRU
  * and the score layer when the sheet is finished on the saw, then the
  * pocket and drill layers sorted by name. A sheet's job sheet lists exactly these. */
-export function dxfLayers(n: Nesting, flavour: DxfFlavour = "lwpolyline", features?: ReadonlyMap<string, BlankFeatures>, options: Pick<DxfOptions, "piece" | "layerNames" | "small" | "scoreDepth"> = {}): string[] {
+export function dxfLayers(n: Nesting, flavour: DxfFlavour = "lwpolyline", features?: ReadonlyMap<string, BlankFeatures>, options: Pick<DxfOptions, "piece" | "layerNames" | "small" | "scoreDepth" | "pilot"> = {}): string[] {
   const r12 = flavour === "r12";
   const sheet = options.piece;
   const pieces = sheet === undefined ? n.pieces : [n.pieces[sheet]];
@@ -180,7 +189,7 @@ export function dxfLayers(n: Nesting, flavour: DxfFlavour = "lwpolyline", featur
       const f = features?.get(q.tag);
       if (saw && notchLoops(f, q.dx, q.dy)?.length) notches = true;
       if (!f) continue;
-      const l = featureLayers(f, r12, smallOf(options.small, q.tag));
+      const l = featureLayers(f, r12, smallOf(options.small, q.tag), options.pilot);
       for (const name of [...l.pockets, ...l.drills, ...l.flipPockets, ...l.flipDrills]) featureNames.add(name);
       if (f.cutouts.length) cutouts = true;
     }
@@ -351,7 +360,7 @@ export function nestingDxf(n: Nesting, flavour: DxfFlavour = "lwpolyline", featu
       const notches = saw ? notchLoops(f, q.dx, q.dy) : [];
       if (saw && notches) poly(scoreLayer(n, r12, options.piece === undefined ? undefined : options.scoreDepth), rect(ox + q.x * MM, fy(q.y + q.dy), q.dx * MM, q.dy * MM));
       if (!f) continue;
-      const l = featureLayers(f, r12, smallOf(options.small, q.tag));
+      const l = featureLayers(f, r12, smallOf(options.small, q.tag), options.pilot);
       for (const c of f.cutouts) poly("CUTOUT_THRU", c.map(([u, v]) => place(u, v)));
       for (const loop of notches ?? []) poly("NOTCH_THRU", overcutLoop(loop, q.dx, q.dy, over).map(([u, v]) => place(u, v)));
       f.pockets.forEach((pocket, k) => poly(l.pockets[k], overcutLoop(pocket.loop, q.dx, q.dy, over).map(([u, v]) => place(u, v))));

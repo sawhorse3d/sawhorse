@@ -25,8 +25,8 @@ import { SOURCES, type Confidence, type Source, type SourceId } from "../cam/sou
 import { feedsForLayer, machineOf, profileTool, routerOf, tableOf, toolById, type Shop } from "../cam/shop";
 import { pastUpcut, seedField, type Tool } from "../cam/tools";
 import { MATERIALS, type BitType } from "../cam/chipload";
-import { dxfLayers, featureLayers, overcutLoop, pieceLabel, pocketKey, pocketOvercut, reachesEdge, scoreLayer, SMALL } from "./dxf";
-import { finishOn, SAW_OPTIONAL, SAW_ORDER_NOTE, scoreDepthOf, scoreLimit } from "./sawFinish";
+import { dxfLayers, featureLayers, overcutLoop, pieceLabel, pilotKey, pocketKey, pocketOvercut, reachesEdge, scoreLayer, SMALL } from "./dxf";
+import { finishOn, notchLoops, SAW_OPTIONAL, SAW_ORDER_NOTE, scoreDepthOf, scoreLimit } from "./sawFinish";
 import { compressionScoreNote, notchShapes, optionalProfile, routerOnlyNote, sawToolpath, scoreShape } from "./sawFinishJob";
 import { cncFileName, notchRectangles, routerShare, spacingNeeded } from "./cnc";
 import { dims, exactU, fineU, len, lenU, pieceNumber, placedSize, sizeUnit, type Units } from "./format";
@@ -284,6 +284,12 @@ export interface JobSheet {
   /** The score's depth on this sheet finished on the saw (`sheetScoreDepth`), metres: the DXF
    * names its score layer by it. Also what it would be, on a sheet that is not. */
   scoreDepth: number;
+  /** Through holes bored short because the bit's flutes do not reach (`pilotHoles`): the hole's
+   * `pilotKey` and the depth, metres. The DXF names their layers by that depth. */
+  pilot: [string, number][];
+  /** The notches the router pockets through when the sheet is finished on the saw, as drawn (mm,
+   * each in its part's own corner): what that costs, for the time finishing on the saw saves. */
+  sawNotches: [number, number][][];
 }
 
 export interface JobSheetInput {
@@ -381,7 +387,7 @@ export function notchWidths(profile: readonly P2[], dx: number, dy: number): num
 }
 
 /** Each shape on each cut layer of a sheet, with how narrow it is. */
-function layerShapes(piece: StockPiece, measured: MeasuredNest | null, score: string | null): Map<string, LayerShape[]> {
+function layerShapes(piece: StockPiece, measured: MeasuredNest | null, score: string | null, pilot?: ReadonlyMap<string, number>): Map<string, LayerShape[]> {
   const out = new Map<string, LayerShape[]>();
   const add = (layer: string, s: LayerShape) => out.set(layer, [...(out.get(layer) ?? []), s]);
   const e = pocketOvercut(piece);
@@ -395,7 +401,7 @@ function layerShapes(piece: StockPiece, measured: MeasuredNest | null, score: st
     if (score && scored) add(score, scored);
     if (score) for (const s of notchShapes(piece, q, f, narrowestWidth)) add("NOTCH_THRU", s);
     if (!f) continue;
-    const l = featureLayers(f);
+    const l = featureLayers(f, false, undefined, pilot);
     const outside = f.profile && f.profile.length >= 3 ? f.profile : null;
     // Waste outside a notched outline is cut anyway.
     const mayCut = outside ? (u: number, v: number) => u > 0 && v > 0 && u < q.dx && v < q.dy && !within(u, v, outside) : undefined;
@@ -468,6 +474,45 @@ function splitShapes(shapes: Map<string, LayerShape[]>, small: ReadonlySet<strin
   }
   return out;
 }
+
+/** Whether the dado bit bores a hole in place of the hole bit: it is the wider of the two, the
+ * hole is at least twice as wide as it, deeper than a compression bit's up-cut part, and its
+ * flutes reach. */
+function dadoBores(dado: Tool | null, hole: Tool | null, diameter: number, reach: number): boolean {
+  return !!dado && !!hole && dado.diameter !== null && hole.diameter !== null && dado.diameter > hole.diameter + 1e-9 && diameter >= 2 * dado.diameter - 1e-9 && !tooShallowFor(dado, reach) && dado.cuttingLength !== null && dado.cuttingLength >= reach - 1e-9;
+}
+
+/** What a through hole is bored short of the bit's flutes, by eye-measured lengths: 1 mm. */
+const PILOT_SHORT = 0.001;
+
+/**
+ * The through holes on a sheet that their bit's flutes do not reach, and how deep each is bored
+ * instead: 1 mm less than the flutes are long, so the shank never rubs. (A 3/16 in pull hole
+ * through a 3/4 in door with a 1/8 in bit whose flutes are 15 mm long: 14 mm deep.) It is a
+ * true-position start for a hand drill, said on the job sheet and the run sheet; without it the
+ * sheet has no file at all. By `pilotKey`; `count` holes in all.
+ */
+export function pilotHoles(piece: StockPiece, measured: MeasuredNest | null, shop: Shop): { depth: Map<string, number>; count: Map<string, number> } {
+  const depth = new Map<string, number>();
+  const count = new Map<string, number>();
+  const hole = bitFor(shop, "hole").tool;
+  const dado = bitFor(shop, "pocket").tool;
+  const reach = piece.thickness + THROUGH_EXTRA;
+  if (!hole || hole.cuttingLength === null || hole.cuttingLength >= reach - 1e-9 || hole.cuttingLength <= 2 * PILOT_SHORT) return { depth, count };
+  for (const q of piece.placements) {
+    const f = measured?.features.get(q.tag);
+    for (const h of f ? [...f.drills, ...f.flip.drills] : []) {
+      if (!h.through || dadoBores(dado, hole, h.diameter, reach)) continue;
+      const key = pilotKey(h.diameter);
+      depth.set(key, hole.cuttingLength - PILOT_SHORT);
+      count.set(key, (count.get(key) ?? 0) + 1);
+    }
+  }
+  return { depth, count };
+}
+
+/** How a job sheet's note about holes bored short begins: the run sheet prints those too. */
+export const HAND_DRILL = "Drill through by hand";
 
 /** The bit CNC setup gives a kind of layer, and why. */
 function bitFor(shop: Shop, kind: LayerKind): { tool: Tool | null; why: string } {
@@ -696,11 +741,12 @@ export function jobSheet(input: JobSheetInput): JobSheet {
   const finish = finishOn(n) && !piece.saw;
   const scoreDepth = sheetScoreDepth(n, piece, shop);
   const score = finish ? scoreLayer(n, false, scoreDepth) : null;
-  const measuredShapes = layerShapes(piece, measured, score);
+  const pilot = pilotHoles(piece, measured, shop);
+  const measuredShapes = layerShapes(piece, measured, score, pilot.depth);
   // The dado bit cuts each pocket it can; the small bit the rest, on their own layers.
   const small = smallPockets(measuredShapes, bitFor(shop, "pocket").tool, bitFor(shop, "narrow").tool);
   const shapes = splitShapes(measuredShapes, small);
-  const names = dxfLayers(n, "lwpolyline", features, { piece: index, small, scoreDepth });
+  const names = dxfLayers(n, "lwpolyline", features, { piece: index, small, scoreDepth, pilot: pilot.depth });
   const materialId = materialFor(shop.jobs, piece.stock);
   const material = MATERIALS.find((m) => m.id === materialId)!;
   const thick = `${exactU(piece.thickness, units)}${metric ? "" : ` (${Number((piece.thickness * 1000).toFixed(2))} mm)`}`;
@@ -709,6 +755,10 @@ export function jobSheet(input: JobSheetInput): JobSheet {
   else {
     const skipped = piece.placements.filter((q) => measured.skipped.includes(q.name)).map((q) => `${q.tag} ${q.name}`);
     if (skipped.length) notes.push(`Cuts were left out on ${skipped.join(", ")}: they could not be placed on the part. Check it against the model before cutting.`);
+  }
+  for (const [key, d] of pilot.depth) {
+    const k = pilot.count.get(key) ?? 0;
+    notes.push(`${HAND_DRILL}: ${k} ${key} mm ${k === 1 ? "hole goes" : "holes go"} through the sheet, and the hole bit's flutes reach ${bothUnits(d + PILOT_SHORT, metric, 3)}. ${k === 1 ? "It is" : "They are"} bored ${bothUnits(d, metric, 3)} deep: drill ${k === 1 ? "it" : "them"} through by hand from the same face, on a backer.`);
   }
   const routerOnly = finish ? routerOnlyNote(piece, features) : null;
   if (routerOnly) notes.push(routerOnly);
@@ -738,11 +788,9 @@ export function jobSheet(input: JobSheetInput): JobSheet {
     // it in a fraction of the passes (a 35 mm hinge cup 13 mm deep: 3 passes of a 1/4 in bit,
     // not 9 of a 1/8 in one at half the feed). A smaller hole stays with the hole bit; so does
     // one a compression dado bit would cut with its up-cut part, or its flutes do not reach.
-    if (kind === "hole" && job?.hole && pick.tool?.diameter != null) {
+    if (kind === "hole" && job?.hole) {
       const dado = bitFor(shop, "pocket").tool;
-      if (dado && dado.diameter !== null && dado.diameter > pick.tool.diameter + 1e-9 && job.hole.diameter >= 2 * dado.diameter - 1e-9 && !tooShallowFor(dado, reach) && dado.cuttingLength !== null && dado.cuttingLength >= reach - 1e-9) {
-        pick = { tool: dado, why: "the dado bit: the hole is at least twice as wide as it, so it clears it in fewer passes (CNC setup > Bits)" };
-      }
+      if (dadoBores(dado, pick.tool, job.hole.diameter, reach)) pick = { tool: dado, why: "the dado bit: the hole is at least twice as wide as it, so it clears it in fewer passes (CNC setup > Bits)" };
     }
     const w = narrowest?.width ?? Infinity;
     const where = narrowest ? shapeWhere(narrowest) : "";
@@ -878,6 +926,8 @@ export function jobSheet(input: JobSheetInput): JobSheet {
     metric,
     small: [...small].sort(),
     scoreDepth,
+    pilot: [...pilot.depth],
+    sawNotches: piece.placements.flatMap((q) => (notchLoops(features?.get(q.tag), q.dx, q.dy) ?? []).map((loop) => overcutLoop(loop, q.dx, q.dy, pocketOvercut(piece)).map(([u, v]): [number, number] => [u * 1000, v * 1000]))),
   };
 }
 

@@ -90,9 +90,9 @@ export interface SheetTime {
   total: number;
   /** Minutes the outlines (PROFILE_THRU) cut, on or off. */
   outlines: number;
-  /** What finishing on the saw would save: the outlines less the score that replaces them, once
-   * round at the score's depth with the bit that would score (null: the sheet is already
-   * finished on the saw, or has no outlines). */
+  /** What finishing on the saw would save: the outlines less what replaces them, the score (once
+   * round at its depth with the bit that would score) and the notches pocketed through (null:
+   * the sheet is already finished on the saw, or has no outlines). Never under 0. */
   sawSaves: number | null;
 }
 
@@ -297,21 +297,24 @@ function planSheet(input: SheetC2dInput): SheetPlan {
 
 const minutesOf = (p: Planned, shapes: readonly WriteShape[]): number => toolpathMinutes(p.path, shapes.filter((s) => s.layer === p.path.layer));
 
-function timeOf(planned: readonly Planned[], shapes: readonly WriteShape[], finish: boolean, scoreDepth: number): SheetTime {
+function timeOf(planned: readonly Planned[], shapes: readonly WriteShape[], finish: boolean, scoreDepth: number, notches: readonly (readonly [number, number])[][]): SheetTime {
   const total = planned.filter((p) => p.step.enabled).reduce((t, p) => t + minutesOf(p, shapes), 0);
   const outline = planned.filter((p) => base(p.path.layer) === "PROFILE_THRU");
   const outlines = outline.reduce((t, p) => t + minutesOf(p, shapes), 0);
-  // The score that would replace them: once round the outlines, that deep, with the bit that
-  // would score. A compression bit gives a score no deeper than its up-cut part to a down-cut
-  // bit no wider (jobsheet.ts), which is slower: one of this sheet's, at its speeds here.
-  const score = outline.reduce((t, p) => {
+  // What replaces them on a sheet finished on the saw. The score: once round the outlines, that
+  // deep, with the bit that would score. A compression bit gives a score no deeper than its
+  // up-cut part to a down-cut bit no wider (jobsheet.ts), which is slower: one of this sheet's,
+  // at its speeds here. And the notches the saw cannot cut, pocketed through with the outline's
+  // bit and speeds.
+  const instead = outline.reduce((t, p) => {
     const shallow = p.tool.type === "compression" && (p.tool.upcut === null || scoreDepth <= (p.tool.upcut + (p.tool.upcutTol ?? 0)) * 1000);
     const down = shallow ? planned.find((q) => q.tool.type === "downcut" && q.path.tool.diameter <= p.path.tool.diameter + 1e-6) : undefined;
     const by = down ?? p;
-    const path = { ...by.path, kind: "contour" as const, side: "outside" as const, depth: scoreDepth, passDepth: wholePasses(by.path.passDepth, scoreDepth, by.path.tool.diameter) };
-    return t + toolpathMinutes(path, shapes.filter((s) => s.layer === p.path.layer));
+    const score = { ...by.path, kind: "contour" as const, side: "outside" as const, depth: scoreDepth, passDepth: wholePasses(by.path.passDepth, scoreDepth, by.path.tool.diameter) };
+    const pockets = notches.map((points): WriteShape => ({ layer: "NOTCH_THRU", kind: "poly", points: points.map(([x, y]): [number, number] => [x, y]) }));
+    return t + toolpathMinutes(score, shapes.filter((s) => s.layer === p.path.layer)) + toolpathMinutes({ ...p.path, kind: "pocket" }, pockets);
   }, 0);
-  return { total, outlines, sawSaves: finish || !outline.length ? null : Math.max(0, outlines - score) };
+  return { total, outlines, sawSaves: finish || !outline.length ? null : Math.max(0, outlines - instead) };
 }
 
 /** The score's depth (mm) a sheet gets, or would get, finished on the saw. */
@@ -324,7 +327,7 @@ export function sheetTime(input: SheetC2dInput): { ok: true; time: SheetTime } |
   if (!piece || piece.saw) return { ok: false, why: ["This sheet is cut on the track saw."] };
   const plan = planSheet(input);
   if (plan.why.length) return { ok: false, why: plan.why };
-  return { ok: true, time: timeOf(plan.planned, plan.shapes, finishOn(input.n), scoreMm(input)) };
+  return { ok: true, time: timeOf(plan.planned, plan.shapes, finishOn(input.n), scoreMm(input), input.sheet.sawNotches) };
 }
 
 /** The sheet's Carbide Create file, or why there is none. */
@@ -364,5 +367,5 @@ export function sheetC2d(input: SheetC2dInput): SheetC2dResult {
   }
   const check = checkC2d(file, options);
   if (!check.ready) return { ok: false, why: check.problems.map(problemLine) };
-  return { ok: true, sheet: { name: input.sheet.file.replace(/\.dxf$/i, "") + ".c2d", file, steps, groups, thickness: job.thickness, check, time: timeOf(planned, shapes, finishOn(n), scoreMm(input)) } };
+  return { ok: true, sheet: { name: input.sheet.file.replace(/\.dxf$/i, "") + ".c2d", file, steps, groups, thickness: job.thickness, check, time: timeOf(planned, shapes, finishOn(n), scoreMm(input), input.sheet.sawNotches) } };
 }

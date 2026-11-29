@@ -8,7 +8,7 @@ import { minutesText } from "./cutTime";
 import type { Nesting, Placement, StockPiece } from "../kernel/types";
 import type { C2dStep, SheetC2d } from "./c2dJob";
 import { dims, exactU, fineU, placedSize, sizeUnit, type Units } from "./format";
-import type { JobSheet } from "./jobsheet";
+import { HAND_DRILL, type JobSheet } from "./jobsheet";
 import { SAW_ORDER_NOTE } from "./sawFinish";
 
 export const RUN_SHEET_TYPE = { description: "Run sheet (text)", mime: "text/plain", extensions: [".txt"] };
@@ -144,6 +144,7 @@ export function runSheetText(r: RunSheet, n: Pick<Nesting, "settings">, units: U
   if (t.sawSaves !== null && t.sawSaves >= 1) out.push(...wrap(`The outlines take ${minutesText(t.outlines)}. Finish on the saw (Nesting) and it is ${minutesText(t.sawSaves)} less: score the outlines, pull the sheet, cut them on the track saw while the next sheet runs.`, "  ", "  "));
   out.push("", "CUTS: already set up in the file, in this order", ...cutLines(c2d.steps, finish));
   for (const w of c2d.check.warnings.filter((x) => x.layer !== "PROFILE_THRU" || !finish)) out.push(...wrap(`Check: ${w.layer ? `${w.layer}: ` : ""}${w.text}. ${w.fix}.`, "    ", "  ! "));
+  for (const note of job.notes.filter((x) => x.startsWith(HAND_DRILL))) out.push(...wrap(note, "    ", "  ! "));
   out.push("", "THE SHEET, from above", ...sheetMap(piece));
   out.push("", `PARTS (${piece.placements.length}): label each as it comes off, front row first, left to right`);
   for (const q of inOrder(piece)) out.push(...partLines(q, job, units));
