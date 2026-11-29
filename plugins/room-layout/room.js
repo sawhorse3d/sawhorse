@@ -1,0 +1,696 @@
+// @ts-check
+// Room layout: the pure part (no app calls), so it can be tested on its own.
+//
+// A room is drawn on the floor (world XY, z up, metres). Its walls are a chain of points on
+// the walls' INSIDE faces (what a tape measures in a kitchen); each wall's thickness goes
+// outward. Runs and openings sit on a wall, from `from` to `to` along it (metres from the
+// wall's first point). A cabinet's own axes (the cabinet generator's) are x along its width,
+// left to right seen from the front, y from its front (0) to its back, z up: placed on a run,
+// its back is on the wall's inside face.
+
+/** @typedef {[number, number]} V2 */
+/** @typedef {[number, number, number]} V3 */
+/** @typedef {{ linear: number[][], translation: V3 }} Frame */
+/** @typedef {"base" | "wall" | "tall"} RunKind */
+/** @typedef {"door" | "window" | "walkway"} OpeningKind */
+/** @typedef {{ pts: V2[], closed: boolean, flip: boolean, thickness: number, height: number }} Walls */
+/** Which wall a run or opening is on: a room wall's number (0 first), or one face of a half wall,
+ * "h3a" (half wall 3's left side, walking from its `a` to its `b`) or "h3b" (its right side).
+ * @typedef {number | string} WallKey */
+/** A free-standing wall (a half wall, a pony wall, a panel spine): its centre line from `a` to
+ * `b`, `thickness` across it, `height` tall. Runs go on either face: a peninsula is a half wall
+ * with base runs back to back, one top over both.
+ * @typedef {{ id: number, a: V2, b: V2, thickness: number, height: number }} Half */
+/** The countertops drawn over base runs: `thickness`, `overhang` past the cabinets' fronts.
+ * @typedef {{ on: boolean, thickness: number, overhang: number }} Top */
+/** A cabinet run on a wall. `bottom`: how high its cabinets' bottoms are (wall runs); `height` its cabinets' height, for the picture and the window check.
+ * @typedef {{ id: string, wall: WallKey, from: number, to: number, kind: RunKind, depth: number, height: number, bottom: number }} Run */
+/** A door, window or walkway on a wall: `sill` the bottom of the hole (0 for a door), `head` its top.
+ * @typedef {{ id: number, wall: number, from: number, to: number, kind: OpeningKind, sill: number, head: number }} Opening */
+/** @typedef {{ v: 1, walls: Walls, halves: Half[], top: Top, runs: Run[], openings: Opening[] }} Room */
+/** A wall's inside face: from `a` to `b`, `dir` along it, `n` into the room, `len` long, `t` of
+ * wall behind it. `u` is along it left to right as you face it from the room (the way a
+ * cabinet's width runs). @typedef {{ i: WallKey, a: V2, b: V2, dir: V2, n: V2, u: V2, len: number, t: number }} Seg */
+/** A cabinet as the room sees it: its box in its own axes, where it stands, its name.
+ * @typedef {{ id: number, name: string, min: V3, max: V3, world: Frame }} Cab */
+
+const IN = 0.0254;
+const MM = 0.001;
+/** Touching is not overlapping: half a millimetre either way. */
+export const TOL = 0.5 * MM;
+/** How far a cabinet's back may stand off a wall and still be on that wall's run. */
+export const ON_WALL = 1.5 * IN;
+/** A countertop's usual thickness (1 1/2 in); the room's own `top.thickness` is what counts. */
+export const COUNTERTOP = 1.5 * IN;
+
+/** Starting sizes, inch or metric. Wall 8 ft by 4 1/2 in (a 2 x 4 stud and drywall both sides);
+ * base run 24 deep (23 1/4 box and its door), wall run 12 deep, 54 in to its bottom (18 in over
+ * a 36 in counter); doors 36 x 80, windows 42 to 78 in. Metric: 2440 x 115, 600, 330, 1400,
+ * 900 x 2050, 1050 to 2100. Starting values, not a code.
+ * @param {boolean} metric */
+export function defaults(metric) {
+  const m = metric;
+  return {
+    wallHeight: m ? 2440 * MM : 96 * IN,
+    thickness: m ? 115 * MM : 4.5 * IN,
+    base: { depth: m ? 600 * MM : 24 * IN, height: m ? 870 * MM : 34.5 * IN, bottom: 0 },
+    wall: { depth: m ? 330 * MM : 12 * IN, height: m ? 720 * MM : 30 * IN, bottom: m ? 1400 * MM : 54 * IN },
+    tall: { depth: m ? 600 * MM : 24 * IN, height: m ? 2100 * MM : 84 * IN, bottom: 0 },
+    door: { width: m ? 900 * MM : 36 * IN, sill: 0, head: m ? 2050 * MM : 80 * IN },
+    window: { width: m ? 900 * MM : 36 * IN, sill: m ? 1050 * MM : 42 * IN, head: m ? 2100 * MM : 78 * IN },
+    walkway: { width: m ? 900 * MM : 36 * IN, sill: 0, head: m ? 2050 * MM : 80 * IN },
+    // A half wall as high as a base cabinet, so a top goes over it and the cabinets both sides.
+    half: { thickness: m ? 115 * MM : 4.5 * IN, height: m ? 870 * MM : 34.5 * IN },
+    top: { on: true, thickness: m ? 30 * MM : 1.5 * IN, overhang: m ? 25 * MM : 1 * IN },
+    grid: m ? 10 * MM : 0.5 * IN,
+  };
+}
+
+/** @returns {Room} */
+export function emptyRoom(metric = false) {
+  const d = defaults(metric);
+  return { v: 1, walls: { pts: [], closed: false, flip: false, thickness: d.thickness, height: d.wallHeight }, halves: [], top: { ...d.top }, runs: [], openings: [] };
+}
+
+const finite = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v);
+const pos = (/** @type {unknown} */ v) => finite(v) && /** @type {number} */ (v) > 0;
+
+/** A room read back from the document with suspicion: anything that is not one is null, and bad
+ * runs and openings are dropped. @param {unknown} raw @returns {Room | null} */
+export function readRoom(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const r = /** @type {Record<string, any>} */ (raw);
+  const w = r.walls;
+  if (!w || !Array.isArray(w.pts) || !pos(w.thickness) || !pos(w.height)) return null;
+  const pts = w.pts.filter((/** @type {unknown} */ p) => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1])).map((/** @type {number[]} */ p) => /** @type {V2} */ ([p[0], p[1]]));
+  if (pts.length !== w.pts.length) return null;
+  const walls = { pts, closed: !!w.closed && pts.length >= 3, flip: !!w.flip, thickness: w.thickness, height: w.height };
+  const n = wallCount(walls);
+  const pt = (/** @type {unknown} */ p) => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1]);
+  /** @type {Half[]} */
+  const halves = (Array.isArray(r.halves) ? r.halves : []).filter((/** @type {any} */ h) => h && Number.isInteger(h.id) && pt(h.a) && pt(h.b) && pos(h.thickness) && pos(h.height)).map((/** @type {Half} */ h) => ({ id: h.id, a: /** @type {V2} */ ([h.a[0], h.a[1]]), b: /** @type {V2} */ ([h.b[0], h.b[1]]), thickness: h.thickness, height: h.height }));
+  const t = r.top;
+  /** @type {Top} */
+  const top = t && typeof t === "object" && pos(t.thickness) && finite(t.overhang) && t.overhang >= 0 ? { on: !!t.on, thickness: t.thickness, overhang: t.overhang } : { ...defaults(false).top };
+  const isRoomWall = (/** @type {unknown} */ k) => Number.isInteger(k) && /** @type {number} */ (k) >= 0 && /** @type {number} */ (k) < n;
+  const isKey = (/** @type {unknown} */ k) => isRoomWall(k) || (typeof k === "string" && halves.some((h) => k === `h${h.id}a` || k === `h${h.id}b`));
+  const span = (/** @type {any} */ x) => x && finite(x.from) && finite(x.to) && x.to - x.from > TOL;
+  const runs = (Array.isArray(r.runs) ? r.runs : []).filter((/** @type {any} */ x) => span(x) && isKey(x.wall) && typeof x.id === "string" && ["base", "wall", "tall"].includes(x.kind) && pos(x.depth) && pos(x.height) && finite(x.bottom));
+  const openings = (Array.isArray(r.openings) ? r.openings : []).filter((/** @type {any} */ x) => span(x) && isRoomWall(x.wall) && Number.isInteger(x.id) && ["door", "window", "walkway"].includes(x.kind) && finite(x.sill) && pos(x.head) && x.head > x.sill);
+  return { v: 1, walls, halves, top, runs: runs.map((/** @type {Run} */ x) => ({ id: x.id, wall: x.wall, from: x.from, to: x.to, kind: x.kind, depth: x.depth, height: x.height, bottom: x.bottom })), openings: openings.map((/** @type {Opening} */ x) => ({ id: x.id, wall: x.wall, from: x.from, to: x.to, kind: x.kind, sill: x.sill, head: x.head })) };
+}
+
+// --- 2D ---------------------------------------------------------------------------------
+
+/** @param {V2} a @param {V2} b @returns {V2} */
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+/** @param {V2} a @param {V2} b @returns {V2} */
+const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
+/** @param {V2} a @param {number} s @returns {V2} */
+const mul = (a, s) => [a[0] * s, a[1] * s];
+/** @param {V2} a @param {V2} b */
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+/** @param {V2} a @param {V2} b */
+const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+/** @param {V2} a */
+const len2 = (a) => Math.hypot(a[0], a[1]);
+
+/** Twice the signed area: more than 0 when the points go anticlockwise seen from above. @param {V2[]} pts */
+export function signedArea(pts) {
+  let s = 0;
+  for (let i = 0; i < pts.length; i++) s += cross(pts[i], pts[(i + 1) % pts.length]);
+  return s;
+}
+
+/** How many walls: one between each pair of points, and one back to the first when closed. @param {Walls} w */
+export function wallCount(w) {
+  if (w.pts.length < 2) return 0;
+  return w.closed ? w.pts.length : w.pts.length - 1;
+}
+
+/** Which side the room is on: +1 left of the walls' direction, -1 right. A closed room is inside
+ * its walls whichever way they were drawn; an open chain has the room on its left unless flipped.
+ * @param {Walls} w */
+export function roomSide(w) {
+  if (w.closed && w.pts.length >= 3) return signedArea(w.pts) >= 0 ? 1 : -1;
+  return w.flip ? -1 : 1;
+}
+
+/** Wall `i`'s inside face. @param {Walls} w @param {number} i @returns {Seg} */
+export function seg(w, i) {
+  const a = w.pts[i];
+  const b = w.pts[(i + 1) % w.pts.length];
+  const d = sub(b, a);
+  const len = len2(d);
+  const dir = /** @type {V2} */ (len > 0 ? mul(d, 1 / len) : [1, 0]);
+  const side = roomSide(w);
+  const n = /** @type {V2} */ ([-dir[1] * side, dir[0] * side]);
+  // Facing the wall (looking along -n), x runs (-n) x up = (-n.y, n.x).
+  const u = /** @type {V2} */ ([-n[1], n[0]]);
+  return { i, a, b, dir, n, u, len, t: w.thickness };
+}
+
+/** Every wall's inside face. @param {Walls} w */
+export const segs = (w) => Array.from({ length: wallCount(w) }, (_, i) => seg(w, i));
+
+/** A half wall's face: side "a" its left walking from `a` to `b`, "b" its right. Both faces run
+ * the same way, from the same end, so a point is as far along either. @param {Half} h @param {"a" | "b"} side @returns {Seg} */
+export function halfFace(h, side) {
+  const d = sub(h.b, h.a);
+  const len = len2(d);
+  const dir = /** @type {V2} */ (len > 0 ? mul(d, 1 / len) : [1, 0]);
+  const k = side === "a" ? 1 : -1;
+  const n = /** @type {V2} */ ([-dir[1] * k, dir[0] * k]);
+  const u = /** @type {V2} */ ([-n[1], n[0]]);
+  const a = add(h.a, mul(n, h.thickness / 2));
+  return { i: `h${h.id}${side}`, a, b: add(a, d), dir, n, u, len, t: h.thickness };
+}
+
+/** The half wall a key names, and which face, or null for a room wall. @param {Room} room @param {WallKey} key */
+export function halfOf(room, key) {
+  if (typeof key !== "string") return null;
+  const m = /^h(\d+)([ab])$/.exec(key);
+  const h = m ? room.halves.find((x) => x.id === Number(m[1])) : undefined;
+  return h && m ? { half: h, side: /** @type {"a" | "b"} */ (m[2]) } : null;
+}
+
+/** The face a key names: a room wall's inside face or a half wall's face. @param {Room} room @param {WallKey} key @returns {Seg} */
+export function face(room, key) {
+  const h = halfOf(room, key);
+  if (h) return halfFace(h.half, h.side);
+  if (typeof key !== "number") throw new Error(`No wall ${key}`);
+  return seg(room.walls, key);
+}
+
+/** Every face a run can go on: the room's walls, then both faces of each half wall. @param {Room} room */
+export const faces = (room) => [...segs(room.walls), ...room.halves.flatMap((h) => [halfFace(h, "a"), halfFace(h, "b")])];
+
+/** A wall's name as the panel writes it: "2", "H1a". @param {WallKey} key */
+export const wallName = (key) => (typeof key === "number" ? `${key + 1}` : `H${key.slice(1)}`);
+
+/** The other face of the same half wall ("h1a" for "h1b"), or null for a room wall. @param {WallKey} key */
+export const backOf = (key) => (typeof key === "string" ? key.replace(/[ab]$/, (c) => (c === "a" ? "b" : "a")) : null);
+
+/** The point `s` along a wall's inside face, `d` into the room. @param {Seg} g @param {number} s @param {number} [d] @returns {V2} */
+export const at = (g, s, d = 0) => add(add(g.a, mul(g.dir, s)), mul(g.n, d));
+
+/** Where a point is against a wall: `s` along it (unclamped), `d` into the room. @param {Seg} g @param {V2} p */
+export function project(g, p) {
+  const v = sub(p, g.a);
+  return { s: dot(v, g.dir), d: dot(v, g.n) };
+}
+
+/** The wall face nearest a point on the floor, within `reach` of it and along it (the wall's
+ * thickness behind it counts too). Room walls only when `roomOnly` (doors and windows).
+ * @param {Room} room @param {V2} p @param {number} reach @param {boolean} [roomOnly] */
+export function nearestWall(room, p, reach, roomOnly = false) {
+  /** @type {{ wall: WallKey, s: number, d: number } | null} */
+  let best = null;
+  let bestOff = Infinity;
+  for (const g of roomOnly ? segs(room.walls) : faces(room)) {
+    const { s, d } = project(g, p);
+    if (s < -reach || s > g.len + reach || d < -g.t - reach || d > reach) continue;
+    const off = Math.max(0, -s, s - g.len) + Math.abs(d);
+    if (off < bestOff) {
+      bestOff = off;
+      best = { wall: g.i, s: Math.min(Math.max(s, 0), g.len), d };
+    }
+  }
+  return best;
+}
+
+/** Where two lines cross (a point and a direction each), or null when parallel. @param {V2} p @param {V2} r @param {V2} q @param {V2} s */
+function meet(p, r, q, s) {
+  const den = cross(r, s);
+  if (Math.abs(den) < 1e-9) return null;
+  const t = cross(sub(q, p), s) / den;
+  return add(p, mul(r, t));
+}
+
+/** The walls' outside corners: each inside point pushed out by the thickness, mitred where two
+ * walls meet (square at an open chain's ends). @param {Walls} w @returns {V2[]} */
+export function outsidePts(w) {
+  const k = w.pts.length;
+  const t = w.thickness;
+  const all = segs(w);
+  return w.pts.map((p, j) => {
+    const before = w.closed ? all[(j - 1 + k) % k] : all[j - 1];
+    const after = all[j];
+    if (!before) return add(p, mul(after.n, -t));
+    if (!after) return add(p, mul(before.n, -t));
+    const m = meet(add(before.a, mul(before.n, -t)), before.dir, add(after.a, mul(after.n, -t)), after.dir);
+    return m ?? add(p, mul(after.n, -t));
+  });
+}
+
+/** Spans along a wall left once the given spans are taken out, in order. @param {number} len @param {[number, number][]} cut @returns {[number, number][]} */
+export function spansLeft(len, cut) {
+  const sorted = cut.map(([a, b]) => /** @type {[number, number]} */ ([Math.max(0, a), Math.min(len, b)])).filter(([a, b]) => b - a > TOL).sort((x, y) => x[0] - y[0]);
+  /** @type {[number, number][]} */
+  const out = [];
+  let s = 0;
+  for (const [a, b] of sorted) {
+    if (a - s > TOL) out.push([s, a]);
+    s = Math.max(s, b);
+  }
+  if (len - s > TOL) out.push([s, len]);
+  return out;
+}
+
+// --- Meshes -----------------------------------------------------------------------------
+
+/** A prism standing on a floor polygon, from z0 to z1, as a polygon soup (outward faces).
+ * @param {V2[]} poly @param {number} z0 @param {number} z1 */
+export function prism(poly, z0, z1) {
+  const p = signedArea(poly) >= 0 ? poly : [...poly].reverse();
+  const k = p.length;
+  /** @type {V3[]} */
+  const positions = [...p.map(([x, y]) => /** @type {V3} */ ([x, y, z0])), ...p.map(([x, y]) => /** @type {V3} */ ([x, y, z1]))];
+  /** @type {number[][][]} */
+  const faces = [[Array.from({ length: k }, (_, i) => k - 1 - i)], [Array.from({ length: k }, (_, i) => k + i)]];
+  for (let i = 0; i < k; i++) {
+    const j = (i + 1) % k;
+    faces.push([[i, j, k + j, k + i]]);
+  }
+  return { positions, faces };
+}
+
+/** The wall's pieces: each wall split around its openings, full height between them, and the
+ * wall over a door or walkway and under and over a window. Each a floor polygon and a height
+ * range. @param {Room} room @returns {{ wall: number, poly: V2[], z0: number, z1: number }[]} */
+export function wallPieces(room) {
+  const w = room.walls;
+  const out = [];
+  const outside = outsidePts(w);
+  const k = w.pts.length;
+  for (const g of segs(w)) {
+    const i = /** @type {number} */ (g.i);
+    const o0 = outside[i];
+    const o1 = outside[(i + 1) % k];
+    const t = w.thickness;
+    /** A piece of this wall from a to b along it: mitred at the wall's own ends. @param {number} a @param {number} b @returns {V2[]} */
+    const piece = (a, b) => [at(g, a), at(g, b), b >= g.len - TOL ? o1 : at(g, b, -t), a <= TOL ? o0 : at(g, a, -t)];
+    const holes = room.openings.filter((o) => o.wall === i);
+    for (const [a, b] of spansLeft(g.len, holes.map((o) => [o.from, o.to]))) out.push({ wall: i, poly: piece(a, b), z0: 0, z1: w.height });
+    for (const o of holes) {
+      const a = Math.max(0, o.from);
+      const b = Math.min(g.len, o.to);
+      if (b - a <= TOL) continue;
+      if (o.sill > TOL) out.push({ wall: i, poly: piece(a, b), z0: 0, z1: Math.min(o.sill, w.height) });
+      if (o.head < w.height - TOL) out.push({ wall: i, poly: piece(a, b), z0: o.head, z1: w.height });
+    }
+  }
+  return out;
+}
+
+/** Each half wall's floor polygon and height. @param {Room} room */
+export function halfPieces(room) {
+  return room.halves.map((h) => {
+    const fa = halfFace(h, "a");
+    const fb = halfFace(h, "b");
+    return { half: h.id, poly: [fa.a, fa.b, fb.b, fb.a], z0: 0, z1: h.height };
+  });
+}
+
+/** How thick a run's marking is: a strip on the floor or on the wall's face. */
+export const MARK = 2 * MM;
+
+/** A run's footprint: from `from` to `to` on its wall, `depth` into the room. @param {Room} room @param {Run} r @returns {V2[]} */
+export function runRect(room, r) {
+  const g = face(room, r.wall);
+  return [at(g, r.from), at(g, r.to), at(g, r.to, r.depth), at(g, r.from, r.depth)];
+}
+
+/** A run's marking: a strip on the floor as deep as the run (base and tall), or on the wall's face
+ * where its cabinets hang (wall runs). @param {Room} room @param {Run} r */
+export function runMark(room, r) {
+  const g = face(room, r.wall);
+  if (r.kind === "wall") return { poly: [at(g, r.from), at(g, r.to), at(g, r.to, MARK), at(g, r.from, MARK)], z0: r.bottom, z1: r.bottom + r.height };
+  return { poly: runRect(room, r), z0: 0, z1: MARK };
+}
+
+/** A run's ends along it, left and right as you face its wall: `left` the end point, `length`. @param {Room} room @param {Run} r */
+export function runEnds(room, r) {
+  const g = face(room, r.wall);
+  // u is +dir or -dir.
+  const forward = dot(g.u, g.dir) > 0;
+  const left = at(g, forward ? r.from : r.to);
+  return { g, left, length: r.to - r.from, forward };
+}
+
+// --- Frames -----------------------------------------------------------------------------
+
+/** @param {Frame} m @param {V3} p @returns {V3} */
+export function apply(m, p) {
+  const L = m.linear;
+  return /** @type {V3} */ ([0, 1, 2].map((r) => L[r][0] * p[0] + L[r][1] * p[1] + L[r][2] * p[2] + m.translation[r]));
+}
+/** a after b. @param {Frame} a @param {Frame} b @returns {Frame} */
+export function compose(a, b) {
+  const L = [0, 1, 2].map((r) => [0, 1, 2].map((c) => a.linear[r][0] * b.linear[0][c] + a.linear[r][1] * b.linear[1][c] + a.linear[r][2] * b.linear[2][c]));
+  return { linear: L, translation: apply(a, b.translation) };
+}
+/** The inverse of a rigid or scaled frame. @param {Frame} m @returns {Frame} */
+export function invert(m) {
+  const [[a, b, c], [d, e, f], [g, h, i]] = m.linear;
+  const A = e * i - f * h;
+  const B = -(d * i - f * g);
+  const C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  const inv = [
+    [A / det, -(b * i - c * h) / det, (b * f - c * e) / det],
+    [B / det, (a * i - c * g) / det, -(a * f - c * d) / det],
+    [C / det, -(a * h - b * g) / det, (a * e - b * d) / det],
+  ];
+  const t = m.translation;
+  const tt = /** @type {V3} */ ([0, 1, 2].map((r) => -(inv[r][0] * t[0] + inv[r][1] * t[1] + inv[r][2] * t[2])));
+  return { linear: inv, translation: tt };
+}
+/** @type {Frame} */
+export const IDENTITY = { linear: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [0, 0, 0] };
+
+/** Where a cabinet goes on a run: its left side `t` from the run's left end, its back on the wall,
+ * its bottom at `z0`. From its box in its own axes (`min`, `max`: back is max y). @param {Room} room
+ * @param {Run} r @param {{ min: V3, max: V3 }} box @param {number} t @param {number} z0 @returns {Frame} */
+export function frameOnRun(room, r, box, t, z0) {
+  const { g, left } = runEnds(room, r);
+  const { u, n } = g;
+  const { min, max } = box;
+  const o = add(add(left, mul(u, t - min[0])), mul(n, max[1]));
+  return { linear: [[u[0], -n[0], 0], [u[1], -n[1], 0], [0, 0, 1]], translation: [o[0], o[1], z0 - min[2]] };
+}
+
+/** The move (in the parent's axes, as a batch's transform takes it) that takes a node standing at
+ * `now` (in the model) to `target`, its parent at `parent`. @param {Frame} parent @param {Frame} now @param {Frame} target */
+export function moveTo(parent, now, target) {
+  return compose(compose(invert(parent), compose(target, invert(now))), parent);
+}
+
+// --- Cabinets on runs -------------------------------------------------------------------
+
+/** A cabinet's footprint on the floor (its box's four corners, front left first, anticlockwise
+ * or not) and its height range, in the model. @param {Cab} c */
+export function footprint(c) {
+  const { min, max, world } = c;
+  const corners = /** @type {V2[]} */ ([[min[0], min[1]], [max[0], min[1]], [max[0], max[1]], [min[0], max[1]]].map(([x, y]) => {
+    const p = apply(world, [x, y, min[2]]);
+    return [p[0], p[1]];
+  }));
+  const zs = [min[2], max[2]].map((z) => apply(world, [min[0], min[1], z])[2]);
+  return { corners, z0: Math.min(...zs), z1: Math.max(...zs) };
+}
+
+/** Whether two convex floor polygons overlap by more than `tol` (separating axes). @param {V2[]} p @param {V2[]} q */
+export function overlaps(p, q, tol = TOL) {
+  for (const poly of [p, q]) {
+    for (let i = 0; i < poly.length; i++) {
+      const e = sub(poly[(i + 1) % poly.length], poly[i]);
+      const l = len2(e);
+      if (l < 1e-12) continue;
+      const ax = /** @type {V2} */ ([-e[1] / l, e[0] / l]);
+      const pp = p.map((v) => dot(v, ax));
+      const qq = q.map((v) => dot(v, ax));
+      if (Math.min(...pp) >= Math.max(...qq) - tol || Math.min(...qq) >= Math.max(...pp) - tol) return false;
+    }
+  }
+  return true;
+}
+
+/** What kind of cabinet a box is, for picking a run: tall over 60 in, wall when it is 16 in
+ * deep or less (or hangs over 12 in up), else base. @param {Cab} c */
+export function kindOf(c) {
+  const h = c.max[2] - c.min[2];
+  const d = c.max[1] - c.min[1];
+  const z0 = footprint(c).z0;
+  if (h > 60 * IN) return "tall";
+  if (z0 > 12 * IN || d <= 16 * IN) return "wall";
+  return "base";
+}
+
+/** Where a cabinet stands against a run: its left and right along the run (from its left end),
+ * and how far its back is off the wall. @param {Room} room @param {Run} r @param {Cab} c */
+export function alongRun(room, r, c) {
+  const { g, left } = runEnds(room, r);
+  const fp = footprint(c);
+  const ts = fp.corners.map((p) => dot(sub(p, left), g.u));
+  const ds = fp.corners.map((p) => project(g, p).d);
+  return { t0: Math.min(...ts), t1: Math.max(...ts), back: Math.min(...ds), front: Math.max(...ds), z0: fp.z0, z1: fp.z1 };
+}
+
+/** Whether a run's band of heights takes a cabinet: base and tall runs take cabinets standing
+ * below 12 in (a base frame lifts them a little), wall runs ones hung above it. @param {Run} r @param {number} z0 */
+const bandTakes = (r, z0) => (r.kind === "wall" ? z0 > 12 * IN : z0 <= 12 * IN);
+
+/** The run a cabinet stands on, if any: its back within ON_WALL of the run's wall, square to it,
+ * along the run's span, at its height. The run it overlaps most when several do. @param {Room} room @param {Cab} c */
+export function runOf(room, c) {
+  /** @type {{ run: Run, t0: number, t1: number } | null} */
+  let best = null;
+  let most = 0;
+  for (const r of room.runs) {
+    const a = alongRun(room, r, c);
+    if (a.back < -ON_WALL || a.back > ON_WALL || !bandTakes(r, a.z0)) continue;
+    // Square to the wall: its box's width runs along the run.
+    const g = face(room, r.wall);
+    const x = /** @type {V2} */ ([c.world.linear[0][0], c.world.linear[1][0]]);
+    if (Math.abs(dot(x, g.u)) < 0.999 * len2(x)) continue;
+    const over = Math.min(a.t1, r.to - r.from) - Math.max(a.t0, 0);
+    if (over > most) {
+      most = over;
+      best = { run: r, t0: a.t0, t1: a.t1 };
+    }
+  }
+  return best;
+}
+
+/** Each run's cabinets, left to right, with their labels (A1, A2 ...), and the cabinets on none.
+ * @param {Room} room @param {Cab[]} cabs */
+export function membership(room, cabs) {
+  /** @type {Map<string, { cab: Cab, t0: number, t1: number, label: string }[]>} */
+  const byRun = new Map(room.runs.map((r) => [r.id, []]));
+  /** @type {Cab[]} */
+  const loose = [];
+  for (const c of cabs) {
+    const m = runOf(room, c);
+    if (m) byRun.get(m.run.id)?.push({ cab: c, t0: m.t0, t1: m.t1, label: "" });
+    else loose.push(c);
+  }
+  for (const [id, list] of byRun) {
+    list.sort((a, b) => a.t0 - b.t0 || a.cab.id - b.cab.id);
+    list.forEach((m, k) => (m.label = `${id}${k + 1}`));
+  }
+  return { byRun, loose };
+}
+
+/** The label put before a cabinet's name ("A2 · Base 2"), and the name without one. */
+export const LABEL = /^[A-Z]{1,2}\d{1,3} · /;
+/** @param {string} name */
+export const bareName = (name) => name.replace(LABEL, "");
+/** @param {string} label @param {string} name */
+export const labelled = (label, name) => `${label} · ${bareName(name)}`;
+
+/** Where the cabinets of a run go packed from its left end, side by side in the order they stand
+ * (left of each, its right side): `t` for each, and how much is left at the right (less than 0:
+ * the run is that much short). @param {number} length @param {number[]} widths */
+export function pack(length, widths) {
+  const t = [];
+  let s = 0;
+  for (const w of widths) {
+    t.push(s);
+    s += w;
+  }
+  return { t, left: length - s };
+}
+
+/** Where a cabinet `w` wide snaps on a run, for the cursor at `want` (its left side, from the
+ * run's left end): against a neighbour's side or the run's ends when within `near`, else on the
+ * grid from the run's left end. `taken`: the other cabinets' spans on the run.
+ * @param {number} want @param {number} w @param {number} length @param {[number, number][]} taken @param {number} grid @param {number} near
+ * @returns {{ t: number, kind: "end" | "neighbour" | "grid" }} */
+export function snapAlong(want, w, length, taken, grid, near) {
+  /** @type {{ t: number, kind: "end" | "neighbour" }[]} */
+  const cands = [{ t: 0, kind: "end" }, { t: length - w, kind: "end" }];
+  for (const [a, b] of taken) cands.push({ t: b, kind: "neighbour" }, { t: a - w, kind: "neighbour" });
+  let best = null;
+  for (const c of cands) if (Math.abs(c.t - want) <= near && (!best || Math.abs(c.t - want) < Math.abs(best.t - want))) best = c;
+  if (best) return best;
+  return { t: grid > 0 ? Math.round(want / grid) * grid : want, kind: "grid" };
+}
+
+/** Where a run point snaps on its wall (from the wall's first point): the wall's ends, openings'
+ * and other runs' ends within `near`, else the grid. @param {Room} room @param {WallKey} wall @param {number} s @param {number} grid @param {number} near @param {string} [kind] the run kind being drawn: only its kind's runs count */
+export function snapOnWall(room, wall, s, grid, near, kind) {
+  const g = face(room, wall);
+  const cands = [0, g.len];
+  const back = backOf(wall);
+  for (const o of room.openings) if (o.wall === wall) cands.push(o.from, o.to);
+  // A half wall's other face too: back-to-back runs line up.
+  for (const r of room.runs) if ((r.wall === wall || r.wall === back) && (!kind || r.kind === kind)) cands.push(r.from, r.to);
+  let best = null;
+  for (const c of cands) if (Math.abs(c - s) <= near && (best == null || Math.abs(c - s) < Math.abs(best - s))) best = c;
+  if (best != null) return { s: best, snapped: true };
+  const v = grid > 0 ? Math.round(s / grid) * grid : s;
+  return { s: Math.min(Math.max(v, 0), g.len), snapped: false };
+}
+
+/** The next run's letter: A, B ... Z, then AA, AB. @param {Run[]} runs */
+export function nextRunId(runs) {
+  const taken = new Set(runs.map((r) => r.id));
+  for (let k = 0; k < 702; k++) {
+    const id = k < 26 ? String.fromCharCode(65 + k) : String.fromCharCode(64 + Math.floor(k / 26)) + String.fromCharCode(65 + (k % 26));
+    if (!taken.has(id)) return id;
+  }
+  return "ZZ";
+}
+
+/** A base or tall run trimmed so it does not cross a door or walkway on its wall: the piece the
+ * run's first point (`keep`) is on. Null when nothing is left. @param {Room} room @param {Run} r @param {number} keep */
+export function clearOfDoors(room, r, keep) {
+  if (r.kind === "wall") return r;
+  const doors = room.openings.filter((o) => o.wall === r.wall && o.kind !== "window");
+  let from = r.from;
+  let to = r.to;
+  for (const o of doors) {
+    if (o.to <= from + TOL || o.from >= to - TOL) continue;
+    if (keep <= o.from) to = Math.min(to, o.from);
+    else if (keep >= o.to) from = Math.max(from, o.to);
+    else return null;
+  }
+  return to - from > TOL ? { ...r, from, to } : null;
+}
+
+/** The narrowest run worth making for uppers: a 9 in (230 mm) cabinet. */
+export const MIN_RUN = 9 * IN;
+
+/** Wall-cabinet runs over base runs on the room's walls: the same span, less the windows and
+ * doors in their band and the wall and tall runs already there, each new one lettered on.
+ * Half walls take none (a wall cabinet hangs on a full wall). @param {Room} room @param {Run[]} under
+ * @param {{ depth: number, height: number, bottom: number }} sz @returns {Run[]} */
+export function uppersOver(room, under, sz) {
+  /** @type {Run[]} */
+  const out = [];
+  const all = [...room.runs];
+  const top = sz.bottom + sz.height;
+  for (const r of under) {
+    if (r.kind !== "base" || typeof r.wall !== "number") continue;
+    /** @type {[number, number][]} */
+    const cut = [];
+    for (const o of room.openings) if (o.wall === r.wall && o.sill < top - TOL && o.head > sz.bottom + TOL) cut.push([o.from - r.from, o.to - r.from]);
+    for (const x of all) if (x.wall === r.wall && x.kind !== "base") cut.push([x.from - r.from, x.to - r.from]);
+    for (const [a, b] of spansLeft(r.to - r.from, cut)) {
+      if (b - a < MIN_RUN - TOL) continue;
+      /** @type {Run} */
+      const u = { id: nextRunId(all), wall: r.wall, from: r.from + a, to: r.from + b, kind: "wall", depth: sz.depth, height: sz.height, bottom: sz.bottom };
+      all.push(u);
+      out.push(u);
+    }
+  }
+  return out;
+}
+
+/** The countertops: one over each base run on a room wall (its depth and the overhang), and one
+ * over each half wall with base runs on it, across both faces (front to front) and along all of
+ * them: a peninsula's one top. Each sits on its runs' cabinets (the highest, on a half wall).
+ * @param {Room} room @returns {{ name: string, poly: V2[], z0: number, z1: number }[]} */
+export function tops(room) {
+  if (!room.top.on) return [];
+  const { thickness: th, overhang: oh } = room.top;
+  const out = [];
+  const base = room.runs.filter((r) => r.kind === "base");
+  for (const r of base) {
+    if (halfOf(room, r.wall)) continue;
+    const g = face(room, r.wall);
+    const z = r.bottom + r.height;
+    out.push({ name: `Top ${r.id}`, poly: [at(g, r.from), at(g, r.to), at(g, r.to, r.depth + oh), at(g, r.from, r.depth + oh)], z0: z, z1: z + th });
+  }
+  for (const h of room.halves) {
+    const on = base.filter((r) => r.wall === `h${h.id}a` || r.wall === `h${h.id}b`);
+    if (!on.length) continue;
+    const s0 = Math.min(...on.map((r) => r.from));
+    const s1 = Math.max(...on.map((r) => r.to));
+    /** How far past a face the top reaches: its deepest run and the overhang, or flush with no run. @param {"a" | "b"} side */
+    const out1 = (side) => {
+      const rs = on.filter((r) => r.wall === `h${h.id}${side}`);
+      return rs.length ? Math.max(...rs.map((r) => r.depth)) + oh : 0;
+    };
+    const fa = halfFace(h, "a");
+    const fb = halfFace(h, "b");
+    const z = Math.max(...on.map((r) => r.bottom + r.height));
+    out.push({ name: `Top H${h.id}`, poly: [at(fa, s0, out1("a")), at(fa, s1, out1("a")), at(fb, s1, out1("b")), at(fb, s0, out1("b"))], z0: z, z1: z + th });
+  }
+  return out;
+}
+
+// --- The check --------------------------------------------------------------------------
+
+/** One thing the check found. `fix` names a one-click fix the panel offers: `lower` a half wall
+ * to `to` high. @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower", run?: string, half?: number, to?: number } }} Finding */
+
+/** Everything that would not fit, or would not be cut as meant: cabinets past their run's ends,
+ * cabinets in each other (in corners too), base and tall cabinets in front of a door or walkway,
+ * cabinets over a window, labels out of date, and what is left over on each run.
+ * `fmt` writes a length. @param {Room} room @param {Cab[]} cabs @param {(m: number) => string} fmt @returns {Finding[]} */
+export function check(room, cabs, fmt) {
+  /** @type {Finding[]} */
+  const out = [];
+  const { byRun, loose } = membership(room, cabs);
+  for (const r of room.runs) {
+    const list = byRun.get(r.id) ?? [];
+    const length = r.to - r.from;
+    const sum = list.reduce((s, m) => s + (m.t1 - m.t0), 0);
+    const past = list.filter((m) => m.t0 < -TOL || m.t1 > length + TOL);
+    const gaps = list.some((m, k) => k > 0 && m.t0 - list[k - 1].t1 > TOL) || (list.length > 0 && list[0].t0 > TOL);
+    if (sum > length + TOL) out.push({ tone: "error", text: `Run ${r.id} is ${fmt(sum - length)} short for its cabinets (${fmt(sum)} of cabinets on ${fmt(length)}): make one narrower or take one off.` });
+    else if (past.length) out.push({ tone: "error", text: `${past.map((m) => m.label).join(", ")} ${past.length === 1 ? "sticks" : "stick"} out past run ${r.id}'s end.`, fix: { kind: "pack", run: r.id } });
+    else if (list.length && length - sum > TOL) out.push({ tone: "info", text: `Run ${r.id}: ${fmt(length - sum)} left over${gaps ? ", between cabinets" : " at its right end"} (a filler, or a wider cabinet).`, ...(gaps ? { fix: { kind: "pack", run: r.id } } : {}) });
+    for (const m of list) {
+      const deep = m.cab.max[1] - m.cab.min[1];
+      if (deep > r.depth + TOL) out.push({ tone: "warning", text: `${m.label} is ${fmt(deep)} deep, deeper than run ${r.id} (${fmt(r.depth)}).` });
+    }
+    if (r.kind !== "wall") {
+      const doors = room.openings.filter((o) => o.wall === r.wall && o.kind !== "window" && o.from < r.to - TOL && o.to > r.from + TOL);
+      for (const o of doors) out.push({ tone: "error", text: `Run ${r.id} crosses the ${o.kind} on wall ${wallName(r.wall)}.`, fix: { kind: "shorten", run: r.id } });
+    }
+  }
+  // Cabinets in each other.
+  const fps = cabs.map((c) => ({ c, ...footprint(c) }));
+  for (let i = 0; i < fps.length; i++)
+    for (let j = i + 1; j < fps.length; j++) {
+      const a = fps[i];
+      const b = fps[j];
+      if (Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) <= TOL) continue;
+      if (overlaps(a.corners, b.corners)) out.push({ tone: "error", text: `${a.c.name} and ${b.c.name} are in each other: move one (Place).` });
+    }
+  // Doors, walkways and windows.
+  for (const r of room.runs)
+    for (const m of byRun.get(r.id) ?? []) {
+      const { forward } = runEnds(room, r);
+      // The cabinet's span along the wall, from the wall's first point.
+      const s0 = forward ? r.from + m.t0 : r.to - m.t1;
+      const s1 = forward ? r.from + m.t1 : r.to - m.t0;
+      const a = alongRun(room, r, m.cab);
+      for (const o of room.openings) {
+        if (o.wall !== r.wall || o.to <= s0 + TOL || o.from >= s1 - TOL) continue;
+        if (o.kind !== "window") {
+          if (a.z0 < o.head - TOL) out.push({ tone: "error", text: `${m.label} stands in the ${o.kind} on wall ${wallName(r.wall)}.` });
+        } else if (a.z1 > o.sill + TOL && a.z0 < o.head - TOL) out.push({ tone: "error", text: `${m.label} covers the window on wall ${wallName(r.wall)}.` });
+        else if (r.kind === "base" && a.z1 + room.top.thickness > o.sill + TOL) out.push({ tone: "warning", text: `The countertop over ${m.label} (${fmt(a.z1 + room.top.thickness)} up with a ${fmt(room.top.thickness)} top) is above the window's sill (${fmt(o.sill)}).` });
+      }
+    }
+  // Half walls: nothing stands in one, and one under a shared top is no higher than its cabinets.
+  for (const h of halfPieces(room)) {
+    const name = `half wall H${h.half}`;
+    for (const f of fps) if (f.z0 < h.z1 - TOL && overlaps(f.corners, h.poly)) out.push({ tone: "error", text: `${f.c.name} stands in ${name}: move it (Place).` });
+    const under = room.runs.filter((r) => r.kind === "base" && (r.wall === `h${h.half}a` || r.wall === `h${h.half}b`));
+    if (!room.top.on || !under.length) continue;
+    const z = Math.min(...under.map((r) => r.bottom + r.height));
+    if (h.z1 > z + TOL) out.push({ tone: "warning", text: `H${h.half} is ${fmt(h.z1 - z)} higher than its base cabinets (${fmt(z)}): the top over both sides would not sit on them.`, fix: { kind: "lower", half: h.half, to: z } });
+  }
+  // Labels.
+  const stale = [];
+  for (const list of byRun.values()) for (const m of list) if (!m.cab.name.startsWith(`${m.label} · `)) stale.push(m.label);
+  for (const c of loose) if (LABEL.test(c.name)) stale.push(bareName(c.name));
+  if (stale.length) out.push({ tone: "warning", text: `Labels out of date: ${stale.slice(0, 6).join(", ")}${stale.length > 6 ? ` and ${stale.length - 6} more` : ""}.`, fix: { kind: "relabel" } });
+  if (loose.length && room.runs.length) out.push({ tone: "info", text: `Not on a run: ${loose.slice(0, 6).map((c) => c.name).join(", ")}${loose.length > 6 ? ` and ${loose.length - 6} more` : ""}. Place puts one on a run.` });
+  return out;
+}

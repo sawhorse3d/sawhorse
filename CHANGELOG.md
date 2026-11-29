@@ -4,6 +4,18 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout, 2026-11-29)
+
+- **Room layout plugin: draw the kitchen, then place the cabinets in it** (bundled sample, off until enabled). Draw the room's walls on the floor by their inside corners, typing lengths. Mark cabinet runs (base, wall, tall) and doors, windows and walkways on the walls. **Place** puts a cabinet on a run: its back on the wall, against its neighbour or the run's end, else on a 1/2 in (10 mm) grid. It is named by its place (**A1 · Base 1**), and the name carries into the Cut list, the job sheets and the part labels.
+  - **A check that fails closed**, in the panel, after every change. A run too short for its cabinets, a cabinet past its run's end, cabinets in each other (corners included), a base or tall cabinet in a doorway, and a wall or tall cabinet over a window are errors. A countertop above a window's sill and a cabinet deeper than its run are warnings. One-click fixes: **Pack run A**, **Stop run A at the door**, **Label cabinets**.
+  - **The whole kitchen nests at once.** The room is one locked group, **Room**, left out of the cut list (walls on the tag *Room walls*, runs on *Room runs*; **Hide walls** to see in). Nesting takes every cabinet and never a wall.
+  - Each change is one undo step. The room's sizes are kept in the document by the group's id, so an undo brings its runs and openings back with it.
+  - **Half walls and peninsulas.** **Draw a half wall** puts a free-standing wall anywhere on the floor (34 1/2 × 4 1/2 in to start; type 3/4 in for a thin spine). Runs go on either face, and back-to-back runs snap to each other's ends. A cabinet standing in a half wall is an error. A half wall higher than the base cabinets under its shared top is a warning, fixed in one click with **Make H1 34 1/2" high**.
+  - **Countertops** over base runs: 1 1/2 in thick and 1 in past the fronts to start, on the tag *Room tops*, not cut. On a half wall, one top covers both faces' runs and the wall between them.
+  - **Add uppers over the base runs** makes wall-cabinet runs over the base runs in one click. It leaves out windows and doors in their band, uppers already there, and gaps narrower than 9 in.
+
+  How: `plugins/room-layout/room.js` (walls, mitred outside corners, wall pieces around openings, half walls and their faces, runs, countertops, uppers, the frame that puts a cabinet's back on a wall, run membership and labels, snapping, the check), `main.js` (the panel; the Walls, Half wall, Run, Opening and Place tools). Guide: [Lay out the whole kitchen](docs/CNC-CABINETS.md#lay-out-the-whole-kitchen). Tests: `src/plugins/room.test.ts` (32: room side either way round, cabinet axes facing each wall, mitres, outward faces, door and window pieces, snapping, placement on all four walls, labels, the check's every finding including a corner collision, half-wall faces, back-to-back cabinets under one top, lowering a half wall, uppers around a window, reading older rooms), `e2e/room-layout.spec.ts` (draw a room by typed lengths, a run, a cabinet generator cabinet placed and labelled, the room out of the cut list, hide walls, a door the check stops on, undo; a peninsula: a half wall, base runs on both faces under one top, the one-click lower, uppers in one click).
+
 ### Fixed (Shapeoko CAM preflight, 2026-11-15)
 
 - **A small hardware demo model:** 17 solid parts for an 18 in Blum TANDEM slide and a ¾ in hinged door, with ½ in drawer face and box and a ¼ in bottom. Its scrap layouts, cut list, recorded settings and regeneration script are in `examples/cnc-hardware-demo/`.

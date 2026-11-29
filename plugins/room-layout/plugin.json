@@ -1,0 +1,51 @@
+{
+  "$schema": "../../packages/plugin-api/manifest.schema.json",
+  "id": "com.sawhorse3d.room-layout",
+  "name": "Room layout",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "Draw a kitchen on the floor: its walls, its cabinet runs (base, uppers, tall), its doors, windows and walkways, and half walls for a peninsula with one top over cabinets back to back. Then place cabinets on the runs: each snaps back to the wall, against its neighbour or on the grid, and is named by its place (A1, A2 ...). A check stops for a cabinet past its run, in another, in a doorway or over a window. The room is left out of the cut list, so Nesting cuts the whole kitchen at once.",
+  "author": "Sawhorse",
+  "license": "MIT",
+  "permissions": ["model.read", "model.write", "ui", "storage"],
+  "contributes": {
+    "panels": [{ "id": "room", "title": "Room layout" }],
+    "tools": [
+      {
+        "id": "walls",
+        "title": "Walls",
+        "hint": "Click the room's inside corners on the floor; type a length for an exact wall. Click the first corner to close the room, double-click to stop at an open end.",
+        "vcb": "Length",
+        "icon": "M3 3h18v18H3z M6 6h12v12H6z"
+      },
+      {
+        "id": "run",
+        "title": "Run",
+        "hint": "Click on a wall where a run of cabinets starts, then where it ends (or type its length). Base, wall or tall: Room layout › Runs.",
+        "vcb": "Length",
+        "icon": "M3 4h18v2H3z M4 9h5v10H4z M10 9h5v10h-5z M16 9h4v10h-4z"
+      },
+      {
+        "id": "opening",
+        "title": "Opening",
+        "hint": "Click a door's, window's or walkway's two edges on a wall (or type its width). Which one: Room layout › Doors and windows.",
+        "vcb": "Width",
+        "icon": "M3 21V3h18v18 M8 21V8h8v13"
+      },
+      {
+        "id": "half",
+        "title": "Half wall",
+        "hint": "Click where a half wall starts, then where it ends (or type its length). Base runs on both faces make a peninsula under one top.",
+        "vcb": "Length",
+        "icon": "M3 20h18 M10 20V10h4v10 M4 9h16"
+      },
+      {
+        "id": "place",
+        "title": "Place",
+        "hint": "Click a cabinet, then a run: its back goes on the wall, against its neighbour or on the grid, and it is named by its place.",
+        "icon": "M4 14h16v6H4z M9 3v8 M6 8l3 3l3-3 M15 3v8 M12 8l3 3l3-3"
+      }
+    ]
+  },
+  "entry": "main.js"
+}

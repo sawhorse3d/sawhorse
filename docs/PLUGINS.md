@@ -2,13 +2,14 @@
 
 A plugin adds commands, panels and tools to Sawhorse and can read and change the model, through plugin API version 1. It is a folder of plain JavaScript modules with a manifest, it runs in its own sandbox (a Web Worker of its own), and it can do only what its manifest asks for and the person allowed when they enabled it. The same plugin runs in the browser build and in the desktop app.
 
-The three samples in [`plugins/`](../plugins) are complete, small and commented; read one beside this guide:
+The four samples in [`plugins/`](../plugins) are complete, small and commented; read one beside this guide:
 
 | Sample | Shows |
 |---|---|
 | [`cabinet-generator`](../plugins/cabinet-generator) | a panel with lengths in the document's units, one batch building a component of named parts, replacing what it made, app and document storage |
 | [`shelf-pin-holes`](../plugins/shelf-pin-holes) | a tool: pointer events with the inference result, a live preview, the Value Control Box, Esc, one undo step per click |
 | [`model-report`](../plugins/model-report) | reading the model and the cut list, events, tables, saving Markdown and CSV through the save dialog |
+| [`room-layout`](../plugins/room-layout) | several tools sharing one model of their own (walls, runs, openings), kept in the document by the group it builds so undo finds it again; moving other plugins' components; leaving a group out of the cut list |
 
 The design behind it is [ADR-0009](adr/0009-plugin-api.md).
 

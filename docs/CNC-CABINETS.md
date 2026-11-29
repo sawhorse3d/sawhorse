@@ -14,19 +14,20 @@ The reference behind every setting is in the [User guide](USER-GUIDE.md) (Cut li
 5. [Grain-matched fronts](#grain-matched-fronts)
 6. [Edge banding](#edge-banding)
 7. [Build a row of cabinets](#build-a-row-of-cabinets)
-8. [Put a row on a base frame](#put-a-row-on-a-base-frame)
-9. [End panels, fillers and appliance openings](#end-panels-fillers-and-appliance-openings)
-10. [Nest the parts and save the CNC files](#nest-the-parts-and-save-the-cnc-files)
-11. [Set up the CAM job](#set-up-the-cam-job)
-12. [Job sheet and part labels](#job-sheet-and-part-labels)
-13. [Feeds, speeds and your bits](#feeds-speeds-and-your-bits)
-14. [Test cuts: prove the setup before the real sheet](#test-cuts-prove-the-setup-before-the-real-sheet)
-15. [Parts too big for the bed: the track saw](#parts-too-big-for-the-bed-the-track-saw)
-16. [Read the cut list by assembly](#read-the-cut-list-by-assembly)
-17. [Shopping list and pricing](#shopping-list-and-pricing)
-18. [Dialling in: what to change when something is off](#dialling-in-what-to-change-when-something-is-off)
-19. [What is kept with the model](#what-is-kept-with-the-model)
-20. [Limits](#limits)
+8. [Lay out the whole kitchen](#lay-out-the-whole-kitchen)
+9. [Put a row on a base frame](#put-a-row-on-a-base-frame)
+10. [End panels, fillers and appliance openings](#end-panels-fillers-and-appliance-openings)
+11. [Nest the parts and save the CNC files](#nest-the-parts-and-save-the-cnc-files)
+12. [Set up the CAM job](#set-up-the-cam-job)
+13. [Job sheet and part labels](#job-sheet-and-part-labels)
+14. [Feeds, speeds and your bits](#feeds-speeds-and-your-bits)
+15. [Test cuts: prove the setup before the real sheet](#test-cuts-prove-the-setup-before-the-real-sheet)
+16. [Parts too big for the bed: the track saw](#parts-too-big-for-the-bed-the-track-saw)
+17. [Read the cut list by assembly](#read-the-cut-list-by-assembly)
+18. [Shopping list and pricing](#shopping-list-and-pricing)
+19. [Dialling in: what to change when something is off](#dialling-in-what-to-change-when-something-is-off)
+20. [What is kept with the model](#what-is-kept-with-the-model)
+21. [Limits](#limits)
 
 ## Why this exists
 
@@ -417,6 +418,22 @@ Widening or narrowing a cabinet moves the cabinets right of it along, in the sam
 3. In the **Rows and base frames** panel, click **Line up the selected cabinets**.
 
 The longest row among them stays where it is. The others butt against its ends in the order they stand, turned its way, backs in line, on its floor. It is one undo step.
+
+## Lay out the whole kitchen
+
+Draw the room first, then put every cabinet in it. You see that it all fits before anything is cut, and you nest the whole kitchen at once. Turn on the **Room layout** plugin (Plugins pane); its reference is [plugins/room-layout/README.md](../plugins/room-layout/README.md).
+
+1. **Room › Draw walls.** Click the room's inside corners on the floor. Type a length and press Enter for an exact wall. Click the first corner to close the room.
+   For a peninsula or an island spine, **Room › Draw a half wall** (as high as the base cabinets to start; type 3/4 in thick for a plywood spine).
+2. **Runs › Draw a run.** Pick Base, Uppers or Tall. Click on a wall or a half wall's face where the run starts and where it ends (or type its length). A base run started beside a door stops at it. Base runs on both faces of a half wall get one countertop over both. **Add uppers over the base runs** adds the wall-cabinet runs in one click, around the windows.
+3. **Doors and windows.** Pick Door, Window or Walkway. Click its two edges on a wall (or type its width).
+4. **Make each cabinet** with the Cabinet generator, then **Cabinets › Place a cabinet** and click on a run. It snaps back to the wall, against the cabinet beside it or the run's end (else a 1/2 in grid), and is named by its place: **A1 · Base 1**, **A2 · Drawer base 2**.
+
+The panel's check stops for a run too short for its cabinets, a cabinet past its run's end, cabinets in each other (corners included), a base cabinet in a doorway and a wall cabinet over a window. Where there is a one-click fix (**Pack run A**, **Stop run A at the door**, **Label cabinets**), the button is under the line.
+
+**Nesting.** The room is one locked group left out of the cut list, so **Nesting** takes every cabinet in the model and no wall. The labels carry into the Cut list, the job sheets and the part labels, so each part says which cabinet it goes to. To cut part of the kitchen first, hide the other cabinets and tick **Visible only** in the Cut list.
+
+The cabinet generator's **Place** still builds rows by itself: a cabinet made **right of** a placed one stands on the same run. **Label cabinets** names it.
 
 ## Put a row on a base frame
 

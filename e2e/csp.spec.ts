@@ -30,7 +30,7 @@ test("the app works under its content security policy without a single violation
     await expect(page.getByRole("tab", { name: tab, exact: true })).toHaveAttribute("aria-selected", "true");
   }
   // The bundled samples start in their sandboxes (blob: workers and blob: modules).
-  for (const id of ["com.sawhorse3d.cabinet-generator", "com.sawhorse3d.model-report", "com.sawhorse3d.shelf-pin-holes"]) {
+  for (const id of ["com.sawhorse3d.cabinet-generator", "com.sawhorse3d.model-report", "com.sawhorse3d.room-layout", "com.sawhorse3d.shelf-pin-holes"]) {
     await page.evaluate((i) => (window as unknown as { __sawhorse: Hook }).__sawhorse.plugins.enable(i), id);
     await expect.poll(async () => page.evaluate((i) => (window as unknown as { __sawhorse: Hook }).__sawhorse.plugins.list().find((e) => e.id === i)?.status, id), { timeout: 10_000 }).toBe("running");
   }

@@ -1,0 +1,1075 @@
+// @ts-check
+// Room layout: draw a kitchen's walls on the floor, mark its cabinet runs, doors, windows and
+// walkways, then place the cabinet generator's cabinets on the runs, snapped and labelled.
+//
+// 1. Walls: click the room's inside corners on the floor (type a length for an exact wall);
+//    click the first corner to close the room, or double-click to stop at an open end. Half
+//    walls stand anywhere on the floor (a peninsula's spine), with runs on either face.
+// 2. Run: click along a wall where a run of cabinets starts and where it ends (base, wall or tall).
+// 3. Opening: click a door's, window's or walkway's two edges on a wall.
+// 4. Place: click a cabinet, then a run: its back goes on the wall, against its neighbour or on
+//    the grid, and it is named by its place ("A2 · Drawer base 2"), so the cut list, the nesting
+//    and the part labels say where each part goes.
+//
+// The room is one locked group, "Room", on the tag Room, left out of the cut list and the
+// nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
+// document by the group's id, so an undo brings back the room it undid with its sizes.
+import { events, model, storage, ui, units } from "sawhorse";
+import { alongRun, at, bareName, check, clearOfDoors, defaults, emptyRoom, face, footprint, frameOnRun, halfOf, halfPieces, IDENTITY, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, overlaps, pack, prism, project, readRoom, runEnds, runMark, runRect, seg, snapAlong, snapOnWall, spansLeft, tops, TOL, uppersOver, wallCount, wallName, wallPieces } from "./room.js";
+
+/** @typedef {import("./room.js").Room} Room */
+/** @typedef {import("./room.js").Run} Run */
+/** @typedef {import("./room.js").Opening} Opening */
+/** @typedef {import("./room.js").Cab & { node: import("sawhorse").Node }} Cab */
+/** @typedef {import("./room.js").V2} V2 */
+/** @typedef {import("./room.js").V3} V3 */
+/** @typedef {import("./room.js").WallKey} WallKey */
+
+const IN = 0.0254;
+const ROOM = "Room";
+/** The walls and the runs each on a tag of their own: hide the walls to see the cabinets inside. */
+const WALLS_TAG = "Room walls";
+const RUNS_TAG = "Room runs";
+/** The countertops: hide them to see into the cabinets from above. */
+const TOPS_TAG = "Room tops";
+/** The rooms kept in the document, by group id ("g12"): the newest last. */
+const ROOMS = "rooms";
+const KEEP = 20;
+const MATERIALS = {
+  wall: { name: "Room wall", color: /** @type {[number, number, number, number]} */ ([226, 222, 214, 255]) },
+  base: { name: "Run, base", color: /** @type {[number, number, number, number]} */ ([214, 176, 120, 255]) },
+  wall_run: { name: "Run, wall", color: /** @type {[number, number, number, number]} */ ([126, 160, 204, 255]) },
+  tall: { name: "Run, tall", color: /** @type {[number, number, number, number]} */ ([164, 132, 190, 255]) },
+  top: { name: "Countertop", color: /** @type {[number, number, number, number]} */ ([92, 92, 96, 255]) },
+};
+const KIND_LABEL = { base: "Base", wall: "Wall", tall: "Tall", door: "Door", window: "Window", walkway: "Walkway" };
+
+const metric = () => ["mm", "cm", "m"].includes(units.system());
+/** A length as the document writes it, without the "~" of a rounded one. @param {number} m */
+const fmt = (m) => units.format(m).replace(/^~\s*/, "");
+
+// --- Settings: what a new run or opening gets --------------------------------------------
+
+const d0 = defaults(metric());
+const SETTINGS_KEY = "settings";
+let settings = {
+  runKind: /** @type {import("./room.js").RunKind} */ ("base"),
+  base: { ...d0.base },
+  wall: { ...d0.wall },
+  tall: { ...d0.tall },
+  openKind: /** @type {import("./room.js").OpeningKind} */ ("door"),
+  door: { ...d0.door },
+  window: { ...d0.window },
+  walkway: { ...d0.walkway },
+  wallHeight: d0.wallHeight,
+  thickness: d0.thickness,
+  half: { ...d0.half },
+  grid: d0.grid,
+};
+{
+  const saved = await storage.app.get(SETTINGS_KEY);
+  if (saved && typeof saved === "object") settings = { ...settings, ...saved };
+}
+const saveSettings = () => storage.app.set(SETTINGS_KEY, settings).catch(() => {});
+
+// --- The room, kept by its group ---------------------------------------------------------
+
+/** @type {Room} */
+let room = emptyRoom(metric());
+/** @type {number | null} */
+let groupId = null;
+
+/** @returns {Promise<Record<string, unknown>>} */
+async function kept() {
+  const v = await storage.document.get(ROOMS);
+  return v && typeof v === "object" && !Array.isArray(v) ? /** @type {Record<string, unknown>} */ (v) : {};
+}
+
+/** Read the room that stands in the model: the kept room whose group is there. */
+async function load() {
+  const [all, nodes] = await Promise.all([kept(), model.nodes()]);
+  const g = nodes.find((n) => n.kind === "group" && n.parent == null && all[`g${n.id}`] != null);
+  const r = g ? readRoom(all[`g${g.id}`]) : null;
+  if (g && r) {
+    room = r;
+    groupId = g.id;
+  } else {
+    room = emptyRoom(metric());
+    room.walls.thickness = settings.thickness;
+    room.walls.height = settings.wallHeight;
+    groupId = null;
+  }
+}
+
+/** The materials the room uses that the model does not have yet. */
+async function missingMaterials() {
+  const have = new Set((await model.materials()).map((m) => m.name.toLowerCase()));
+  return Object.values(MATERIALS).filter((m) => !have.has(m.name.toLowerCase()));
+}
+
+/** Replace the room in the model with `next`, one undo step named `title`. The old group goes
+ * last (its ids are not free for the new one's), unlocked first: a locked group is not deleted.
+ * @param {Room} next @param {string} title @param {(b: import("sawhorse").Batch) => void} [more] more ops in the same step */
+async function build(next, title, more) {
+  const doc = await model.document();
+  if (doc.context != null) {
+    await ui.notify("Close the group or component that is open first (click empty space with Select, or Esc): the room goes at the top of the model.", { kind: "warning" });
+    return false;
+  }
+  const b = model.batch(title);
+  const pieces = wallPieces(next);
+  const items = [
+    ...pieces.map((p) => ({ name: `Wall ${p.wall + 1}`, group: ROOM, tag: WALLS_TAG, material: MATERIALS.wall.name, ...prism(p.poly, p.z0, p.z1) })),
+    ...halfPieces(next).map((p) => ({ name: `Half wall H${p.half}`, group: ROOM, tag: WALLS_TAG, material: MATERIALS.wall.name, ...prism(p.poly, p.z0, p.z1) })),
+    ...tops(next).map((t) => ({ name: t.name, group: ROOM, tag: TOPS_TAG, material: MATERIALS.top.name, ...prism(t.poly, t.z0, t.z1) })),
+    ...next.runs.map((r) => {
+      const m = runMark(next, r);
+      return { name: `Run ${r.id}`, group: ROOM, tag: RUNS_TAG, material: (r.kind === "wall" ? MATERIALS.wall_run : MATERIALS[r.kind]).name, ...prism(m.poly, m.z0, m.z1) };
+    }),
+  ];
+  /** @type {import("sawhorse").Ref | null} */
+  let made = null;
+  if (items.length) {
+    const mats = await missingMaterials();
+    made = b.op({ op: "import", items, ...(mats.length ? { materials: mats.map((m) => ({ name: m.name, color: m.color })) } : {}) });
+    const g = made.get("groups.0");
+    b.op({ op: "set_include", part: { node: g }, include: false });
+    b.op({ op: "set_locked", items: [{ node: g }], locked: true });
+  }
+  more?.(b);
+  if (groupId != null) {
+    b.op({ op: "set_locked", items: [{ node: groupId }], locked: false });
+    b.op({ op: "delete_node", node: groupId });
+  }
+  try {
+    const result = await b.commit();
+    const id = made ? /** @type {number} */ (result.value(made.get("groups.0"))) : null;
+    room = next;
+    groupId = id;
+    if (id != null) {
+      const all = await kept();
+      delete all[`g${id}`];
+      all[`g${id}`] = next;
+      const keys = Object.keys(all);
+      for (const k of keys.slice(0, Math.max(0, keys.length - KEEP))) delete all[k];
+      await storage.document.set(ROOMS, all).catch((e) => ui.notify(`The room is drawn, but its sizes could not be kept in the document (${e instanceof Error ? e.message : String(e)}).`, { kind: "warning" }));
+    }
+    return true;
+  } catch (e) {
+    await ui.notify(`${title}: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
+    return false;
+  }
+}
+
+// --- Cabinets ----------------------------------------------------------------------------
+
+/** Every cabinet standing at the top of the model: component copies, shown, not the room, not a
+ * base frame and not a test cut. @returns {Promise<Cab[]>} */
+async function cabinets() {
+  const [nodes, defs] = await Promise.all([model.nodes(), model.definitions()]);
+  const byDef = new Map(defs.map((d) => [d.id, d]));
+  /** @type {Cab[]} */
+  const out = [];
+  for (const n of nodes) {
+    if (n.kind !== "instance" || n.parent != null || !n.visible || n.id === groupId || n.tag === "Test cuts" || n.tag === WALLS_TAG || n.tag === RUNS_TAG || n.tag === TOPS_TAG) continue;
+    if (/^Base frame\b/.test(n.label)) continue;
+    const d = n.definition == null ? undefined : byDef.get(n.definition);
+    if (!d || !(d.max[0] > d.min[0] && d.max[1] > d.min[1] && d.max[2] > d.min[2])) continue;
+    out.push({ id: n.id, name: n.name ?? n.label, min: d.min, max: d.max, world: n.transform, node: n });
+  }
+  return out;
+}
+
+/** Name each run's cabinets by their place, and take the place off loose ones. @param {import("sawhorse").Batch} b @param {Cab[]} cabs @param {Room} r */
+function relabel(b, cabs, r) {
+  const { byRun, loose } = membership(r, cabs);
+  let n = 0;
+  for (const list of byRun.values())
+    for (const m of list) {
+      const want = labelled(m.label, m.cab.name);
+      if (want !== m.cab.name) {
+        b.rename({ node: m.cab.id }, want);
+        n++;
+      }
+    }
+  for (const c of loose)
+    if (LABEL.test(c.name)) {
+      b.rename({ node: c.id }, bareName(c.name));
+      n++;
+    }
+  return n;
+}
+
+/** The cabinets moved as `moves` says, standing there, for labelling in the same step. @param {Cab[]} cabs @param {Map<number, import("./room.js").Frame>} moves */
+const movedCabs = (cabs, moves) => cabs.map((c) => (moves.has(c.id) ? { ...c, world: /** @type {import("./room.js").Frame} */ (moves.get(c.id)) } : c));
+
+/** Pack a run: its cabinets side by side from its left end, in the order they stand, each on its
+ * own height, and labelled again. @param {string} id */
+async function packRun(id) {
+  const r = room.runs.find((x) => x.id === id);
+  if (!r) return;
+  const cabs = await cabinets();
+  const list = membership(room, cabs).byRun.get(id) ?? [];
+  if (!list.length) return;
+  const p = pack(r.to - r.from, list.map((m) => m.t1 - m.t0));
+  /** @type {Map<number, import("./room.js").Frame>} */
+  const moves = new Map();
+  const b = model.batch(`Pack run ${id}`);
+  list.forEach((m, k) => {
+    const target = frameOnRun(room, r, m.cab, p.t[k], footprint(m.cab).z0);
+    moves.set(m.cab.id, target);
+    b.transform([{ node: m.cab.id }], /** @type {import("sawhorse").Transform} */ (moveTo(IDENTITY, m.cab.world, target)));
+  });
+  relabel(b, movedCabs(cabs, moves), room);
+  try {
+    await b.commit();
+    await ui.notify(p.left < -TOL ? `Run ${id} packed, still ${fmt(-p.left)} short: make a cabinet narrower.` : `Run ${id} packed: ${fmt(p.left)} left at its right end.`, p.left < -TOL ? { kind: "warning" } : undefined);
+  } catch (e) {
+    await ui.notify(`Pack run ${id}: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
+  }
+}
+
+async function relabelAll() {
+  const b = model.batch("Label cabinets by run");
+  const n = relabel(b, await cabinets(), room);
+  if (!n) return ui.notify("Every cabinet's label is up to date.");
+  try {
+    await b.commit();
+    await ui.notify(`Labelled ${n} cabinet${n === 1 ? "" : "s"} by run.`);
+  } catch (e) {
+    await ui.notify(`Label cabinets: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
+  }
+}
+
+/** Split a base or tall run around the doors and walkways it crosses: the first piece keeps its letter. @param {string} id */
+async function shortenRun(id) {
+  const r = room.runs.find((x) => x.id === id);
+  if (!r) return;
+  const doors = room.openings.filter((o) => o.wall === r.wall && o.kind !== "window").map((o) => /** @type {[number, number]} */ ([o.from - r.from, o.to - r.from]));
+  const pieces = spansLeft(r.to - r.from, doors);
+  /** @type {Run[]} */
+  const runs = room.runs.filter((x) => x.id !== id);
+  pieces.forEach(([a, b], k) => runs.push({ ...r, id: k === 0 ? r.id : nextRunId(runs), from: r.from + a, to: r.from + b }));
+  await build({ ...room, runs }, pieces.length > 1 ? `Split run ${id} at the door` : `Shorten run ${id} to the door`);
+}
+
+// --- The panel ---------------------------------------------------------------------------
+
+/** Which group of the panel is open. */
+let open = /** @type {"room" | "runs" | "openings" | "cabinets" | null} */ ("room");
+let editRun = "";
+/** Whether the walls' tag is shown, as this panel last set it. */
+let wallsShown = true;
+let editOpening = "";
+let editHalf = "";
+/** The check's findings, as last shown (the fix buttons act on them). @type {import("./room.js").Finding[]} */
+let findings = [];
+/** @type {Cab[]} */
+let lastCabs = [];
+
+/** @param {string} id @param {string} label @param {string} summary @param {boolean} on */
+const section = (id, label, summary, on) => ({ type: /** @type {const} */ ("section"), id, label, summary, value: on });
+/** @param {string} id @param {string} label @param {number} value */
+const length = (id, label, value) => ({ type: /** @type {const} */ ("number"), id, label, unit: /** @type {const} */ ("length"), value, min: 0 });
+
+function roomSummary() {
+  const n = wallCount(room.walls);
+  if (!n) return "No walls yet";
+  const pts = room.walls.pts;
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  return `${n} wall${n === 1 ? "" : "s"}${room.walls.closed ? "" : ", open"} · ${fmt(Math.max(...xs) - Math.min(...xs))} × ${fmt(Math.max(...ys) - Math.min(...ys))} · ${fmt(room.walls.height)} high`;
+}
+
+function body() {
+  const { byRun, loose } = membership(room, lastCabs);
+  /** @type {any[]} */
+  const out = [];
+  const errors = findings.filter((f) => f.tone === "error").length;
+  out.push({ type: "note", id: "status", text: !wallCount(room.walls) ? "Start with Draw walls: click the room's inside corners on the floor." : errors ? `${errors} problem${errors === 1 ? "" : "s"} to fix before cutting.` : `Fits. ${lastCabs.length - loose.length} cabinet${lastCabs.length - loose.length === 1 ? "" : "s"} on ${room.runs.length} run${room.runs.length === 1 ? "" : "s"}.`, tone: errors ? "error" : "info" });
+  findings.slice(0, 12).forEach((f, k) => {
+    out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
+    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Pack run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the door` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : "Label cabinets", primary: f.tone === "error" });
+  });
+
+  out.push(section("room", "1 · Room", roomSummary(), open === "room"));
+  if (open === "room") {
+    out.push(length("wallHeight", "Wall height", room.walls.height), length("thickness", "Wall thickness", room.walls.thickness));
+    out.push({ type: "button", id: "drawWalls", label: wallCount(room.walls) ? "Draw the walls again" : "Draw walls", primary: !wallCount(room.walls) });
+    if (wallCount(room.walls) && !room.walls.closed) out.push({ type: "button", id: "flip", label: "Walls on the other side" });
+    if (wallCount(room.walls)) out.push({ type: "button", id: "toggleWalls", label: wallsShown ? "Hide walls" : "Show walls" }, { type: "button", id: "clearRoom", label: "Remove the room" });
+    out.push({ type: "note", id: "halfNote", text: "Half wall: a peninsula's spine. Put base runs on both faces and one top covers them.", tone: "info" });
+    out.push(length("halfHeight", "Half wall height", settings.half.height), length("halfThickness", "Half wall thickness", settings.half.thickness));
+    out.push({ type: "button", id: "drawHalf", label: "Draw a half wall", disabled: !wallCount(room.walls) });
+    if (room.halves.length) {
+      out.push({ type: "select", id: "editHalf", label: "Change half wall", value: editHalf, options: [{ value: "", label: "—" }, ...room.halves.map((h) => ({ value: `${h.id}`, label: `H${h.id} · ${fmt(Math.hypot(h.b[0] - h.a[0], h.b[1] - h.a[1]))}` }))] });
+      const h = room.halves.find((x) => `${x.id}` === editHalf);
+      if (h) {
+        const n = room.runs.filter((r) => halfOf(room, r.wall)?.half.id === h.id).length;
+        out.push(length("halfEditLength", "Length", Math.hypot(h.b[0] - h.a[0], h.b[1] - h.a[1])), length("halfEditHeight", "Height", h.height), length("halfEditThickness", "Thickness", h.thickness), { type: "button", id: "deleteHalf", label: n ? `Remove H${h.id} and its ${n} run${n === 1 ? "" : "s"}` : `Remove H${h.id}` });
+      }
+    }
+  }
+
+  const runRows = room.runs.map((r) => {
+    const list = byRun.get(r.id) ?? [];
+    const used = list.reduce((s, m) => s + (m.t1 - m.t0), 0);
+    return [r.id, KIND_LABEL[r.kind], wallName(r.wall), fmt(r.to - r.from), `${list.length}`, fmt(r.to - r.from - used)];
+  });
+  out.push(section("runs", "2 · Runs", room.runs.length ? room.runs.map((r) => `${r.id} ${fmt(r.to - r.from)}`).join(" · ") : "None yet", open === "runs"));
+  if (open === "runs") {
+    const k = settings.runKind;
+    out.push({ type: "select", id: "runKind", label: "New run", value: k, options: [{ value: "base", label: "Base" }, { value: "wall", label: "Uppers (wall cabinets)" }, { value: "tall", label: "Tall" }] });
+    out.push(length("runDepth", "Depth", settings[k].depth), length("runHeight", "Cabinet height", settings[k].height));
+    if (k === "wall") out.push(length("runBottom", "Bottom above floor", settings[k].bottom));
+    out.push({ type: "button", id: "drawRun", label: "Draw a run", primary: wallCount(room.walls) > 0 && !room.runs.length, disabled: !wallCount(room.walls) });
+    const free = uppersOver(room, room.runs, settings.wall);
+    if (free.length) out.push({ type: "button", id: "addUppers", label: `Add uppers over the base runs (${free.map((r) => fmt(r.to - r.from)).join(", ")})` });
+    out.push({ type: "checkbox", id: "topOn", label: "Countertops on base runs", value: room.top.on });
+    if (room.top.on) out.push(length("topThickness", "Top thickness", room.top.thickness), length("topOverhang", "Overhang past the fronts", room.top.overhang));
+    if (room.runs.length) {
+      out.push({ type: "table", id: "runTable", columns: ["Run", "Kind", "Wall", "Length", "Cabs", "Left"], rows: runRows, align: ["left", "left", "right", "right", "right", "right"] });
+      out.push({ type: "select", id: "editRun", label: "Change run", value: editRun, options: [{ value: "", label: "—" }, ...room.runs.map((r) => ({ value: r.id, label: `Run ${r.id}` }))] });
+      const r = room.runs.find((x) => x.id === editRun);
+      if (r) {
+        out.push(length("runFrom", "Starts along the wall", r.from), length("runLength", "Length", r.to - r.from), length("runEditDepth", "Depth", r.depth));
+        if (uppersOver(room, [r], settings.wall).length) out.push({ type: "button", id: "addUppersOne", label: `Add uppers over run ${r.id}` });
+        out.push({ type: "button", id: "deleteRun", label: `Remove run ${r.id}` });
+      }
+    }
+  }
+
+  out.push(section("openings", "3 · Doors and windows", room.openings.length ? room.openings.map((o) => `${KIND_LABEL[o.kind]} ${fmt(o.to - o.from)}`).join(" · ") : "None yet", open === "openings"));
+  if (open === "openings") {
+    const k = settings.openKind;
+    out.push({ type: "select", id: "openKind", label: "Mark a", value: k, options: [{ value: "door", label: "Door" }, { value: "window", label: "Window" }, { value: "walkway", label: "Walkway" }] });
+    if (k === "window") out.push(length("openSill", "Sill above floor", settings.window.sill));
+    out.push(length("openHead", "Top above floor", settings[k].head));
+    out.push({ type: "button", id: "drawOpening", label: `Mark a ${k}`, disabled: !wallCount(room.walls) });
+    if (room.openings.length) {
+      out.push({ type: "table", id: "openingTable", columns: ["#", "Kind", "Wall", "Width", "Height"], rows: room.openings.map((o) => [`${o.id}`, KIND_LABEL[o.kind], `${o.wall + 1}`, fmt(o.to - o.from), o.kind === "window" ? `${fmt(o.sill)} to ${fmt(o.head)}` : fmt(o.head)]), align: ["right", "left", "right", "right", "right"] });
+      out.push({ type: "select", id: "editOpening", label: "Change", value: editOpening, options: [{ value: "", label: "—" }, ...room.openings.map((o) => ({ value: `${o.id}`, label: `${KIND_LABEL[o.kind]} ${o.id}` }))] });
+      const o = room.openings.find((x) => `${x.id}` === editOpening);
+      if (o) {
+        out.push(length("openFrom", "Starts along the wall", o.from), length("openWidth", "Width", o.to - o.from));
+        if (o.kind === "window") out.push(length("openEditSill", "Sill", o.sill));
+        out.push(length("openEditHead", "Top", o.head), { type: "button", id: "deleteOpening", label: `Remove ${KIND_LABEL[o.kind].toLowerCase()} ${o.id}` });
+      }
+    }
+  }
+
+  const placed = [...byRun.values()].flat();
+  out.push(section("cabinets", "4 · Cabinets", `${placed.length} placed${loose.length ? `, ${loose.length} not on a run` : ""}`, open === "cabinets"));
+  if (open === "cabinets") {
+    out.push({ type: "button", id: "place", label: "Place a cabinet", primary: room.runs.length > 0 && loose.length > 0, disabled: !room.runs.length });
+    if (placed.length || loose.length)
+      out.push({
+        type: "table",
+        id: "cabinetTable",
+        columns: ["Label", "Cabinet", "Width", "Depth"],
+        rows: [...placed.map((m) => [m.label, bareName(m.cab.name), fmt(m.cab.max[0] - m.cab.min[0]), fmt(m.cab.max[1] - m.cab.min[1])]), ...loose.map((c) => ["—", bareName(c.name), fmt(c.max[0] - c.min[0]), fmt(c.max[1] - c.min[1])])],
+        align: ["left", "left", "right", "right"],
+      });
+    if (placed.length) out.push({ type: "button", id: "relabel", label: "Label cabinets by run" });
+    out.push({ type: "note", id: "nestNote", text: "The room is left out of the cut list: Nesting cuts every cabinet here at once.", tone: "info" });
+  }
+  return out;
+}
+
+/** @type {import("sawhorse").Panel | null} */
+let panel = null;
+let refreshing = Promise.resolve();
+/** Read the model again and redraw the panel (one at a time, in order). */
+function refresh() {
+  refreshing = refreshing
+    .then(async () => {
+      await load();
+      lastCabs = await cabinets();
+      // As the model has it (an undo or the Tags pane may have changed it).
+      const walls = (await model.solids()).filter((x) => x.tag === WALLS_TAG);
+      wallsShown = !walls.length || walls.some((x) => x.visible);
+      findings = check(room, lastCabs, fmt);
+      await panel?.setBody(body());
+    })
+    .catch((e) => console.error("Room layout: the panel could not be redrawn:", e instanceof Error ? `${e.message}\n${e.stack}` : String(e)));
+  return refreshing;
+}
+
+/** @param {Room} next @param {string} title */
+const rebuild = async (next, title) => {
+  const ok = await build(next, title);
+  await refresh();
+  return ok;
+};
+
+panel = await ui.registerPanel({
+  id: "room",
+  body: body(),
+  async onChange(id, values) {
+    const v = values[id];
+    if (id === "room" || id === "runs" || id === "openings" || id === "cabinets") {
+      open = v ? id : null;
+      return panel?.setBody(body());
+    }
+    const num = typeof v === "number" && Number.isFinite(v) ? v : null;
+    if (id === "wallHeight" && num && num > 0) {
+      settings.wallHeight = num;
+      await saveSettings();
+      if (wallCount(room.walls)) return rebuild({ ...room, walls: { ...room.walls, height: num } }, "Wall height");
+      room.walls.height = num;
+    } else if (id === "thickness" && num && num > 0) {
+      settings.thickness = num;
+      await saveSettings();
+      if (wallCount(room.walls)) return rebuild({ ...room, walls: { ...room.walls, thickness: num } }, "Wall thickness");
+      room.walls.thickness = num;
+    } else if ((id === "halfHeight" || id === "halfThickness") && num && num > 0) {
+      settings.half[id === "halfHeight" ? "height" : "thickness"] = num;
+      await saveSettings();
+    } else if (id === "editHalf" && typeof v === "string") editHalf = v;
+    else if ((id === "halfEditLength" || id === "halfEditHeight" || id === "halfEditThickness") && num && num > 0) {
+      const h = room.halves.find((x) => `${x.id}` === editHalf);
+      if (!h) return;
+      const l = Math.hypot(h.b[0] - h.a[0], h.b[1] - h.a[1]) || 1;
+      /** @type {V2} */
+      const b = id === "halfEditLength" ? [h.a[0] + ((h.b[0] - h.a[0]) / l) * num, h.a[1] + ((h.b[1] - h.a[1]) / l) * num] : h.b;
+      const next = { ...h, b, height: id === "halfEditHeight" ? num : h.height, thickness: id === "halfEditThickness" ? num : h.thickness };
+      const longest = Math.max(0, ...room.runs.filter((r) => halfOf(room, r.wall)?.half.id === h.id).map((r) => r.to));
+      if (longest > num + TOL && id === "halfEditLength") return ui.notify(`H${h.id}'s runs reach ${fmt(longest)} along it: shorten them first.`, { kind: "error" });
+      return rebuild({ ...room, halves: room.halves.map((x) => (x.id === h.id ? next : x)) }, `Change half wall H${h.id}`);
+    } else if (id === "topOn" && typeof v === "boolean") return rebuild({ ...room, top: { ...room.top, on: v } }, v ? "Countertops on" : "Countertops off");
+    else if ((id === "topThickness" || id === "topOverhang") && num != null && (id === "topOverhang" || num > 0)) return rebuild({ ...room, top: { ...room.top, [id === "topThickness" ? "thickness" : "overhang"]: num } }, id === "topThickness" ? "Top thickness" : "Top overhang");
+    else if (id === "runKind" && typeof v === "string" && (v === "base" || v === "wall" || v === "tall")) {
+      settings.runKind = v;
+      await saveSettings();
+    } else if ((id === "runDepth" || id === "runHeight" || id === "runBottom") && num != null) {
+      const key = id === "runDepth" ? "depth" : id === "runHeight" ? "height" : "bottom";
+      settings[settings.runKind][key] = num;
+      await saveSettings();
+    } else if (id === "openKind" && (v === "door" || v === "window" || v === "walkway")) {
+      settings.openKind = v;
+      await saveSettings();
+    } else if ((id === "openSill" || id === "openHead") && num != null) {
+      if (id === "openSill") settings.window.sill = num;
+      else settings[settings.openKind].head = num;
+      await saveSettings();
+    } else if (id === "editRun" && typeof v === "string") editRun = v;
+    else if (id === "editOpening" && typeof v === "string") editOpening = v;
+    else if ((id === "runFrom" || id === "runLength" || id === "runEditDepth") && num != null) {
+      const r = room.runs.find((x) => x.id === editRun);
+      if (!r) return;
+      const len = face(room, r.wall).len;
+      let next = { ...r };
+      if (id === "runFrom") next = { ...r, from: num, to: num + (r.to - r.from) };
+      else if (id === "runLength") next = { ...r, to: r.from + num };
+      else next = { ...r, depth: num };
+      if (next.from < -TOL || next.to > len + TOL || next.to - next.from <= TOL) return ui.notify(`Run ${r.id} must stay on wall ${wallName(r.wall)} (${fmt(len)} long).`, { kind: "error" });
+      return rebuild({ ...room, runs: room.runs.map((x) => (x.id === r.id ? next : x)) }, `Change run ${r.id}`);
+    } else if ((id === "openFrom" || id === "openWidth" || id === "openEditSill" || id === "openEditHead") && num != null) {
+      const o = room.openings.find((x) => `${x.id}` === editOpening);
+      if (!o) return;
+      const len = seg(room.walls, o.wall).len;
+      let next = { ...o };
+      if (id === "openFrom") next = { ...o, from: num, to: num + (o.to - o.from) };
+      else if (id === "openWidth") next = { ...o, to: o.from + num };
+      else if (id === "openEditSill") next = { ...o, sill: num };
+      else next = { ...o, head: num };
+      if (next.from < -TOL || next.to > len + TOL || next.to - next.from <= TOL || next.head <= next.sill || next.head > room.walls.height + TOL) return ui.notify(`That ${o.kind} would not fit on wall ${o.wall + 1}.`, { kind: "error" });
+      return rebuild({ ...room, openings: room.openings.map((x) => (x.id === o.id ? next : x)) }, `Change ${o.kind} ${o.id}`);
+    }
+    return panel?.setBody(body());
+  },
+  async onAction(id) {
+    const fix = /^fix(\d+)$/.exec(id);
+    if (fix) {
+      const f = findings[Number(fix[1])]?.fix;
+      if (f?.kind === "pack" && f.run) await packRun(f.run);
+      else if (f?.kind === "shorten" && f.run) await shortenRun(f.run);
+      else if (f?.kind === "relabel") await relabelAll();
+      else if (f?.kind === "lower" && f.half != null && f.to) {
+        const to = f.to;
+        await build({ ...room, halves: room.halves.map((h) => (h.id === f.half ? { ...h, height: to } : h)) }, `Lower half wall H${f.half}`);
+      }
+      return refresh();
+    }
+    if (id === "drawWalls") return ui.activateTool("walls");
+    if (id === "drawRun") return ui.activateTool("run");
+    if (id === "drawOpening") return ui.activateTool("opening");
+    if (id === "drawHalf") return ui.activateTool("half");
+    if (id === "addUppers" || id === "addUppersOne") {
+      const under = id === "addUppers" ? room.runs : room.runs.filter((r) => r.id === editRun);
+      const ups = uppersOver(room, under, settings.wall);
+      if (!ups.length) return ui.notify("Every base run already has uppers over it (or a window there).");
+      return rebuild({ ...room, runs: [...room.runs, ...ups] }, `Uppers ${ups.map((r) => r.id).join(", ")}`);
+    }
+    if (id === "deleteHalf") {
+      const h = room.halves.find((x) => `${x.id}` === editHalf);
+      if (!h) return;
+      editHalf = "";
+      return rebuild({ ...room, halves: room.halves.filter((x) => x.id !== h.id), runs: room.runs.filter((r) => halfOf(room, r.wall)?.half.id !== h.id) }, `Remove half wall H${h.id}`);
+    }
+    if (id === "place") return ui.activateTool("place");
+    if (id === "relabel") return relabelAll().then(refresh);
+    if (id === "toggleWalls") {
+      const b = model.batch(wallsShown ? "Hide the walls" : "Show the walls");
+      b.op({ op: "set_tag_visible", tag: WALLS_TAG, visible: !wallsShown });
+      try {
+        await b.commit();
+      } catch (e) {
+        await ui.notify(`Walls: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
+      }
+      return refresh();
+    }
+    if (id === "flip") return rebuild({ ...room, walls: { ...room.walls, flip: !room.walls.flip }, runs: [], openings: [] }, "Walls on the other side");
+    if (id === "clearRoom") {
+      if (!(await ui.confirm({ title: "Remove the room?", text: "The walls, half walls, runs, doors and windows go (one undo step). The cabinets stay.", ok: "Remove" }))) return;
+      return rebuild({ ...emptyRoom(metric()), walls: { ...room.walls, pts: [], closed: false }, top: room.top }, "Remove the room");
+    }
+    if (id === "deleteRun") {
+      const runs = room.runs.filter((r) => r.id !== editRun);
+      const gone = editRun;
+      editRun = "";
+      return rebuild({ ...room, runs }, `Remove run ${gone}`);
+    }
+    if (id === "deleteOpening") {
+      const openings = room.openings.filter((o) => `${o.id}` !== editOpening);
+      editOpening = "";
+      return rebuild({ ...room, openings }, "Remove an opening");
+    }
+  },
+});
+
+// --- Tools: shared ----------------------------------------------------------------------
+
+/** A tool whose handlers say what went wrong in the status line instead of failing silently.
+ * @param {import("sawhorse").ToolSpec} spec @returns {import("sawhorse").ToolSpec} */
+function guarded(spec) {
+  /** @param {((...a: any[]) => unknown) | undefined} f */
+  const wrap = (f) =>
+    f &&
+    (async (/** @type {any[]} */ ...a) => {
+      try {
+        return await f(...a);
+      } catch (e) {
+        await ui.notify(`Something went wrong: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
+      }
+    });
+  return { ...spec, onActivate: wrap(spec.onActivate), onEvent: wrap(spec.onEvent), onValue: wrap(spec.onValue), onCancel: wrap(spec.onCancel) };
+}
+
+/** @type {import("sawhorse").Plane} */
+const FLOOR = { origin: [0, 0, 0], normal: [0, 0, 1] };
+
+/** Where the cursor is on the floor: the snap when it is on the floor, else the eye ray down to it.
+ * @param {import("sawhorse").ToolEvent} e @returns {V2 | null} */
+function floorPoint(e) {
+  if (e.snap && Math.abs(e.snap.point[2]) < 1e-6) return [e.snap.point[0], e.snap.point[1]];
+  const { origin, dir } = e.ray;
+  if (Math.abs(dir[2]) > 1e-9) {
+    const t = -origin[2] / dir[2];
+    if (t > 0) return [origin[0] + dir[0] * t, origin[1] + dir[1] * t];
+  }
+  // On a wall's face: straight down from the snap.
+  return e.snap ? [e.snap.point[0], e.snap.point[1]] : null;
+}
+/** @param {V2} p @param {number} [z] @returns {V3} */
+const v3 = (p, z = 0) => [p[0], p[1], z];
+const lift = 2 * MARK;
+
+/** The room's runs and openings, drawn and named, for a tool's picture. */
+function roomPicture() {
+  /** @type {any[]} */
+  const overlay = [];
+  /** @type {{ at: V3, text: string }[]} */
+  const labels = [];
+  for (const r of room.runs) {
+    const z = r.kind === "wall" ? r.bottom : lift;
+    const rect = runRect(room, r);
+    overlay.push({ kind: "loop", points: rect.map((p) => v3(p, z)), color: "muted", width: 1 });
+    const mid = at(face(room, r.wall), (r.from + r.to) / 2, r.depth / 2);
+    labels.push({ at: v3(mid, z), text: `${r.id} · ${fmt(r.to - r.from)}` });
+  }
+  return { overlay, labels };
+}
+
+const reach = () => 12 * IN;
+const near = () => (metric() ? 50 * 0.001 : 2 * IN);
+
+// --- Tool: Walls -------------------------------------------------------------------------
+
+/** @type {V2[]} */
+let chain = [];
+/** @type {V2 | null} */
+let cursor = null;
+
+/** @param {import("sawhorse").Tool} tool */
+async function showWalls(tool) {
+  const last = chain[chain.length - 1];
+  const pts = cursor ? [...chain, cursor] : chain;
+  const closing = cursor && chain.length >= 3 && Math.hypot(cursor[0] - chain[0][0], cursor[1] - chain[0][1]) < near();
+  /** @type {{ at: V3, text: string }[]} */
+  const labels = [];
+  if (last && cursor) labels.push({ at: v3([(last[0] + cursor[0]) / 2, (last[1] + cursor[1]) / 2]), text: fmt(Math.hypot(cursor[0] - last[0], cursor[1] - last[1])) });
+  await tool.setView({
+    overlay: pts.length >= 2 ? [{ kind: "strip", points: pts.map((p) => v3(p)), color: closing ? "ok" : "accent", width: 2 }] : [],
+    labels,
+    busy: chain.length > 0,
+    status: !chain.length ? "Click the room's first inside corner on the floor." : closing ? "Click to close the room." : chain.length >= 2 ? "Click the next corner, type a length, click the first corner to close, or double-click to stop here." : "Click the next corner, or type the wall's length.",
+    value: last && cursor ? fmt(Math.hypot(cursor[0] - last[0], cursor[1] - last[1])) : "",
+    inference: { start: last ? v3(last) : null, plane: FLOOR, grid: true },
+  });
+}
+
+/** Finish the walls: the room drawn again with them. Runs and openings go: their walls are new.
+ * @param {boolean} closed @param {import("sawhorse").Tool} tool */
+async function finishWalls(closed, tool) {
+  const pts = chain.slice();
+  chain = [];
+  cursor = null;
+  if (pts.length < 2) return showWalls(tool);
+  if ((room.runs.length || room.openings.length) && !(await ui.confirm({ title: "Draw the walls again?", text: "The runs, doors and windows on the old walls go with them.", ok: "Draw again" }))) return showWalls(tool);
+  const next = { ...room, walls: { ...room.walls, pts, closed: closed && pts.length >= 3, flip: false, thickness: settings.thickness, height: settings.wallHeight }, runs: [], openings: [] };
+  if (await rebuild(next, closed ? "Draw the room" : "Draw walls")) await ui.notify(`${wallCount(next.walls)} walls drawn. Next: Run, along a wall.`);
+  await showWalls(tool);
+}
+
+await ui.registerTool(guarded({
+  id: "walls",
+  onActivate: (tool) => {
+    chain = [];
+    cursor = null;
+    return showWalls(tool);
+  },
+  onDeactivate: () => {
+    chain = [];
+    cursor = null;
+  },
+  async onEvent(e, tool) {
+    if (e.type === "leave") {
+      cursor = null;
+      return showWalls(tool);
+    }
+    const p = floorPoint(e);
+    if (!p) return;
+    cursor = p;
+    if (e.type === "click") {
+      if (chain.length >= 3 && Math.hypot(p[0] - chain[0][0], p[1] - chain[0][1]) < near()) return finishWalls(true, tool);
+      const last = chain[chain.length - 1];
+      if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > TOL) chain.push(p);
+    } else if (e.type === "dblclick") return finishWalls(false, tool);
+    return showWalls(tool);
+  },
+  async onValue(text, tool) {
+    const last = chain[chain.length - 1];
+    if (!last) return ui.notify("Click the first corner, then type the wall's length.", { kind: "warning" });
+    const r = units.read(text);
+    if (!r.ok || r.metres <= 0) return ui.notify(r.ok ? "A wall must be longer than zero." : r.error, { kind: "error" });
+    const dir = cursor ? [cursor[0] - last[0], cursor[1] - last[1]] : [1, 0];
+    const l = Math.hypot(dir[0], dir[1]) || 1;
+    chain.push([last[0] + (dir[0] / l) * r.metres, last[1] + (dir[1] / l) * r.metres]);
+    return showWalls(tool);
+  },
+  onCancel: (tool) => {
+    if (chain.length >= 2) return finishWalls(false, tool);
+    chain = [];
+    return showWalls(tool);
+  },
+}));
+
+// --- Tools: Run and Opening (two clicks along a wall) ------------------------------------
+
+/** @type {{ wall: WallKey, s: number } | null} */
+let first = null;
+/** @type {{ wall: WallKey, s: number } | null} */
+let hover = null;
+
+/** The span between the first click and the cursor on the first click's wall. @returns {[number, number] | null} */
+function span() {
+  if (!first || !hover || hover.wall !== first.wall) return null;
+  return [Math.min(first.s, hover.s), Math.max(first.s, hover.s)];
+}
+
+/** Where the cursor is on a wall, snapped: any face for a run, a room wall for an opening.
+ * @param {import("sawhorse").ToolEvent} e @param {string} [kind] the run's kind, none for an opening */
+function onWall(e, kind) {
+  const p = floorPoint(e);
+  if (!p || !wallCount(room.walls)) return null;
+  const hit = nearestWall(room, p, reach(), !kind);
+  if (!hit) return null;
+  const wall = first ? first.wall : hit.wall;
+  if (first && hit.wall !== first.wall) {
+    // Past the wall's end: keep to the first click's wall.
+    const g = face(room, wall);
+    const s = Math.min(Math.max((p[0] - g.a[0]) * g.dir[0] + (p[1] - g.a[1]) * g.dir[1], 0), g.len);
+    return { wall, s: snapOnWall(room, wall, s, settings.grid, near(), kind).s };
+  }
+  return { wall, s: snapOnWall(room, wall, hit.s, settings.grid, near(), kind).s };
+}
+
+/** A run being drawn, with the panel's sizes for its kind. @param {WallKey} wall @param {number} from @param {number} to @returns {Run} */
+function draftRun(wall, from, to) {
+  const k = settings.runKind;
+  return { id: nextRunId(room.runs), wall, from, to, kind: k, depth: settings[k].depth, height: settings[k].height, bottom: k === "wall" ? settings[k].bottom : 0 };
+}
+
+/** @param {import("sawhorse").Tool} tool @param {"run" | "opening"} which */
+async function showSpan(tool, which) {
+  const pic = roomPicture();
+  const sp = span();
+  const kindName = which === "run" ? `${KIND_LABEL[settings.runKind].toLowerCase()} run` : settings.openKind;
+  if (hover) {
+    const g = face(room, hover.wall);
+    pic.overlay.push({ kind: "segments", points: [v3(g.a, lift), v3(g.b, lift)], color: "preview", width: 2 });
+    pic.overlay.push({ kind: "segments", points: [v3(at(g, hover.s, -g.t), lift), v3(at(g, hover.s, which === "run" ? settings[settings.runKind].depth : 6 * IN), lift)], color: "accent", width: 2 });
+  }
+  if (sp && first) {
+    const g = face(room, first.wall);
+    if (which === "run") {
+      const r = draftRun(first.wall, sp[0], sp[1]);
+      const z = r.kind === "wall" ? r.bottom : lift;
+      pic.overlay.push({ kind: "loop", points: runRect(room, r).map((p) => v3(p, z)), color: "accent", width: 2 });
+    } else {
+      const k = settings.openKind;
+      const sill = k === "window" ? settings.window.sill : 0;
+      const head = settings[k].head;
+      const a = at(g, sp[0], 1 * MARK);
+      const b = at(g, sp[1], 1 * MARK);
+      pic.overlay.push({ kind: "loop", points: [v3(a, sill), v3(b, sill), v3(b, head), v3(a, head)], color: "accent", width: 2 });
+    }
+    pic.labels.push({ at: v3(at(g, (sp[0] + sp[1]) / 2, 3 * IN), lift), text: fmt(sp[1] - sp[0]) });
+  }
+  await tool.setView({
+    ...pic,
+    busy: !!first,
+    status: !wallCount(room.walls) ? "Draw the walls first (Room layout › Draw walls)." : !first ? `Click on a wall where the ${kindName} starts.` : `Click where the ${kindName} ends, or type its length. Esc starts over.`,
+    value: sp ? fmt(sp[1] - sp[0]) : "",
+    inference: { plane: FLOOR, grid: true },
+  });
+}
+
+/** Add the run or opening from `a` to `b` on `wall`. @param {"run" | "opening"} which @param {WallKey} wall @param {number} a @param {number} b @param {number} keep where it was started */
+async function addSpan(which, wall, a, b, keep) {
+  if (b - a <= TOL) return;
+  if (which === "run") {
+    const h = halfOf(room, wall);
+    if (h && settings.runKind === "wall") return ui.notify(`Uppers hang on a full wall, not on half wall H${h.half.id} (${fmt(h.half.height)} high).`, { kind: "error" });
+    const r = clearOfDoors(room, draftRun(wall, a, b), keep);
+    if (!r) return ui.notify("A base or tall run cannot start in a door or walkway.", { kind: "error" });
+    const cut = r.to - r.from < b - a - TOL;
+    if (await rebuild({ ...room, runs: [...room.runs, r] }, `Run ${r.id}`)) await ui.notify(`Run ${r.id}: ${fmt(r.to - r.from)} on wall ${wallName(wall)}${cut ? ", stopped at the door" : ""}. Place puts cabinets on it.`);
+    return;
+  }
+  const k = settings.openKind;
+  if (typeof wall !== "number") return ui.notify("Doors and windows go on the room's walls.", { kind: "error" });
+  if (room.openings.some((o) => o.wall === wall && o.from < b - TOL && o.to > a + TOL)) return ui.notify("That overlaps another opening on this wall.", { kind: "error" });
+  const head = Math.min(settings[k].head, room.walls.height);
+  const sill = k === "window" ? settings.window.sill : 0;
+  if (head <= sill) return ui.notify("The top must be above the sill.", { kind: "error" });
+  const id = room.openings.reduce((m, o) => Math.max(m, o.id), 0) + 1;
+  await rebuild({ ...room, openings: [...room.openings, { id, wall, from: a, to: b, kind: k, sill, head }] }, `Mark a ${k}`);
+}
+
+/** @param {"run" | "opening"} which */
+function spanTool(which) {
+  return {
+    id: which,
+    onActivate: (/** @type {import("sawhorse").Tool} */ tool) => {
+      first = null;
+      hover = null;
+      return showSpan(tool, which);
+    },
+    onDeactivate: () => {
+      first = null;
+      hover = null;
+    },
+    async onEvent(/** @type {import("sawhorse").ToolEvent} */ e, /** @type {import("sawhorse").Tool} */ tool) {
+      if (e.type === "leave") {
+        hover = null;
+        return showSpan(tool, which);
+      }
+      hover = onWall(e, which === "run" ? settings.runKind : undefined);
+      if (e.type === "click" && hover) {
+        if (!first) first = hover;
+        else {
+          const sp = span();
+          const f = first;
+          first = null;
+          if (sp) await addSpan(which, f.wall, sp[0], sp[1], f.s);
+        }
+      }
+      return showSpan(tool, which);
+    },
+    async onValue(/** @type {string} */ text, /** @type {import("sawhorse").Tool} */ tool) {
+      if (!first) return ui.notify("Click on a wall where it starts, then type its length.", { kind: "warning" });
+      const r = units.read(text);
+      if (!r.ok || r.metres <= 0) return ui.notify(r.ok ? "It must be longer than zero." : r.error, { kind: "error" });
+      const g = face(room, first.wall);
+      const back = hover && hover.wall === first.wall && hover.s < first.s;
+      const a = back ? Math.max(0, first.s - r.metres) : first.s;
+      const b = back ? first.s : Math.min(g.len, first.s + r.metres);
+      const f = first;
+      first = null;
+      if (b - a < r.metres - TOL) await ui.notify(`Only ${fmt(b - a)} of wall ${wallName(f.wall)} is left that way.`, { kind: "warning" });
+      await addSpan(which, f.wall, a, b, f.s);
+      return showSpan(tool, which);
+    },
+    onCancel: (/** @type {import("sawhorse").Tool} */ tool) => {
+      first = null;
+      return showSpan(tool, which);
+    },
+  };
+}
+await ui.registerTool(guarded(spanTool("run")));
+await ui.registerTool(guarded(spanTool("opening")));
+
+// --- Tool: Half wall ---------------------------------------------------------------------
+
+/** The half wall's first end, and the cursor. @type {V2 | null} */
+let halfStart = null;
+/** @type {V2 | null} */
+let halfCursor = null;
+
+/** A point put on a room wall's face when it is that near it: a half wall starts at a wall. @param {V2} p */
+function toWallFace(p) {
+  const hit = nearestWall(room, p, near(), true);
+  return hit && typeof hit.wall === "number" ? at(seg(room.walls, hit.wall), hit.s) : p;
+}
+
+/** @param {import("sawhorse").Tool} tool */
+async function showHalf(tool) {
+  const pic = roomPicture();
+  const t = settings.half.thickness;
+  if (halfStart && halfCursor) {
+    const a = halfStart;
+    const b = halfCursor;
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (l > TOL) {
+      const n = [(-(b[1] - a[1]) / l) * (t / 2), ((b[0] - a[0]) / l) * (t / 2)];
+      /** @type {V2[]} */
+      const box = [[a[0] + n[0], a[1] + n[1]], [b[0] + n[0], b[1] + n[1]], [b[0] - n[0], b[1] - n[1]], [a[0] - n[0], a[1] - n[1]]];
+      pic.overlay.push({ kind: "loop", points: box.map((p) => v3(p, lift)), color: "accent", width: 2 });
+      pic.labels.push({ at: v3([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], lift), text: fmt(l) });
+    }
+  }
+  await tool.setView({
+    ...pic,
+    busy: !!halfStart,
+    status: !wallCount(room.walls) ? "Draw the walls first (Room layout › Draw walls)." : !halfStart ? "Click where the half wall starts (on a wall's face, or anywhere on the floor)." : "Click where it ends, or type its length. Esc starts over.",
+    value: halfStart && halfCursor ? fmt(Math.hypot(halfCursor[0] - halfStart[0], halfCursor[1] - halfStart[1])) : "",
+    inference: { start: halfStart ? v3(halfStart) : null, plane: FLOOR, grid: true },
+  });
+}
+
+/** @param {V2} a @param {V2} b */
+async function addHalf(a, b) {
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (l <= TOL) return;
+  const id = room.halves.reduce((m, h) => Math.max(m, h.id), 0) + 1;
+  const h = { id, a, b, thickness: settings.half.thickness, height: settings.half.height };
+  if (await rebuild({ ...room, halves: [...room.halves, h] }, `Half wall H${id}`)) await ui.notify(`Half wall H${id}: ${fmt(l)}. Draw a base run on each face for a peninsula; one top covers both.`);
+}
+
+await ui.registerTool(guarded({
+  id: "half",
+  onActivate: (tool) => {
+    halfStart = null;
+    halfCursor = null;
+    return showHalf(tool);
+  },
+  onDeactivate: () => {
+    halfStart = null;
+    halfCursor = null;
+  },
+  async onEvent(e, tool) {
+    if (e.type === "leave") {
+      halfCursor = null;
+      return showHalf(tool);
+    }
+    const p = floorPoint(e);
+    if (!p || !wallCount(room.walls)) return showHalf(tool);
+    halfCursor = toWallFace(p);
+    if (e.type === "click") {
+      if (!halfStart) halfStart = halfCursor;
+      else {
+        const a = halfStart;
+        halfStart = null;
+        await addHalf(a, halfCursor);
+      }
+    }
+    return showHalf(tool);
+  },
+  async onValue(text, tool) {
+    if (!halfStart) return ui.notify("Click where the half wall starts, then type its length.", { kind: "warning" });
+    const r = units.read(text);
+    if (!r.ok || r.metres <= 0) return ui.notify(r.ok ? "A half wall must be longer than zero." : r.error, { kind: "error" });
+    const a = halfStart;
+    const dir = halfCursor ? [halfCursor[0] - a[0], halfCursor[1] - a[1]] : [1, 0];
+    const l = Math.hypot(dir[0], dir[1]) || 1;
+    halfStart = null;
+    await addHalf(a, [a[0] + (dir[0] / l) * r.metres, a[1] + (dir[1] / l) * r.metres]);
+    return showHalf(tool);
+  },
+  onCancel: (tool) => {
+    halfStart = null;
+    return showHalf(tool);
+  },
+}));
+
+// --- Tool: Place -------------------------------------------------------------------------
+
+/** The cabinet being placed. @type {Cab | null} */
+let carry = null;
+/** Where it would go. @type {{ run: Run, t: number, frame: import("./room.js").Frame, ok: boolean, why: string } | null} */
+let spot = null;
+
+/** The top-level cabinet a picked thing is in. @param {import("sawhorse").SelectionItem | null | undefined} it @param {Cab[]} cabs */
+async function cabinetOf(it, cabs) {
+  if (!it) return null;
+  /** @type {number | null} */
+  let node = it.kind === "instance" || it.kind === "group" ? it.id : null;
+  if (it.kind === "solid") node = (await model.solid(it.id))?.parent ?? null;
+  else if (it.kind === "face") node = (await model.solid(it.solid))?.parent ?? null;
+  if (node == null) return null;
+  const nodes = new Map((await model.nodes()).map((n) => [n.id, n]));
+  for (let n = nodes.get(node); n; n = n.parent == null ? undefined : nodes.get(n.parent)) {
+    const c = cabs.find((x) => x.id === n?.id);
+    if (c) return c;
+  }
+  return null;
+}
+
+/** Where the carried cabinet goes for the cursor at `p`: the run it is over (its own kind first),
+ * snapped against a neighbour, a run's end or the grid. @param {V2} p @param {Cab} c @param {Cab[]} cabs */
+function spotFor(p, c, cabs) {
+  const kind = kindOf(c);
+  const w = c.max[0] - c.min[0];
+  const hits = room.runs.filter((r) => {
+    const g = face(room, r.wall);
+    const { s, d } = project(g, p);
+    return s > r.from - w / 2 && s < r.to + w / 2 && d > (halfOf(room, r.wall) ? -g.t / 2 : -g.t - 6 * IN) && d < r.depth + 12 * IN;
+  });
+  // Its own kind first, then the run whose face is nearest (either side of a half wall).
+  const dist = (/** @type {Run} */ x) => Math.abs(project(face(room, x.wall), p).d - x.depth / 2);
+  hits.sort((x, y) => Number(y.kind === kind) - Number(x.kind === kind) || dist(x) - dist(y));
+  const r = hits[0];
+  if (!r) return null;
+  const { left, g, length } = runEnds(room, r);
+  const want = (p[0] - left[0]) * g.u[0] + (p[1] - left[1]) * g.u[1] - w / 2;
+  const others = cabs.filter((x) => x.id !== c.id);
+  const taken = (membership(room, others).byRun.get(r.id) ?? []).map((m) => /** @type {[number, number]} */ ([m.t0, m.t1]));
+  const snap = snapAlong(want, w, length, taken, settings.grid, near());
+  const z0 = r.kind === "wall" ? r.bottom : Math.min(Math.max(footprint(c).z0, 0), 12 * IN);
+  const frame = frameOnRun(room, r, c, snap.t, z0);
+  // Fail closed: say why it would not fit before it is dropped.
+  const moved = { ...c, world: frame };
+  const a = alongRun(room, r, moved);
+  let why = "";
+  if (a.t0 < -TOL || a.t1 > length + TOL) why = `past run ${r.id}'s end`;
+  else {
+    const fp = footprint(moved);
+    for (const o of others) {
+      const f = footprint(o);
+      if (Math.min(f.z1, fp.z1) - Math.max(f.z0, fp.z0) > TOL && overlaps(f.corners, fp.corners)) {
+        why = `in ${o.name}`;
+        break;
+      }
+    }
+  }
+  return { run: r, t: snap.t, frame, ok: !why, why };
+}
+/** @param {import("sawhorse").Tool} tool */
+async function showPlace(tool) {
+  const pic = roomPicture();
+  if (carry && spot) {
+    const fp = footprint({ ...carry, world: spot.frame });
+    pic.overlay.push({ kind: "loop", points: fp.corners.map((p) => v3(p, fp.z0 + lift)), color: spot.ok ? "ok" : "warning", width: 2 });
+    pic.overlay.push({ kind: "loop", points: fp.corners.map((p) => v3(p, fp.z1)), color: spot.ok ? "ok" : "warning", width: 1, dashed: true });
+    const cx = fp.corners.reduce((s, p) => s + p[0], 0) / 4;
+    const cy = fp.corners.reduce((s, p) => s + p[1], 0) / 4;
+    pic.labels.push({ at: [cx, cy, fp.z1], text: `${spot.run.id} · ${fmt(spot.t)} from its left${spot.ok ? "" : ` · ${spot.why}`}` });
+  }
+  await tool.setView({
+    ...pic,
+    busy: !!carry,
+    status: !room.runs.length ? "Draw a run first (Room layout › Draw a run)." : !carry ? "Click a cabinet to place it (make one with the Cabinet generator)." : spot ? (spot.ok ? `Click to put ${bareName(carry.name)} on run ${spot.run.id}.` : `${bareName(carry.name)} would be ${spot.why}: move along the run.`) : `Move ${bareName(carry.name)} over a run. Esc lets go.`,
+    inference: { plane: FLOOR, grid: false },
+  });
+}
+
+/** @param {Cab} c @param {NonNullable<typeof spot>} s */
+async function drop(c, s) {
+  const cabs = await cabinets();
+  const me = cabs.find((x) => x.id === c.id);
+  if (!me) return;
+  const b = model.batch(`Place ${bareName(c.name)} on run ${s.run.id}`);
+  b.transform([{ node: c.id }], /** @type {import("sawhorse").Transform} */ (moveTo(IDENTITY, me.world, s.frame)));
+  relabel(b, movedCabs(cabs, new Map([[c.id, s.frame]])), room);
+  try {
+    await b.commit();
+  } catch (e) {
+    await ui.notify(`Place: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
+  }
+  await refresh();
+}
+
+await ui.registerTool(guarded({
+  id: "place",
+  async onActivate(tool) {
+    spot = null;
+    carry = null;
+    // A cabinet already selected is the one to place.
+    const sel = await model.selection();
+    if (sel.length === 1) carry = await cabinetOf(sel[0], await cabinets());
+    return showPlace(tool);
+  },
+  onDeactivate: () => {
+    carry = null;
+    spot = null;
+  },
+  async onEvent(e, tool) {
+    if (e.type === "leave") {
+      spot = null;
+      return showPlace(tool);
+    }
+    if (!carry) {
+      if (e.type === "click") {
+        const cabs = await cabinets();
+        carry = await cabinetOf(e.picked?.entity ?? e.snap?.entity, cabs);
+        if (!carry) await ui.notify("That is not a cabinet: click one of the cabinets (a component at the top of the model).", { kind: "warning" });
+      }
+      return showPlace(tool);
+    }
+    const p = floorPoint(e);
+    spot = p ? spotFor(p, carry, lastCabs.length ? lastCabs : await cabinets()) : null;
+    if (e.type === "click") {
+      if (spot?.ok) {
+        const c = carry;
+        const s = spot;
+        carry = null;
+        spot = null;
+        await drop(c, s);
+      } else if (spot) await ui.notify(`${bareName(carry.name)} would be ${spot.why}.`, { kind: "warning" });
+    }
+    return showPlace(tool);
+  },
+  onCancel: (tool) => {
+    carry = null;
+    spot = null;
+    return showPlace(tool);
+  },
+}));
+
+// --- Keeping up with the model -----------------------------------------------------------
+
+let pending = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
+const later = () => {
+  if (pending) clearTimeout(pending);
+  pending = setTimeout(() => {
+    pending = null;
+    refresh();
+  }, 150);
+};
+events.on("documentChanged", later);
+events.on("documentOpened", later);
+events.on("unitsChanged", later);
+
+await refresh();

@@ -14,8 +14,8 @@ const node = (args: string[]) => spawnSync(process.execPath, args, { cwd: root, 
 describe("bundled samples", () => {
   const all = bundledPlugins();
 
-  it("are the three samples, each valid, MIT, by Sawhorse, with a README and a licence", () => {
-    expect(Object.keys(all).sort()).toEqual(["cabinet-generator", "model-report", "shelf-pin-holes"]);
+  it("are the four samples, each valid, MIT, by Sawhorse, with a README and a licence", () => {
+    expect(Object.keys(all).sort()).toEqual(["cabinet-generator", "model-report", "room-layout", "shelf-pin-holes"]);
     for (const [dir, files] of Object.entries(all)) {
       const r = loadPackage(files, "bundled");
       expect(r.ok, `${dir}: ${r.ok ? "" : r.errors.join("; ")}`).toBe(true);
@@ -31,6 +31,7 @@ describe("bundled samples", () => {
     const perms = Object.fromEntries(Object.entries(all).map(([d, f]) => [d, JSON.parse(f["plugin.json"]).permissions]));
     expect(perms["model-report"]).not.toContain("model.write");
     expect(perms["cabinet-generator"]).toEqual(["model.read", "model.write", "ui", "storage"]);
+    expect(perms["room-layout"]).toEqual(["model.read", "model.write", "ui", "storage"]);
     for (const p of Object.values(perms)) expect(p).not.toContain("net");
   });
 });
@@ -39,7 +40,7 @@ describe("plugin:check and plugin:pack", () => {
   it("check every sample (manifests, sources, types)", () => {
     const r = node(["scripts/plugin-check.mjs"]);
     expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain("3 plugins clean");
+    expect(r.stdout).toContain("4 plugins clean");
     expect(r.stdout).toContain("ok   type check");
   });
 
