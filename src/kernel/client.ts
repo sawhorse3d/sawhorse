@@ -7,7 +7,9 @@
 // dies (a JavaScript error escaping it), when a request runs past its deadline (a hung
 // import), and when the person cancels a long request. The request that failed is refused
 // (KernelRestarted: it changed nothing), requests waiting behind it run on the new worker,
-// and `onRestart` tells the app (which says so).
+// and `onRestart` tells the app (which says so). A kernel that keeps failing is given up on:
+// the request that met that (#155) and every later one are refused with KernelUnavailableError,
+// whose words say to reload the page.
 import type { FaceInfo, CutList, CutOptions, Nesting, NestOptions, ExportFormat, ExportOptions, ImportOptions, Inference, InferQuery, KernelOp, LibraryEntry, OffsetPreview, OffsetSource, OpOutcome, Picked, PickQuery, RequestBody, SceneData, SceneGraph, UvXform, V3, WorkerRequest, WorkerResponse } from "./types";
 
 export class KernelUnavailableError extends Error {
@@ -183,10 +185,20 @@ export class KernelClient {
    */
   private restart(reason: string): Promise<void> {
     if (this.dead) return Promise.resolve();
-    // Whatever was running is refused: it changed nothing. During a rebuild that is the
-    // rebuild's own request, and the rebuild moves on to a fresh worker.
-    this.rejectAll(new KernelRestarted(`The kernel stopped (${reason}) and was restarted from your last step; this did not change the model.`));
-    if (this.restarting) return this.restarting;
+    // Whatever was running is refused: it changed nothing.
+    const refused = new KernelRestarted(`The kernel stopped (${reason}) and was restarted from your last step; this did not change the model.`);
+    // During a rebuild that is the rebuild's own request, and the rebuild moves on to a
+    // fresh worker (and counts it).
+    if (this.restarting) {
+      this.rejectAll(refused);
+      return this.restarting;
+    }
+    // #155: the restart is counted before what was running is refused. On the one too many
+    // nothing is restarted, so the request is refused with the words that say to reload
+    // (mayRestart does it), not with "was restarted": its refusal reaches the status line
+    // after the app was told, and would be the last thing said.
+    if (!this.mayRestart(reason)) return Promise.resolve();
+    this.rejectAll(refused);
     this.restarting = this.rebuild(reason).finally(() => {
       this.restarting = null;
     });
@@ -224,8 +236,9 @@ export class KernelClient {
     let useLog = this.mirror.length > 0;
     let error: string | undefined;
     let lostReplays = 0;
-    for (;;) {
-      if (!this.mayRestart(reason)) return;
+    // The first worker of this rebuild was counted by restart(); each one after it is counted here.
+    for (let counted = true; ; counted = false) {
+      if (!counted && !this.mayRestart(reason)) return;
       this.worker.terminate();
       this.worker = this.spawn();
       for (;;) {
@@ -279,6 +292,8 @@ export class KernelClient {
       if (!r.ok) {
         if (r.fatal) {
           void this.restart(r.error);
+          // #155: that restart was one too many, and this request says so too.
+          if (this.dead) throw new KernelUnavailableError(this.dead);
           throw new KernelRestarted(`The kernel stopped (${r.error}) and was restarted from your last step; this did not change the model.`);
         }
         throw r.missing ? new KernelUnavailableError(r.error) : new KernelRefusal(r.error);

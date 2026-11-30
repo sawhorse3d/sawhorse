@@ -78,6 +78,34 @@ test("a kernel panic during an import leaves the open document intact: a fresh k
   expect(download.suggestedFilename()).toMatch(/\.shz$/);
 });
 
+// #155: a kernel that fails more than three times in half a minute is given up on. The import
+// that met that used to be refused with "was restarted from your last step" just after the app
+// had been told, so the status line ended on words that said the kernel was fine.
+test("a kernel given up on leaves the status line saying to reload the page (#155)", async ({ page }) => {
+  const vp = await ready(page);
+  const state = () =>
+    page.evaluate(() => {
+      const s = (window as unknown as { __sawhorse: Hook & { refusals?: Record<string, number> } }).__sawhorse;
+      return { restarts: s.kernelTest.restarts(), last: s.lastRestart ?? null, refused: Object.values(s.refusals ?? {}).reduce((a, n) => a + n, 0) };
+    });
+  // Four imports in a row, each failing inside the kernel. An import made while the kernel is
+  // being restarted waits for it, so none of them waits here for the rebuild before it.
+  for (let i = 1; i <= 4; i++) {
+    await page.evaluate(() => (window as unknown as { __sawhorse: Hook }).__sawhorse.kernelTest.failNextImport("panic"));
+    await page.getByTestId("file-input").setInputFiles({ name: "box.stl", mimeType: "model/stl", buffer: stlBox() });
+    // The import's own refusal has been shown (it is what used to have the last word).
+    await expect.poll(async () => (await state()).refused, { timeout: 30_000 }).toBe(i);
+    expect((await state()).restarts).toBe(i);
+  }
+  const last = (await state()).last;
+  expect(last).toMatchObject({ rebuilt: false });
+  expect(last?.error).toMatch(/failed 4 times in half a minute/);
+  await expect(vp).toHaveAttribute("data-kernel", "error");
+  const hint = page.locator("#hint");
+  await expect(hint).toContainText("reload the page");
+  await expect(hint).not.toContainText("restarted from your last step");
+});
+
 function plugin(id: string, main: string, extra: Record<string, unknown> = {}) {
   return {
     "plugin.json": JSON.stringify({ id, name: id.split(".").pop(), version: "1.0.0", api: 1, description: "containment", author: "Sawhorse", license: "MIT", permissions: ["ui", "storage", "model.write", "model.read"], ...extra }),
