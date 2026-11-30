@@ -164,6 +164,135 @@ describe("the kernel client", () => {
     await expect(k.c.version()).rejects.toBeInstanceOf(KernelUnavailableError);
   });
 
+  // #155: the request that meets the restart one too many used to be refused with "was
+  // restarted from your last step", which then replaced "reload the page" on the status line.
+  /** Three restarts, each rebuilt (a new document: there is no log). */
+  async function threeRestarts(k: ReturnType<typeof client>) {
+    for (let i = 0; i < 3; i++) {
+      k.w().onerror?.({ message: "boom", preventDefault() {} } as unknown as ErrorEvent);
+      await flush();
+      k.w().answer({ ok: true, scene });
+      await flush();
+    }
+    expect(k.restarts).toHaveLength(3);
+    expect(k.restarts.every((r) => r.scene === scene && r.error === undefined)).toBe(true);
+  }
+  const saysReload = (e: unknown, k: ReturnType<typeof client>) => {
+    expect(e).toBeInstanceOf(KernelUnavailableError);
+    expect((e as Error).message).toMatch(/failed 4 times in half a minute \(.+\); reload the page\.$/);
+    expect((e as Error).message).not.toContain("was restarted");
+    expect(k.restarts).toHaveLength(4);
+    expect(k.restarts[3]).toMatchObject({ scene: null, error: (e as Error).message });
+    expect(k.made).toHaveLength(4);
+  };
+
+  it("a kernel failure that is one too many refuses its request with the words that say to reload (#155)", async () => {
+    const k = client();
+    for (let i = 0; i < 3; i++) {
+      const p = k.c.importFile("x.stl", new Uint8Array(4));
+      await flush();
+      k.w().answer({ ok: false, error: "RuntimeError: unreachable", fatal: true });
+      await expect(p).rejects.toBeInstanceOf(KernelRestarted);
+      k.w().answer({ ok: true, scene });
+      await flush();
+    }
+    const p = k.c.importFile("x.stl", new Uint8Array(4)).catch((e: unknown) => e);
+    await flush();
+    k.w().answer({ ok: false, error: "RuntimeError: unreachable", fatal: true });
+    saysReload(await p, k);
+  });
+
+  it("a worker that dies one time too many refuses what was running the same way (#155)", async () => {
+    const k = client();
+    await threeRestarts(k);
+    const p = k.c.version().catch((e: unknown) => e);
+    await flush();
+    k.w().onerror?.({ message: "boom", preventDefault() {} } as unknown as ErrorEvent);
+    saysReload(await p, k);
+  });
+
+  it("so does a Cancel that is one restart too many (#155)", async () => {
+    const k = client();
+    await threeRestarts(k);
+    const p = k.c.openShz(new Uint8Array(4)).catch((e: unknown) => e);
+    await flush();
+    void k.c.cancel("cancelled by you");
+    saysReload(await p, k);
+  });
+
+  it("a wait the app was told of ends when the restart one too many refuses it (#155)", async () => {
+    for (const how of ["died", "cancel"] as const) {
+      vi.useFakeTimers({ now: 0 });
+      const k = client();
+      const seen: (number | null)[] = [];
+      k.c.onBusy = (since) => seen.push(since);
+      await threeRestarts(k);
+      const p = k.c.openShz(new Uint8Array(4)).catch((e: unknown) => e);
+      await flush();
+      vi.advanceTimersByTime(1_500);
+      expect(seen.at(-1)).not.toBeNull();
+      if (how === "died") k.w().onerror?.({ message: "boom", preventDefault() {} } as unknown as ErrorEvent);
+      else void k.c.cancel("cancelled by you");
+      saysReload(await p, k);
+      // "Working" goes: the app is told the wait ended, and nothing is left timed.
+      expect(seen.at(-1)).toBeNull();
+      expect(k.c.busySince()).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+      vi.useRealTimers();
+    }
+  });
+
+  it("restarts more than half a minute apart never give the kernel up (#155)", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const k = client();
+    // Six restarts 11 s apart: never more than three in any half minute.
+    for (let i = 0; i < 6; i++) {
+      k.w().onerror?.({ message: "boom", preventDefault() {} } as unknown as ErrorEvent);
+      await flush();
+      k.w().answer({ ok: true, scene });
+      await flush();
+      vi.setSystemTime(Date.now() + 11_000);
+    }
+    expect(k.restarts).toHaveLength(6);
+    expect(k.restarts.every((r) => r.scene === scene && r.error === undefined)).toBe(true);
+    expect(k.made).toHaveLength(7);
+    const v = k.c.version();
+    await flush();
+    k.w().answer({ ok: true, version: "1" });
+    await expect(v).resolves.toBe("1");
+  });
+
+  it("on the give-up the worker is stopped and no fresh one is made (#155)", async () => {
+    const k = client();
+    await threeRestarts(k);
+    const last = k.w();
+    last.onerror?.({ message: "boom", preventDefault() {} } as unknown as ErrorEvent);
+    await flush();
+    expect(k.restarts).toHaveLength(4);
+    expect(k.restarts[3].error).toMatch(/failed 4 times in half a minute/);
+    expect(last.terminated).toBe(true);
+    expect(k.made).toHaveLength(4);
+    expect(k.w()).toBe(last);
+  });
+
+  it("after the give-up a Cancel or a late worker error tells the app nothing more (#155)", async () => {
+    const k = client();
+    await threeRestarts(k);
+    k.w().onerror?.({ message: "boom", preventDefault() {} } as unknown as ErrorEvent);
+    await flush();
+    const words = k.restarts[3].error!;
+    expect(words).toMatch(/failed 4 times in half a minute \(.+\); reload the page\.$/);
+    await k.c.cancel("cancelled by you");
+    k.w().onerror?.({ message: "late", preventDefault() {} } as unknown as ErrorEvent);
+    await flush();
+    expect(k.restarts).toHaveLength(4);
+    expect(k.c.restarts).toBe(4);
+    expect(k.made).toHaveLength(4);
+    const e = await k.c.version().catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(KernelUnavailableError);
+    expect((e as Error).message).toBe(words);
+  });
+
   it("a fresh worker that dies while rebuilding is replaced in turn, and the rebuild finishes", async () => {
     const k = client();
     await applied(k, '{"op":"a"}');

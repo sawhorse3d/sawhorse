@@ -483,7 +483,8 @@ export function App() {
     // Kernel refusals name things by public id; the status line never shows raw ids.
     const text = friendlyError(raw);
     if (err instanceof KernelUnavailableError) {
-      setKernelState("missing");
+      // #155: a kernel given up on stays "error" (it was loaded, and failed); the note says to reload.
+      setKernelState((s) => (s === "error" ? s : "missing"));
       setKernelNote(text);
     } else {
       setMessage({ text, error: true });
