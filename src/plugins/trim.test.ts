@@ -267,6 +267,12 @@ describe("checks, at their cited boundaries", () => {
     expect(openingStart("dw-bosch", true)).toBeCloseTo(0.61, 12);
     expect(openingStart("dw-bosch", false)).toBeCloseTo(24 * IN, 12);
     expect(openingStart("range-slide", false)).toBeCloseTo(30 * IN, 12);
+    // TCL TRW052S3AS: a cutout more than 23.8 in wide (its manual's drawing), held to 23 13/16.
+    expect(w("cooler-tcl", 24)).toEqual([]);
+    expect(w("cooler-tcl", 23 + 13 / 16)).toEqual([]);
+    expect(w("cooler-tcl", 23.8).join()).toMatch(/TCL \(TRW052S3AS\) asks for at least 23 13\/16 in/);
+    expect(openingStart("cooler-tcl", false)).toBeCloseTo(24 * IN, 12);
+    expect(openingStart("cooler-tcl", true)).toBeCloseTo(24 * IN, 12);
     expect(openingStart("fridge", false)).toBe(0);
     expect(openingStart("other", true)).toBe(0);
   });
@@ -290,6 +296,10 @@ describe("checks, at their cited boundaries", () => {
     expect(row("dw-bosch", 33.87).join()).toMatch(/at least 33 7\/8 in/);
     expect(row("dw-bosch", 860, true)).toEqual([]);
     expect(row("dw-bosch", 859.9, true).join()).toMatch(/860 mm/);
+    // TCL's wine cooler: more than 33.2 in under the countertop (held to 33 1/4); it says no most.
+    expect(row("cooler-tcl", 34.5)).toEqual([]);
+    expect(row("cooler-tcl", 33.25)).toEqual([]);
+    expect(row("cooler-tcl", 33.2).join()).toMatch(/Wine cooler \(TCL\).*at least 33 1\/4 in.*cooler's installation guide/);
     expect(row("dw-bosch-int", 870, true)).toEqual([]);
     expect(row("dw-bosch-int", 870.1, true).join()).toMatch(/813 mm to 870 mm/);
     expect(row("dw-bosch-int", 812.9, true).join()).toMatch(/813 mm to 870 mm/);

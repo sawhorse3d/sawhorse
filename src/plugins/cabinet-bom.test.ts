@@ -2,16 +2,18 @@
 // the planner counts it, with only the part numbers Blum prints (cabinet.js HARDWARE, the runner
 // tables and the locking devices).
 import { describe, expect, it } from "vitest";
-import { applyPreset, defaults, normalize, plan, PRESETS, RUNNERS, RUNNERS_EU, type Part, type Sizes } from "../../plugins/cabinet-generator/cabinet.js";
+import { applyPreset, defaults, normalize, plan, PRESETS, RUNNERS, RUNNERS_EU, TRASH_KITS, type Part, type Sizes } from "../../plugins/cabinet-generator/cabinet.js";
 
 type Bom = NonNullable<Part["bom"]>;
 const IN = 0.0254;
 
-/** Every part number the generator may name: the runner tables, the locking devices, and the
- * hinges, plates, screws and templates read from Blum's catalogues (cabinet.js HARDWARE). */
+/** Every part number the generator may name: the runner tables, the locking devices, the
+ * hinges, plates, screws and templates read from Blum's catalogues (cabinet.js HARDWARE), and
+ * the bought trash pull-outs' own numbers (TRASH_KITS). */
 const KNOWN = new Set([
   ...[RUNNERS, RUNNERS_EU].flatMap((t) => Object.values(t).flatMap((r) => r.lengths.map((l) => l.part))),
   ...["T51.1901 R", "T51.1901 L", "T51.7601 R", "T51.7601 L", "T51.1700.04", "T51.7601"],
+  ...Object.values(TRASH_KITS).map((k) => k.sku),
   ...["71B3550", "71B3750", "71T3550", "71T3750", "173L8100", "175L8100", "662.1150.HG", "606N", "609.1700", "T65.1600.01", "DB-2.5mm", "DB-6mm", "T65.1000.02", "T65.9000"],
 ]);
 

@@ -38,7 +38,7 @@ const E = 1e-6;
  *   the opening above the floor).
  * - `overhead`: the deepest cabinet over it, inches (Frigidaire's 13 in).
  * Inches are the maker's; millimetres only where the maker prints them, used in a metric document.
- * @type {Record<Exclude<OpenKind, "none">, { label: string, short: string, maker: string, kind: "dishwasher" | "range" | "fridge" | "other", start: Printed | null, width?: { min: Printed, max?: Printed }, height?: { min: Printed, max?: Printed }, overhead?: number, source: string }>}
+ * @type {Record<Exclude<OpenKind, "none">, { label: string, short: string, maker: string, kind: "dishwasher" | "range" | "cooler" | "fridge" | "other", start: Printed | null, width?: { min: Printed, max?: Printed }, height?: { min: Printed, max?: Printed }, overhead?: number, source: string }>}
  */
 export const APPLIANCES = {
   "dw-ge": {
@@ -90,6 +90,17 @@ export const APPLIANCES = {
     width: { min: { in: 29 + 15 / 16 }, max: { in: 30 + 1 / 16 } },
     overhead: 13,
     source: "Frigidaire FGDS3065P specifications: cutout 29-15/16 to 30-1/16 in wide; overhead cabinets at most 13 in deep. GE's JS760 slide-in manual allows 16 in: the makers disagree.",
+  },
+  "cooler-tcl": {
+    label: "Wine cooler, TCL TRW052S3AS, 24 in",
+    short: "Wine cooler (TCL)",
+    maker: "TCL (TRW052S3AS)",
+    kind: "cooler",
+    start: { in: 24 },
+    // TCL asks for more than 23.8 and 33.2 in: the next sixteenths up, so what is printed is what is checked.
+    width: { min: { in: 23 + 13 / 16 } },
+    height: { min: { in: 33.25 } },
+    source: 'TCL TRW052S3AS user manual: product 23.4 x 33.1 x 22.4 in (W x H x D); "Suggested Cabinet Dimensions" more than 23.8 in wide, 33.2 in high and 22.4 in deep. It breathes through the kick plate at the front: "Be sure the kick-plate on the front bottom is free from obstruction." 110-120 V, 1.2 A. The manual gives no outlet place; it warns against power strips behind it.',
   },
   fridge: {
     label: "Refrigerator: type the opening",
@@ -387,7 +398,7 @@ export function trimChecks(s, metric) {
 
 /**
  * The checks that read the cabinets around an opening, as warnings:
- * - a dishwasher: the height under the countertop, taken as the top of the cabinets beside the
+ * - a dishwasher or an under-counter cooler: the height under the countertop, taken as the top of the cabinets beside the
  *   opening above the floor (z = 0 of the model; the countertop's thickness is not modelled);
  * - a range: a cabinet of ours over it deeper than its maker's overhead limit;
  * - a cabinet of the row with an over-the-range microwave under it: its bottom at least 66 in
@@ -413,14 +424,14 @@ export function rowChecks(row, all, metric) {
       const x0 = side === "right" ? c.width + before : -before - open.width;
       const x1 = x0 + open.width;
       const across = side === "right" ? row[i + 1] : row[i - 1];
-      if (a.kind === "dishwasher" && a.height) {
+      if ((a.kind === "dishwasher" || a.kind === "cooler") && a.height) {
         const beside = [c, ...(across ? [across] : [])];
         const h = Math.min(...beside.map(top));
         const lo = printed(a.height.min, metric);
         const hi = a.height.max ? printed(a.height.max, metric) : Infinity;
         if (h < lo - E || h > hi + E) {
           const want = a.height.max ? `${printedText(a.height.min, metric)} to ${printedText(a.height.max, metric)}` : `at least ${printedText(a.height.min, metric)}`;
-          out.push(`${open.label} beside ${beside.map((x) => x.name).join(" and ")}: the countertop's underside would be ${len(h, metric)} above the floor (the cabinets' tops); ${a.maker} asks for ${want}. Check your dishwasher's installation guide.`);
+          out.push(`${open.label} beside ${beside.map((x) => x.name).join(" and ")}: the countertop's underside would be ${len(h, metric)} above the floor (the cabinets' tops); ${a.maker} asks for ${want}. Check your ${a.kind === "cooler" ? "cooler" : "dishwasher"}'s installation guide.`);
         }
       }
       if (a.kind === "range" && a.overhead) {

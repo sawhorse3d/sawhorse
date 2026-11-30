@@ -11,7 +11,7 @@ export interface Appliance {
   label: string;
   short: string;
   maker: string;
-  kind: "dishwasher" | "range" | "fridge" | "other";
+  kind: "dishwasher" | "range" | "cooler" | "fridge" | "other";
   start: Printed | null;
   width?: { min: Printed; max?: Printed };
   height?: { min: Printed; max?: Printed };
