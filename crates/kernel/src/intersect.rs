@@ -4,7 +4,7 @@
 //!
 //! The per-face checks in [`crate::validate`] see one face at a time; push/pull can drive
 //! a face through, or onto, another part of the same solid, which only a global test
-//! catches. Three checks, each over B-rep features (not tessellation artefacts):
+//! catches. Five checks, each over B-rep features (not tessellation artefacts):
 //!
 //! 1. **Edge through face** (exact): an edge must not meet a face it does not belong to.
 //!    When the edge shares one end with the face, the first `POINT_MERGE` of it is
@@ -17,6 +17,16 @@
 //!    `POINT_MERGE` apart.
 //! 4. **Face on face**: two faces in one plane must not overlap in area (a zero-thickness
 //!    fin can share every vertex and edge with its twin, so 1 to 3 cannot see it).
+//! 5. **Faces across a shared line** (#38): two faces in different planes that share two
+//!    corners meet along the line between them; where that line is an edge of neither, no
+//!    edge crosses a face (each one there leaves a shared corner off the other's plane), so
+//!    1 to 3 cannot see the faces cross along it. Any stretch of it inside both faces and
+//!    more than `POINT_MERGE` from all their edges is a crossing (a corner moved with
+//!    autofold through the solid, in front of its other side, once folded a face through it).
+//!    A solid read from a saved file, or moved, copied or placed whole from one, is let
+//!    through when check 5 is the check it fails ([`self_intersection_as_saved`],
+//!    `Brep::as_saved`): a file saved before check 5 existed opens as it was saved, and an
+//!    edit that reshapes that solid is checked in full.
 //!
 //! An edge with both ends on a face that is not one of the face's edges (a chord) is tested
 //! along its interior in check 1.
@@ -180,6 +190,12 @@ pub enum SelfHit {
         a: usize,
         b: usize,
     },
+    /// #38: two faces in different planes cross (or touch) along the line between two
+    /// corners they share that is an edge of neither (check 5).
+    FacesCross {
+        a: usize,
+        b: usize,
+    },
 }
 
 struct FaceData {
@@ -303,8 +319,21 @@ pub fn self_intersection_detail(b: &Brep) -> Option<SelfHit> {
     detail(b, true)
 }
 
+/// [`self_intersection_detail`] without check 5: what is reported for a solid read from a
+/// saved file (or mapped whole from one, `Brep::as_saved`) when check 5 is the check it
+/// fails. A file saved before check 5 existed can hold such a solid, and it opens as it was
+/// saved; an edit that reshapes that solid checks it in full.
+pub fn self_intersection_as_saved(b: &Brep) -> Option<SelfHit> {
+    detail_with(b, true, false)
+}
+
 /// [`self_intersection_detail`], with the face grid or (`grid` false, tests) every face.
 fn detail(b: &Brep, grid: bool) -> Option<SelfHit> {
+    detail_with(b, grid, true)
+}
+
+/// [`detail`], with check 5 (`five`) or without it.
+fn detail_with(b: &Brep, grid: bool, five: bool) -> Option<SelfHit> {
     let vindex: std::collections::BTreeMap<_, usize> =
         b.vertices().enumerate().map(|(i, (k, _))| (k, i)).collect();
     let pos: Vec<DVec3> = b.vertices().map(|(_, v)| v.pos).collect();
@@ -491,6 +520,76 @@ fn detail(b: &Brep, grid: bool) -> Option<SelfHit> {
         }
     }
 
+    // 5. #38: faces in different planes crossing along the line between two corners they
+    //    share. That line is where their planes meet; when it is an edge of neither face,
+    //    every edge near it starts at one of the two corners and leaves the other face's
+    //    plane there, so checks 1 to 3 cannot see the faces cross along it. Where both faces
+    //    cover a stretch of it longer than the merge distance either way, they meet there
+    //    through their insides. Only faces sharing two corners can, so the pairs are found
+    //    through each corner's faces (a few per corner), not by trying every face near each.
+    //    All the corners two such faces share lie on that line, so the stretch from the first
+    //    to the last is tested once (a pair sharing thousands of corners along one edge is
+    //    one test, not one per two corners).
+    // A file saved before check 5 opens as saved (`five` false, see
+    // `self_intersection_as_saved`).
+    if five {
+        let mut of_vertex: Vec<Vec<usize>> = vec![Vec::new(); pos.len()];
+        for (fi, f) in faces.iter().enumerate() {
+            for &v in &f.verts {
+                of_vertex[v].push(fi);
+            }
+        }
+        for (a, fa) in faces.iter().enumerate() {
+            // A face sharing two of fa's corners shares one besides fa's busiest, which is passed
+            // over (a cone's apex can hold thousands of faces, each sharing only it).
+            let busiest = fa.verts.iter().copied().max_by_key(|&v| of_vertex[v].len());
+            let mut others: Vec<usize> = fa
+                .verts
+                .iter()
+                .filter(|&&v| Some(v) != busiest)
+                .flat_map(|&v| of_vertex[v].iter().copied())
+                .filter(|&b| b > a)
+                .collect();
+            others.sort_unstable();
+            others.dedup();
+            for b in others {
+                let fb = &faces[b];
+                if fa.plane.normal.dot(fb.plane.normal).abs() >= 1.0 - 1e-9 {
+                    continue;
+                }
+                let (few, many) = if fa.verts.len() <= fb.verts.len() {
+                    (fa, fb)
+                } else {
+                    (fb, fa)
+                };
+                let corners: Vec<usize> = few
+                    .verts
+                    .iter()
+                    .copied()
+                    .filter(|v| many.verts.contains(v))
+                    .collect();
+                if corners.len() < 2 {
+                    continue;
+                }
+                // Two corners that are an edge of either face: where it is an edge of one, check 1
+                // sees it as a chord through the other.
+                if corners.len() == 2 {
+                    let key = (corners[0], corners[1]);
+                    if fa.edges.contains(&key) || fb.edges.contains(&key) {
+                        continue;
+                    }
+                }
+                let dir = fa.plane.normal.cross(fb.plane.normal);
+                let along = |x: &usize, y: &usize| pos[*x].dot(dir).total_cmp(&pos[*y].dot(dir));
+                let first = corners.iter().copied().min_by(along).expect("two corners");
+                let last = corners.iter().copied().max_by(along).expect("two corners");
+                if covered_by_both(pos[first], pos[last], fa, fb) {
+                    return Some(SelfHit::FacesCross { a, b });
+                }
+            }
+        }
+    }
+
     // 3. Edges sharing no vertex must keep their distance.
     let lo_x = |k: usize| pos[edges[k].0].x.min(pos[edges[k].1].x);
     let mut order: Vec<usize> = (0..edges.len()).collect();
@@ -520,6 +619,88 @@ fn detail(b: &Brep, grid: bool) -> Option<SelfHit> {
         }
     }
     None
+}
+
+/// Check 5 (#38): whether the segment from `p` to `q`, on the line where the planes of faces
+/// `fa` and `fb` meet, has a stretch inside both faces and more than the merge distance from
+/// every edge of either, holes' included. Each edge rules out the part of the segment within
+/// the merge distance of it, in its face's plane (one interval: the distance is convex along
+/// the segment). No edge crosses what is left, so along each clear stretch each face is there
+/// throughout or not at all, and the stretch's middle decides.
+fn covered_by_both(p: DVec3, q: DVec3, fa: &FaceData, fb: &FaceData) -> bool {
+    if p.distance(q) <= 2.0 * POINT_MERGE {
+        return false;
+    }
+    let mut near: Vec<(f64, f64)> = Vec::new();
+    for f in [fa, fb] {
+        let (p2, q2) = (f.plane.to_local(p), f.plane.to_local(q));
+        for r in &f.rings2 {
+            for k in 0..r.len() {
+                near.extend(within(p2, q2 - p2, r[k], r[(k + 1) % r.len()], POINT_MERGE));
+            }
+        }
+    }
+    near.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let inside = |f: &FaceData, t: f64| {
+        let m = f.plane.to_local(p + (q - p) * t);
+        point_in_ring(m, &f.rings2[0]) && !f.rings2[1..].iter().any(|r| point_in_ring(m, r))
+    };
+    let mut from = 0.0_f64;
+    for (lo, hi) in near.into_iter().chain([(1.0, 1.0)]) {
+        let to = lo.min(1.0);
+        if to > from {
+            let t = (from + to) / 2.0;
+            if inside(fa, t) && inside(fb, t) {
+                return true;
+            }
+        }
+        from = from.max(hi);
+        if from >= 1.0 {
+            break;
+        }
+    }
+    false
+}
+
+/// Where `o + t d` is within `r` of the segment `a`..`b`, as `(t0, t1)`, if anywhere: within
+/// `r` of either end, or of the segment's middle (within `r` of its line, the nearest point
+/// between `a` and `b`). The distance is convex in t, so the union is one interval.
+fn within(o: DVec2, d: DVec2, a: DVec2, b: DVec2, r: f64) -> Option<(f64, f64)> {
+    fn grow(out: &mut Option<(f64, f64)>, lo: f64, hi: f64) {
+        if lo <= hi {
+            *out = Some(out.map_or((lo, hi), |(x, y)| (x.min(lo), y.max(hi))));
+        }
+    }
+    // Where `v0 + t v1` is between `lo` and `hi`.
+    fn band(v0: f64, v1: f64, lo: f64, hi: f64) -> Option<(f64, f64)> {
+        if v1 == 0.0 {
+            return (lo <= v0 && v0 <= hi).then_some((f64::NEG_INFINITY, f64::INFINITY));
+        }
+        let (x, y) = ((lo - v0) / v1, (hi - v0) / v1);
+        Some((x.min(y), x.max(y)))
+    }
+    let dd = d.length_squared();
+    let mut out = None;
+    for c in [a, b] {
+        // |o - c + t d|^2 <= r^2.
+        let w = o - c;
+        let (h, k) = (w.dot(d) / dd, (w.length_squared() - r * r) / dd);
+        let disc = h * h - k;
+        if disc >= 0.0 {
+            grow(&mut out, -h - disc.sqrt(), -h + disc.sqrt());
+        }
+    }
+    let e = b - a;
+    let ee = e.length_squared();
+    if ee > 0.0 {
+        let n = e.perp() / ee.sqrt();
+        let side = band((o - a).dot(n), d.dot(n), -r, r);
+        let foot = band((o - a).dot(e) / ee, d.dot(e) / ee, 0.0, 1.0);
+        if let (Some(x), Some(y)) = (side, foot) {
+            grow(&mut out, x.0.max(y.0), x.1.min(y.1));
+        }
+    }
+    out
 }
 
 /// True when the solid's boundary touches or crosses itself (see the module docs).
@@ -747,6 +928,502 @@ mod tests {
                 } | SelfHit::FacesOverlap { .. }
             )
         ));
+    }
+
+    /// #38: a board 1.75 x 0.25 x 1.75 m with its top back corner moved with autofold to
+    /// (1.25, -0.5, 0.5), in front of its own front face. Face 2 (the folded slope, on the
+    /// plane x + z = 1.75) and face 3 (the front, y = 1e-6) share two corners, (1.75, 0, 0) and
+    /// (0, 0, 1.75), and no edge: the segment between them is a diagonal of both, and the slope
+    /// passes through the front along it. No edge crosses a face (each edge involved leaves a
+    /// shared corner off the other face's plane), so checks 1 to 4 saw nothing; a section
+    /// through it then found a cross-section winding round part of the plane the wrong way.
+    fn folded_board(corner: DVec3) -> Polys {
+        let points = vec![
+            v(0.0, 0.250001, 0.0),
+            v(1.75, 0.250001, 0.0),
+            v(1.75, 1e-6, 0.0),
+            v(0.0, 1e-6, 0.0),
+            v(0.0, 0.250001, 1.75),
+            v(0.0, 1e-6, 1.75),
+            corner,
+            v(1.75, 1e-6, 1.75),
+        ];
+        let f = |r: &[usize]| PolyFace::new(r.to_vec(), vec![]);
+        Polys {
+            points,
+            faces: vec![
+                f(&[0, 1, 2, 3]),
+                f(&[2, 1, 4, 5, 6]),
+                f(&[6, 5, 7]),
+                f(&[3, 2, 7, 5]),
+                f(&[6, 7, 2]),
+                f(&[4, 1, 0]),
+                f(&[0, 3, 5, 4]),
+            ],
+            user_edges: Default::default(),
+        }
+    }
+
+    #[test]
+    fn faces_crossing_along_a_line_between_two_corners_they_share_are_caught() {
+        let b = Brep::build(&folded_board(v(1.25, -0.499999, 0.5))).unwrap();
+        assert!(crate::validate::validate(&b).unwrap().watertight);
+        assert_eq!(
+            self_intersection(&b),
+            Some(SelfHit::FacesCross { a: 1, b: 3 })
+        );
+        assert_eq!(detail(&b, false), Some(SelfHit::FacesCross { a: 1, b: 3 }));
+        // The same board with its corner where it was (a plain box, face 2 then a rectangle
+        // on its own plane sharing the two corners with nothing) is clean.
+        let plain = Brep::from_polygons(
+            &cube_polys(v(0.0, 0.0, 0.0), 1.0).points,
+            &cube_polys(v(0.0, 0.0, 0.0), 1.0).faces,
+        )
+        .unwrap();
+        assert_eq!(self_intersection(&plain), None);
+    }
+
+    #[test]
+    fn faces_sharing_two_corners_whose_diagonal_runs_outside_one_of_them_are_not_a_crossing() {
+        // The fold the other way: the corner pulled back behind the front face (y = 0.1), so
+        // the slope is notched there and the line between the two shared corners runs outside
+        // it, through the notch: the two faces meet only at those corners.
+        let b = Brep::build(&folded_board(v(1.25, 0.1, 0.5))).unwrap();
+        assert_eq!(detail(&b, false), None);
+        assert_eq!(self_intersection(&b), None);
+    }
+
+    /// A box (0..1)^3 whose top front edge (y = 0, z = 1) is split by `k` vertices that the
+    /// top and the front both hold: two faces in different planes sharing k + 2 corners on one
+    /// line, every stretch between them an edge of both.
+    fn split_edge_box(k: usize) -> Polys {
+        let mut points = vec![
+            v(0., 0., 0.),
+            v(1., 0., 0.),
+            v(1., 1., 0.),
+            v(0., 1., 0.),
+            v(0., 0., 1.),
+            v(1., 0., 1.),
+            v(1., 1., 1.),
+            v(0., 1., 1.),
+        ];
+        let mid: Vec<usize> = (0..k)
+            .map(|i| {
+                points.push(v((i + 1) as f64 / (k + 1) as f64, 0.0, 1.0));
+                8 + i
+            })
+            .collect();
+        let mut top = vec![4];
+        top.extend(&mid);
+        top.extend([5, 6, 7]);
+        let mut front = vec![0, 1, 5];
+        front.extend(mid.iter().rev());
+        front.push(4);
+        let f = |r: Vec<usize>| PolyFace::new(r, vec![]);
+        Polys {
+            points,
+            faces: vec![
+                f(vec![0, 3, 2, 1]),
+                f(top),
+                f(front),
+                f(vec![2, 3, 7, 6]),
+                f(vec![1, 2, 6, 5]),
+                f(vec![3, 0, 4, 7]),
+            ],
+            user_edges: Default::default(),
+        }
+    }
+
+    #[test]
+    fn faces_sharing_many_corners_along_one_edge_are_checked_once_not_per_pair_of_corners() {
+        // Check 5 once tried every pair of shared corners, each walking both faces' rings:
+        // with 1,000 vertices split along one edge (an import can hold that) the check took
+        // 2.1 s in release and with 3,000, 55 s; main takes 2 to 14 ms. The pair is now checked
+        // once, along the stretch from the first shared corner to the last.
+        let b = Brep::build(&split_edge_box(2000)).unwrap();
+        let t = std::time::Instant::now();
+        assert_eq!(self_intersection(&b), None);
+        assert!(t.elapsed().as_secs() < 5, "{:?}", t.elapsed());
+    }
+
+    /// A face for [`covered_by_both`] alone: its plane and its ring (3D, wound about the
+    /// plane's normal); the other fields are not read there.
+    fn face_data(plane: crate::plane::Plane, ring: &[DVec3]) -> FaceData {
+        face_data_with_holes(plane, ring, &[])
+    }
+
+    /// [`face_data`] with holes (3D rings in the face's plane).
+    fn face_data_with_holes(
+        plane: crate::plane::Plane,
+        ring: &[DVec3],
+        holes: &[&[DVec3]],
+    ) -> FaceData {
+        let flat = |r: &[DVec3]| r.iter().map(|p| plane.to_local(*p)).collect::<Vec<_>>();
+        FaceData {
+            verts: BTreeSet::new(),
+            edges: BTreeSet::new(),
+            tris: Vec::new(),
+            rings2: std::iter::once(flat(ring))
+                .chain(holes.iter().map(|h| flat(h)))
+                .collect(),
+            rings3: Vec::new(),
+            plane,
+            lo: DVec3::ZERO,
+            hi: DVec3::ZERO,
+        }
+    }
+
+    /// Upright (the plane y = 0), covering the line from (0, 0, 0) to (4, 0, 0) whole, with
+    /// corners at both ends.
+    fn wall_across() -> FaceData {
+        wall_along(4.0)
+    }
+
+    /// [`wall_across`] for the line from (0, 0, 0) to (`len`, 0, 0).
+    fn wall_along(len: f64) -> FaceData {
+        let upright = crate::plane::Plane::new(DVec3::ZERO, DVec3::new(0.0, -1.0, 0.0)).unwrap();
+        let r = [
+            v(0.0, 0.0, -1.0),
+            v(len, 0.0, -1.0),
+            v(len, 0.0, 0.0),
+            v(len, 0.0, 1.0),
+            v(0.0, 0.0, 1.0),
+            v(0.0, 0.0, 0.0),
+        ];
+        let flat: Vec<DVec2> = r.iter().map(|x| upright.to_local(*x)).collect();
+        let ring: Vec<DVec3> = if sawhorse_tessellate::signed_area(&flat) > 0.0 {
+            r.to_vec()
+        } else {
+            r.iter().rev().copied().collect()
+        };
+        face_data(upright, &ring)
+    }
+
+    #[test]
+    fn check_5_counts_a_faces_holes_in_either_order() {
+        let ground = crate::plane::Plane::GROUND;
+        let (p, q) = (v(0.0, 0.0, 0.0), v(4.0, 0.0, 0.0));
+        let outer = [
+            v(-1.0, -1.0, 0.0),
+            v(5.0, -1.0, 0.0),
+            v(5.0, 1.0, 0.0),
+            v(-1.0, 1.0, 0.0),
+        ];
+        let hole = |x0: f64, x1: f64| {
+            vec![
+                v(x0, -0.5, 0.0),
+                v(x0, 0.5, 0.0),
+                v(x1, 0.5, 0.0),
+                v(x1, -0.5, 0.0),
+            ]
+        };
+        let across = wall_across();
+        // A hole over the line's middle: the stretches either side of it still cross.
+        let middle = hole(1.0, 3.0);
+        let holed = face_data_with_holes(ground, &outer, &[&middle]);
+        assert!(covered_by_both(p, q, &holed, &across));
+        assert!(covered_by_both(p, q, &across, &holed));
+        // A hole over the whole line: the ground face is not there, so no crossing.
+        let whole = hole(-0.5, 4.5);
+        let open = face_data_with_holes(ground, &outer, &[&whole]);
+        assert!(!covered_by_both(p, q, &open, &across));
+        assert!(!covered_by_both(p, q, &across, &open));
+    }
+
+    #[test]
+    fn check_5_does_not_count_a_line_within_the_merge_distance_of_an_edge() {
+        let ground = crate::plane::Plane::GROUND;
+        let (p, q) = (v(0.0, 0.0, 0.0), v(4.0, 0.0, 0.0));
+        let across = wall_across();
+        // The ground face reaches only half the merge distance past the line, all along it: a
+        // sliver too thin to count as the faces crossing.
+        let sliver = face_data(
+            ground,
+            &[
+                v(0.0, -1.0, 0.0),
+                v(4.0, -1.0, 0.0),
+                v(4.0, POINT_MERGE / 2.0, 0.0),
+                v(0.0, POINT_MERGE / 2.0, 0.0),
+            ],
+        );
+        assert!(!covered_by_both(p, q, &sliver, &across));
+        assert!(!covered_by_both(p, q, &across, &sliver));
+        // A line 2.5 merge distances long under a spike whose tip comes within 0.6 of one of
+        // the line's middle: the spike's sides rise steeply away from the line, so only the
+        // tip itself is near it, but it is within the merge distance of all the line that the
+        // ends leave.
+        let len = 2.5 * POINT_MERGE;
+        let tip = v(1.25 * POINT_MERGE, 0.6 * POINT_MERGE, 0.0);
+        let spiked = face_data(
+            ground,
+            &[
+                v(-1.0, -1.0, 0.0),
+                v(1.0, -1.0, 0.0),
+                v(1.0, 1.0, 0.0),
+                v(tip.x + 0.01, 1.0, 0.0),
+                tip,
+                v(tip.x - 0.01, 1.0, 0.0),
+                v(-1.0, 1.0, 0.0),
+            ],
+        );
+        let short = wall_along(len);
+        assert!(!covered_by_both(p, v(len, 0.0, 0.0), &spiked, &short));
+        assert!(!covered_by_both(p, v(len, 0.0, 0.0), &short, &spiked));
+    }
+
+    #[test]
+    fn check_5_finds_a_pair_whose_busiest_corner_is_not_shared() {
+        // The folded board with the moved corner's two small faces each split in two (their
+        // far edges, along the front's top and side, take a corner each): the moved corner is
+        // now the slope's busiest, held by five faces, and the front does not hold it. The
+        // pair is found through the slope's other corners.
+        let mut p = folded_board(v(1.25, -0.499999, 0.5));
+        p.points.push(v(0.875, 1e-6, 1.75));
+        p.points.push(v(1.75, 1e-6, 0.875));
+        let f = |r: &[usize]| PolyFace::new(r.to_vec(), vec![]);
+        p.faces = vec![
+            f(&[0, 1, 2, 3]),
+            f(&[2, 1, 4, 5, 6]),
+            f(&[6, 5, 8]),
+            f(&[6, 8, 7]),
+            f(&[3, 2, 9, 7, 8, 5]),
+            f(&[6, 7, 9]),
+            f(&[6, 9, 2]),
+            f(&[4, 1, 0]),
+            f(&[0, 3, 5, 4]),
+        ];
+        let b = Brep::build(&p).unwrap();
+        assert_eq!(detail(&b, false), Some(SelfHit::FacesCross { a: 1, b: 4 }));
+    }
+
+    #[test]
+    fn check_5_finds_a_clear_stretch_even_where_an_edge_comes_near_the_lines_middle() {
+        // A dent in the face's far side reaching down to half the merge distance from the
+        // line's middle: there the line is too close to an edge to count, but either side of
+        // it the line runs inside both faces, well clear of their edges.
+        let ground = crate::plane::Plane::GROUND;
+        let (p, q) = (v(0.0, 0.0, 0.0), v(4.0, 0.0, 0.0));
+        let dented = face_data(
+            ground,
+            &[
+                v(0.0, -1.0, 0.0),
+                v(4.0, -1.0, 0.0),
+                v(4.0, 1.0, 0.0),
+                v(2.1, 1.0, 0.0),
+                v(2.0, POINT_MERGE / 2.0, 0.0),
+                v(1.9, 1.0, 0.0),
+                v(0.0, 1.0, 0.0),
+            ],
+        );
+        let across = wall_across();
+        assert!(covered_by_both(p, q, &dented, &across));
+        assert!(covered_by_both(p, q, &across, &dented));
+    }
+
+    #[test]
+    fn check_5_needs_a_stretch_inside_both_faces_and_clear_of_their_edges() {
+        let ground = crate::plane::Plane::GROUND;
+        let upright = crate::plane::Plane::new(DVec3::ZERO, DVec3::new(0.0, -1.0, 0.0)).unwrap();
+        let (p, q) = (v(0.0, 0.0, 0.0), v(4.0, 0.0, 0.0));
+        // On the ground, a face with a notch from above down across the line between x = 1.5
+        // and 2.5: the line's middle is outside it, its two ends' stretches inside.
+        let notched = face_data(
+            ground,
+            &[
+                v(0.0, -1.0, 0.0),
+                v(4.0, -1.0, 0.0),
+                v(4.0, 0.0, 0.0),
+                v(4.0, 1.0, 0.0),
+                v(2.5, 1.0, 0.0),
+                v(2.5, -0.5, 0.0),
+                v(1.5, -0.5, 0.0),
+                v(1.5, 1.0, 0.0),
+                v(0.0, 1.0, 0.0),
+                v(0.0, 0.0, 0.0),
+            ],
+        );
+        // Upright through the line, covering it whole.
+        let wall = |r: &[DVec3]| {
+            let flat: Vec<DVec2> = r.iter().map(|x| upright.to_local(*x)).collect();
+            let ring: Vec<DVec3> = if sawhorse_tessellate::signed_area(&flat) > 0.0 {
+                r.to_vec()
+            } else {
+                r.iter().rev().copied().collect()
+            };
+            face_data(upright, &ring)
+        };
+        let across = wall(&[
+            v(0.0, 0.0, -1.0),
+            v(4.0, 0.0, -1.0),
+            v(4.0, 0.0, 0.0),
+            v(4.0, 0.0, 1.0),
+            v(0.0, 0.0, 1.0),
+            v(0.0, 0.0, 0.0),
+        ]);
+        assert!(
+            covered_by_both(p, q, &notched, &across),
+            "the stretches beside the notch cross"
+        );
+        assert!(covered_by_both(p, q, &across, &notched), "either order");
+        // Upright but only above the line (its bottom edge runs along it, and on past both
+        // ends): the line is on its boundary, not inside it, so no crossing here.
+        let above = wall(&[
+            v(-1.0, 0.0, 0.0),
+            v(5.0, 0.0, 0.0),
+            v(5.0, 0.0, 1.0),
+            v(-1.0, 0.0, 1.0),
+        ]);
+        assert!(
+            !covered_by_both(p, q, &notched, &above),
+            "along an edge is not through the face"
+        );
+        assert!(!covered_by_both(p, q, &above, &notched), "either order");
+        // A line shorter than twice the merge distance is never a crossing.
+        assert!(!covered_by_both(
+            p,
+            p + DVec3::X * POINT_MERGE,
+            &notched,
+            &across
+        ));
+    }
+
+    #[test]
+    fn check_5_tests_the_line_from_the_first_shared_corner_to_the_last() {
+        // Two faces sharing three corners on one line, p, m and q (m a corner of both rings
+        // that touches the line). Between p and m the first face is notched away from the
+        // line; between m and q both faces cover it, crossing there only. The stretch tested
+        // runs from the first corner along the line to the last, not between two of them.
+        let (p, m, q) = (v(0.0, 0.0, 0.0), v(2.0, 0.0, 0.0), v(4.0, 0.0, 0.0));
+        let th: f64 = 0.5;
+        let (s, c) = (th.sin(), th.cos());
+        let poly = Polys {
+            points: vec![
+                p,
+                m,
+                q,
+                v(1.0, 0.0, 0.5),
+                v(3.0, 0.0, -1.0),
+                v(4.0, 0.0, 1.0),
+                v(0.0, 0.0, 1.0),
+                v(1.0, s, -c),
+                v(3.0, s, -c),
+                v(2.0, -s, c),
+            ],
+            faces: vec![
+                PolyFace::new(vec![0, 3, 1, 4, 2, 5, 6], vec![]),
+                PolyFace::new(vec![0, 7, 1, 8, 2, 9], vec![]),
+            ],
+            user_edges: Default::default(),
+        };
+        let b = Brep::build(&poly).unwrap();
+        assert_eq!(detail(&b, false), Some(SelfHit::FacesCross { a: 0, b: 1 }));
+        assert_eq!(self_intersection_as_saved(&b), None);
+    }
+
+    #[test]
+    fn check_5_tests_three_shared_corners_even_when_two_of_them_are_an_edge() {
+        // Faces sharing p, m and q on one line. Between p and m the first face's edge runs
+        // along the line and the second face is notched away from it (so check 1 sees no
+        // chord through it); between m and q both faces cover the line and cross there.
+        // The skip for two shared corners that are an edge is for two corners only.
+        let (p, m, q) = (v(0.0, 0.0, 0.0), v(2.0, 0.0, 0.0), v(4.0, 0.0, 0.0));
+        let th: f64 = 0.5;
+        let (s, c) = (th.sin(), th.cos());
+        // A point of the second face's plane, `u` along its upright direction.
+        let w = |x: f64, u: f64| v(x, -s * u, c * u);
+        let poly = Polys {
+            points: vec![
+                p,
+                m,
+                q,
+                v(3.0, 0.0, -1.0),
+                v(4.0, 0.0, 1.0),
+                v(0.0, 0.0, 1.0),
+                w(1.0, 0.5),
+                w(3.0, -1.0),
+                w(4.0, 1.0),
+                w(0.0, 1.0),
+            ],
+            faces: vec![
+                PolyFace::new(vec![0, 1, 3, 2, 4, 5], vec![]),
+                PolyFace::new(vec![0, 6, 1, 7, 2, 8, 9], vec![]),
+            ],
+            user_edges: Default::default(),
+        };
+        let b = Brep::build(&poly).unwrap();
+        assert_eq!(detail(&b, false), Some(SelfHit::FacesCross { a: 0, b: 1 }));
+    }
+
+    #[test]
+    fn check_5_is_not_ruled_out_by_an_edge_beyond_the_line_on_its_extension() {
+        // The upright face's notch has its floor on the line's extension, past q: that edge
+        // is far from the stretch from p to q, so it rules out none of it (its line, taken
+        // whole, would rule out all of it).
+        let ground = crate::plane::Plane::GROUND;
+        let upright = crate::plane::Plane::new(DVec3::ZERO, DVec3::new(0.0, -1.0, 0.0)).unwrap();
+        let (p, q) = (v(0.0, 0.0, 0.0), v(4.0, 0.0, 0.0));
+        let r = [
+            v(0.0, 0.0, -1.0),
+            v(7.0, 0.0, -1.0),
+            v(7.0, 0.0, 0.0),
+            v(5.0, 0.0, 0.0),
+            v(5.0, 0.0, 1.0),
+            v(0.0, 0.0, 1.0),
+            v(0.0, 0.0, 0.0),
+        ];
+        let flat: Vec<DVec2> = r.iter().map(|x| upright.to_local(*x)).collect();
+        let ring: Vec<DVec3> = if sawhorse_tessellate::signed_area(&flat) > 0.0 {
+            r.to_vec()
+        } else {
+            r.iter().rev().copied().collect()
+        };
+        let notched = face_data(upright, &ring);
+        let floor = face_data(
+            ground,
+            &[
+                v(-1.0, -1.0, 0.0),
+                v(5.0, -1.0, 0.0),
+                v(5.0, 1.0, 0.0),
+                v(-1.0, 1.0, 0.0),
+            ],
+        );
+        assert!(covered_by_both(p, q, &notched, &floor));
+        assert!(covered_by_both(p, q, &floor, &notched));
+    }
+
+    #[test]
+    fn check_5_tests_faces_with_many_corners() {
+        // The folded board with 70 corners along the front's bottom edge (the bottom holds
+        // them too), the front listed first: a face of 74 corners is tested like any other.
+        let mut poly = folded_board(v(1.25, -0.499999, 0.5));
+        let extra: Vec<usize> = (1..=70)
+            .map(|i| {
+                poly.points.push(v(1.75 * i as f64 / 71.0, 1e-6, 0.0));
+                poly.points.len() - 1
+            })
+            .collect();
+        let f = |r: Vec<usize>| PolyFace::new(r, vec![]);
+        let mut front = vec![3];
+        front.extend(&extra);
+        front.extend([2, 7, 5]);
+        let mut bottom = vec![0, 1, 2];
+        bottom.extend(extra.iter().rev());
+        bottom.push(3);
+        poly.faces = vec![
+            f(front),
+            f(bottom),
+            f(vec![2, 1, 4, 5, 6]),
+            f(vec![6, 5, 7]),
+            f(vec![6, 7, 2]),
+            f(vec![4, 1, 0]),
+            f(vec![0, 3, 5, 4]),
+        ];
+        let b = Brep::build(&poly).unwrap();
+        assert_eq!(detail(&b, false), Some(SelfHit::FacesCross { a: 0, b: 2 }));
+        assert_eq!(
+            self_intersection(&b),
+            Some(SelfHit::FacesCross { a: 0, b: 2 })
+        );
     }
 
     #[test]

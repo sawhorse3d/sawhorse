@@ -325,7 +325,16 @@ impl Object {
             }
         }
         // A build error means two moved vertices met, or a face turned over onto another.
-        self.rebuilt(p).map_err(|_| TransformError::FoldsOntoItself)
+        let mut o = self
+            .rebuilt(p)
+            .map_err(|_| TransformError::FoldsOntoItself)?;
+        // #38: a whole map keeps every face, edge and corner, so a solid read from a saved
+        // file stays checked as one (moved, copied, placed in a component, its copies
+        // derived); an edit that reshapes it builds a new B-rep without the mark.
+        if self.brep.as_saved() {
+            o.mark_as_saved();
+        }
+        Ok(o)
     }
 
     /// Rebuild from edited plain data keeping ids, then validate (typed refusals).

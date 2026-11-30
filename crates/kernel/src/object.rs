@@ -555,18 +555,37 @@ impl Object {
         Ok(o)
     }
 
-    /// Validate topology plus the object rules: watertight, and the stored flag agrees.
-    pub fn validate(&self) -> Result<TopologyReport, TopologyError> {
-        // The B-rep's own checks are worked out once per B-rep (lane 16): an edit validates
-        // the solids it changed; the others share theirs from before.
-        let c = self.brep.checks(|_| crate::brep::BrepChecks {
+    /// The B-rep's own checks: topology, self-intersection and volume. #38: for a B-rep read
+    /// from a saved file or mapped whole from one ([`Brep::as_saved`]), a crossing that only
+    /// check 5 finds is let through ([`crate::intersect::self_intersection_as_saved`]), so a
+    /// file saved before that check existed opens as it was saved.
+    fn brep_checks(&self) -> crate::brep::BrepChecks {
+        let hit = match crate::intersect::self_intersection(&self.brep) {
+            Some(crate::intersect::SelfHit::FacesCross { .. }) if self.brep.as_saved() => {
+                crate::intersect::self_intersection_as_saved(&self.brep)
+            }
+            hit => hit,
+        };
+        crate::brep::BrepChecks {
             topology: validate(&self.brep),
-            hit: crate::intersect::self_intersection(&self.brep),
+            hit,
             volume: self
                 .tri_solid()
                 .map(|t| t.volume())
                 .map_err(|e| e.to_string()),
-        });
+        }
+    }
+
+    /// #38: mark this solid as read from a saved file ([`Brep::as_saved`]).
+    pub(crate) fn mark_as_saved(&mut self) {
+        self.brep.mark_as_saved();
+    }
+
+    /// Validate topology plus the object rules: watertight, and the stored flag agrees.
+    pub fn validate(&self) -> Result<TopologyReport, TopologyError> {
+        // The B-rep's own checks are worked out once per B-rep (lane 16): an edit validates
+        // the solids it changed; the others share theirs from before.
+        let c = self.brep.checks(|_| self.brep_checks());
         let report = c.topology.clone()?;
         let mut v = Vec::new();
         let mut ids = std::collections::BTreeSet::new();
@@ -986,6 +1005,121 @@ mod tests {
         assert_eq!(
             Object::extrude(&Plane::GROUND, &rect(1.0, 1.0), &[], f64::INFINITY).unwrap_err(),
             PushError::OutOfBounds
+        );
+    }
+
+    /// #38: the issue's board with its top back corner folded through the front face (its
+    /// slope crosses the front along a line between two corners they share).
+    fn folded_board() -> Object {
+        let v = DVec3::new;
+        let points = vec![
+            v(0.0, 0.250001, 0.0),
+            v(1.75, 0.250001, 0.0),
+            v(1.75, 1e-6, 0.0),
+            v(0.0, 1e-6, 0.0),
+            v(0.0, 0.250001, 1.75),
+            v(0.0, 1e-6, 1.75),
+            v(1.25, -0.499999, 0.5),
+            v(1.75, 1e-6, 1.75),
+        ];
+        let faces = [
+            vec![0, 1, 2, 3],
+            vec![2, 1, 4, 5, 6],
+            vec![6, 5, 7],
+            vec![3, 2, 7, 5],
+            vec![6, 7, 2],
+            vec![4, 1, 0],
+            vec![0, 3, 5, 4],
+        ]
+        .into_iter()
+        .map(|r| PolyFace::new(r, vec![]))
+        .collect();
+        let p = Polys {
+            points,
+            faces,
+            user_edges: Default::default(),
+        };
+        Object::from_brep(Brep::build(&p).unwrap())
+    }
+
+    fn crosses(o: &Object) -> Option<crate::intersect::SelfHit> {
+        o.validate().err().and_then(|e| {
+            e.violations.into_iter().find_map(|v| match v {
+                Violation::SelfIntersectingSolid(h) => Some(h),
+                _ => None,
+            })
+        })
+    }
+
+    #[test]
+    fn a_fold_only_check_5_finds_is_let_through_only_for_a_solid_read_from_a_file() {
+        let mut o = folded_board();
+        assert!(matches!(
+            crosses(&o),
+            Some(crate::intersect::SelfHit::FacesCross { .. })
+        ));
+        o.mark_as_saved();
+        o.validate().unwrap();
+        // Mapped whole (moved, turned, mirrored, scaled): still a file's solid.
+        for x in [
+            crate::transform::Xform::translation(DVec3::new(1.0, 2.0, 3.0)),
+            crate::transform::Xform::rotation(DVec3::ZERO, DVec3::Z, 0.7),
+            crate::transform::Xform::scaling(DVec3::ZERO, DVec3::new(-1.0, 1.0, 1.0)),
+            crate::transform::Xform::scaling(DVec3::ZERO, DVec3::new(2.0, 1.0, 0.5)),
+        ] {
+            let m = o.mapped(&x).unwrap();
+            assert!(m.brep.as_saved());
+            m.validate().unwrap();
+        }
+        // The same faces rebuilt (as every reshaping edit does): checked in full.
+        let rebuilt = o.rebuilt(o.brep.to_polys()).unwrap();
+        assert!(!rebuilt.brep.as_saved());
+        assert!(crosses(&rebuilt).is_some());
+        // A solid that was never read from a file is not let through when mapped.
+        let fresh = folded_board()
+            .mapped(&crate::transform::Xform::translation(DVec3::X))
+            .unwrap();
+        assert!(crosses(&fresh).is_some());
+    }
+
+    #[test]
+    fn a_file_s_solid_is_refused_for_any_crossing_other_checks_find() {
+        // Two boxes overlapping in one solid: checks 1 to 4 find it, mark or not.
+        let a = Object::extrude(&Plane::GROUND, &rect(1.0, 1.0), &[], 1.0).unwrap();
+        let mut p = a.brep.to_polys();
+        let n = p.points.len();
+        let more: Vec<DVec3> = p.points.iter().map(|q| *q + DVec3::splat(0.5)).collect();
+        p.points.extend(more);
+        let faces: Vec<PolyFace> = p
+            .faces
+            .iter()
+            .map(|f| PolyFace::new(f.outer.iter().map(|i| i + n).collect(), vec![]))
+            .collect();
+        p.faces.extend(faces);
+        let mut o = Object::from_brep(Brep::build(&p).unwrap());
+        let hit = crosses(&o).expect("the boxes cross");
+        assert!(!matches!(hit, crate::intersect::SelfHit::FacesCross { .. }));
+        o.mark_as_saved();
+        assert_eq!(crosses(&o), Some(hit));
+    }
+
+    #[test]
+    fn a_changed_b_rep_forgets_its_checks_and_its_file_mark() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(1.0, 1.0), &[], 1.0).unwrap();
+        o.mark_as_saved();
+        o.validate().unwrap();
+        // The top pulled down through the bottom, in place: the B-rep's data changes.
+        let top: BTreeSet<VertexId> = o
+            .brep
+            .vertices()
+            .filter(|(_, v)| v.pos.z > 0.5)
+            .map(|(k, _)| k)
+            .collect();
+        o.brep.translate_vertices(&top, DVec3::new(0.0, 0.0, -2.0));
+        assert!(!o.brep.as_saved());
+        assert!(
+            o.validate().is_err(),
+            "the checks from before the change were kept"
         );
     }
 }

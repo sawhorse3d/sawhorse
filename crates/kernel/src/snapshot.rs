@@ -922,6 +922,10 @@ pub fn brep_object(what: &str, b: &SnapBrep, next_face_id: u64) -> Result<Object
     if obj.curves != curves {
         return Err(bad(format!("{what}: a curve on edges that are not there")));
     }
+    // #38: read from a saved file, so a crossing only check 5 finds is let through: a file
+    // saved before that check existed opens as it was saved, components and all (their
+    // copies are mapped whole from these solids and keep the mark).
+    obj.mark_as_saved();
     Ok(obj)
 }
 
