@@ -19,7 +19,7 @@ export const LAMINATE_MAX = 6.35 * MM;
 /** An appliance opening beside a cabinet: none, a preset (trim.js APPLIANCES), or another
  * opening of a typed width. An over-the-range microwave is not an opening in a row: it hangs
  * under a wall cabinet, which says so (`otr`).
- * @typedef {"none" | "dw-ge" | "dw-bosch" | "dw-bosch-int" | "range-free" | "range-slide" | "fridge" | "other"} OpenKind */
+ * @typedef {"none" | "dw-ge" | "dw-bosch" | "dw-bosch-int" | "range-free" | "range-slide" | "cooler-tcl" | "fridge" | "other"} OpenKind */
 /** Which end of a cabinet stands in an inside corner as a blind corner base: neither, or the left or right end.
  * @typedef {"none" | "left" | "right"} BlindEnd */
 /** The stock a toe-kick skin is cut from: the cabinet's carcass, door or back plywood, or none.
@@ -38,7 +38,7 @@ export const LAMINATE_MAX = 6.35 * MM;
  */
 
 export const END_KINDS = /** @type {const} */ (["none", "panel", "filler", "scribe", "laminate"]);
-export const OPEN_KINDS = /** @type {const} */ (["none", "dw-ge", "dw-bosch", "dw-bosch-int", "range-free", "range-slide", "fridge", "other"]);
+export const OPEN_KINDS = /** @type {const} */ (["none", "dw-ge", "dw-bosch", "dw-bosch-int", "range-free", "range-slide", "cooler-tcl", "fridge", "other"]);
 export const SKIN_STOCKS = /** @type {const} */ (["none", "carcass", "doors", "back"]);
 export const BLIND_ENDS = /** @type {const} */ (["none", "left", "right"]);
 

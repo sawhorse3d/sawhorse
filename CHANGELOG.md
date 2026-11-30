@@ -4,6 +4,11 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Cabinet generator: the waste pull-out that was ordered, and a wine cooler opening, 2026-12-03)
+
+- **Trash pull-out · Rev-A-Shelf 50 qt kit.** **Pull-out** is built here, as before, or the bought 4VLWCSC-1550DM-1: a plain box with one full-height front, no drawer box or runners. A box too small inside is refused with the width it needs. The front is cut from the sheet the cabinet names.
+- **Wine cooler opening** for TCL's TRW052S3AS, 24 in to start.
+
 ### Added (Cabinet generator: a blind corner base, 2026-12-03)
 
 - **Blind corner base.** A wide base that runs into an inside corner: one door, hinged on the cabinet's side away from the corner, a fixed **Blind panel** in door plywood beside it, and a **Blind stile** of carcass plywood behind the panel to screw it to. **Start from** has *Blind corner base · door, blind right* (42 in, 1000 mm), and **11 · Ends, fillers and openings** has **Blind corner** (none, left or right end), **Blind width** (the corner end to the door's edge: the next cabinet's depth plus the corner filler, 26 1/4 in to start) and **Blind panel width** (8 in, 200 mm to start). Shelves are set back behind the stile. Refused, saying what to change: any layout but doors and shelves, inset fronts, a panel narrower than the stile or past the cabinet's end, a door with no room or over 36 in.

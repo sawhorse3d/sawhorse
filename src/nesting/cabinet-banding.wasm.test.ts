@@ -201,9 +201,10 @@ run("edge banding through the kernel", () => {
         }
         // Four cabinets, four bands each, every part of each (a cabinet has at least 8 parts).
         expect(compared).toBeGreaterThanOrEqual(cabinets * 4 * 8);
-        expect(cuts).toBeGreaterThan(cabinets * 4 * 100);
+        // A bought pull-out has no drawer box or runners: fewer cuts, and only its pull's holes.
+        expect(cuts).toBeGreaterThan(cabinets * 4 * (p.id === "trash-kit" ? 70 : 100));
         // Every cabinet drills holes: shelf pins, plates, cups, runner screws or pull holes.
-        expect(holes).toBeGreaterThan(cabinets * 4 * 4);
+        expect(holes).toBeGreaterThan(cabinets * 4 * (p.id === "trash-kit" ? 3 : 4));
       }, 300_000);
     }
   }

@@ -468,6 +468,12 @@ describe("the defaults are unchanged", () => {
     "in/trash/inset": "3dee8eddc9593574",
     "in/trash/band": "aaaac9c6cf0fa3ba",
     "in/trash/nohw": "5047c9c4b8060801",
+    "in/trash-kit/plain": "576491defeff57a4",
+    "in/trash-kit/butt": "4b6b6cf4e15dffc0",
+    "in/trash-kit/fixed": "576491defeff57a4",
+    "in/trash-kit/inset": "a83f81a8f101329a",
+    "in/trash-kit/band": "555659854b2e51c8",
+    "in/trash-kit/nohw": "fb6b9a2f36acf372",
     "in/wall/plain": "c0459d2ef2d182c1",
     "in/wall/butt": "13cc8412f87444ae",
     "in/wall/fixed": "7678c8f201107cc1",
@@ -516,6 +522,12 @@ describe("the defaults are unchanged", () => {
     "mm/trash/inset": "27fe92b124927b97",
     "mm/trash/band": "248818c378f7b779",
     "mm/trash/nohw": "22a4a554f4d12b3f",
+    "mm/trash-kit/plain": "c9a489817b412ce6",
+    "mm/trash-kit/butt": "d13d02ed80283c77",
+    "mm/trash-kit/fixed": "c9a489817b412ce6",
+    "mm/trash-kit/inset": "9c2e3b5d5aabf884",
+    "mm/trash-kit/band": "b07f5522ace28a39",
+    "mm/trash-kit/nohw": "79065dd8ce372b53",
     "mm/wall/plain": "545264db98ffa66e",
     "mm/wall/butt": "a955122fbcc5c145",
     "mm/wall/fixed": "491a0010996adeb0",
@@ -548,6 +560,7 @@ describe("the defaults are unchanged", () => {
     // nailers' dados and the rail notch moved with it, and the shop sheet gained its outline rows.
     // The nailers' dados and the groove ends (clamped to 3 mm of wood) and the Hand rows moved with the audit fixes.
     // What the cabinets' geometry is now is checked by cabinet-assembly-verify.test.ts.
+    // trash-kit (Rev-A-Shelf's bought pull-out) was added with every other plan unchanged.
     expect(got).toEqual(PINNED);
     for (const metric of [false, true]) expect(defaults(metric)).toMatchObject({ dados: true, fastener: "none", lineBoring: "shelves", confirmatLength: 50 });
   });

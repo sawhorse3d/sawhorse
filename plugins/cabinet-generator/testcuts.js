@@ -306,7 +306,7 @@ function ladderPart(name, material, stock, depth, widths, bit, metric) {
   return coupon(name, material, [L, W, stock], prisms, holes);
 }
 
-const hasDrawer = (/** @type {Sizes} */ s) => s.layout === "drawers" || s.layout === "mixed" || s.layout === "trash";
+const hasDrawer = (/** @type {Sizes} */ s) => s.layout === "drawers" || s.layout === "mixed" || (s.layout === "trash" && s.trashUnit === "built");
 
 /**
  * Plan with each top in turn (stretchers save plywood where they fit), the first that builds.

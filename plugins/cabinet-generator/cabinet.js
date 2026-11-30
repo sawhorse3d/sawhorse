@@ -32,6 +32,8 @@ const MM = 0.001;
 /** @typedef {"none" | "top" | "both"} Nailers */
 /** @typedef {"one" | "side" | "deep"} TrashBins */
 /** @typedef {"rv35" | "rv50" | "rv27" | "custom"} Bin */
+/** A trash pull-out built here (a Blum-runner tray with a bin frame), or a bought unit that screws
+ * to the cabinet's floor and carries the front (TRASH_KITS). @typedef {"built" | "rv-4vlwcsc"} TrashUnit */
 /** @typedef {"overlay" | "inset"} Front */
 /** @typedef {"toekick" | "none"} Base */
 /** @typedef {"tandem" | "movento"} Slides */
@@ -76,7 +78,7 @@ const MM = 0.001;
  *   doorPull: DoorPull, doorPullFrom: DoorPullFrom, doorPullEnd: number, doorPullEdge: number, doorPullSpacing: number,
  *   pullHole: number,
  *   doors: DoorCount, hingeSide: HingeSide, nailers: Nailers, nailerHeight: number,
- *   trashBins: TrashBins, bin: Bin, binWidth: number, binLength: number, binHeight: number, trayHeight: number,
+ *   trashBins: TrashBins, trashUnit: TrashUnit, bin: Bin, binWidth: number, binLength: number, binHeight: number, trayHeight: number,
  *   band: boolean, bandCount: number,
  *   band1Size: BandSize, band1Thick: number, band1Name: string, band1Width: number,
  *   band2Size: BandSize, band2Thick: number, band2Name: string, band2Width: number,
@@ -439,6 +441,28 @@ export const BINS = {
   rv50: { label: "Rev-A-Shelf 50 qt (RV-50)", rim: [14.75, 10.67], height: 21.75, drop: 1.75, cut: [13.59, 9.8] },
   rv27: { label: "Rev-A-Shelf 27 qt (RV-1024)", rim: [10.96, 10.96], height: 17.75, drop: 1.8, cut: [10.1, 10.1] },
 };
+/**
+ * Bought trash pull-outs: a frame that screws to the cabinet's floor, on its own soft-close
+ * slides, with brackets for the front (the "DM", door mount, in the part number). The cabinet
+ * is a plain box with one full-height front: no drawer box, no runners, nothing drilled in the
+ * sides for it. Inches, from the retailers' spec tables (Rev-A-Shelf's own page was not
+ * reachable): the least frameless opening (inside the box) and the unit's own size. Sources
+ * quoted in docs/research/hardware-sources.md.
+ * - `open`: the least opening, frameless (W&W Hardware: 11-3/4 in frameless, 11-1/2 face frame;
+ *   Ferguson and Woodworker Express: 21-3/4 deep, 24 high).
+ * - `widest`: the widest opening the maker lists it for (Ferguson: 11-1/2 to 15 in), a check.
+ * @type {Record<Exclude<TrashUnit, "built">, { label: string, sku: string, item: string, open: { width: number, depth: number, height: number }, widest: number, unit: [number, number, number] }>}
+ */
+export const TRASH_KITS = {
+  "rv-4vlwcsc": {
+    label: "Rev-A-Shelf 4VLWCSC-1550DM-1",
+    sku: "4VLWCSC-1550DM-1",
+    item: "Rev-A-Shelf Value Line bottom-mount pull-out: one 50 qt bin, soft-close slides, door-mount brackets",
+    open: { width: 11.75, depth: 21.75, height: 24 },
+    widest: 15,
+    unit: [11.5, 21.5, 23 + 17 / 32],
+  },
+};
 /** A cutout is the bin's minimum opening plus this all round (a rim overhangs it by about 0.45 in). */
 const CUT_CLEAR = (1 / 32) * IN;
 /** A hanging bin's bottom clears the tray floor by this. */
@@ -558,7 +582,7 @@ export function materialsFor(stock, doorStock) {
  * and leaves the stock, joinery and hardware (but the hinges' inset) as they were. Inches, then millimetres.
  * @typedef {{ id: string, label: string, name: string, layout: Layout, shelves: number, drawers: number, base: Base,
  *   in: [number, number, number], mm: [number, number, number], doorPullFrom?: DoorPullFrom, doorPullEnd?: [number, number],
- *   nailers?: Nailers, drawerPull?: DrawerPull, top?: Top, trashBins?: TrashBins, bin?: Bin, doors?: DoorCount, hingeInset?: [number, number], blind?: "left" | "right" }} Preset
+ *   nailers?: Nailers, drawerPull?: DrawerPull, top?: Top, trashBins?: TrashBins, trashUnit?: TrashUnit, bin?: Bin, doors?: DoorCount, hingeInset?: [number, number], blind?: "left" | "right" }} Preset
  * @type {Preset[]}
  */
 export const PRESETS = [
@@ -575,6 +599,10 @@ export const PRESETS = [
   // One bin: two Rev-A-Shelf bins need 27 in side by side, and front to back more depth than
   // a 21 in runner's box (their own double units ride 22 in slides).
   { id: "trash", label: "Trash pull-out · one 50 qt bin", name: "Trash", layout: "trash", shelves: 0, drawers: 1, base: "toekick", in: [18, 34.5, 23.25], mm: [450, 870, 560], drawerPull: "top", top: "stretchers", trashBins: "one", bin: "rv50" },
+  // Rev-A-Shelf's kit takes an 11-3/4 to 15 in opening, 21-3/4 in deep inside: a 15 in box is 13 1/2
+  // inside (400 mm: 364). 560 mm deep leaves 542 inside, short of 552.45; an inset front takes
+  // its 18 mm more, so 590 (23 1/4 in leaves 21 13/16 with an inset front).
+  { id: "trash-kit", label: "Trash pull-out · Rev-A-Shelf 50 qt kit", name: "Trash", layout: "trash", shelves: 0, drawers: 1, base: "toekick", in: [15, 34.5, 23.25], mm: [400, 870, 590], drawerPull: "top", top: "stretchers", trashBins: "one", bin: "rv50", trashUnit: "rv-4vlwcsc" },
   { id: "wall", label: "Wall cabinet · doors, nailers", name: "Wall", layout: "doors", shelves: 2, drawers: 0, base: "none", in: [30, 30, 12], mm: [600, 720, 300], doorPullFrom: "bottom", doorPullEnd: [2.5, 64], nailers: "both", hingeInset: [3.5, 50] },
   { id: "tall", label: "Tall pantry · needs sheets over 4 ft", name: "Pantry", layout: "doors", shelves: 4, drawers: 0, base: "toekick", in: [24, 84, 23.25], mm: [600, 2100, 560], doorPullFrom: "bottom", doorPullEnd: [30, 760], nailers: "top" },
   { id: "open", label: "Open shelves · no doors", name: "Shelves", layout: "shelves", shelves: 2, drawers: 0, base: "toekick", in: [30, 34.5, 12], mm: [600, 870, 300] },
@@ -605,6 +633,7 @@ export function applyPreset(s, id, metric) {
   // A base cabinet's top is two stretchers under the countertop; a wall or tall cabinet's shows.
   out.top = p.top ?? "full";
   out.trashBins = p.trashBins ?? d.trashBins;
+  out.trashUnit = p.trashUnit ?? d.trashUnit;
   out.bin = p.bin ?? d.bin;
   out.doors = p.doors ?? d.doors;
   out.hingeInset = p.hingeInset ? (metric ? p.hingeInset[1] * MM : p.hingeInset[0] * IN) : d.hingeInset;
@@ -704,7 +733,7 @@ export function defaults(metric) {
         doors: "auto", hingeSide: "left", nailers: "none", nailerHeight: 75 * MM,
         // Placeholders (measure your bins): two 180 mm cutouts front to back fit the 457 mm runner
         // a 560 mm box takes.
-        trashBins: "deep", bin: "rv35", binWidth: 280 * MM, binLength: 180 * MM, binHeight: 430 * MM, trayHeight: 150 * MM,
+        trashBins: "deep", trashUnit: "built", bin: "rv35", binWidth: 280 * MM, binLength: 180 * MM, binHeight: 430 * MM, trayHeight: 150 * MM,
         ...bandDefaults(23 * MM),
         ...trimDefaults(true),
         stock: "", doorThickness: 0, doorStock: "",
@@ -733,7 +762,7 @@ export function defaults(metric) {
         pullHole: (3 / 16) * IN,
         doors: "auto", hingeSide: "left", nailers: "none", nailerHeight: 3 * IN,
         // Bin cutouts are placeholders: measure your bins just under the lip.
-        trashBins: "deep", bin: "rv35", binWidth: 11 * IN, binLength: 8.5 * IN, binHeight: 17 * IN, trayHeight: 6 * IN,
+        trashBins: "deep", trashUnit: "built", bin: "rv35", binWidth: 11 * IN, binLength: 8.5 * IN, binHeight: 17 * IN, trayHeight: 6 * IN,
         ...bandDefaults((15 / 16) * IN),
         ...trimDefaults(false),
         stock: "", doorThickness: 0, doorStock: "",
@@ -813,6 +842,7 @@ export function normalize(saved, metric) {
     nailers: pick("nailers", /** @type {const} */ (["none", "top", "both"])),
     nailerHeight: num("nailerHeight"),
     trashBins: pick("trashBins", /** @type {const} */ (["one", "side", "deep"])),
+    trashUnit: pick("trashUnit", /** @type {const} */ (["built", "rv-4vlwcsc"])),
     bin: pick("bin", /** @type {const} */ (["rv35", "rv50", "rv27", "custom"])),
     shelfType: pick("shelfType", /** @type {const} */ (["fixed", "adjustable"])),
     drawerFronts: pick("drawerFronts", /** @type {const} */ (["equal", "graduated"])),
@@ -948,7 +978,7 @@ export function phrase(s, format, metric) {
         : s.layout === "drawers"
           ? `${drawers}${s.drawerFronts === "graduated" ? `, ${format(s.drawerFront)} top drawer` : ""}`
           : s.layout === "trash"
-            ? `trash pull-out, ${bins}`
+            ? s.trashUnit === "built" ? `trash pull-out, ${bins}` : `trash pull-out, ${TRASH_KITS[s.trashUnit].label}`
             : `${drawers} over a door, ${shelves}`;
   return `${format(s.width)} × ${format(s.height)} × ${format(s.depth)}, ${layout}${s.base === "toekick" ? "" : ", no toe kick"}`;
 }
@@ -980,7 +1010,7 @@ export function plan(s, metric) {
  * @param {Sizes} s @param {boolean} metric @returns {BinRoom | null}
  */
 export function binRoom(s, metric) {
-  if (s.layout !== "trash") return null;
+  if (s.layout !== "trash" || s.trashUnit !== "built") return null;
   return plan({ ...s, binWidth: 1 * MM, binLength: 1 * MM }, metric).room;
 }
 
@@ -1042,7 +1072,7 @@ export function validate(s, metric) {
     const inside = s.height - (s.base === "toekick" ? s.toeKick : 0) - 2 * t;
     if (!(s.nailerHeight > 0) || !(s.nailerHeight < inside / 3)) return `The nailer must be more than 0 tall, and under a third of the inside height (${both(inside)}).`;
   }
-  if (s.layout === "trash" && s.bin === "custom") {
+  if (s.layout === "trash" && s.trashUnit === "built" && s.bin === "custom") {
     for (const [v, what] of /** @type {[number, string][]} */ ([[s.binWidth, "bin cutout width"], [s.binLength, "bin cutout length"], [s.binHeight, "bin height"], [s.trayHeight, "tray height"]])) {
       if (!(v > 0)) return `The ${what} must be more than 0.`;
     }
@@ -2082,7 +2112,45 @@ function build(s, metric) {
   let runner = null;
   /** @type {BinRoom | null} */
   let room = null;
-  if (drawerBands.length) {
+  const kit = s.layout === "trash" && s.trashUnit !== "built" ? TRASH_KITS[s.trashUnit] : null;
+  if (kit) {
+    // A bought pull-out: it screws to the floor and carries the front on its own brackets. The
+    // box only has to be big enough inside; the front is a door-sized panel with its pull.
+    const band = drawerBands[0];
+    const tf = s.frontThickness;
+    const depthIn = innerD - (overlay ? 0 : tf) - (!s.back && nailers.length ? t : 0);
+    const highIn = band.z1 - band.z0;
+    const need = (/** @type {number} */ inches) => inches * IN;
+    if (innerW < need(kit.open.width) - 1e-9) throw new Error(`The ${kit.label} needs ${both(need(kit.open.width))} inside a frameless box; this one is ${both(innerW)} inside. Make the cabinet at least ${both(need(kit.open.width) + 2 * t)} wide.`);
+    if (depthIn < need(kit.open.depth) - 1e-9) throw new Error(`The ${kit.label} needs ${both(need(kit.open.depth))} of depth inside; this one has ${both(depthIn)}. Make the cabinet deeper.`);
+    if (highIn < need(kit.open.height) - 1e-9) throw new Error(`The ${kit.label} needs ${both(need(kit.open.height))} of height inside; this one has ${both(highIn)}. Make the cabinet taller or the toe kick lower.`);
+    note("Trash pull-out", `${kit.label}: screws to the bottom, the front on its door-mount brackets. Needs ${kit.open.width} x ${kit.open.depth} x ${kit.open.height} in inside (W x D x H); this box is ${both(innerW)} x ${both(depthIn)} x ${both(highIn)}. Nothing drilled for it`, "-", "-", "Hardware");
+    if (innerW > need(kit.widest) + 1e-9) note("Trash pull-out", `${both(innerW)} inside: the ${kit.label} is listed for openings up to ${kit.widest} in, and is ${kit.unit[0]} in wide. Center it, or make the cabinet narrower`, "-", "-", "Check");
+    const fb = frontBox(bands.indexOf(band), tf);
+    const fw = fb.x1 - fb.x0;
+    const fh = fb.z1 - fb.z0;
+    const fSize = /** @type {V3} */ ([fw, tf, fh]);
+    /** @type {Prism[]} */
+    const fPrisms = [];
+    /** @type {Hole[]} */
+    const fHoles = [];
+    if (s.drawerPull === "notch") {
+      const W = s.notchWidth;
+      const D = s.notchDepth;
+      if (!(W > 0 && W < fw - 4 * s.bit)) throw new Error(`The pull-out's front is too narrow for a ${both(W)} finger notch.`);
+      if (!(D > 0 && D < fh / 2)) throw new Error("The pull-out's finger notch must be more than 0 and under half the front's height deep.");
+      fPrisms.push({ min: [fw / 2 - W / 2, 0, fh - D], max: [fw / 2 + W / 2, tf, fh], why: "finger notch in the top edge", fix: "choose Drawer pull > Centred, Near the top or None" });
+      note("Drawer front", `Finger notch ${both(W)} wide, ${both(D)} deep, centred in the top edge`, "-", "through", "CNC (profile)");
+    } else if (s.hardware && s.drawerPull !== "none") {
+      const z = s.drawerPull === "center" ? fh / 2 : fh - s.drawerPullFromTop;
+      if (!(s.pullSpacing / 2 + pullR < fw / 2 - 5 * MM)) throw new Error(`The pull-out's front is too narrow for pull holes ${both(s.pullSpacing)} apart.`);
+      for (const cx of [fw / 2 - s.pullSpacing / 2, fw / 2 + s.pullSpacing / 2]) fHoles.push(placeHole("Drawer front", fSize, [], pullHoleAt(cx, z, tf), "pull hole", "Move the pull down from the top, or change its spacing."));
+      note("Drawer front", `Pull, 2 holes ${both(s.pullSpacing)} apart, ${s.drawerPull === "center" ? "centred" : `${both(s.drawerPullFromTop)} down from the top`}`, fmtMm(s.pullHole), "through", "CNC");
+    }
+    /** @type {BomItem[]} */
+    const kitBom = [{ item: kit.item, sku: kit.sku, qty: 1, unit: "each" }];
+    add("Drawer front", frontsName, fSize, fPrisms, fHoles, { at: [fb.x0, fb.y, fb.z0], name: "Drawer 1 front" }, [...kitBom, ...pullBom(s.drawerPull === "center" || s.drawerPull === "top", s.pullSpacing, tf)], edgesIn(bandFronts, FRONT_EDGES));
+  } else if (drawerBands.length) {
     const R = runnerLine(s);
     const ds = s.drawerThickness;
     const tf = s.frontThickness;
