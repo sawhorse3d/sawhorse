@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { box } from "./helpers";
 import { bridge, desktopBridge, DOCUMENTS, HOME, savedBytes, setBridge } from "./tauri";
 
@@ -17,6 +17,8 @@ const OTHER = "/home/maker/other";
 const SHELF = `${MODELS}/shelf.shz`;
 const BENCH = `${OTHER}/bench.shz`;
 const STICK = "/media/stick/models/shelf.shz";
+const DOWNLOADS = "/home/maker/Downloads";
+const PLUGIN_ZIP = `${DOWNLOADS}/hello.zip`;
 
 async function ready(page: Page, url = "/?autosave=0") {
   await page.goto(url);
@@ -210,6 +212,83 @@ test("Linux: Load Unpacked Folder starts where Open starts, and the folder kept 
   expect(b.named).toEqual([[MODELS]]);
   expect(b.opens[0]).toEqual({ directory: true, multiple: false, recursive: true, title: "Load an unpacked plugin folder", defaultPath: MODELS });
   expect(await page.evaluate(() => localStorage.getItem("sawhorse.lastFolder"))).toBe(MODELS);
+});
+
+test("Linux: Install from .zip starts where Open starts, and the folder kept stays the model's (#134)", async ({ page }) => {
+  // A plugin's package where a download leaves it.
+  const manifest = { id: "org.example.hello", name: "Hello", version: "0.1.0", api: 1, description: "Says hello.", author: "Sawhorse", license: "MIT", permissions: [] };
+  const zip = Buffer.from(zipSync({ "plugin.json": strToU8(JSON.stringify(manifest)), "main.js": strToU8("") })).toString("base64");
+  await desktopBridge(page, "Linux x86_64", { start: SHELF, files: { [SHELF]: shelf, [PLUGIN_ZIP]: zip }, folders: [MODELS, DOWNLOADS, DOCUMENTS, HOME] });
+  await ready(page);
+  await expect(page).toHaveTitle("shelf - Sawhorse");
+  await setBridge(page, { pick: PLUGIN_ZIP });
+  await menu(page, "Plugins", "Install from .zip…");
+  // The zip was picked and read. The stand-in has no plugin folder to write to, so the
+  // install itself ends there; what is asked here is what the dialog was given and what the
+  // page kept (the folder is kept, or not, before the file is read: src/io/files.ts).
+  await expect.poll(async () => (await bridge(page)).reads).toContain(PLUGIN_ZIP);
+  let b = await bridge(page);
+  expect(b.named).toEqual([[MODELS]]);
+  expect(b.opens).toEqual([{ multiple: false, directory: false, filters: [{ name: "Supported files", extensions: ["zip"] }], defaultPath: MODELS }]);
+  expect(await page.evaluate(() => localStorage.getItem("sawhorse.lastFolder"))).toBe(MODELS);
+  // The next Open starts with the models, not in Downloads.
+  await setBridge(page, { pick: null });
+  await menu(page, "File", "Open…");
+  await expect.poll(async () => (await bridge(page)).opens.length).toBe(2);
+  b = await bridge(page);
+  expect(b.named).toEqual([[MODELS], [MODELS]]);
+  expect(b.opens[1].defaultPath).toBe(MODELS);
+  expect(await page.evaluate(() => localStorage.getItem("sawhorse.lastFolder"))).toBe(MODELS);
+});
+
+test("Linux: the Plugins pane's Install from .zip button starts where Open starts, and the folder kept stays the model's (#134)", async ({ page }) => {
+  const manifest = { id: "org.example.hello", name: "Hello", version: "0.1.0", api: 1, description: "Says hello.", author: "Sawhorse", license: "MIT", permissions: [] };
+  const zip = Buffer.from(zipSync({ "plugin.json": strToU8(JSON.stringify(manifest)), "main.js": strToU8("") })).toString("base64");
+  await desktopBridge(page, "Linux x86_64", { start: SHELF, files: { [SHELF]: shelf, [PLUGIN_ZIP]: zip }, folders: [MODELS, DOWNLOADS, DOCUMENTS, HOME] });
+  await ready(page);
+  await expect(page).toHaveTitle("shelf - Sawhorse");
+  await page.getByRole("tab", { name: "Plugins" }).click();
+  await setBridge(page, { pick: PLUGIN_ZIP });
+  await page.locator('[data-do="install"]').click();
+  // The zip was picked and read (the stand-in has no plugin folder, so the install ends there).
+  await expect.poll(async () => (await bridge(page)).reads).toContain(PLUGIN_ZIP);
+  let b = await bridge(page);
+  expect(b.named).toEqual([[MODELS]]);
+  expect(b.opens).toEqual([{ multiple: false, directory: false, filters: [{ name: "Supported files", extensions: ["zip"] }], defaultPath: MODELS }]);
+  expect(await page.evaluate(() => localStorage.getItem("sawhorse.lastFolder"))).toBe(MODELS);
+  await setBridge(page, { pick: null });
+  await menu(page, "File", "Open…");
+  await expect.poll(async () => (await bridge(page)).opens.length).toBe(2);
+  b = await bridge(page);
+  expect(b.opens[1].defaultPath).toBe(MODELS);
+});
+
+test("Linux: a plugin's own file dialog starts where Open starts and keeps the folder of its file, as Open does (#134)", async ({ page }) => {
+  const PARTS = "/home/maker/parts";
+  const LEG = `${PARTS}/leg.stl`;
+  const leg = Buffer.from("solid leg\nendsolid leg\n").toString("base64");
+  await desktopBridge(page, "Linux x86_64", { start: SHELF, files: { [SHELF]: shelf, [LEG]: leg }, folders: [MODELS, PARTS, DOCUMENTS, HOME] });
+  await ready(page);
+  await expect(page).toHaveTitle("shelf - Sawhorse");
+  await setBridge(page, { pick: LEG });
+  const id = "org.example.opener";
+  const files = {
+    "plugin.json": JSON.stringify({ id, name: "Opener", version: "1.0.0", api: 1, description: "Opens a file.", author: "Sawhorse", license: "MIT", permissions: ["file"] }),
+    "main.js": `import { file } from "sawhorse";
+file.open({ extensions: [".stl"] }).then((f) => console.log("opened=" + (f ? f.name : "none")), (e) => console.log("refused=" + e.code));`,
+  };
+  type Hooks = { __sawhorse: { plugins: { loadSession(f: Record<string, string>): Promise<string>; enable(id: string): Promise<void>; list(): { id: string; logs: string[] }[] } } };
+  await page.evaluate((f) => (window as unknown as Hooks).__sawhorse.plugins.loadSession(f), files);
+  await page.evaluate((x) => (window as unknown as Hooks).__sawhorse.plugins.enable(x), id);
+  const logs = () => page.evaluate((x) => (window as unknown as Hooks).__sawhorse.plugins.list().find((e) => e.id === x)?.logs ?? [], id);
+  await expect.poll(async () => (await logs()).some((l) => l.includes("opened=leg.stl"))).toBe(true);
+  const b = await bridge(page);
+  expect(b.named).toEqual([[MODELS]]);
+  expect(b.opens).toHaveLength(1);
+  expect(b.opens[0].defaultPath).toBe(MODELS);
+  expect(b.reads).toContain(LEG);
+  // Work on the model: the folder of its file is kept, as File > Open keeps it.
+  expect(await page.evaluate(() => localStorage.getItem("sawhorse.lastFolder"))).toBe(PARTS);
 });
 
 test("Linux: the folder is kept under its own key and nowhere else: not in the saved file, the unsaved work kept, or the console", async ({ page }) => {

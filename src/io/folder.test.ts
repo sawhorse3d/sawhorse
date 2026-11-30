@@ -299,6 +299,55 @@ describe("Load an unpacked plugin folder, in the desktop app", () => {
   });
 });
 
+describe("Install a plugin from a .zip, in the desktop app (#134)", () => {
+  const ZIP: FileType = { description: "Sawhorse plugin (.zip)", mime: "application/zip", extensions: [".zip"] };
+  const options = { multiple: false, directory: false, filters: [{ name: "Supported files", extensions: ["zip"] }] };
+
+  it("starts where Open starts", async () => {
+    rememberFolder("/home/maker/models/shelf.shz");
+    shell("/home/maker/models");
+    dialog.open.mockResolvedValue(null);
+    expect(await pickFile([ZIP], { keepFolder: false })).toBeNull();
+    expect(asked()).toEqual([["/home/maker/models"]]);
+    expect(dialog.open).toHaveBeenCalledWith({ ...options, defaultPath: "/home/maker/models" });
+  });
+
+  it("the folder of the zip picked is not kept: a download is not where the models are", async () => {
+    rememberFolder("/home/maker/models/shelf.shz");
+    shell("/home/maker/models");
+    dialog.open.mockResolvedValue("/home/maker/Downloads/hello-box.zip");
+    const f = await pickFile([ZIP], { keepFolder: false });
+    expect(f).toEqual({ name: "hello-box.zip", bytes, handle: { kind: "tauri", path: "/home/maker/Downloads/hello-box.zip" } });
+    expect(keptFolder()).toBe("/home/maker/models");
+  });
+
+  it("with no folder kept before, none is kept after", async () => {
+    shell("/home/maker/Documents");
+    dialog.open.mockResolvedValue("/home/maker/Downloads/hello-box.zip");
+    expect((await pickFile([ZIP], { keepFolder: false }))?.name).toBe("hello-box.zip");
+    expect(keptFolder()).toBeNull();
+    expect(localStorage.getItem(FOLDER_KEY)).toBeNull();
+  });
+
+  it("a zip that cannot be read keeps no folder either", async () => {
+    rememberFolder("/home/maker/models/shelf.shz");
+    shell("/home/maker/models");
+    dialog.open.mockResolvedValue("/home/maker/Downloads/hello-box.zip");
+    fs.stat.mockRejectedValue(new Error("forbidden path: /home/maker/Downloads/hello-box.zip"));
+    await expect(pickFile([ZIP], { keepFolder: false })).rejects.toThrow("forbidden path");
+    expect(keptFolder()).toBe("/home/maker/models");
+  });
+
+  it("a plugin's own file dialog keeps the folder of its file, as any Open does", async () => {
+    rememberFolder("/home/maker/models/shelf.shz");
+    shell("/home/maker/models");
+    dialog.open.mockResolvedValue("/home/maker/parts/leg.stl");
+    // What the plugin manager's bridge passes for a plugin's pick (src/App.tsx).
+    expect((await pickFile([STL], { requireActivation: true }))?.name).toBe("leg.stl");
+    expect(keptFolder()).toBe("/home/maker/parts");
+  });
+});
+
 describe("where the folder is written", () => {
   it("is one key in this browser's storage, and nothing is logged", async () => {
     const logs = (["log", "info", "warn", "error", "debug"] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
