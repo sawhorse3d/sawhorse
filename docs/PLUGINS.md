@@ -493,6 +493,8 @@ Under `plugins/` (the samples' rule) a missing `README.md` or `LICENSE` fails th
 | **Uninstall** (an installed plugin) | removes the folder | removes it from this browser |
 | **Remove** (an unpacked folder or a session plugin) | takes it off the list; the folder stays | takes it off the list |
 
+On the desktop an install is put together in `<app data>/plugins-staging/` and then moved into `<app data>/plugins/`, so a failed install leaves the installed version as it was. That folder is empty between installs. If the app was closed in the middle of one, what is left there is put back or removed at the next start ([#159](https://github.com/sawhorse3d/sawhorse/issues/159)).
+
 A zip may hold the folder's contents or the folder itself. Installing a zip whose `id` is already listed replaces that plugin, and the new files are off until they are enabled ([Permissions](#permissions)). The bundled samples are always listed; they cannot be uninstalled, only disabled, and one that a zip with its id replaced comes back when that plugin is uninstalled or removed.
 
 **Working on a plugin**: on the desktop, Load unpacked folder, then edit and click Reload (the folder keeps its grant while you edit it). In the browser, pack and Load from .zip for this session (each new zip is enabled again). Watch Developer: console.
