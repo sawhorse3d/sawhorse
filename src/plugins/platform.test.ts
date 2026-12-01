@@ -20,7 +20,7 @@ const disk = vi.hoisted(() => {
   const links = new Map<string, string>();
   /** Every path the fs plugin was asked about, in order. */
   const asked: string[] = [];
-  const hooks: { rename: ((from: string, to: string) => void) | null; write: ((path: string) => void) | null; remove: ((path: string) => void) | null } = { rename: null, write: null, remove: null };
+  const hooks: { rename: ((from: string, to: string) => void) | null; write: ((path: string) => void) | null; remove: ((path: string) => void) | null; hold: ((path: string) => Promise<void> | null) | null } = { rename: null, write: null, remove: null, hold: null };
   const parent = (p: string) => p.slice(0, p.lastIndexOf("/"));
   const under = (p: string, base: string) => p === base || p.startsWith(`${base}/`);
   /** The path the system works on, every link in it followed. */
@@ -61,6 +61,8 @@ const disk = vi.hoisted(() => {
     async writeTextFile(p: string, text: string) {
       check(p);
       hooks.write?.(p);
+      // A test can keep a write waiting, to look at the disk while an install is in the middle.
+      await hooks.hold?.(p);
       const q = real(p);
       if (!dirs.has(parent(q))) throw new Error(`no such folder: ${parent(q)}`);
       files.set(q, text);
@@ -168,6 +170,8 @@ afterEach(() => {
   disk.hooks.rename = null;
   disk.hooks.write = null;
   disk.hooks.remove = null;
+  disk.hooks.hold = null;
+  vi.useRealTimers();
 });
 
 describe("the desktop's plugin folders (#159)", () => {
@@ -389,5 +393,132 @@ describe("the desktop's plugin folders (#159)", () => {
     await p.uninstall(ID, `${PLUGINS}/${ID}`);
     expect(names(PLUGINS)).toEqual([expect.stringMatching(/^old-/)]);
     expect(disk.links.has(HOLD)).toBe(true);
+  });
+
+  it("an install whose swap fails and whose old version cannot be moved back says what the swap said; the old version waits and is put back at the next start", async () => {
+    const p = pluginPlatform();
+    await p.install(ID, v1);
+    disk.hooks.rename = (from, to) => {
+      if (from.startsWith(`${HOLD}/new-`) && to === `${PLUGINS}/${ID}`) throw new Error("the swap failed");
+      if (from.startsWith(`${HOLD}/old-`) && to === `${PLUGINS}/${ID}`) throw new Error("the move back failed");
+    };
+    await expect(p.install(ID, v2)).rejects.toThrow("the swap failed");
+    // The plugin is not in place; its old version is beside `plugins`, and the new one is gone.
+    expect(names(PLUGINS)).toEqual([]);
+    expect(names(HOLD)).toEqual([expect.stringMatching(/^old-/)]);
+    disk.hooks.rename = null;
+    expect(await p.list()).toEqual([{ files: v1, location: `${PLUGINS}/${ID}` }]);
+    expect(names(HOLD)).toEqual([]);
+  });
+
+  it("Uninstall leaves a new version of the plugin where it is: it may be one another copy of the app is writing", async () => {
+    const p = pluginPlatform();
+    await p.install(ID, v1);
+    // Another copy of the app is installing over it and has written two of three files; and a
+    // new version from an install stopped long ago is there too.
+    const writing = `${HOLD}/new-${ID}-${stamp(1_000)}`;
+    put(writing, { "plugin.json": v2["plugin.json"], "main.js": v2["main.js"] });
+    put(`${HOLD}/new-${ID}-${stamp(LEFTOVER_MS + 1_000)}`, { "main.js": "// half" });
+    await p.uninstall(ID, `${PLUGINS}/${ID}`);
+    expect(names(PLUGINS)).toEqual([]);
+    expect(names(HOLD)).toHaveLength(2);
+    expect(read(`${writing}/plugin.json`)).toBe(v2["plugin.json"]);
+    expect(read(`${writing}/main.js`)).toBe("// two");
+    // The old one goes at the next clearing up, by its age; the one being written stays.
+    expect(await p.list()).toEqual([]);
+    expect(names(HOLD)).toEqual([writing.slice(HOLD.length + 1)]);
+  });
+
+  it("an old version is put back only if it holds a plugin.json that is a file", async () => {
+    disk.dirs.add(PLUGINS);
+    // No plugin in place for any of these.
+    put(`${HOLD}/old-org.example.notes-${stamp(1_000)}`, { "notes.txt": "not a plugin" });
+    put(`${HOLD}/old-org.example.aged-${stamp(LEFTOVER_MS + 1_000)}`, { "notes.txt": "not a plugin" });
+    const linked = `${HOLD}/old-org.example.linked-${stamp(1_000)}`;
+    put(linked, { "main.js": "// one" });
+    put(`${APP}/elsewhere`, { "plugin.json": "{}" });
+    link(`${linked}/plugin.json`, `${APP}/elsewhere/plugin.json`);
+    const p = pluginPlatform();
+    expect(await p.list()).toEqual([]);
+    expect(names(PLUGINS)).toEqual([]);
+    // They go the way of the other leftovers: the one ten minutes old is removed, the young ones wait.
+    expect(names(HOLD)).toEqual([expect.stringMatching(/^old-org\.example\.linked-/), expect.stringMatching(/^old-org\.example\.notes-/)]);
+    expect(read(`${APP}/elsewhere/plugin.json`)).toBe("{}");
+  });
+
+  it("a leftover goes at ten minutes exactly, and a millisecond before that it stays", async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ["Date"] });
+    put(`${PLUGINS}/${ID}`, v1);
+    put(`${HOLD}/new-org.example.at-${Date.now() - LEFTOVER_MS}-1`, v2);
+    put(`${HOLD}/new-org.example.before-${Date.now() - LEFTOVER_MS + 1}-1`, v2);
+    put(`${HOLD}/old-${ID}-${Date.now() - LEFTOVER_MS}-2`, v2);
+    put(`${HOLD}/old-${ID}-${Date.now() - LEFTOVER_MS + 1}-2`, v2);
+    await pluginPlatform().list();
+    expect(names(HOLD)).toEqual([`new-org.example.before-${Date.now() - LEFTOVER_MS + 1}-1`, `old-${ID}-${Date.now() - LEFTOVER_MS + 1}-2`]);
+    // A millisecond later the two that stayed go too.
+    vi.setSystemTime(Date.now() + 1);
+    await pluginPlatform().list();
+    expect(names(HOLD)).toEqual([]);
+    expect(read(`${PLUGINS}/${ID}/main.js`)).toBe("// one");
+  });
+
+  it("an id that ends in a dash and digits keeps its whole name through the swap, the putting back and Uninstall", async () => {
+    const A = "org.example.box";
+    const B = "org.example.box-2";
+    const C = "org.example.box-2-3";
+    const p = pluginPlatform();
+    for (const id of [A, B, C]) {
+      await p.install(id, { ...v1, "main.js": `// ${id} one` });
+      await p.install(id, { ...v2, "main.js": `// ${id} two` });
+      expect(read(`${PLUGINS}/${id}/main.js`)).toBe(`// ${id} two`);
+    }
+    expect(names(PLUGINS)).toEqual([A, B, C]);
+    expect(names(HOLD)).toEqual([]);
+    // An old version of each left by a stopped install, with no plugin in place: each is put
+    // back under its own whole id, not under a shorter one.
+    for (const id of [A, B, C]) await p.uninstall(id, `${PLUGINS}/${id}`);
+    for (const id of [A, B, C]) put(`${HOLD}/old-${id}-${stamp(1_000)}`, { ...v1, "main.js": `// ${id} back` });
+    expect((await p.list()).map((f) => f.location).sort()).toEqual([A, B, C].map((id) => `${PLUGINS}/${id}`));
+    for (const id of [A, B, C]) expect(read(`${PLUGINS}/${id}/main.js`)).toBe(`// ${id} back`);
+    expect(names(HOLD)).toEqual([]);
+    // Uninstall of one takes its own waiting old version and not that of an id it is the start of.
+    for (const id of [A, B, C]) put(`${HOLD}/old-${id}-${stamp(1_000)}`, v2);
+    await p.uninstall(B, `${PLUGINS}/${B}`);
+    expect(names(PLUGINS)).toEqual([A, C]);
+    expect(names(HOLD)).toEqual([expect.stringMatching(/^old-org\.example\.box-\d{13}-/), expect.stringMatching(/^old-org\.example\.box-2-3-\d{13}-/)]);
+  });
+
+  it("an install, an uninstall and the clearing up before a listing run one at a time in a window", async () => {
+    const settle = () => new Promise((r) => setTimeout(r, 25));
+    const p = pluginPlatform();
+    await p.install(ID, v1);
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    disk.hooks.hold = (path) => (path.endsWith("/main.js") ? held : null);
+    // An install over it is kept waiting in the middle of its files.
+    const first = p.install(ID, v2);
+    await settle();
+    expect(names(HOLD)).toEqual([expect.stringMatching(/^new-/)]);
+    const asked = disk.asked.length;
+    const order: string[] = [];
+    const second = p.uninstall(ID, `${PLUGINS}/${ID}`).then(() => order.push("uninstall"));
+    put(`${HOLD}/stray`, { "x.txt": "x" });
+    const third = p.list().then(() => order.push("list"));
+    const fourth = p.install("org.example.other", v2).then(() => order.push("install"));
+    await settle();
+    // None of the three has asked the disk for anything, and nothing has moved.
+    expect(disk.asked.length).toBe(asked);
+    expect(order).toEqual([]);
+    expect(read(`${PLUGINS}/${ID}/main.js`)).toBe("// one");
+    expect(names(HOLD)).toEqual([expect.stringMatching(/^new-/), "stray"]);
+    release();
+    await first;
+    await Promise.all([second, third, fourth]);
+    // The uninstall ran after the whole of the first install (it removed version 2), and the
+    // clearing up and the last install after that (the stray folder is gone, the plugin is in).
+    expect(order[0]).toBe("uninstall");
+    expect([...order].sort()).toEqual(["install", "list", "uninstall"]);
+    expect(names(PLUGINS)).toEqual(["org.example.other"]);
+    expect(names(HOLD)).toEqual([]);
   });
 });
