@@ -86,22 +86,21 @@ async function heldEntries(hold: string): Promise<{ name: string; isDirectory: b
 }
 
 /** Whether a folder holds a `plugin.json` that is a file and not a link, as every installed
- * plugin's folder does. Anything that goes wrong in looking counts as no. */
+ * plugin's folder does. Read from the names in the folder, so that "it is not there" and "the
+ * look could not be made" are told apart: the second throws, and the folder is then left for
+ * the next time, not taken for one without a plugin in it and removed. */
 async function holdsPlugin(dir: string): Promise<boolean> {
-  try {
-    const fs = await tauriFs();
-    const { join } = await import("@tauri-apps/api/path");
-    const info = await fs.lstat(await join(dir, "plugin.json"));
-    return info.isFile && !info.isSymlink;
-  } catch {
-    return false;
-  }
+  const fs = await tauriFs();
+  const entry = (await fs.readDir(dir)).find((e) => e.name === "plugin.json");
+  return !!entry && entry.isFile && !entry.isSymlink;
 }
 
 /**
  * #159: what an install that was stopped left behind (the app closed or killed while it ran).
  * An old version whose plugin is not there is put back, if it holds a `plugin.json`: the
- * install was stopped between moving it away and moving the new one in. What else an install
+ * install was stopped between moving it away and moving the new one in. (If the look for that
+ * file cannot be made, the folder is left as it is: it may be the only copy of the plugin.)
+ * What else an install
  * made is removed once it is LEFTOVER_MS old: a new version half written, an old one whose
  * plugin is in place, an old one with no `plugin.json` in it. What an install did not make (a
  * name that is not one of its names, or something that is not a folder) is removed at once.

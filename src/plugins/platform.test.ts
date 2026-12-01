@@ -20,7 +20,7 @@ const disk = vi.hoisted(() => {
   const links = new Map<string, string>();
   /** Every path the fs plugin was asked about, in order. */
   const asked: string[] = [];
-  const hooks: { rename: ((from: string, to: string) => void) | null; write: ((path: string) => void) | null; remove: ((path: string) => void) | null; hold: ((path: string) => Promise<void> | null) | null } = { rename: null, write: null, remove: null, hold: null };
+  const hooks: { rename: ((from: string, to: string) => void) | null; write: ((path: string) => void) | null; remove: ((path: string) => void) | null; hold: ((path: string) => Promise<void> | null) | null; look: ((path: string) => void) | null } = { rename: null, write: null, remove: null, hold: null, look: null };
   const parent = (p: string) => p.slice(0, p.lastIndexOf("/"));
   const under = (p: string, base: string) => p === base || p.startsWith(`${base}/`);
   /** The path the system works on, every link in it followed. */
@@ -47,6 +47,7 @@ const disk = vi.hoisted(() => {
     },
     async lstat(p: string) {
       check(p);
+      hooks.look?.(p);
       const q = at(p);
       if (links.has(q)) return { isSymlink: true, isDirectory: false, isFile: false };
       if (!has(q)) throw new Error(`no such file or folder: ${p}`);
@@ -69,6 +70,7 @@ const disk = vi.hoisted(() => {
     },
     async readDir(p: string) {
       check(p);
+      hooks.look?.(p);
       const q = real(p);
       if (!dirs.has(q)) throw new Error(`no such folder: ${p}`);
       const names = new Map<string, "dir" | "file" | "link">();
@@ -171,6 +173,7 @@ afterEach(() => {
   disk.hooks.write = null;
   disk.hooks.remove = null;
   disk.hooks.hold = null;
+  disk.hooks.look = null;
   vi.useRealTimers();
 });
 
@@ -519,6 +522,25 @@ describe("the desktop's plugin folders (#159)", () => {
     expect(order[0]).toBe("uninstall");
     expect([...order].sort()).toEqual(["install", "list", "uninstall"]);
     expect(names(PLUGINS)).toEqual(["org.example.other"]);
+    expect(names(HOLD)).toEqual([]);
+  });
+
+  it("an old version is left for the next time, and not removed, when the look for its plugin.json cannot be made", async () => {
+    disk.dirs.add(PLUGINS);
+    // More than ten minutes old, no plugin in place: the only copy of the plugin.
+    const old = `${HOLD}/old-${ID}-${stamp(LEFTOVER_MS + 1_000)}`;
+    put(old, v1);
+    // Every look into that folder fails, as a disk error would make it: not "there is no file".
+    disk.hooks.look = (path) => {
+      if (path.startsWith(old)) throw new Error("input/output error");
+    };
+    const p = pluginPlatform();
+    expect(await p.list()).toEqual([]);
+    expect(names(HOLD)).toEqual([old.slice(HOLD.length + 1)]);
+    expect(read(`${old}/main.js`)).toBe("// one");
+    // The next time the look can be made, and the plugin is put back.
+    disk.hooks.look = null;
+    expect(await p.list()).toEqual([{ files: v1, location: `${PLUGINS}/${ID}` }]);
     expect(names(HOLD)).toEqual([]);
   });
 });
