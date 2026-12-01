@@ -4,6 +4,7 @@
 // Driven with a stand-in worker; the real one is driven in e2e/containment.spec.ts.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUSY_AFTER_MS, DEADLINES, KernelClient, KernelRestarted, KernelUnavailableError, type RestartInfo } from "./client";
+import { CancelHandle, RequestDropped } from "./cancel";
 import type { SceneData, WorkerRequest, WorkerResponse } from "./types";
 
 const scene = { state: { log_len: 0 } } as unknown as SceneData;
@@ -483,28 +484,39 @@ describe("#162: a Cancel is not counted as a kernel failure", () => {
     expect(k.made).toHaveLength(5);
   });
 
-  it("a Cancel during a rebuild is counted through the fresh worker after it, as before; an earlier Cancel is not", async () => {
+  // Lane 107 (#169): this test said "a Cancel during a rebuild is counted through the fresh
+  // worker after it, as before", and checked that the Cancel refused the rebuild's request and
+  // gave the kernel up. That was the fault: a Cancel during a rebuild now leaves it alone.
+  it("a Cancel during a rebuild leaves the rebuild alone and counts nothing; an earlier Cancel is not counted either (#169)", async () => {
     vi.useFakeTimers({ now: 0 });
     const k = client();
     await cancelled(k);
     await died(k);
     await died(k);
-    // The third failure (the Cancel before it not counted): a fresh worker rebuilds, and that
-    // rebuild is cancelled before it answers.
+    // The third failure (the Cancel before it not counted): a fresh worker rebuilds, and a
+    // Cancel comes before that rebuild answers.
     boom(k.w());
     await flush();
     expect(k.restarts).toHaveLength(3);
     expect(k.restarts.every((r) => r.error === undefined)).toBe(true);
     expect(k.made).toHaveLength(5);
-    expect(k.w().last().kind).toBe("init");
+    const rebuilding = k.w();
+    expect(rebuilding.last().kind).toBe("init");
     void k.c.cancel("cancelled by you");
     await flush();
-    // The rebuild moved on to a fresh worker and counted it: the fourth.
-    expect(k.restarts.at(-1)).toEqual({ reason: "the kernel worker failed (boom)", scene: null, error: "The kernel failed 4 times in half a minute (the kernel worker failed (boom)); reload the page." });
-    expect(k.restarts).toHaveLength(4);
+    // Nothing refused, no fresh worker, nothing counted: the rebuild answers in turn.
+    expect(rebuilding.terminated).toBe(false);
+    expect(rebuilding.posted).toHaveLength(1);
     expect(k.made).toHaveLength(5);
+    expect(k.c.restarts).toBe(4);
+    rebuilding.answer({ ok: true, scene });
+    await flush();
+    expect(k.restarts).toHaveLength(4);
+    expect(k.restarts[3]).toEqual({ reason: "the kernel worker failed (boom)", scene });
+    await works(k);
+    // The three failures are still counted: a fourth gives the kernel up.
+    await fourthFailure(k);
     expect(k.c.restarts).toBe(5);
-    await expect(k.c.version()).rejects.toBeInstanceOf(KernelUnavailableError);
   });
 
   it("a request past its deadline is counted as before; a Cancel after it is not", async () => {
@@ -720,5 +732,344 @@ describe("#144: what the kernel is working on", () => {
     void k.c.apply({ op: "noop" } as never).catch(() => undefined);
     await flush();
     expect(k.w().last()).not.toHaveProperty("stallForTest");
+  });
+});
+
+// Lane 107 (#158, #169): the Cancel on an import or an open belongs to that request
+// (CancelHandle). While the worker runs it, the Cancel stops it as before; before that, it is
+// dropped and never sent, and nothing else is touched: not an edit it waits behind (#158), not
+// the rebuild after an earlier Cancel (#169: a Cancel there refused the rebuild's own request,
+// and two of them gave the model up and started a new document); after its answer, nothing.
+describe("#158, #169: a Cancel stops only its own import or open", () => {
+  type K = ReturnType<typeof client>;
+  const answerId = (w: FakeWorker, id: number, r: Partial<WorkerResponse> = {}) =>
+    w.onmessage?.({ data: { id, ok: true, outcome: {}, scene, ...r } as unknown as WorkerResponse } as MessageEvent<WorkerResponse>);
+  const kinds = (w: FakeWorker) => w.posted.map((p) => p.kind);
+  /** An import with its Cancel, and how it ended ("ok", or the error's class). */
+  function importing(k: K, name = "a.stl") {
+    const cancel = new CancelHandle();
+    let end: string | null = null;
+    const p = k.c.importFile(name, new Uint8Array(4), {}, cancel).then(
+      () => (end = "ok"),
+      (e: Error) => (end = e.name),
+    );
+    return { cancel, p, end: () => end };
+  }
+  /** An edit sent to the worker and not yet answered. */
+  async function longEdit(k: K) {
+    let end: string | null = null;
+    const p = k.c.apply({ op: "noop" } as never).then(
+      () => (end = "ok"),
+      (e: Error) => (end = e.name),
+    );
+    await flush();
+    const id = k.w().last().id;
+    return { id, p, end: () => end };
+  }
+
+  it("Cancel while the worker runs the import stops it as before: refused, rebuilt from the log, not counted", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const k = client();
+    await applied(k, '{"op":"a"}');
+    for (let i = 0; i < 5; i++) {
+      const first = k.w();
+      const a = importing(k);
+      await flush();
+      expect(first.last().kind).toBe("importFile");
+      expect(a.cancel.state).toBe("running");
+      expect(a.cancel.cancel("cancelled by you")).toBe("stopped");
+      await a.p;
+      expect(a.end()).toBe("KernelRestarted");
+      expect(first.terminated).toBe(true);
+      expect(k.w().last()).toMatchObject({ kind: "replay", json: '[{"op":"a"}]' });
+      // More clicks on the same Cancel, while the model is rebuilt: nothing more.
+      expect(a.cancel.cancel("cancelled by you")).toBe("nothing");
+      k.w().answer({ ok: true, scene });
+      await flush();
+      expect(k.restarts.at(-1)).toEqual({ reason: "cancelled by you", scene });
+    }
+    expect(k.restarts).toHaveLength(5);
+    expect(k.c.restarts).toBe(5);
+    expect(k.c.givenUp).toBe(false);
+    expect(k.c.logTexts()).toEqual(['{"op":"a"}']);
+  });
+
+  it("#158: an import waiting behind a long edit is dropped: never sent, and the edit is not touched", async () => {
+    const k = client();
+    const edit = await longEdit(k);
+    const a = importing(k);
+    await flush();
+    // It waits for the edit's answer before it is sent.
+    expect(kinds(k.w())).toEqual(["apply"]);
+    expect(a.cancel.state).toBe("waiting");
+    expect(a.cancel.cancel("cancelled by you")).toBe("dropped");
+    await a.p;
+    expect(a.end()).toBe("RequestDropped");
+    // The edit carries on and lands; the import never reaches the kernel.
+    expect(k.w().terminated).toBe(false);
+    answerId(k.w(), edit.id, { logSync: { from: 0, tail: ['{"op":"edit"}'] } });
+    await edit.p;
+    expect(edit.end()).toBe("ok");
+    await flush();
+    expect(kinds(k.w())).toEqual(["apply"]);
+    expect(k.made).toHaveLength(1);
+    expect(k.restarts).toEqual([]);
+    expect(k.c.restarts).toBe(0);
+    expect(k.c.logTexts()).toEqual(['{"op":"edit"}']);
+    expect(k.c.busySince()).toBeNull();
+  });
+
+  it("an open waiting behind an edit is dropped the same way", async () => {
+    const k = client();
+    const edit = await longEdit(k);
+    const cancel = new CancelHandle();
+    const p = k.c.openShz(new Uint8Array(4), cancel).catch((e: unknown) => e);
+    await flush();
+    expect(cancel.cancel("cancelled by you")).toBe("dropped");
+    expect(await p).toBeInstanceOf(RequestDropped);
+    answerId(k.w(), edit.id);
+    await edit.p;
+    await flush();
+    expect(kinds(k.w())).toEqual(["apply"]);
+    expect(k.c.restarts).toBe(0);
+  });
+
+  it("without its Cancel, an import waiting behind an edit is sent once that edit is answered, and later requests go behind it", async () => {
+    const k = client();
+    const edit = await longEdit(k);
+    const a = importing(k);
+    await flush();
+    const v = k.c.version();
+    await flush();
+    expect(kinds(k.w())).toEqual(["apply"]);
+    answerId(k.w(), edit.id);
+    await flush();
+    expect(kinds(k.w())).toEqual(["apply", "importFile", "version"]);
+    expect(a.cancel.state).toBe("running");
+    const [, imp, ver] = k.w().posted;
+    answerId(k.w(), imp.id);
+    answerId(k.w(), ver.id, { version: "1" });
+    await a.p;
+    expect(a.end()).toBe("ok");
+    await expect(v).resolves.toBe("1");
+    // Answered: its Cancel, clicked late, does nothing.
+    expect(a.cancel.cancel("cancelled by you")).toBe("nothing");
+    expect(k.made).toHaveLength(1);
+  });
+
+  it("a Cancel arriving just after the answer does nothing, even before anything else has run", async () => {
+    const k = client();
+    const a = importing(k);
+    await flush();
+    k.w().answer({ ok: true, outcome: {} as never, scene });
+    // The same turn as the answer: the client already has it.
+    expect(a.cancel.cancel("cancelled by you")).toBe("nothing");
+    await a.p;
+    expect(a.end()).toBe("ok");
+    expect(k.made).toHaveLength(1);
+    expect(k.c.restarts).toBe(0);
+  });
+
+  it("a Cancel arriving just before the answer stops the import; the answer that follows is ignored", async () => {
+    const k = client();
+    const a = importing(k);
+    await flush();
+    const old = k.w();
+    expect(a.cancel.cancel("cancelled by you")).toBe("stopped");
+    old.answer({ ok: true, outcome: {} as never, scene, logSync: { from: 0, tail: ['{"op":"import"}'] } });
+    await a.p;
+    expect(a.end()).toBe("KernelRestarted");
+    expect(k.made).toHaveLength(2);
+    expect(k.c.logTexts()).toEqual([]);
+  });
+
+  for (const n of [1, 2, 5]) {
+    it(`#169: ${n} import${n > 1 ? "s" : ""} cancelled while the model is rebuilt after a Cancel: each dropped, the rebuild left alone, the model kept`, async () => {
+      vi.useFakeTimers({ now: 0 });
+      const k = client();
+      await applied(k, '{"op":"sphere"}');
+      const hung = importing(k, "hung.stl");
+      await flush();
+      expect(hung.cancel.cancel("cancelled by you")).toBe("stopped");
+      await hung.p;
+      const rebuilding = k.w();
+      expect(kinds(rebuilding)).toEqual(["replay"]);
+      for (let i = 0; i < n; i++) {
+        const b = importing(k, `b${i}.stl`);
+        await flush();
+        expect(b.cancel.state).toBe("waiting");
+        expect(b.cancel.cancel("cancelled by you")).toBe("dropped");
+        await b.p;
+        expect(b.end()).toBe("RequestDropped");
+      }
+      // The rebuild's request was never refused, and no worker was replaced or counted.
+      expect(rebuilding.terminated).toBe(false);
+      expect(kinds(rebuilding)).toEqual(["replay"]);
+      expect(k.made).toHaveLength(2);
+      expect(k.c.restarts).toBe(1);
+      rebuilding.answer({ ok: true, scene });
+      await flush();
+      expect(k.restarts).toEqual([{ reason: "cancelled by you", scene }]);
+      expect(k.c.logTexts()).toEqual(['{"op":"sphere"}']);
+      expect(kinds(rebuilding)).toEqual(["replay"]);
+      const v = k.c.version();
+      await flush();
+      rebuilding.answer({ ok: true, version: "1" });
+      await expect(v).resolves.toBe("1");
+      expect(k.c.givenUp).toBe(false);
+    });
+  }
+
+  it("two imports, the first running: Cancel on the second drops it and leaves the first; Cancel on the first then stops it", async () => {
+    const k = client();
+    const a = importing(k, "a.stl");
+    await flush();
+    const b = importing(k, "b.stl");
+    await flush();
+    expect(kinds(k.w())).toEqual(["importFile"]);
+    expect(b.cancel.cancel("cancelled by you")).toBe("dropped");
+    await b.p;
+    expect(b.end()).toBe("RequestDropped");
+    expect(k.made).toHaveLength(1);
+    expect(a.cancel.state).toBe("running");
+    expect(a.cancel.cancel("cancelled by you")).toBe("stopped");
+    await a.p;
+    expect(a.end()).toBe("KernelRestarted");
+    k.w().answer({ ok: true, scene });
+    await flush();
+    // b was never sent, to either worker.
+    expect(k.made.flatMap(kinds)).toEqual(["importFile", "init"]);
+    expect(k.c.restarts).toBe(1);
+  });
+
+  it("two imports, the first running: Cancel on the first stops it; the second, waiting, then drops at its own Cancel", async () => {
+    const k = client();
+    const a = importing(k, "a.stl");
+    await flush();
+    const b = importing(k, "b.stl");
+    await flush();
+    expect(a.cancel.cancel("cancelled by you")).toBe("stopped");
+    await a.p;
+    // b was not sent, so it was not refused with a: it waits for the rebuild.
+    expect(b.end()).toBeNull();
+    expect(b.cancel.state).toBe("waiting");
+    expect(b.cancel.cancel("cancelled by you")).toBe("dropped");
+    await b.p;
+    expect(b.end()).toBe("RequestDropped");
+    const rebuilding = k.w();
+    expect(rebuilding.terminated).toBe(false);
+    rebuilding.answer({ ok: true, scene });
+    await flush();
+    expect(k.made.flatMap(kinds)).toEqual(["importFile", "init"]);
+    expect(k.restarts).toEqual([{ reason: "cancelled by you", scene }]);
+  });
+
+  it("two imports, the first running: Cancel on the first only; the second runs after the rebuild", async () => {
+    const k = client();
+    const a = importing(k, "a.stl");
+    await flush();
+    const b = importing(k, "b.stl");
+    await flush();
+    expect(a.cancel.cancel("cancelled by you")).toBe("stopped");
+    await a.p;
+    k.w().answer({ ok: true, scene });
+    await flush();
+    expect(kinds(k.w())).toEqual(["init", "importFile"]);
+    expect(b.cancel.state).toBe("running");
+    k.w().answer({ ok: true, outcome: {} as never, scene });
+    await b.p;
+    expect(b.end()).toBe("ok");
+  });
+
+  it("a Cancel clicked before its import reached the client: never sent", async () => {
+    const k = client();
+    const cancel = new CancelHandle();
+    expect(cancel.cancel("cancelled by you")).toBe("dropped");
+    await expect(k.c.importFile("a.stl", new Uint8Array(4), {}, cancel)).rejects.toBeInstanceOf(RequestDropped);
+    await expect(k.c.importSkp("a.skp", new Uint8Array(4), cancel)).rejects.toBeInstanceOf(RequestDropped);
+    expect(k.w().posted).toEqual([]);
+  });
+
+  it("a worker that dies while an import waits behind an edit: the edit is refused, the import waits for the rebuild and is then sent", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const k = client();
+    const edit = await longEdit(k);
+    const a = importing(k);
+    await flush();
+    k.w().onerror?.({ message: "boom", preventDefault() {} } as unknown as ErrorEvent);
+    await edit.p;
+    expect(edit.end()).toBe("KernelRestarted");
+    expect(a.end()).toBeNull();
+    expect(kinds(k.w())).toEqual(["init"]);
+    k.w().answer({ ok: true, scene });
+    await flush();
+    expect(kinds(k.w())).toEqual(["init", "importFile"]);
+    expect(a.cancel.state).toBe("running");
+    expect(k.restarts).toEqual([{ reason: "the kernel worker failed (boom)", scene }]);
+  });
+
+  it("an edit that traps while an import waits behind it: the import is not sent to the worker being replaced; it waits for the rebuild", async () => {
+    const k = client();
+    await applied(k, '{"op":"a"}');
+    const edit = await longEdit(k);
+    const a = importing(k);
+    await flush();
+    const old = k.w();
+    answerId(old, edit.id, { ok: false, error: "RuntimeError: unreachable", fatal: true } as never);
+    await edit.p;
+    expect(edit.end()).toBe("KernelRestarted");
+    await flush();
+    expect(kinds(old)).toEqual(["apply", "apply"]);
+    expect(a.end()).toBeNull();
+    expect(kinds(k.w())).toEqual(["replay"]);
+    k.w().answer({ ok: true, scene });
+    await flush();
+    expect(kinds(k.w())).toEqual(["replay", "importFile"]);
+    expect(a.cancel.state).toBe("running");
+  });
+
+  it("a kernel given up on while an import waits refuses it with the words to reload, and leaves no wait", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const k = client();
+    const boom = () => k.w().onerror?.({ message: "boom", preventDefault() {} } as unknown as ErrorEvent);
+    for (let i = 0; i < 3; i++) {
+      boom();
+      await flush();
+      k.w().answer({ ok: true, scene });
+      await flush();
+    }
+    const edit = await longEdit(k);
+    const a = importing(k);
+    await flush();
+    boom();
+    await flush();
+    await edit.p;
+    await a.p;
+    expect(edit.end()).toBe("KernelUnavailableError");
+    expect(a.end()).toBe("KernelUnavailableError");
+    expect(a.cancel.cancel("cancelled by you")).toBe("nothing");
+    expect(k.c.givenUp).toBe(true);
+    expect(k.c.busySince()).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a request past its deadline while an import waits behind it: the import is sent to the fresh worker after the rebuild, with its own deadline from then", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const k = client();
+    const edit = await longEdit(k);
+    const a = importing(k);
+    await flush();
+    await vi.advanceTimersByTimeAsync(DEADLINES.default + 1);
+    await edit.p;
+    expect(edit.end()).toBe("KernelRestarted");
+    k.w().answer({ ok: true, scene });
+    await flush();
+    expect(kinds(k.w())).toEqual(["init", "importFile"]);
+    // Its deadline runs from when it was sent.
+    await vi.advanceTimersByTimeAsync(DEADLINES.importFile - 1);
+    expect(a.end()).toBeNull();
+    await vi.advanceTimersByTimeAsync(2);
+    await a.p;
+    expect(a.end()).toBe("KernelRestarted");
   });
 });

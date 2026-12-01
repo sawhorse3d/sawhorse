@@ -10,6 +10,13 @@
 // and `onRestart` tells the app (which says so). A kernel that keeps failing is given up on:
 // the request that met that (#155) and every later one are refused with KernelUnavailableError,
 // whose words say to reload the page.
+//
+// Lane 107 (#158, #169): the Cancel on an import or an open is that request's own
+// (CancelHandle, src/kernel/cancel.ts). Such a request is handed to the worker only when
+// nothing sent before it is still waiting for its answer, and every other request waits behind
+// it meanwhile, so once sent it is the one the worker runs: its Cancel stops it by a restart.
+// Before that it is dropped, and nothing else is touched; a rebuild is never refused by a Cancel.
+import { RequestDropped, type CancelHandle } from "./cancel";
 import type { FaceInfo, CutList, CutOptions, Nesting, NestOptions, ExportFormat, ExportOptions, ImportOptions, Inference, InferQuery, KernelOp, LibraryEntry, OffsetPreview, OffsetSource, OpOutcome, Picked, PickQuery, RequestBody, SceneData, SceneGraph, UvXform, V3, WorkerRequest, WorkerResponse } from "./types";
 
 export class KernelUnavailableError extends Error {
@@ -91,6 +98,10 @@ export class KernelClient {
   private watched: number | null = null;
   private told = false;
   private busyTimer: ReturnType<typeof setTimeout> | null = null;
+  /** #158, #169: the imports and opens (sent with their Cancel) not yet handed to the worker. */
+  private held = new Set<CancelHandle>();
+  /** Calls waiting for their turn, told whenever it may have come (an answer, a refusal). */
+  private wakers: (() => void)[] = [];
   private makeWorker: () => Worker;
 
   constructor(makeWorker: () => Worker = () => new Worker(new URL("./kernel.worker.ts", import.meta.url), { type: "module", name: "sawhorse-kernel" })) {
@@ -107,6 +118,9 @@ export class KernelClient {
       this.pending.delete(e.data.id);
       if (p.timer !== null) clearTimeout(p.timer);
       this.freedAt = Date.now();
+      // A trap: the worker is replaced now, before an import or open waiting for this answer
+      // (#158) can be sent to it.
+      if (!e.data.ok && e.data.fatal) void this.restart(e.data.error);
       this.busyChanged();
       p.resolve(e.data);
     };
@@ -146,6 +160,7 @@ export class KernelClient {
 
   /** A wait began or ended: time the new one, and tell the app the old one ended if it was told. */
   private busyChanged(): void {
+    this.nudge();
     const at = this.busySince();
     if (at === this.watched) return;
     if (this.busyTimer !== null) clearTimeout(this.busyTimer);
@@ -179,11 +194,39 @@ export class KernelClient {
     this.failSave = true;
   }
 
-  /** Stop what the kernel is doing (a long import or open): the worker is replaced and the
-   * document rebuilt from its log; the running request is refused. #162: the person asked for
-   * it, so it is not counted toward the limit; a fresh worker that then fails is. */
+  /** Stop what the kernel is doing: the worker is replaced and the document rebuilt from its
+   * log; the running request is refused. #162: the person asked for it, so it is not counted
+   * toward the limit; a fresh worker that then fails is. #169: while the document is being
+   * rebuilt this does nothing (it used to refuse the rebuild's own request, which the rebuild
+   * took for a worker lost). The app's Cancel stops only its own request (CancelHandle). */
   cancel(reason = "cancelled"): Promise<void> {
+    if (this.restarting) return this.restarting;
     return this.restart(reason, true);
+  }
+
+  /** #158: stop request `id`, sent with a CancelHandle, if the worker is still running it.
+   * Such a request was sent with nothing before it left waiting, so it is the one running.
+   * (A restart or a give-up refuses it, which takes it out of `pending`.) */
+  private stop(id: number, reason: string): boolean {
+    if (!this.pending.has(id)) return false;
+    void this.restart(reason, true);
+    return true;
+  }
+
+  /** A wait for a turn: over when `p` settles, or at once when `cancel` drops its request. */
+  private until(p: Promise<void>, cancel?: CancelHandle): Promise<void> {
+    return cancel ? Promise.race([p, cancel.dropped]) : p;
+  }
+
+  /** Settles at the next answer, refusal or request sent (busyChanged). */
+  private wake(): Promise<void> {
+    return new Promise<void>((resolve) => this.wakers.push(resolve));
+  }
+
+  private nudge(): void {
+    const all = this.wakers;
+    this.wakers = [];
+    for (const w of all) w();
   }
 
   /**
@@ -279,9 +322,9 @@ export class KernelClient {
   }
 
   /** Post one request to the current worker, with its deadline; no waiting on a restart. */
-  private send(req: RequestBody): Promise<WorkerResponse & { ok: true }> {
+  private send(req: RequestBody, cancel?: CancelHandle): Promise<WorkerResponse & { ok: true }> {
     const id = this.nextId++;
-    return new Promise<WorkerResponse>((resolve, reject) => {
+    const answered = new Promise<WorkerResponse>((resolve, reject) => {
       const ms = DEADLINES[req.kind] ?? DEADLINES.default;
       const timer = setTimeout(() => {
         if (!this.pending.has(id)) return;
@@ -295,15 +338,18 @@ export class KernelClient {
       const transfer: Transferable[] = [];
       if ((req.kind === "importFile" || req.kind === "importSkp" || req.kind === "openShz") && req.bytes.byteOffset === 0 && req.bytes.byteLength === req.bytes.buffer.byteLength && req.bytes.buffer instanceof ArrayBuffer) transfer.push(req.bytes.buffer);
       this.worker.postMessage(msg, transfer);
-    }).then((r) => {
+      cancel?.started((reason) => this.stop(id, reason));
+    });
+    if (cancel) answered.then(() => cancel.finished(), () => cancel.finished());
+    return answered.then((r) => {
       if (r.ok && r.logSync) {
         this.mirror.length = Math.min(this.mirror.length, r.logSync.from);
         for (const t of r.logSync.tail) this.mirror.push(t);
       }
       if (!r.ok) {
         if (r.fatal) {
-          void this.restart(r.error);
-          // #155: that restart was one too many, and this request says so too.
+          // Restarted when the answer came (onmessage). #155: that restart was one too many,
+          // and this request says so too.
           if (this.dead) throw new KernelUnavailableError(this.dead);
           throw new KernelRestarted(`The kernel stopped (${r.error}) and was restarted from your last step; this did not change the model.`);
         }
@@ -313,10 +359,31 @@ export class KernelClient {
     });
   }
 
-  private async call(req: RequestBody): Promise<WorkerResponse & { ok: true }> {
-    // A request made while the worker is being replaced waits for the rebuilt document.
-    while (this.restarting) await this.restarting;
-    if (this.dead) throw new KernelUnavailableError(this.dead);
+  private async call(req: RequestBody, cancel?: CancelHandle): Promise<WorkerResponse & { ok: true }> {
+    // A request made while the worker is being replaced waits for the rebuilt document. #158,
+    // #169: one with a Cancel (an import or an open) also waits until nothing sent before it is
+    // left waiting for its answer, and every other request waits behind it; it is dropped,
+    // never sent, when its Cancel comes first.
+    if (cancel) this.held.add(cancel);
+    try {
+      for (;;) {
+        if (cancel?.state === "dropped") throw new RequestDropped();
+        if (this.restarting) {
+          await this.until(this.restarting, cancel);
+          continue;
+        }
+        if (this.dead) throw new KernelUnavailableError(this.dead);
+        if (cancel ? this.pending.size === 0 : this.held.size === 0) break;
+        await this.until(this.wake(), cancel);
+      }
+    } catch (e) {
+      // Refused before it was sent (the kernel given up on): its Cancel has nothing left to do.
+      cancel?.finished();
+      throw e;
+    } finally {
+      // Those waiting behind it go on (once it is sent, below, before any of them runs).
+      if (cancel && this.held.delete(cancel)) this.nudge();
+    }
     if ((req.kind === "importFile" || req.kind === "importSkp") && this.failNext) {
       req = { ...req, failForTest: this.failNext };
       this.failNext = null;
@@ -329,7 +396,7 @@ export class KernelClient {
       req = { ...req, failForTest: "save-differs" };
       this.failSave = false;
     }
-    return this.send(req);
+    return this.send(req, cancel);
   }
 
   /** Lane 16b: the kernel's WebAssembly memory in bytes (tests: it only grows). */
@@ -417,16 +484,17 @@ export class KernelClient {
     return r.file;
   }
 
-  /** Import a file (format from its name, else its bytes) as one undoable step. */
-  async importFile(name: string, bytes: Uint8Array, options: ImportOptions = {}): Promise<EditResult & { notes: string[] }> {
-    const r = await this.call({ kind: "importFile", name, bytes, options });
+  /** Import a file (format from its name, else its bytes) as one undoable step. `cancel`
+   * (#158): its Cancel, which stops this import alone. */
+  async importFile(name: string, bytes: Uint8Array, options: ImportOptions = {}, cancel?: CancelHandle): Promise<EditResult & { notes: string[] }> {
+    const r = await this.call({ kind: "importFile", name, bytes, options }, cancel);
     return { ...this.edit(r), notes: r.notes ?? [] };
   }
 
   /** Import a SketchUp file (parsed by openskp in the worker) as one undoable step. An
    * empty file (lane 15) changes nothing and comes back as `{ empty, notes }` instead. */
-  async importSkp(name: string, bytes: Uint8Array): Promise<(EditResult & { notes: string[]; empty?: undefined }) | { empty: EmptySkp; notes: string[] }> {
-    const r = await this.call({ kind: "importSkp", name, bytes });
+  async importSkp(name: string, bytes: Uint8Array, cancel?: CancelHandle): Promise<(EditResult & { notes: string[]; empty?: undefined }) | { empty: EmptySkp; notes: string[] }> {
+    const r = await this.call({ kind: "importSkp", name, bytes }, cancel);
     if (r.emptySkp) return { empty: r.emptySkp, notes: r.notes ?? [] };
     return { ...this.edit(r), notes: r.notes ?? [] };
   }
@@ -439,9 +507,10 @@ export class KernelClient {
     return r.file;
   }
 
-  /** Replace the document with an opened .shz. A refused file changes nothing. */
-  async openShz(bytes: Uint8Array): Promise<EditResult & { notes: string[]; opened: { display_units: string | null; generator: string; plugin_data?: string | null } }> {
-    const r = await this.call({ kind: "openShz", bytes });
+  /** Replace the document with an opened .shz. A refused file changes nothing. `cancel`: as
+   * for importFile. */
+  async openShz(bytes: Uint8Array, cancel?: CancelHandle): Promise<EditResult & { notes: string[]; opened: { display_units: string | null; generator: string; plugin_data?: string | null } }> {
+    const r = await this.call({ kind: "openShz", bytes }, cancel);
     return { ...this.edit(r), notes: r.notes ?? [], opened: r.opened ?? { display_units: null, generator: "" } };
   }
 

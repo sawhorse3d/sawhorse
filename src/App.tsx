@@ -24,6 +24,7 @@ import { PDF_TYPE } from "./cutlist/pdf";
 import type { CutList, CutRow, Grain, Nesting, NestSettings, Placement, Rounding, StockDef, StockPiece } from "./kernel/types";
 import { ValueBar, type StatusMessage } from "./components/ValueBar";
 import { createKernel, KernelUnavailableError, type EditResult, type EmptySkp, type KernelClient, type RestartInfo } from "./kernel/client";
+import { CancelHandle, RequestDropped } from "./kernel/cancel";
 import { useRenderGate } from "./credits/gate";
 import { SettingsDialog } from "./components/SettingsDialog";
 import type { DocState, Entity, KernelOp, MeshData, SceneData, V3 } from "./kernel/types";
@@ -354,7 +355,13 @@ export function App() {
   // Every error that reaches the status line is reworded: kernel refusals (and the file,
   // export and import errors that carry them) name things by public id, which people never
   // see (src/lib/names.ts).
-  const setMessage = useCallback((m: Message) => setMessageRaw(m && m.error ? { ...m, text: friendlyError(m.text) } : m), []);
+  /** What the status line was last given (lane 107: an import's line is not put up twice). */
+  const shownRef = useRef<Message>(null);
+  const setMessage = useCallback((m: Message) => {
+    const shown = m && m.error ? { ...m, text: friendlyError(m.text) } : m;
+    shownRef.current = shown;
+    setMessageRaw(shown);
+  }, []);
   /** After undo / redo, when another model takes this one's place (New, Close, Open, the
    * unsaved work restored), after Delete erased the selection (#85), and after an edit from
    * outside the tool that removed or hid something, or changed what is selected (#111: the
@@ -586,6 +593,9 @@ export function App() {
           scheduleAutosave();
           return r;
         } catch (err) {
+          // #158, #169: an import or open dropped by its Cancel before it reached the kernel
+          // changed nothing and is said nowhere.
+          if (err instanceof RequestDropped) return null;
           live.current.lastError = friendlyError(err instanceof Error ? err.message : String(err));
           // Refusals by message, for tests and the lane report (tilted-plane boolean refusals).
           const w = window as unknown as { __sawhorse?: { refusals?: Record<string, number> } };
@@ -890,6 +900,54 @@ export function App() {
     };
   }, [closeShell, setMessage, unsaved]);
 
+  /** Lane 107: the imports and opens picked and not yet ended, each with its line (null when
+   * none was put up: the kernel given up on or absent, #163). */
+  const requestsRef = useRef<{ cancel: CancelHandle; line: StatusMessage | null }[]>([]);
+  /** #158, #169: an import's or an open's own status line, "Importing NAME…" or "Opening
+   * NAME…" (the only place those words are made), with its own Cancel, and the Cancel's
+   * handle for the kernel. The Cancel stops that request alone while the kernel runs it, and
+   * drops it before that; dropped, its line goes: the line of the request the kernel is
+   * running takes its place, or with none, what the status line shows with no message (the
+   * tool's hint, or "Working…" while an edit runs). When the request is handed to the kernel
+   * and its line is not showing (it waited behind another import or open), it is put up
+   * again. `end` when the request has ended. */
+  const requestLine = useCallback(
+    (verb: "Importing" | "Opening", name: string) => {
+      const entry: { cancel: CancelHandle; line: StatusMessage | null } = {
+        cancel: new CancelHandle(() => {
+          if (entry.line && shownRef.current !== entry.line) setMessage(entry.line);
+        }),
+        line: null,
+      };
+      const cancel = entry.cancel;
+      if (kernelRef.current?.givenUp === false) {
+        entry.line = {
+          text: `${verb} ${name}…`,
+          error: false,
+          actions: [
+            {
+              label: "Cancel",
+              run: () => {
+                if (cancel.cancel("cancelled by you") !== "dropped") return;
+                const running = requestsRef.current.find((e) => e !== entry && e.line && e.cancel.state === "running");
+                setMessage(running?.line ?? null);
+              },
+            },
+          ],
+        };
+        setMessage(entry.line);
+      }
+      requestsRef.current.push(entry);
+      return {
+        cancel,
+        end: () => {
+          requestsRef.current = requestsRef.current.filter((e) => e !== entry);
+        },
+      };
+    },
+    [setMessage],
+  );
+
   /** Bring a file into the model as one undo step (`.skp` through openskp, the rest through the kernel's readers). */
   const importBytes = useCallback(
     async (f: PickedFile) => {
@@ -897,12 +955,13 @@ export function App() {
       // Lane 16: a long import can be stopped (the kernel restarts from the last step). #163: a
       // kernel given up on refuses it at once, and the status line keeps the words to reload;
       // with no kernel at all (no Web Workers) there is nothing to ask or cancel either.
-      if (kernelRef.current?.givenUp === false) setMessage({ text: `Importing ${f.name}…`, error: false, actions: [{ label: "Cancel", run: () => void kernelRef.current?.cancel("cancelled by you") }] });
+      // #158, #169: the Cancel is this import's alone (requestLine).
+      const { cancel, end } = requestLine("Importing", f.name);
       let notes: string[] = [];
       let empty: EmptySkp | null = null;
       const r = await run(
         async (k) => {
-          const res = ext === ".skp" ? await k.importSkp(f.name, f.bytes) : await k.importFile(f.name, f.bytes, { units: importUnits });
+          const res = ext === ".skp" ? await k.importSkp(f.name, f.bytes, cancel) : await k.importFile(f.name, f.bytes, { units: importUnits }, cancel);
           notes = res.notes;
           if (!("empty" in res && res.empty)) return res as EditResult;
           // Lane 15: an empty SketchUp file (a blank template) opens as an empty model in its
@@ -918,7 +977,10 @@ export function App() {
         null,
         (res) => (empty ? `Opened ${f.name}: an empty model.` : describeImport(f.name, res.outcome, res.scene.state.graph)),
       );
+      end();
       if (!r) {
+        // Dropped by its Cancel: as if the file had never been picked.
+        if (cancel.state === "dropped") return;
         setReport({ title: `Could not import ${f.name}`, lines: [live.current.lastError ?? "refused"], error: true });
         return;
       }
@@ -944,7 +1006,7 @@ export function App() {
       w.__sawhorse = { ...(w.__sawhorse ?? {}), lastImport: { name: f.name, outcome: r.outcome, notes: [...notes, ...kernelNotes] } };
       setFitSeq((n) => n + 1);
     },
-    [run, importUnits, confirmDiscard],
+    [run, importUnits, confirmDiscard, requestLine],
   );
 
   /** Open a .shz in place of the current model. */
@@ -952,18 +1014,21 @@ export function App() {
     async (f: PickedFile) => {
       if (!(await confirmDiscard())) return;
       // #163: as for an import, nothing to cancel when the kernel is given up on or absent.
-      if (kernelRef.current?.givenUp === false) setMessage({ text: `Opening ${f.name}…`, error: false, actions: [{ label: "Cancel", run: () => void kernelRef.current?.cancel("cancelled by you") }] });
+      // #158, #169: and the Cancel is this open's alone; dropped, it leaves the document as it is.
+      const { cancel, end } = requestLine("Opening", f.name);
       let info: { notes: string[]; opened: { display_units: string | null } } | null = null;
       const r = await run(
         async (k) => {
-          const res = await k.openShz(f.bytes);
+          const res = await k.openShz(f.bytes, cancel);
           info = res;
           return res;
         },
         null,
         (res) => describeImport(f.name, res.outcome, res.scene.state.graph),
       );
+      end();
       if (!r || !info) {
+        if (cancel.state === "dropped") return;
         setReport({ title: `Could not open ${f.name}`, lines: [live.current.lastError ?? "refused"], error: true });
         return;
       }
@@ -989,7 +1054,7 @@ export function App() {
       afterHistoryRef.current();
       setFitSeq((n) => n + 1);
     },
-    [run, confirmDiscard, markClean],
+    [run, confirmDiscard, markClean, requestLine],
   );
 
   /** Route files (picked, dropped): a .shz opens, anything else is imported. */
