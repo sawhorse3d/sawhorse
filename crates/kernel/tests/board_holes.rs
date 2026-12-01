@@ -566,6 +566,482 @@ fn guide_grid_sweep_long() {
     assert_eq!((t.model_bad, t.mesh_bad), (0, 0));
 }
 
+// ---- Lane 105 (#168): boards turned or made at an angle that is not a quarter turn ------
+
+use glam::DVec3;
+use sawhorse_kernel::transform::Xform;
+
+/// Where a board's face to draw on is: each point (x, z) inches in the board's own frame
+/// (x along its width from the left, z up its height from the bottom) placed in the world,
+/// and the face's outward normal.
+struct Front {
+    at: Box<dyn Fn(f64, f64) -> [f64; 3]>,
+    normal: DVec3,
+}
+
+/// A board as [`board`] makes it, then turned by `angle` radians about `axis` (through the
+/// origin) and moved by `shift` metres, as the Rotate and Move tools turn and move a whole
+/// solid. Its faces' frames turn with it (`transform::map_plane`), so a line along the board
+/// stays a line along the face's own axes; on a board made at an angle it runs at that angle
+/// in the face's frame. In both, corners in line along the board are off their line by up
+/// to about one unit in the last place (measured once, lane 105, on the board of
+/// `a_board_made_at_an_angle_takes_notches_in_line_with_a_hole`), and earcut cut flat
+/// triangles along the line in both; only the board made at an angle was left open. Why
+/// turned boards were not is not established.
+fn turned_board(
+    w: f64,
+    d: f64,
+    h: f64,
+    axis: DVec3,
+    angle: f64,
+    shift: DVec3,
+) -> (Model, Vec<Op>, Front) {
+    let (mut m, mut ops) = board(w, d, h);
+    let xform = Xform::translation(shift).after(&Xform::rotation(DVec3::ZERO, axis, angle));
+    let op = Op::Transform {
+        objects: vec![1],
+        xform,
+        nodes: vec![],
+    };
+    m.apply(&op).unwrap();
+    ops.push(op);
+    let a = xform.to_affine();
+    let front = Front {
+        at: Box::new(move |x, z| {
+            a.transform_point3(DVec3::new(x * IN, 0.0, z * IN))
+                .to_array()
+        }),
+        normal: a.transform_vector3(DVec3::NEG_Y),
+    };
+    (m, ops, front)
+}
+
+/// A board `w` by `h` inches lying on the ground, `d` thick, made at an angle: its outline
+/// drawn on the ground turned `angle` radians about the vertical and moved by `shift`
+/// (metres, on the ground), as the Rotated Rectangle tool draws it, then pulled up `d`. Its
+/// top face's frame is the ground's (x and y), not the board's, so corners in line along the
+/// board are in line in that frame only to rounding. The face to draw on is the top.
+fn board_made_at_an_angle(
+    w: f64,
+    d: f64,
+    h: f64,
+    angle: f64,
+    shift: DVec3,
+) -> (Model, Vec<Op>, Front) {
+    let turn = Xform::rotation(DVec3::ZERO, DVec3::Z, angle).to_affine();
+    let ground =
+        move |x: f64, y: f64| turn.transform_point3(DVec3::new(x * IN, y * IN, 0.0)) + shift;
+    let ops = vec![
+        Op::NewSketch {
+            origin: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+        },
+        Op::AddPolyline {
+            sketch: 1,
+            points: [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)]
+                .map(|(x, y)| {
+                    let p = ground(x, y);
+                    [p.x, p.y]
+                })
+                .to_vec(),
+            closed: true,
+        },
+        Op::Extrude {
+            sketch: 1,
+            region: 1,
+            distance: d * IN,
+        },
+    ];
+    let mut m = Model::new();
+    for op in &ops {
+        m.apply(op).unwrap();
+    }
+    let top = Front {
+        at: Box::new(move |x, z| {
+            let p = ground(x, z);
+            [p.x, p.y, p.z + d * IN]
+        }),
+        normal: DVec3::Z,
+    };
+    (m, ops, top)
+}
+
+/// The Rectangle tool on a turned board's face `front`, from (x0, z0) to (x1, z1) inches in
+/// the board's own frame: the face the rectangle encloses.
+fn draw_turned(
+    m: &mut Model,
+    ops: &mut Vec<Op>,
+    front: &Front,
+    r: [f64; 4],
+) -> Result<Option<u64>, String> {
+    let [x0, z0, x1, z1] = r;
+    let face = face_facing(m, front.normal.to_array()).ok_or("no face to draw on")?;
+    let at = &front.at;
+    let op = Op::Draw {
+        target: DrawTarget::Face { object: 1, face },
+        points: vec![at(x0, z0), at(x1, z0), at(x1, z1), at(x0, z1)],
+        closed: true,
+        curve: None,
+    };
+    let out = m.apply(&op).map_err(|e| e.to_string())?;
+    ops.push(op);
+    match out {
+        OpOutcome::Drawn { inside, .. } => Ok(inside),
+        other => Err(format!("drawn as {other:?}")),
+    }
+}
+
+/// One rectangle at a time drawn on `front` and pushed through `d`: after each draw and each
+/// push `check_model`, both meshes closed and the engine taking the boolean's, and after
+/// each push the volume left (in3, worked out by hand by the caller) and the genus.
+fn steps_on(
+    m: &mut Model,
+    ops: &mut Vec<Op>,
+    front: &Front,
+    d: f64,
+    steps: &[([f64; 4], f64, i64)],
+) {
+    for (i, &(r, want, genus)) in steps.iter().enumerate() {
+        let at = format!("step {} {r:?}", i + 1);
+        let face = draw_turned(m, ops, front, r)
+            .unwrap_or_else(|e| panic!("{at}: draw: {e}"))
+            .unwrap_or_else(|| panic!("{at}: enclosed no face"));
+        step_ok(m, &format!("{at}, drawn"));
+        push(m, ops, face, d).unwrap_or_else(|e| panic!("{at}: push: {e}"));
+        step_ok(m, &format!("{at}, pushed"));
+        assert_in3(m, want, &at);
+        let st = m.stats();
+        assert_eq!((st.objects, st.genus), (1, genus), "{at}");
+    }
+}
+
+/// #168 at the kernel level, found by lane 105's search (and in `turned_board_sweep_long`'s
+/// kind of board): a 43 x 20 in board, 3/4 in thick, made at 57.6 degrees (1.006 rad) on the
+/// ground with the Rotated Rectangle tool and pulled up; on its top a 2 x 2 in hole 6 in up,
+/// then three 3 x 6 in notches up from the bottom edge, their tops in line with the hole's
+/// bottom. On the code before lane 105, once the last notch was drawn the top's triangles
+/// did not meet (5 edges of the solid's mesh open, its STL not watertight) and the push was
+/// refused with "operand 0 is not a closed manifold": the top's corners on the line 6 in up
+/// are in line only to rounding in the top's frame (the ground's), and earcut cut a flat
+/// triangle along it. Volumes by hand: 43 x 20 x 3/4 = 645 in3, less 3 for the hole and
+/// 13.5 for each notch.
+#[test]
+fn a_board_made_at_an_angle_takes_notches_in_line_with_a_hole() {
+    let (mut m, mut ops, top) =
+        board_made_at_an_angle(43.0, 0.75, 20.0, 1.0059725409082159, DVec3::ZERO);
+    step_ok(&m, "board");
+    assert_in3(&m, 645.0, "board");
+    steps_on(
+        &mut m,
+        &mut ops,
+        &top,
+        0.75,
+        &[
+            ([29.0, 6.0, 31.0, 8.0], 642.0, 1),
+            ([32.0, 0.0, 35.0, 6.0], 628.5, 1),
+            ([2.0, 0.0, 5.0, 6.0], 615.0, 1),
+            ([36.0, 0.0, 39.0, 6.0], 601.5, 1),
+        ],
+    );
+}
+
+/// The second board lane 105's search found: 20 x 11 in, 3/4 in thick, made at 246 degrees
+/// (4.294 rad); on its top a 1 x 2 in and a 2 x 2 in notch down from the top edge, then a
+/// 2 x 1 in hole and a 1 x 2 in hole whose tops are in line with the notches' bottoms (9 in
+/// up). Before lane 105 the last hole, once drawn, left the mesh open and its push was
+/// refused as "not a closed manifold". By hand: 165 in3, less 1.5, 3, 1.5 and 1.5.
+#[test]
+fn a_board_made_at_an_angle_takes_holes_in_line_with_notches_from_the_top() {
+    let (mut m, mut ops, top) =
+        board_made_at_an_angle(20.0, 0.75, 11.0, 4.2939194266861, DVec3::ZERO);
+    step_ok(&m, "board");
+    steps_on(
+        &mut m,
+        &mut ops,
+        &top,
+        0.75,
+        &[
+            ([3.0, 9.0, 4.0, 11.0], 163.5, 0),
+            ([13.0, 9.0, 15.0, 11.0], 160.5, 0),
+            ([9.0, 8.0, 11.0, 9.0], 159.0, 1),
+            ([1.0, 7.0, 2.0, 9.0], 157.5, 2),
+        ],
+    );
+}
+
+/// Triangles of `t` flat to rounding: a corner within a billionth of the opposite edge's
+/// length of that edge's line, between its ends (the tessellator's own rule for a corner on
+/// an edge, in three dimensions).
+fn flat_triangles(t: &TriSolid) -> usize {
+    t.triangles
+        .iter()
+        .filter(|tr| {
+            let p = tr.map(|i| t.positions[i as usize]);
+            (0..3).any(|j| {
+                let (a, b, c) = (p[j], p[(j + 1) % 3], p[(j + 2) % 3]);
+                let ab = b - a;
+                let s = (c - a).dot(ab) / ab.length_squared();
+                s > 0.0 && s < 1.0 && ab.cross(c - a).length() / ab.length() <= 1e-9 * ab.length()
+            })
+        })
+        .count()
+}
+
+/// A flat triangle that meets its neighbours edge for edge stays in a face's triangles
+/// (lane 105 drops only flat triangles that leave the mesh open, and only where the face
+/// would otherwise be open). Such a triangle has no area: `to_manifold` hands it to the
+/// engine like any other (its three corners are different points, so the mesh is still a
+/// closed manifold, and the engine's own clean-up takes degenerate triangles out), and the
+/// STL writer gives it a zero normal (`normalize_or_zero`) while 3MF and OBJ write corners
+/// only. This board's top keeps one after its third step (found by lane 105's search): both
+/// meshes closed after every step, the engine taking the boolean's mesh with the flat
+/// triangle in it, and a fourth push through that face taking away exactly its volume. By
+/// hand: 14 x 13 x 3/4 = 136.5 in3, less 3, 1.5, 1.5 and 0.75.
+#[test]
+fn a_flat_triangle_that_meets_its_neighbours_is_taken_by_the_engine() {
+    let shift = DVec3::new(39.66195363638359, 14.674373043903921, 0.0);
+    let (mut m, mut ops, top) =
+        board_made_at_an_angle(14.0, 0.75, 13.0, 0.24678863715251556, shift);
+    steps_on(
+        &mut m,
+        &mut ops,
+        &top,
+        0.75,
+        &[
+            ([1.0, 11.0, 3.0, 13.0], 133.5, 0),
+            ([7.0, 5.0, 9.0, 6.0], 132.0, 1),
+            ([4.0, 11.0, 5.0, 13.0], 130.5, 1),
+        ],
+    );
+    let o = m.object(1).unwrap();
+    let boolean = polys_tri_solid(&o.brep().to_polys(), 0).unwrap();
+    let export = o.tri_solid().unwrap();
+    assert!(flat_triangles(&boolean) > 0 && flat_triangles(&export) > 0);
+    assert_eq!((open_edges(&boolean), open_edges(&export)), (0, 0));
+    engine_takes(&boolean).unwrap();
+    steps_on(
+        &mut m,
+        &mut ops,
+        &top,
+        0.75,
+        &[([10.0, 2.0, 11.0, 3.0], 129.75, 2)],
+    );
+}
+
+/// Rectangles for a board made at an angle, `w` by `h` cells of `g` inches, in the order they
+/// are drawn and pushed: notches up from the bottom edge to one height and down from the top
+/// edge to another, and holes whose bottom or top is in line with the notches' ends, side by
+/// side along the board (every corner on such a line is in line only to rounding once the
+/// board is turned). Lane 105's search for a refusal at the kernel level found them here.
+fn notches_and_holes_in_line(rng: &mut Rng, w: u64, h: u64, g: f64) -> Vec<[f64; 4]> {
+    let range = |rng: &mut Rng, lo: u64, hi: u64| lo + rng.below(hi - lo);
+    let nb = range(rng, 4, h / 2);
+    let nt = h - range(rng, 2, h / 3);
+    let mut v = Vec::new();
+    let mut x = range(rng, 1, 3);
+    while x + 3 < w && v.len() < 14 {
+        let ww = range(rng, 1, 4);
+        v.push(match rng.below(4) {
+            0 => [x, 0, x + ww, nb],
+            1 => [x, nt, x + ww, h],
+            2 => [x, nb, x + ww, nb + range(rng, 1, 4)],
+            _ => [x, (nt - range(rng, 1, 3)).min(nt - 1), x + ww, nt],
+        });
+        x += ww + range(rng, 1, 3);
+    }
+    for i in (1..v.len()).rev() {
+        v.swap(i, rng.below(i as u64 + 1) as usize);
+    }
+    v.iter().map(|r| r.map(|c| c as f64 * g)).collect()
+}
+
+/// Rectangles on the guide grid of [`sweep`] for a board `w` by `h` inches.
+fn guide_grid_rects(rng: &mut Rng, w: f64, h: f64, g: f64) -> Vec<[f64; 4]> {
+    let cells = |rng: &mut Rng, lo: u64, hi: u64| (lo + rng.below(hi - lo + 1)) as f64;
+    let mut rects: Vec<[f64; 4]> = Vec::new();
+    for _ in 0..2 + rng.below(6) {
+        let (nw, nh) = ((w / g) as u64, (h / g) as u64);
+        let rw = cells(rng, 1, (nw / 3).max(1)) * g;
+        let rh = cells(rng, 1, (nh / 3).max(1)) * g;
+        let mut x0 = rng.below(nw - (rw / g) as u64 + 1) as f64 * g;
+        let mut z0 = rng.below(nh - (rh / g) as u64 + 1) as f64 * g;
+        if let Some(prev) =
+            (!rects.is_empty()).then(|| rects[rng.below(rects.len() as u64) as usize])
+        {
+            match rng.below(5) {
+                0 => z0 = prev[1],
+                1 => z0 = (prev[3] - rh).max(0.0),
+                2 => x0 = prev[0],
+                _ => {}
+            }
+        }
+        if rng.chance(0.2) {
+            z0 = 0.0;
+        }
+        let (x1, z1) = ((x0 + rw).min(w), (z0 + rh).min(h));
+        if (z0 == 0.0 && z1 == h) || (x0 == 0.0 && x1 == w) {
+            continue;
+        }
+        rects.push([x0, z0, x1, z1]);
+    }
+    rects
+}
+
+/// Boards made at an angle on the ground (half of them; notches and holes in line, drawn
+/// on the top) or made square and turned whole about the board's front normal, the
+/// vertical or a skew axis (the other half; rectangles on the guide grid drawn on the
+/// front), by a random angle that is not a quarter turn, moved up to 5 km out. Every
+/// rectangle is drawn and pushed through, and every step checked as in [`sweep`]; a push
+/// refused as "not a closed manifold" is a failure too.
+fn turned_sweep(cases: usize, seed: u64) -> Tally {
+    let mut rng = Rng(seed);
+    let unit = |rng: &mut Rng| (rng.next() >> 11) as f64 / (1u64 << 53) as f64;
+    let mut t = Tally::default();
+    for case in 0..cases {
+        let made = rng.chance(0.5);
+        let mut angle = unit(&mut rng) * std::f64::consts::TAU;
+        if (angle / std::f64::consts::FRAC_PI_2).fract() == 0.0 {
+            angle += 0.1;
+        }
+        let up = if made { 0.0 } else { 1.0 };
+        let shift = match rng.below(3) {
+            0 => DVec3::ZERO,
+            1 => {
+                DVec3::new(
+                    unit(&mut rng) - 0.5,
+                    unit(&mut rng) - 0.5,
+                    up * unit(&mut rng),
+                ) * 100.0
+            }
+            _ => {
+                DVec3::new(
+                    unit(&mut rng) - 0.5,
+                    unit(&mut rng) - 0.5,
+                    up * unit(&mut rng),
+                ) * 10_000.0
+            }
+        };
+        let d = if rng.chance(0.8) { 0.75 } else { 1.5 };
+        let (w, h, axis, rects, (mut m, mut ops, front)) = if made {
+            let g = [1.0, 0.5, 0.25][rng.below(3) as usize];
+            let (cw, ch) = (14 + rng.below(34), 10 + rng.below(18));
+            let rects = notches_and_holes_in_line(&mut rng, cw, ch, g);
+            let (w, h) = (cw as f64 * g, ch as f64 * g);
+            (
+                w,
+                h,
+                DVec3::Z,
+                rects,
+                board_made_at_an_angle(w, d, h, angle, shift),
+            )
+        } else {
+            let g = if rng.chance(0.5) { 1.0 } else { 0.5 };
+            let w = (8 + rng.below(33)) as f64;
+            let h = (6 + rng.below(19)) as f64;
+            let axis = match rng.below(3) {
+                0 => DVec3::Y,
+                1 => DVec3::Z,
+                _ => DVec3::new(
+                    unit(&mut rng) - 0.5,
+                    unit(&mut rng) - 0.5,
+                    unit(&mut rng) - 0.5,
+                ),
+            };
+            let rects = guide_grid_rects(&mut rng, w, h, g);
+            (w, h, axis, rects, turned_board(w, d, h, axis, angle, shift))
+        };
+        t.boards += 1;
+        for (step, r) in rects.into_iter().enumerate() {
+            let at = format!(
+                "seed {seed} board {case} ({w} x {d} x {h} in, made {made}, {angle:?} rad about {axis}, out {shift:?}) step {step} {r:?}"
+            );
+            t.draws += 1;
+            let inside = match draw_turned(&mut m, &mut ops, &front, r) {
+                Ok(inside) => inside,
+                Err(e) => {
+                    t.refuse("draw", &e);
+                    continue;
+                }
+            };
+            t.drawn += 1;
+            t.after(&m, &format!("{at}, drawn"));
+            let Some(face) = inside else { continue };
+            t.enclosed += 1;
+            t.pushes += 1;
+            match push(&mut m, &mut ops, face, d) {
+                Ok(()) => {
+                    t.pushed += 1;
+                    t.after(&m, &format!("{at}, pushed"));
+                }
+                Err(e) => {
+                    if e.contains("not a closed manifold") {
+                        t.failures.push(format!("{at}: push refused: {e}"));
+                    }
+                    t.refuse("push", &e)
+                }
+            }
+            if m.object(1).is_none() {
+                break;
+            }
+        }
+    }
+    t
+}
+
+/// A short sweep of turned boards on every run; the long one is `turned_board_sweep_long`
+/// (ignored).
+#[test]
+fn turned_board_sweep() {
+    let t = turned_sweep(24, 20261201);
+    let manifold: usize = t
+        .refused
+        .iter()
+        .filter(|(k, _)| k.contains("not a closed manifold"))
+        .map(|(_, n)| n)
+        .sum();
+    assert_eq!(
+        (t.model_bad, t.mesh_bad, manifold),
+        (0, 0, 0),
+        "{:#?}",
+        t.failures
+    );
+    assert!(t.pushed > 24, "{t:?}");
+}
+
+/// `FUZZ_CASES` turned boards (default 2,000) from `FUZZ_SEED` (default 20261201), printed
+/// as one line of counts. Lane 105 ran it against the code before it and the fix: see the
+/// CHANGELOG.
+#[test]
+#[ignore]
+fn turned_board_sweep_long() {
+    let cases = std::env::var("FUZZ_CASES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2000);
+    let seed = std::env::var("FUZZ_SEED")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(20261201);
+    let t = turned_sweep(cases, seed);
+    let manifold = t
+        .refused
+        .iter()
+        .filter(|(k, _)| k.contains("not a closed manifold"))
+        .map(|(_, n)| n)
+        .sum::<usize>();
+    println!(
+        "[turned-board-sweep] seed {seed} boards {} draws {} drawn {} enclosed {} pushes {} pushed {} refused-not-manifold {manifold} model_bad {} mesh_bad {}",
+        t.boards, t.draws, t.drawn, t.enclosed, t.pushes, t.pushed, t.model_bad, t.mesh_bad
+    );
+    for (why, n) in &t.refused {
+        println!("[turned-board-sweep] refused {n} x {why}");
+    }
+    for f in t.failures.iter().take(20) {
+        println!("[turned-board-sweep] failure {f}");
+    }
+    assert_eq!((t.model_bad, t.mesh_bad, manifold), (0, 0, 0));
+}
+
 /// The one op of CI's long fuzz (seed 20261011, 10,000 sequences) whose outcome this fix
 /// changed: on main the last push/pull here was refused with "operand 0 is not a closed
 /// manifold" though the solid was valid; now it is taken, and the sequence keeps every
