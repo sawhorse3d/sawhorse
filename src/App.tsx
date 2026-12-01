@@ -894,8 +894,10 @@ export function App() {
   const importBytes = useCallback(
     async (f: PickedFile) => {
       const ext = extensionOf(f.name);
-      // Lane 16: a long import can be stopped (the kernel restarts from the last step).
-      setMessage({ text: `Importing ${f.name}…`, error: false, actions: [{ label: "Cancel", run: () => void kernelRef.current?.cancel("cancelled by you") }] });
+      // Lane 16: a long import can be stopped (the kernel restarts from the last step). #163: a
+      // kernel given up on refuses it at once, and the status line keeps the words to reload;
+      // with no kernel at all (no Web Workers) there is nothing to ask or cancel either.
+      if (kernelRef.current?.givenUp === false) setMessage({ text: `Importing ${f.name}…`, error: false, actions: [{ label: "Cancel", run: () => void kernelRef.current?.cancel("cancelled by you") }] });
       let notes: string[] = [];
       let empty: EmptySkp | null = null;
       const r = await run(
@@ -949,7 +951,8 @@ export function App() {
   const openBytes = useCallback(
     async (f: PickedFile) => {
       if (!(await confirmDiscard())) return;
-      setMessage({ text: `Opening ${f.name}…`, error: false, actions: [{ label: "Cancel", run: () => void kernelRef.current?.cancel("cancelled by you") }] });
+      // #163: as for an import, nothing to cancel when the kernel is given up on or absent.
+      if (kernelRef.current?.givenUp === false) setMessage({ text: `Opening ${f.name}…`, error: false, actions: [{ label: "Cancel", run: () => void kernelRef.current?.cancel("cancelled by you") }] });
       let info: { notes: string[]; opened: { display_units: string | null } } | null = null;
       const r = await run(
         async (k) => {
@@ -1222,7 +1225,7 @@ export function App() {
     };
     // #144: what the kernel is working on, for the status line and the cursor.
     k.onBusy = setBusySince;
-    // Tests (?kerneltest=1): make the next import fail inside the kernel, or (lane 28) the next
+    // Tests (?kerneltest=1): make the next import fail inside the kernel (or, #162, hang), or (lane 28) the next
     // save refuse, or (#144) the next edit run long.
     try {
       if (new URLSearchParams(window.location.search).get("kerneltest") === "1") {

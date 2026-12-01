@@ -67,7 +67,7 @@ export class KernelClient {
   private mirror: string[] = [];
   /** Set while a fresh worker is being started and the document rebuilt in it. */
   private restarting: Promise<void> | null = null;
-  /** Restarts so far (tests read it). */
+  /** Restarts so far, a Cancel's included (tests read it). */
   restarts = 0;
   /** Told after every restart (the app shows the rebuilt scene and says what happened). */
   onRestart: ((info: RestartInfo) => void) | null = null;
@@ -118,6 +118,12 @@ export class KernelClient {
     return w;
   }
 
+  /** #163: the kernel was given up on: every request is refused at once with the words that
+   * say to reload the page. */
+  get givenUp(): boolean {
+    return this.dead !== null;
+  }
+
   /** The op log the client holds (JSON texts), for autosave and restarts. */
   logTexts(): readonly string[] {
     return this.mirror;
@@ -160,7 +166,9 @@ export class KernelClient {
     this.stallNext = ms;
   }
 
-  /** Tests: make the next import fail inside the kernel ("panic"). */
+  /** Tests: make the next import fail inside the kernel ("panic"), or (#162) keep the worker
+   * busy until it is replaced ("hang": any importFile request, whatever the
+   * format; an importSkp passes it to the kernel, which refuses it as an unknown failure). */
   failNextImport(how = "panic"): void {
     this.failNext = how;
   }
@@ -172,9 +180,10 @@ export class KernelClient {
   }
 
   /** Stop what the kernel is doing (a long import or open): the worker is replaced and the
-   * document rebuilt from its log; the running request is refused. */
+   * document rebuilt from its log; the running request is refused. #162: the person asked for
+   * it, so it is not counted toward the limit; a fresh worker that then fails is. */
   cancel(reason = "cancelled"): Promise<void> {
-    return this.restart(reason);
+    return this.restart(reason, true);
   }
 
   /**
@@ -183,7 +192,7 @@ export class KernelClient {
    * that fails while rebuilding (it traps, dies or hangs too) is replaced in turn, within the
    * same limit of restarts; it never leaves the rebuild, or the requests behind it, waiting.
    */
-  private restart(reason: string): Promise<void> {
+  private restart(reason: string, asked = false): Promise<void> {
     if (this.dead) return Promise.resolve();
     // Whatever was running is refused: it changed nothing.
     const refused = new KernelRestarted(`The kernel stopped (${reason}) and was restarted from your last step; this did not change the model.`);
@@ -197,7 +206,7 @@ export class KernelClient {
     // nothing is restarted, so the request is refused with the words that say to reload
     // (mayRestart does it), not with "was restarted": its refusal reaches the status line
     // after the app was told, and would be the last thing said.
-    if (!this.mayRestart(reason)) return Promise.resolve();
+    if (!this.mayRestart(reason, asked)) return Promise.resolve();
     this.rejectAll(refused);
     this.restarting = this.rebuild(reason).finally(() => {
       this.restarting = null;
@@ -216,9 +225,11 @@ export class KernelClient {
 
   /** Count a restart. A worker that keeps failing (its script will not load, every rebuild
    * traps) is not restarted forever: past three restarts in half a minute the kernel is
-   * unavailable, every call is refused at once, and the app is told. */
-  private mayRestart(reason: string): boolean {
+   * unavailable, every call is refused at once, and the app is told. A restart the person
+   * asked for (`asked`: Cancel, #162) is counted in `restarts` but not toward that limit. */
+  private mayRestart(reason: string, asked = false): boolean {
     this.restarts++;
+    if (asked) return true;
     const now = Date.now();
     this.recent = this.recent.filter((t) => now - t < 30_000);
     this.recent.push(now);

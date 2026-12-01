@@ -177,6 +177,8 @@ ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         break;
       case "importFile": {
         const d = document(mod);
+        // Tests (#162): a long import, the worker busy until a Cancel or the deadline replaces it.
+        if (req.failForTest === "hang") for (;;);
         if (req.failForTest) d.fail_for_test(req.failForTest);
         const r = JSON.parse(d.import_file(req.name, req.bytes, JSON.stringify(req.options ?? {}))) as { outcome: OpOutcome; notes: string[] };
         res = { id: req.id, ok: true, outcome: r.outcome, notes: r.notes, scene: scene(d) };

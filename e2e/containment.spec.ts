@@ -120,6 +120,101 @@ test("a kernel given up on leaves the status line saying to reload the page (#15
   await expect(vp).not.toHaveAttribute("data-busy");
 });
 
+type Test = { kernelTest: { failNextImport(how?: string): void; restarts(): number; busySince(): number | null }; lastRestart?: { reason: string; error: string | null; rebuilt: boolean }; refusals?: Record<string, number> };
+const sawhorse = (page: Page) =>
+  page.evaluate(() => {
+    const s = (window as unknown as { __sawhorse: Test }).__sawhorse;
+    return { restarts: s.kernelTest.restarts(), busySince: s.kernelTest.busySince(), last: s.lastRestart ?? null, refused: Object.values(s.refusals ?? {}).reduce((a, n) => a + n, 0) };
+  });
+const failNextImport = (page: Page, how: string) => page.evaluate((h) => (window as unknown as { __sawhorse: Test }).__sawhorse.kernelTest.failNextImport(h), how);
+
+// #162: Cancel on a long import restarts the kernel because the person asked, and that restart
+// is not counted toward the limit; four Cancels within half a minute used to give the kernel up.
+// The page's clock is held still (Playwright's clock: Date.now fixed, timers running), so every
+// restart falls within one half minute however long the steps take. The import is kept running
+// by the test hook (failNextImport("hang")) until it is cancelled.
+test("four Cancels of a long import within half a minute leave the kernel working, and a fifth import comes in (#162)", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-01T12:00:00Z"));
+  const vp = await ready(page);
+  const hint = page.locator("#hint");
+  for (let i = 1; i <= 4; i++) {
+    await failNextImport(page, "hang");
+    await page.getByTestId("file-input").setInputFiles({ name: "box.stl", mimeType: "model/stl", buffer: stlBox() });
+    await expect(hint).toContainText("Importing box.stl");
+    // The import is with the kernel (its wait has begun) and stays there until it is cancelled.
+    await expect.poll(async () => (await sawhorse(page)).busySince).not.toBeNull();
+    await hint.getByRole("button", { name: "Cancel" }).click();
+    await expect.poll(async () => (await sawhorse(page)).restarts).toBe(i);
+    // The import is refused and the model rebuilt from its log: the app says so last.
+    await expect(hint).toContainText("The kernel stopped (cancelled by you) and was restarted from your last step: nothing was lost");
+    expect((await sawhorse(page)).last).toEqual({ reason: "cancelled by you", error: null, rebuilt: true });
+    expect((await sawhorse(page)).busySince).toBeNull();
+    await expect(vp).toHaveAttribute("data-kernel", "ready");
+  }
+  // A fifth import runs to its end.
+  await page.getByTestId("file-input").setInputFiles({ name: "box.stl", mimeType: "model/stl", buffer: stlBox() });
+  await expect(vp).toHaveAttribute("data-objects", "1", { timeout: 15_000 });
+  await expect(hint).toContainText("Imported box.stl");
+  await expect(hint).not.toContainText("reload the page");
+  await expect(vp).toHaveAttribute("data-kernel", "ready");
+  expect((await sawhorse(page)).restarts).toBe(4);
+});
+
+// #163: once the kernel is given up on, File > Import and File > Open still take a file, and the
+// kernel refuses it at once. The status line used to show "Importing box.stl…" (or "Opening…")
+// with its Cancel from then on, as if the import were running; it now keeps what #155 left
+// there, the words that say to reload the page.
+for (const [what, name, report] of [
+  ["an Import", "cube.stl", "Could not import cube.stl"],
+  ["an Open", "shelf.shz", "Could not open shelf.shz"],
+] as const) {
+  test(`a kernel given up on: ${what} leaves the status line on the words to reload, with no Cancel (#163)`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2026-12-01T12:00:00Z"));
+    const vp = await ready(page);
+    const hint = page.locator("#hint");
+    for (let i = 1; i <= 4; i++) {
+      await failNextImport(page, "panic");
+      await page.getByTestId("file-input").setInputFiles({ name: "box.stl", mimeType: "model/stl", buffer: stlBox() });
+      await expect.poll(async () => (await sawhorse(page)).refused, { timeout: 30_000 }).toBe(i);
+    }
+    await expect(vp).toHaveAttribute("data-kernel", "error");
+    const giveUp = /^Can't do that\. The kernel stopped \(.+\) and the model could not be rebuilt: The kernel failed 4 times in half a minute \(.+\); reload the page\.$/;
+    await expect(hint).toHaveText(giveUp);
+    const words = await hint.innerText();
+    // File > Import or File > Open takes a file (through the page's file input, ?io=basic).
+    await page.getByTestId("file-input").setInputFiles({ name, mimeType: "application/octet-stream", buffer: name.endsWith(".shz") ? Buffer.from("never read: the kernel is given up on") : stlBox() });
+    // Refused at once: the refusal is counted and its report is up.
+    await expect.poll(async () => (await sawhorse(page)).refused).toBe(5);
+    await expect(page.getByText(report)).toBeVisible();
+    // The status line's final words: still the give-up, with no Cancel.
+    await expect(hint).toHaveText(words);
+    await expect(hint.getByRole("button", { name: "Cancel" })).toHaveCount(0);
+    await expect(vp).toHaveAttribute("data-kernel", "error");
+    expect((await sawhorse(page)).restarts).toBe(4);
+  });
+
+  // The same with no kernel at all: a browser without Web Workers (createKernel gives none).
+  // The line used to be left on "Importing…" (or "Opening…") with a Cancel that did nothing.
+  test(`no Web Workers: ${what} leaves the status line as it was, with no Cancel (#163)`, async ({ page }) => {
+    await page.addInitScript(() => {
+      delete (window as unknown as { Worker?: unknown }).Worker;
+    });
+    await page.goto("/?autosave=0&io=basic");
+    const vp = page.locator("main.vp");
+    await expect(vp).toHaveAttribute("data-kernel", "missing");
+    await expect(page.locator(".vp .hud span.err").first()).toHaveText("Web Workers are not available here.");
+    const hint = page.locator("#hint");
+    await expect(hint).toContainText("Select.");
+    const words = await hint.innerText();
+    await page.getByTestId("file-input").setInputFiles({ name, mimeType: "application/octet-stream", buffer: name.endsWith(".shz") ? Buffer.from("never read: there is no kernel") : stlBox() });
+    // Refused at once: its report is up (set after the line would have been).
+    await expect(page.getByText(report)).toBeVisible();
+    await expect(hint).toHaveText(words);
+    await expect(hint.getByRole("button", { name: "Cancel" })).toHaveCount(0);
+    await expect(vp).toHaveAttribute("data-kernel", "missing");
+  });
+}
+
 function plugin(id: string, main: string, extra: Record<string, unknown> = {}) {
   return {
     "plugin.json": JSON.stringify({ id, name: id.split(".").pop(), version: "1.0.0", api: 1, description: "containment", author: "Sawhorse", license: "MIT", permissions: ["ui", "storage", "model.write", "model.read"], ...extra }),
