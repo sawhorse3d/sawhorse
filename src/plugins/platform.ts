@@ -68,11 +68,32 @@ function inTurn<T>(run: () => Promise<T>): Promise<T> {
   return next;
 }
 
+/** Whether the staging folder is there as a real folder. A link in its place could lead
+ * anywhere (to the plugins themselves, say): nothing is written or cleared through one. */
+async function holdIsFolder(hold: string): Promise<boolean> {
+  const fs = await tauriFs();
+  if (!(await fs.exists(hold))) return false;
+  const info = await fs.lstat(hold);
+  return info.isDirectory && !info.isSymlink;
+}
+
+/** What is in the staging folder; nothing when it is not there or is not a real folder. Only
+ * ever the names directly in it: every path cleared is that folder joined with one of them. */
+async function heldEntries(hold: string): Promise<{ name: string; isDirectory: boolean; isSymlink: boolean }[]> {
+  if (!(await holdIsFolder(hold))) return [];
+  const fs = await tauriFs();
+  return (await fs.readDir(hold)).map((e) => ({ name: e.name, isDirectory: e.isDirectory, isSymlink: e.isSymlink }));
+}
+
 /**
  * #159: what an install that was stopped left behind (the app closed or killed while it ran).
  * An old version whose plugin is not there is put back: the install was stopped between
  * moving it away and moving the new one in. Everything else is removed once it is
  * LEFTOVER_MS old: a new version half written, or an old one whose plugin is in place.
+ * Only what is directly in the staging folder is touched, and no link is followed out of it:
+ * a link there is not something an install makes, so it is never put back, and only the link
+ * itself is removed; a folder is removed whole by the fs plugin, which removes a link inside
+ * it and not what the link points to.
  * Nothing here stops a listing or an install: what cannot be cleared is left for next time.
  */
 async function clearLeftovers(): Promise<void> {
@@ -81,16 +102,16 @@ async function clearLeftovers(): Promise<void> {
     const { join } = await import("@tauri-apps/api/path");
     const root = await pluginsRoot();
     const hold = await holdRoot();
-    if (!(await fs.exists(hold))) return;
     const now = Date.now();
     // The latest first: of two old versions of one plugin, the later one is put back.
-    const names = (await fs.readDir(hold)).map((e) => e.name).sort().reverse();
-    for (const name of names) {
-      const full = await join(hold, name);
-      const m = HELD.exec(name);
+    const entries = (await heldEntries(hold)).sort((a, b) => (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
+    for (const e of entries) {
+      const full = await join(hold, e.name);
+      const m = HELD.exec(e.name);
       try {
-        if (m && m[1] === "old" && !(await fs.exists(await join(root, m[2])))) await fs.rename(full, await join(root, m[2]));
-        else if (!m || now - Number(m[3]) >= LEFTOVER_MS) await fs.remove(full, { recursive: true });
+        if (e.isSymlink) await fs.remove(full);
+        else if (m && m[1] === "old" && e.isDirectory && !(await fs.exists(await join(root, m[2])))) await fs.rename(full, await join(root, m[2]));
+        else if (!m || !e.isDirectory || now - Number(m[3]) >= LEFTOVER_MS) await fs.remove(full, { recursive: true });
       } catch {
         // Left for the next start or the next install.
       }
@@ -167,6 +188,8 @@ function desktop(): PluginPlatform {
         const staging = await join(hold, `new-${id}-${stamp}`);
         const s = sep();
         const inside = (base: string, p: string) => p.startsWith(base.endsWith(s) ? base : `${base}${s}`);
+        // Written through a link, the new version would be put together somewhere else.
+        if ((await fs.exists(hold)) && !(await holdIsFolder(hold))) throw new Error(`the plugin staging folder is not a folder (${hold}): remove it and install again`);
         try {
           await fs.mkdir(root, { recursive: true });
           await fs.mkdir(staging, { recursive: true });
@@ -207,9 +230,10 @@ function desktop(): PluginPlatform {
         // #159: and any version of it a stopped install left waiting, whatever its age, so
         // that the plugin is not put back at the next start.
         const hold = await holdRoot();
-        if (!(await fs.exists(hold))) return;
-        for (const e of await fs.readDir(hold)) {
-          if (HELD.exec(e.name)?.[2] === id) await fs.remove(await join(hold, e.name), { recursive: true }).catch(() => undefined);
+        for (const e of await heldEntries(hold).catch(() => [])) {
+          if (HELD.exec(e.name)?.[2] !== id) continue;
+          // A link is removed as a link, never as the folder it points to.
+          await fs.remove(await join(hold, e.name), e.isSymlink ? undefined : { recursive: true }).catch(() => undefined);
         }
       });
     },

@@ -16,77 +16,114 @@ const disk = vi.hoisted(() => {
   const APP = "/home/t/.local/share/app.sawhorse.desktop";
   const files = new Map<string, string>();
   const dirs = new Set<string>();
+  /** Symbolic links: where each one is, and where it points. */
+  const links = new Map<string, string>();
   /** Every path the fs plugin was asked about, in order. */
   const asked: string[] = [];
   const hooks: { rename: ((from: string, to: string) => void) | null; write: ((path: string) => void) | null; remove: ((path: string) => void) | null } = { rename: null, write: null, remove: null };
-  /** The scope: only under the app's data folder, and no part below it that starts with a dot. */
+  const parent = (p: string) => p.slice(0, p.lastIndexOf("/"));
+  const under = (p: string, base: string) => p === base || p.startsWith(`${base}/`);
+  /** The path the system works on, every link in it followed. */
+  const real = (p: string, depth = 0): string => {
+    if (depth > 40) throw new Error(`too many links: ${p}`);
+    for (const [link, target] of links) if (under(p, link)) return real(target + p.slice(link.length), depth + 1);
+    return p;
+  };
+  /** The same with the last part left as it is: what a remove, a rename and an lstat act on. */
+  const at = (p: string) => `${real(parent(p))}/${p.slice(p.lastIndexOf("/") + 1)}`;
+  /** The scope, asked of the real path as the fs plugin asks it: only under the app's data
+   * folder, and no part below it that starts with a dot. */
   const check = (p: string) => {
     asked.push(p);
-    const rest = p === APP ? "" : p.startsWith(`${APP}/`) ? p.slice(APP.length + 1) : null;
-    if (rest === null || rest.split("/").some((s) => s.startsWith("."))) throw new Error(`forbidden path: ${p}`);
+    const r = real(p);
+    const rest = r === APP ? "" : r.startsWith(`${APP}/`) ? r.slice(APP.length + 1) : null;
+    if (rest === null || rest.split("/").some((x) => x.startsWith("."))) throw new Error(`forbidden path: ${p}`);
   };
-  const parent = (p: string) => p.slice(0, p.lastIndexOf("/"));
   const has = (p: string) => dirs.has(p) || files.has(p);
-  const under = (p: string, base: string) => p === base || p.startsWith(`${base}/`);
   const api = {
     async exists(p: string) {
       check(p);
-      return has(p);
+      return has(real(p));
+    },
+    async lstat(p: string) {
+      check(p);
+      const q = at(p);
+      if (links.has(q)) return { isSymlink: true, isDirectory: false, isFile: false };
+      if (!has(q)) throw new Error(`no such file or folder: ${p}`);
+      return { isSymlink: false, isDirectory: dirs.has(q), isFile: files.has(q) };
     },
     async mkdir(p: string, o?: { recursive?: boolean }) {
       check(p);
-      if (!o?.recursive && !dirs.has(parent(p))) throw new Error(`no such folder: ${parent(p)}`);
-      for (let d = p; d.length >= APP.length; d = parent(d)) dirs.add(d);
+      const q = real(p);
+      if (!o?.recursive && !dirs.has(parent(q))) throw new Error(`no such folder: ${parent(q)}`);
+      for (let d = q; d.length >= APP.length; d = parent(d)) dirs.add(d);
     },
     async writeTextFile(p: string, text: string) {
       check(p);
       hooks.write?.(p);
-      if (!dirs.has(parent(p))) throw new Error(`no such folder: ${parent(p)}`);
-      files.set(p, text);
+      const q = real(p);
+      if (!dirs.has(parent(q))) throw new Error(`no such folder: ${parent(q)}`);
+      files.set(q, text);
     },
     async readDir(p: string) {
       check(p);
-      if (!dirs.has(p)) throw new Error(`no such folder: ${p}`);
-      const names = new Map<string, boolean>();
-      for (const d of dirs) if (parent(d) === p) names.set(d.slice(p.length + 1), true);
-      for (const f of files.keys()) if (parent(f) === p) names.set(f.slice(p.length + 1), false);
-      return [...names].map(([name, isDirectory]) => ({ name, isDirectory, isFile: !isDirectory, isSymlink: false }));
+      const q = real(p);
+      if (!dirs.has(q)) throw new Error(`no such folder: ${p}`);
+      const names = new Map<string, "dir" | "file" | "link">();
+      for (const d of dirs) if (parent(d) === q) names.set(d.slice(q.length + 1), "dir");
+      for (const f of files.keys()) if (parent(f) === q) names.set(f.slice(q.length + 1), "file");
+      for (const l of links.keys()) if (parent(l) === q) names.set(l.slice(q.length + 1), "link");
+      return [...names].map(([name, kind]) => ({ name, isDirectory: kind === "dir", isFile: kind === "file", isSymlink: kind === "link" }));
     },
     async rename(from: string, to: string) {
       check(from);
       check(to);
       hooks.rename?.(from, to);
-      if (!has(from)) throw new Error(`no such file or folder: ${from}`);
-      if (has(to)) throw new Error(`already there: ${to}`);
-      if (!dirs.has(parent(to))) throw new Error(`no such folder: ${parent(to)}`);
+      const a = at(from);
+      const b = at(to);
+      if (!has(a) && !links.has(a)) throw new Error(`no such file or folder: ${from}`);
+      if (has(b) || links.has(b)) throw new Error(`already there: ${to}`);
+      if (!dirs.has(parent(b))) throw new Error(`no such folder: ${parent(b)}`);
       for (const d of [...dirs]) {
-        if (!under(d, from)) continue;
+        if (!under(d, a)) continue;
         dirs.delete(d);
-        dirs.add(to + d.slice(from.length));
+        dirs.add(b + d.slice(a.length));
       }
       for (const [f, text] of [...files]) {
-        if (!under(f, from)) continue;
+        if (!under(f, a)) continue;
         files.delete(f);
-        files.set(to + f.slice(from.length), text);
+        files.set(b + f.slice(a.length), text);
+      }
+      for (const [l, target] of [...links]) {
+        if (!under(l, a)) continue;
+        links.delete(l);
+        links.set(b + l.slice(a.length), target);
       }
     },
-    async remove(p: string) {
+    /** As the fs plugin's: a link is removed as a link, and a folder removed whole takes the
+     * links inside it and not what they point to (std::fs::remove_dir_all). */
+    async remove(p: string, o?: { recursive?: boolean }) {
       check(p);
       hooks.remove?.(p);
-      if (!has(p)) throw new Error(`no such file or folder: ${p}`);
-      for (const d of [...dirs]) if (under(d, p)) dirs.delete(d);
-      for (const f of [...files.keys()]) if (under(f, p)) files.delete(f);
+      const q = at(p);
+      if (links.delete(q)) return;
+      if (!has(q)) throw new Error(`no such file or folder: ${p}`);
+      const inside = [...dirs, ...files.keys(), ...links.keys()].some((x) => x !== q && under(x, q));
+      if (inside && !o?.recursive) throw new Error(`not empty: ${p}`);
+      for (const d of [...dirs]) if (under(d, q)) dirs.delete(d);
+      for (const f of [...files.keys()]) if (under(f, q)) files.delete(f);
+      for (const l of [...links.keys()]) if (under(l, q)) links.delete(l);
     },
     async stat(p: string) {
       check(p);
-      return { size: new TextEncoder().encode(files.get(p) ?? "").length };
+      return { size: new TextEncoder().encode(files.get(real(p)) ?? "").length };
     },
     async readFile(p: string) {
       check(p);
-      return new TextEncoder().encode(files.get(p) ?? "");
+      return new TextEncoder().encode(files.get(real(p)) ?? "");
     },
   };
-  return { files, dirs, asked, hooks, api };
+  return { files, dirs, links, asked, hooks, api };
 });
 vi.mock("@tauri-apps/plugin-fs", () => disk.api);
 vi.mock("@tauri-apps/api/path", () => ({
@@ -108,8 +145,13 @@ function put(dir: string, files: Record<string, string>) {
     disk.files.set(full, text);
   }
 }
-/** The names in a folder, sorted; [] when it is not there. */
-const names = (dir: string) => [...new Set([...disk.dirs, ...disk.files.keys()].filter((p) => p.startsWith(`${dir}/`)).map((p) => p.slice(dir.length + 1).split("/")[0]))].sort();
+/** Put a link on the stand-in's disk. */
+function link(at: string, target: string) {
+  for (let d = at.slice(0, at.lastIndexOf("/")); d.length >= APP.length; d = d.slice(0, d.lastIndexOf("/"))) disk.dirs.add(d);
+  disk.links.set(at, target);
+}
+/** The names in a folder, sorted, links among them; [] when it is not there. */
+const names = (dir: string) => [...new Set([...disk.dirs, ...disk.files.keys(), ...disk.links.keys()].filter((p) => p.startsWith(`${dir}/`)).map((p) => p.slice(dir.length + 1).split("/")[0]))].sort();
 const read = (path: string) => disk.files.get(path);
 /** A stamp as an install writes it, `ago` ms in the past. */
 const stamp = (ago: number) => `${Date.now() - ago}-123456789`;
@@ -121,6 +163,7 @@ afterEach(() => {
   delete w.__TAURI_INTERNALS__;
   disk.files.clear();
   disk.dirs.clear();
+  disk.links.clear();
   disk.asked.length = 0;
   disk.hooks.rename = null;
   disk.hooks.write = null;
@@ -275,5 +318,76 @@ describe("the desktop's plugin folders (#159)", () => {
     }
     expect(read(`${PLUGINS}/${ID}/main.js`)).toBe("// one");
     expect(names(HOLD)).toHaveLength(1);
+  });
+
+  it("a link in the staging folder is never put back and never followed: only the link is removed", async () => {
+    put(`${PLUGINS}/org.example.other`, v2);
+    put(`${APP}/elsewhere`, v1);
+    // Named as an old version with no plugin in place, which a folder would be put back for.
+    link(`${HOLD}/old-${ID}-${stamp(1_000)}`, `${APP}/elsewhere`);
+    // Named as a new version old enough to remove, and pointing at an installed plugin.
+    link(`${HOLD}/new-org.example.x-${stamp(LEFTOVER_MS + 1_000)}`, `${PLUGINS}/org.example.other`);
+    link(`${HOLD}/stray`, PLUGINS);
+    const p = pluginPlatform();
+    expect(await p.list()).toEqual([{ files: v2, location: `${PLUGINS}/org.example.other` }]);
+    expect(names(HOLD)).toEqual([]);
+    expect(names(PLUGINS)).toEqual(["org.example.other"]);
+    expect(read(`${APP}/elsewhere/main.js`)).toBe("// one");
+    expect(read(`${APP}/elsewhere/lib/util.js`)).toBe("// util");
+  });
+
+  it("a link that leads out of the app's folder is left where it is, and nothing outside is touched", async () => {
+    disk.dirs.add("/home/t/Documents");
+    disk.files.set("/home/t/Documents/model.shz", "mine");
+    disk.dirs.add(PLUGINS);
+    link(`${HOLD}/old-${ID}-${stamp(1_000)}`, "/home/t/Documents");
+    link(`${HOLD}/new-org.example.x-${stamp(LEFTOVER_MS + 1_000)}`, "/home/t/Documents");
+    const p = pluginPlatform();
+    // The scope refuses every path through such a link, so the app cannot even remove it.
+    expect(await p.list()).toEqual([]);
+    expect(names(HOLD)).toHaveLength(2);
+    expect(names(PLUGINS)).toEqual([]);
+    // An install and an uninstall go through with the links there, and leave them alone.
+    await p.install(ID, v1);
+    await p.uninstall(ID, `${PLUGINS}/${ID}`);
+    expect(names(HOLD)).toHaveLength(2);
+    expect(names("/home/t/Documents")).toEqual(["model.shz"]);
+    expect(read("/home/t/Documents/model.shz")).toBe("mine");
+  });
+
+  it("a leftover folder is removed whole, and a link inside it goes as a link", async () => {
+    put(`${PLUGINS}/org.example.other`, v2);
+    const left = `${HOLD}/new-org.example.x-${stamp(LEFTOVER_MS + 1_000)}`;
+    put(left, { "main.js": "// half" });
+    link(`${left}/inner`, `${PLUGINS}/org.example.other`);
+    expect(await pluginPlatform().list()).toEqual([{ files: v2, location: `${PLUGINS}/org.example.other` }]);
+    expect(names(HOLD)).toEqual([]);
+    expect(read(`${PLUGINS}/org.example.other/main.js`)).toBe("// two");
+  });
+
+  it("a file named as an old version is not put back as a plugin: it is removed", async () => {
+    disk.dirs.add(PLUGINS);
+    disk.dirs.add(HOLD);
+    disk.files.set(`${HOLD}/old-${ID}-${stamp(1_000)}`, "not a folder");
+    expect(await pluginPlatform().list()).toEqual([]);
+    expect(names(HOLD)).toEqual([]);
+    expect(names(PLUGINS)).toEqual([]);
+  });
+
+  it("a staging folder that is itself a link is not cleared through, and an install is refused", async () => {
+    put(`${PLUGINS}/${ID}`, v1);
+    // The link leads to the plugins themselves: cleared through, every plugin would be
+    // "a folder with a name the app does not make", and removed.
+    link(HOLD, PLUGINS);
+    const p = pluginPlatform();
+    expect(await p.list()).toEqual([{ files: v1, location: `${PLUGINS}/${ID}` }]);
+    await expect(p.install("org.example.other", v2)).rejects.toThrow("the plugin staging folder is not a folder");
+    expect(names(PLUGINS)).toEqual([ID]);
+    expect(read(`${PLUGINS}/${ID}/main.js`)).toBe("// one");
+    // Uninstall still removes the plugin, and nothing through the link.
+    put(`${PLUGINS}/old-${ID}-${stamp(1_000)}`, v2);
+    await p.uninstall(ID, `${PLUGINS}/${ID}`);
+    expect(names(PLUGINS)).toEqual([expect.stringMatching(/^old-/)]);
+    expect(disk.links.has(HOLD)).toBe(true);
   });
 });
