@@ -1,0 +1,255 @@
+{
+  "name": "2026-11-30-holes-in-line-through-a-notched-board",
+  "error": "#166 (2026-11-30): a 38 x 3/4 x 20 in board, three 9 x 7 in notches up from its bottom edge pushed through its front, then three 8 x 4 in holes 14 in from the bottom, each drawn with the Rectangle on the front face and pushed through. On main the fifth push (op 12) was refused: push/pull through the solid: operand 0 is not a closed manifold: NotManifold. The front face had two holes with their bottom edges on one line; earcut bridged one to the other along it, dropped the bridge's ends and gave a triangle whose edge ran through two corners other triangles used (a T-junction), so the board's mesh was open though the board was valid. Fixed in sawhorse-tessellate (split_edges_through_vertices): every op here is taken (tests/board_holes.rs issue_166_five_holes_and_a_sixth checks that and that this file holds its ops). On main this file replays too, with the refusals, so that test is the one that failed there.",
+  "ops": [
+    {
+      "op": "new_sketch",
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "op": "add_rectangle",
+      "sketch": 1,
+      "x": 0.0,
+      "y": 0.0,
+      "w": 0.9652,
+      "h": 0.019049999999999997
+    },
+    {
+      "op": "extrude",
+      "sketch": 1,
+      "region": 1,
+      "distance": 0.508
+    },
+    {
+      "op": "draw",
+      "target": {
+        "on": "face",
+        "object": 1,
+        "face": 3
+      },
+      "points": [
+        [
+          0.0508,
+          0.0,
+          0.0
+        ],
+        [
+          0.2794,
+          0.0,
+          0.0
+        ],
+        [
+          0.2794,
+          0.0,
+          0.17779999999999999
+        ],
+        [
+          0.0508,
+          0.0,
+          0.17779999999999999
+        ]
+      ],
+      "closed": true
+    },
+    {
+      "op": "push_pull",
+      "object": 1,
+      "face": 7,
+      "distance": -0.019049999999999997
+    },
+    {
+      "op": "draw",
+      "target": {
+        "on": "face",
+        "object": 1,
+        "face": 3
+      },
+      "points": [
+        [
+          0.30479999999999996,
+          0.0,
+          0.0
+        ],
+        [
+          0.5334,
+          0.0,
+          0.0
+        ],
+        [
+          0.5334,
+          0.0,
+          0.17779999999999999
+        ],
+        [
+          0.30479999999999996,
+          0.0,
+          0.17779999999999999
+        ]
+      ],
+      "closed": true
+    },
+    {
+      "op": "push_pull",
+      "object": 1,
+      "face": 12,
+      "distance": -0.019049999999999997
+    },
+    {
+      "op": "draw",
+      "target": {
+        "on": "face",
+        "object": 1,
+        "face": 3
+      },
+      "points": [
+        [
+          0.5588,
+          0.0,
+          0.0
+        ],
+        [
+          0.7874,
+          0.0,
+          0.0
+        ],
+        [
+          0.7874,
+          0.0,
+          0.17779999999999999
+        ],
+        [
+          0.5588,
+          0.0,
+          0.17779999999999999
+        ]
+      ],
+      "closed": true
+    },
+    {
+      "op": "push_pull",
+      "object": 1,
+      "face": 17,
+      "distance": -0.019049999999999997
+    },
+    {
+      "op": "draw",
+      "target": {
+        "on": "face",
+        "object": 1,
+        "face": 3
+      },
+      "points": [
+        [
+          0.0635,
+          0.0,
+          0.35559999999999997
+        ],
+        [
+          0.2667,
+          0.0,
+          0.35559999999999997
+        ],
+        [
+          0.2667,
+          0.0,
+          0.4572
+        ],
+        [
+          0.0635,
+          0.0,
+          0.4572
+        ]
+      ],
+      "closed": true
+    },
+    {
+      "op": "push_pull",
+      "object": 1,
+      "face": 22,
+      "distance": -0.019049999999999997
+    },
+    {
+      "op": "draw",
+      "target": {
+        "on": "face",
+        "object": 1,
+        "face": 3
+      },
+      "points": [
+        [
+          0.3175,
+          0.0,
+          0.35559999999999997
+        ],
+        [
+          0.5206999999999999,
+          0.0,
+          0.35559999999999997
+        ],
+        [
+          0.5206999999999999,
+          0.0,
+          0.4572
+        ],
+        [
+          0.3175,
+          0.0,
+          0.4572
+        ]
+      ],
+      "closed": true
+    },
+    {
+      "op": "push_pull",
+      "object": 1,
+      "face": 27,
+      "distance": -0.019049999999999997
+    },
+    {
+      "op": "draw",
+      "target": {
+        "on": "face",
+        "object": 1,
+        "face": 3
+      },
+      "points": [
+        [
+          0.5715,
+          0.0,
+          0.35559999999999997
+        ],
+        [
+          0.7746999999999999,
+          0.0,
+          0.35559999999999997
+        ],
+        [
+          0.7746999999999999,
+          0.0,
+          0.4572
+        ],
+        [
+          0.5715,
+          0.0,
+          0.4572
+        ]
+      ],
+      "closed": true
+    },
+    {
+      "op": "push_pull",
+      "object": 1,
+      "face": 32,
+      "distance": -0.019049999999999997
+    }
+  ]
+}

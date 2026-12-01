@@ -8,7 +8,10 @@
 //!   check. When earcut's triangles do not cover the polygon (it can mis-bridge a hole
 //!   into an outer ring that has collinear vertices), our own ear clipper
 //!   ([`ear_clip`]) runs instead and must pass the same check. A triangulation that
-//!   still fails is a typed [`TessellateError`], never a silent repair (ADR-0001).
+//!   still fails is a typed [`TessellateError`], never a silent repair (ADR-0001). Then the
+//!   triangles are made to meet the rings edge for edge, so a closed solid's faces give a
+//!   closed mesh (lane 104: a triangle edge earcut ran through corners other triangles use
+//!   is split there, `split_edges_through_vertices`).
 //! - [`overlay`]: thin wrappers over `i_overlay` for coplanar merge / imprint tests.
 
 pub mod overlay;
@@ -56,7 +59,10 @@ pub fn signed_area(ring: &[DVec2]) -> f64 {
 /// Triangulate a polygon with holes.
 ///
 /// Indices refer to the concatenation `outer ++ holes[0] ++ holes[1] ++ ...`.
-/// Output triangles are counter-clockwise in the 2D frame regardless of input winding.
+/// Output triangles are counter-clockwise in the 2D frame regardless of input winding (a flat
+/// one, its corners on one line, runs the way its neighbours do), and since lane 104 they
+/// meet the rings edge for edge: every ring edge is an edge of one triangle and every other
+/// edge of two, so the faces of a closed solid give a closed mesh.
 pub fn triangulate(
     outer: &[DVec2],
     holes: &[Vec<DVec2>],
@@ -114,22 +120,283 @@ pub fn triangulate(
             return Err(TessellateError::AreaDeviation { deviation });
         }
     }
-    let mut tris = Vec::with_capacity(out.len() / 3);
-    for t in out.as_chunks::<3>().0 {
+    // One winding for all the triangles (lane 104): earcut gives every triangle the winding
+    // of the ring it cut it from, and the fallback cuts counter-clockwise ones, so the sign of
+    // their summed areas says which way all of them run. Turned one by one by the sign of its
+    // own cross product, a flat triangle (corners on one line, which earcut gives where a
+    // hole's corner lies on the line through two others) came out the other way round from
+    // its neighbours whenever rounding gave it the wrong sign: its three edges then ran the
+    // same way as theirs, and the mesh was not closed.
+    let cross = |t: &[u32; 3]| {
         let (a, b, c) = (
             data[t[0] as usize],
             data[t[1] as usize],
             data[t[2] as usize],
         );
-        let cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-        tris.push(if cross >= 0.0 {
-            [t[0], t[1], t[2]]
-        } else {
-            [t[0], t[2], t[1]]
-        });
-    }
+        (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    };
+    let chunks = out.as_chunks::<3>().0;
+    let turn = chunks.iter().map(cross).sum::<f64>() < 0.0;
+    let mut tris: Vec<[u32; 3]> = chunks
+        .iter()
+        .map(|t| if turn { [t[0], t[2], t[1]] } else { *t })
+        .collect();
     cover_all_vertices(&data, &mut tris);
+    split_edges_through_vertices(&data, &hole_indices, &mut tris);
     Ok(tris)
+}
+
+/// Make the triangles meet the rings edge for edge (lane 104, #166). In a mesh built from a
+/// face's triangles every ring edge has to be an edge of one triangle (the edge the next face
+/// shares) and every other triangle edge an edge of two, so that a closed solid gives a
+/// closed mesh.
+///
+/// earcut can break that while covering the polygon exactly. Two holes with their bottom
+/// edges on one line (the issue's two 8 x 4 in holes, both 14 in from the bottom of the
+/// board): it bridges the right hole to the left one along that line, drops the bridge's two
+/// ends from its ring as points in line with their neighbours, and returns a triangle whose
+/// edge runs from the right hole's far bottom corner to the left hole's, straight through the
+/// two corners between them. Triangles in the gap between the holes use those two corners,
+/// so the area is right and every point is used: neither the area check nor
+/// [`cover_all_vertices`] sees anything wrong. But the mesh has a T-junction there, and the
+/// boolean engine refused the board as "not a closed manifold".
+///
+/// The test is by counting ([`ring_mismatch`]), so a triangulation that already meets its
+/// rings is returned exactly as it was. Where it does not, each triangle edge left over is
+/// split at the points left over that lie on it (to rounding, strictly between its ends) and
+/// its triangle cut into a fan from its third corner, provided every piece is strictly
+/// counter-clockwise. Nothing else is touched; what cannot be mended that way is left as it
+/// was.
+fn split_edges_through_vertices(data: &[[f64; 2]], hole_indices: &[u32], tris: &mut Vec<[u32; 3]>) {
+    if meets_rings_as_given(data, hole_indices, tris) {
+        return;
+    }
+    let canon = canonical_points(data);
+    let rings = ring_edges(data, hole_indices, &canon);
+    let pt = |i: u32| DVec2::from(data[i as usize]);
+    // Each pass splits edges into shorter ones at points strictly inside them, so the passes
+    // end; the bound only guards against a case this reasoning missed.
+    for _ in 0..=data.len() {
+        let left = ring_mismatch(&canon, &rings, tris);
+        if left.is_empty() {
+            return;
+        }
+        // Whether the triangles have the edge p -> q once more than the rings call for.
+        let over = |p: u32, q: u32| -> bool {
+            let (e, s) = if p < q { ((p, q), 1) } else { ((q, p), -1) };
+            left.binary_search_by(|x| x.0.cmp(&e))
+                .is_ok_and(|k| left[k].1 * s > 0)
+        };
+        let mut loose: Vec<u32> = left.iter().flat_map(|&((p, q), _)| [p, q]).collect();
+        loose.sort_unstable();
+        loose.dedup();
+        // The triangles as they stood when counted; pieces added below wait for the next pass.
+        let mut split = false;
+        for ti in 0..tris.len() {
+            let t = tris[ti];
+            let c = t.map(|i| canon[i as usize]);
+            for j in 0..3 {
+                if !over(c[j], c[(j + 1) % 3]) {
+                    continue;
+                }
+                let (ia, ib, ic) = (t[j], t[(j + 1) % 3], t[(j + 2) % 3]);
+                if let Some(pieces) = fan_through(&pt, [ia, ib, ic], &c, &loose) {
+                    tris[ti] = pieces[0];
+                    tris.extend_from_slice(&pieces[1..]);
+                    split = true;
+                    break;
+                }
+            }
+        }
+        if !split {
+            return;
+        }
+    }
+}
+
+/// [`ring_mismatch`]'s count on the indices as given, in one list and no other allocation:
+/// the check every face goes through, so it is kept cheap. Nothing left over on the indices
+/// means nothing left over on canonical points either (each canonical pair's count is the
+/// sum of its indices' pairs), so `true` settles it; `false` sends the face to the full count.
+fn meets_rings_as_given(data: &[[f64; 2]], hole_indices: &[u32], tris: &[[u32; 3]]) -> bool {
+    // A pair packed low index first, with +1 for the direction low -> high and -1 the other.
+    let mut edges: Vec<(u64, i64)> = Vec::with_capacity(3 * tris.len() + data.len());
+    let mut add = |p: u32, q: u32, k: i64| {
+        if p != q {
+            let (lo, hi, s) = if p < q { (p, q, k) } else { (q, p, -k) };
+            edges.push((u64::from(lo) << 32 | u64::from(hi), s));
+        }
+    };
+    for t in tris {
+        add(t[0], t[1], 1);
+        add(t[1], t[2], 1);
+        add(t[2], t[0], 1);
+    }
+    let mut start = 0usize;
+    for (k, end) in hole_indices
+        .iter()
+        .map(|&h| h as usize)
+        .chain(std::iter::once(data.len()))
+        .enumerate()
+    {
+        let n = end - start;
+        if n >= 2 {
+            let ccw = ring_area2(&data[start..end]) >= 0.0;
+            let sign = if (k == 0) == ccw { -1 } else { 1 };
+            for i in 0..n {
+                add((start + i) as u32, (start + (i + 1) % n) as u32, sign);
+            }
+        }
+        start = end;
+    }
+    edges.sort_unstable_by_key(|e| e.0);
+    let mut i = 0;
+    while i < edges.len() {
+        let (key, mut sum) = edges[i];
+        i += 1;
+        while i < edges.len() && edges[i].0 == key {
+            sum += edges[i].1;
+            i += 1;
+        }
+        if sum != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+/// The triangle `[a, b, c]` cut into a fan from `c` at every point of `loose` (other than
+/// its own corners `own`) lying on its edge `a b`, to rounding and strictly between `a` and
+/// `b`, in order along it; `None` when no point lies there or a piece would not be strictly
+/// counter-clockwise.
+fn fan_through(
+    pt: &impl Fn(u32) -> DVec2,
+    [ia, ib, ic]: [u32; 3],
+    own: &[u32; 3],
+    loose: &[u32],
+) -> Option<Vec<[u32; 3]>> {
+    let (a, b) = (pt(ia), pt(ib));
+    let ab = b - a;
+    let len2 = ab.length_squared();
+    if len2 == 0.0 {
+        return None;
+    }
+    let mut on: Vec<(f64, u32)> = loose
+        .iter()
+        .copied()
+        .filter(|v| !own.contains(v) && on_edge(a, b, pt(*v)))
+        .map(|v| ((pt(v) - a).dot(ab) / len2, v))
+        .collect();
+    if on.is_empty() {
+        return None;
+    }
+    on.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
+    let chain: Vec<u32> = std::iter::once(ia)
+        .chain(on.iter().map(|&(_, v)| v))
+        .chain(std::iter::once(ib))
+        .collect();
+    let pieces: Vec<[u32; 3]> = chain.windows(2).map(|w| [w[0], w[1], ic]).collect();
+    pieces
+        .iter()
+        .all(|s| orient(pt(s[0]), pt(s[1]), pt(s[2])) > 0.0)
+        .then_some(pieces)
+}
+
+/// Whether `p` lies on the edge `a b` to rounding and strictly between its ends: within a
+/// billionth of the edge's length of its line, or a few units in the last place of the
+/// largest coordinate involved, whichever is more.
+fn on_edge(a: DVec2, b: DVec2, p: DVec2) -> bool {
+    let ab = b - a;
+    let len2 = ab.length_squared();
+    if len2 == 0.0 {
+        return false;
+    }
+    let s = (p - a).dot(ab) / len2;
+    if s <= 0.0 || s >= 1.0 {
+        return false;
+    }
+    let len = len2.sqrt();
+    let mag = a.abs().max(b.abs()).max(p.abs()).max_element();
+    orient(a, b, p).abs() / len <= ON_EDGE * len + 64.0 * f64::EPSILON * mag
+}
+
+/// How far from a triangle edge, as a fraction of its length, a point may lie and still be
+/// taken as on it ([`on_edge`]).
+const ON_EDGE: f64 = 1e-9;
+
+/// Each point's index replaced by the first index of a point at exactly the same place (two
+/// holes, or a hole and the outer ring, touching there).
+fn canonical_points(data: &[[f64; 2]]) -> Vec<u32> {
+    // + 0.0 makes -0.0 the same key as 0.0, as `==` has it.
+    let key = |q: [f64; 2]| ((q[0] + 0.0).to_bits(), (q[1] + 0.0).to_bits());
+    let mut order: Vec<u32> = (0..data.len() as u32).collect();
+    order.sort_by_key(|&i| (key(data[i as usize]), i));
+    let mut canon = vec![0u32; data.len()];
+    let mut first = 0u32;
+    for (k, &i) in order.iter().enumerate() {
+        if k == 0 || key(data[order[k - 1] as usize]) != key(data[i as usize]) {
+            first = i;
+        }
+        canon[i as usize] = first;
+    }
+    canon
+}
+
+/// Every ring edge between canonical points, with the polygon on its left: the outer ring
+/// counter-clockwise, the holes clockwise, whichever way they were given.
+fn ring_edges(data: &[[f64; 2]], hole_indices: &[u32], canon: &[u32]) -> Vec<(u32, u32)> {
+    let bounds: Vec<usize> = std::iter::once(0)
+        .chain(hole_indices.iter().map(|&h| h as usize))
+        .chain(std::iter::once(data.len()))
+        .collect();
+    let mut edges = Vec::with_capacity(data.len());
+    for (k, w) in bounds.windows(2).enumerate() {
+        let n = w[1] - w[0];
+        if n < 2 {
+            continue;
+        }
+        let ccw = ring_area2(&data[w[0]..w[1]]) >= 0.0;
+        let forward = if k == 0 { ccw } else { !ccw };
+        for i in 0..n {
+            let (p, q) = (canon[w[0] + i], canon[w[0] + (i + 1) % n]);
+            edges.push(if forward { (p, q) } else { (q, p) });
+        }
+    }
+    edges
+}
+
+/// Where counter-clockwise triangles fail to meet their rings: for each pair of canonical
+/// points `(p, q)`, `p < q`, the triangle edges `p -> q` less those `q -> p`, less the same
+/// count for the ring edges, when that is not zero; sorted by pair. Empty exactly when every
+/// ring edge is matched by one triangle edge its own way and every other triangle edge by
+/// one the other way (or by more in equal numbers both ways, which no triangulation of a
+/// polygon has).
+fn ring_mismatch(canon: &[u32], rings: &[(u32, u32)], tris: &[[u32; 3]]) -> Vec<((u32, u32), i64)> {
+    let mut edges: Vec<((u32, u32), i64)> = Vec::with_capacity(3 * tris.len() + rings.len());
+    let mut add = |p: u32, q: u32, k: i64| {
+        if p != q {
+            edges.push(if p < q { ((p, q), k) } else { ((q, p), -k) });
+        }
+    };
+    for t in tris {
+        let c = t.map(|i| canon[i as usize]);
+        for j in 0..3 {
+            add(c[j], c[(j + 1) % 3], 1);
+        }
+    }
+    for &(p, q) in rings {
+        add(p, q, -1);
+    }
+    edges.sort_unstable_by_key(|e| e.0);
+    let mut out: Vec<((u32, u32), i64)> = Vec::new();
+    for (e, k) in edges {
+        match out.last_mut() {
+            Some(last) if last.0 == e => last.1 += k,
+            _ => out.push((e, k)),
+        }
+    }
+    out.retain(|e| e.1 != 0);
+    out
 }
 
 /// Twice the signed area of triangle abc, accurate to its own size wherever the points are,
@@ -1283,6 +1550,666 @@ mod tests {
             let t = triangulate(&outer, &holes).map_err(|e| TestCaseError::fail(e.to_string()))?;
             assert_exact_cover(&outer, &holes, &t);
         }
+    }
+
+    /// The triangles meet the rings edge for edge (lane 104, #166), checked here without the
+    /// code under test: with points at one place taken as one, every ring edge, taken with
+    /// the polygon on its left, is an edge of exactly one triangle that way and of none the
+    /// other way, and every other triangle edge is an edge of exactly one triangle each way.
+    fn meets_rings(outer: &[DVec2], holes: &[Vec<DVec2>], t: &[[u32; 3]]) -> Result<(), String> {
+        use std::collections::HashMap;
+        let all: Vec<DVec2> = outer
+            .iter()
+            .chain(holes.iter().flatten())
+            .copied()
+            .collect();
+        let mut at: HashMap<(u64, u64), u32> = HashMap::new();
+        let id: Vec<u32> = all
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                *at.entry(((p.x + 0.0).to_bits(), (p.y + 0.0).to_bits()))
+                    .or_insert(i as u32)
+            })
+            .collect();
+        let mut tri: HashMap<(u32, u32), usize> = HashMap::new();
+        for t in t {
+            for k in 0..3 {
+                let (p, q) = (id[t[k] as usize], id[t[(k + 1) % 3] as usize]);
+                *tri.entry((p, q)).or_default() += 1;
+            }
+        }
+        let mut ring: Vec<(u32, u32)> = Vec::new();
+        let mut start = 0;
+        for (k, r) in std::iter::once(outer)
+            .chain(holes.iter().map(Vec::as_slice))
+            .enumerate()
+        {
+            let ccw = signed_area(r) > 0.0;
+            let n = r.len();
+            for i in 0..n {
+                let (p, q) = (id[start + i], id[start + (i + 1) % n]);
+                ring.push(if ccw == (k == 0) { (p, q) } else { (q, p) });
+            }
+            start += n;
+        }
+        let get = |e: (u32, u32)| tri.get(&e).copied().unwrap_or(0);
+        for &(p, q) in &ring {
+            if get((p, q)) != 1 || get((q, p)) != 0 {
+                return Err(format!(
+                    "ring edge {p} -> {q} ({}, {}) is {} triangle edge(s) its way, {} the other",
+                    all[p as usize],
+                    all[q as usize],
+                    get((p, q)),
+                    get((q, p))
+                ));
+            }
+        }
+        for (&(p, q), &n) in &tri {
+            if ring.contains(&(p, q)) {
+                continue;
+            }
+            if n != 1 || get((q, p)) != 1 {
+                return Err(format!(
+                    "edge {p} -> {q} ({}, {}) is {n} triangle edge(s) its way, {} the other",
+                    all[p as usize],
+                    all[q as usize],
+                    get((q, p))
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// The smallest face of #166: a 3 x 3 square with two 1/2 x 1 holes whose bottom edges
+    /// lie on one line (y = 1), holes clockwise as faces give them.
+    fn holes_in_line() -> (Vec<DVec2>, Vec<Vec<DVec2>>) {
+        let mut a = rect(0.5, 1.0, 0.5, 1.0);
+        a.reverse();
+        let mut b = rect(2.0, 1.0, 0.5, 1.0);
+        b.reverse();
+        (rect(0.0, 0.0, 3.0, 3.0), vec![a, b])
+    }
+
+    fn flat_of(outer: &[DVec2], holes: &[Vec<DVec2>]) -> (Vec<[f64; 2]>, Vec<u32>) {
+        let data: Vec<[f64; 2]> = outer
+            .iter()
+            .chain(holes.iter().flatten())
+            .map(|p| p.to_array())
+            .collect();
+        let mut starts = Vec::new();
+        let mut at = outer.len() as u32;
+        for h in holes {
+            starts.push(at);
+            at += h.len() as u32;
+        }
+        (data, starts)
+    }
+
+    /// earcut's own triangles, made counter-clockwise, as [`triangulate`] takes them.
+    fn earcut_alone(data: &[[f64; 2]], starts: &[u32]) -> Vec<[u32; 3]> {
+        let mut out: Vec<u32> = Vec::new();
+        earcut::Earcut::new().earcut(data.iter().copied(), starts, &mut out);
+        out.as_chunks::<3>()
+            .0
+            .iter()
+            .map(|t| {
+                let p = |i: u32| DVec2::from(data[i as usize]);
+                if orient(p(t[0]), p(t[1]), p(t[2])) >= 0.0 {
+                    *t
+                } else {
+                    [t[0], t[2], t[1]]
+                }
+            })
+            .collect()
+    }
+
+    fn mismatch_of(data: &[[f64; 2]], starts: &[u32], t: &[[u32; 3]]) -> Vec<((u32, u32), i64)> {
+        let canon = canonical_points(data);
+        ring_mismatch(&canon, &ring_edges(data, starts, &canon), t)
+    }
+
+    #[test]
+    fn earcut_leaves_a_t_junction_between_holes_in_line() {
+        // The cause of #166, in two dimensions. earcut bridges the right hole to the left one
+        // along y = 1 and drops the bridge's ends, (1, 1) and (2, 1), as points in line with
+        // their neighbours; one of its triangles then has an edge from (2.5, 1) to (0.5, 1),
+        // over both holes' bottom edges and through those two points, which other triangles
+        // (the gap between the holes) use. Every point is used and the area is exact, so
+        // only the count of edges shows it.
+        let (outer, holes) = holes_in_line();
+        let (data, starts) = flat_of(&outer, &holes);
+        let raw = earcut_alone(&data, &starts);
+        assert_eq!(area_deviation(&data, &starts, &raw.concat()), 0.0);
+        assert!(meets_rings(&outer, &holes, &raw).is_err());
+        // What is left over lies on y = 1 (the long edge and the ring edges it hides), and
+        // the two points it runs through are among its ends.
+        let left = mismatch_of(&data, &starts, &raw);
+        assert!(!left.is_empty());
+        for &((p, q), _) in &left {
+            assert_eq!(
+                (data[p as usize][1], data[q as usize][1]),
+                (1.0, 1.0),
+                "{left:?}"
+            );
+        }
+        let at: Vec<[f64; 2]> = left
+            .iter()
+            .flat_map(|&((p, q), _)| [data[p as usize], data[q as usize]])
+            .collect();
+        assert!(
+            at.contains(&[1.0, 1.0]) && at.contains(&[2.0, 1.0]),
+            "{left:?}"
+        );
+        // Mended: the long edge split at both points, two more triangles, nothing else moved.
+        let mut t = raw.clone();
+        split_edges_through_vertices(&data, &starts, &mut t);
+        assert_eq!(t.len(), raw.len() + 2);
+        meets_rings(&outer, &holes, &t).unwrap();
+        assert_exact_cover(&outer, &holes, &t);
+        let kept = raw.iter().filter(|x| t.contains(x)).count();
+        assert_eq!(
+            kept,
+            raw.len() - 1,
+            "only the triangle with the long edge is cut"
+        );
+    }
+
+    #[test]
+    fn holes_in_line_triangulate_edge_for_edge() {
+        // Through the public entry point: 12 points, 2 holes, so 12 + 2 x 2 - 2 = 14 triangles.
+        let (outer, holes) = holes_in_line();
+        let t = triangulate(&outer, &holes).unwrap();
+        meets_rings(&outer, &holes, &t).unwrap();
+        assert_exact_cover(&outer, &holes, &t);
+        assert_eq!(t.len(), 14);
+        // The same mirrored (the left hole bridged to the right), turned a quarter (holes in
+        // line along x), and both holes' tops in line as well.
+        let mirror = |r: &[DVec2]| -> Vec<DVec2> {
+            r.iter().rev().map(|p| DVec2::new(3.0 - p.x, p.y)).collect()
+        };
+        let quarter =
+            |r: &[DVec2]| -> Vec<DVec2> { r.iter().map(|p| DVec2::new(-p.y, p.x)).collect() };
+        for f in [&mirror as &dyn Fn(&[DVec2]) -> Vec<DVec2>, &quarter] {
+            let o = f(&outer);
+            let hs: Vec<Vec<DVec2>> = holes.iter().map(|h| f(h)).collect();
+            let t = triangulate(&o, &hs).unwrap();
+            meets_rings(&o, &hs, &t).unwrap();
+            assert_exact_cover(&o, &hs, &t);
+        }
+    }
+
+    /// #166's own face: the front of a 38 x 20 in board (metres, in the face's frame), three
+    /// notches 9 x 7 in up from its bottom edge, an 8 x 4 in hole pushed through and a second
+    /// one drawn beside it, both 14 in from the bottom.
+    #[test]
+    fn the_issues_board_face_triangulates_edge_for_edge() {
+        let p = |x: f64, y: f64| DVec2::new(x, y);
+        let (lo, mid, top) = (-0.254, -0.07620000000000002, 0.254);
+        let outer = vec![
+            p(-0.4826, lo),
+            p(-0.43179999999999996, lo),
+            p(-0.43179999999999996, mid),
+            p(-0.2032, mid),
+            p(-0.20320000000000005, lo),
+            p(-0.1778, lo),
+            p(-0.1778, mid),
+            p(0.05080000000000001, mid),
+            p(0.05080000000000001, lo),
+            p(0.07619999999999999, lo),
+            p(0.07619999999999999, mid),
+            p(0.3048, mid),
+            p(0.3048, lo),
+            p(0.4826, lo),
+            p(0.4826, top),
+            p(-0.4826, top),
+        ];
+        let (b, t) = (0.10159999999999997, 0.2032);
+        let holes = vec![
+            vec![
+                p(-0.4191, b),
+                p(-0.4191, t),
+                p(-0.21589999999999998, t),
+                p(-0.21589999999999998, b),
+            ],
+            vec![
+                p(-0.16509999999999997, t),
+                p(0.03809999999999997, t),
+                p(0.03809999999999997, b),
+                p(-0.16509999999999997, b),
+            ],
+        ];
+        let (data, starts) = flat_of(&outer, &holes);
+        assert!(meets_rings(&outer, &holes, &earcut_alone(&data, &starts)).is_err());
+        let tris = triangulate(&outer, &holes).unwrap();
+        meets_rings(&outer, &holes, &tris).unwrap();
+        assert_exact_cover(&outer, &holes, &tris);
+        assert_eq!(tris.len(), 24 + 2 * 2 - 2);
+    }
+
+    #[test]
+    fn triangles_that_meet_their_rings_are_left_as_they_are() {
+        // Every polygon this file triangulates elsewhere: nothing left over, nothing changed.
+        let (o1, h1) = holes_touching_at_a_point();
+        let (o2, h2) = far_band();
+        let mut sq = rect(1.0, 1.0, 2.0, 2.0);
+        sq.reverse();
+        let cases: Vec<(Vec<DVec2>, Vec<Vec<DVec2>>)> = vec![
+            (rect(0.0, 0.0, 2.0, 1.0), vec![]),
+            (rect(0.0, 0.0, 4.0, 4.0), vec![sq]),
+            (
+                vec![
+                    DVec2::new(0.0, 0.0),
+                    DVec2::new(1.0, 0.0),
+                    DVec2::new(2.0, 0.0),
+                    DVec2::new(3.0, 0.0),
+                    DVec2::new(3.0, 1.0),
+                    DVec2::new(0.0, 1.0),
+                ],
+                vec![],
+            ),
+            (o1, h1),
+            (o2, vec![h2]),
+        ];
+        for (outer, holes) in cases {
+            let (data, starts) = flat_of(&outer, &holes);
+            let t = triangulate(&outer, &holes).unwrap();
+            meets_rings(&outer, &holes, &t).unwrap();
+            assert_eq!(mismatch_of(&data, &starts, &t), vec![]);
+            let mut again = t.clone();
+            split_edges_through_vertices(&data, &starts, &mut again);
+            assert_eq!(again, t);
+        }
+    }
+
+    #[test]
+    fn a_point_is_split_at_only_on_the_edge_and_only_into_counter_clockwise_pieces() {
+        // One triangle (a, b, c) over a ring a, v, b, c: its edge a -> b is left over and v
+        // is a point left over.
+        let one = |v: [f64; 2], c: [f64; 2]| -> Vec<[u32; 3]> {
+            let data = vec![[0.0, 0.0], v, [2.0, 0.0], c];
+            let mut t = vec![[0, 2, 3]];
+            split_edges_through_vertices(&data, &[], &mut t);
+            t
+        };
+        // On the line, or a hair (1e-12 of a 2 m edge) either side of it: split.
+        for y in [0.0, 1e-12, -1e-12] {
+            assert_eq!(one([1.0, y], [1.0, 1.0]), vec![[0, 1, 3], [1, 2, 3]], "{y}");
+        }
+        // A micrometre off it: not on the edge, left as it was.
+        assert_eq!(one([1.0, 1e-6], [1.0, 1.0]), vec![[0, 2, 3]]);
+        assert_eq!(one([1.0, -1e-6], [1.0, 1.0]), vec![[0, 2, 3]]);
+        // At an end or past one: not between the ends.
+        assert_eq!(one([2.5, 0.0], [1.0, 1.0]), vec![[0, 2, 3]]);
+        assert_eq!(one([-0.5, 0.0], [1.0, 1.0]), vec![[0, 2, 3]]);
+        // A sliver whose third corner is nearer the line than v: a piece would turn clockwise,
+        // so no fan is cut.
+        let data = [[0.0, 0.0], [1.0, 2e-12], [2.0, 0.0], [1.0, 1e-12]];
+        let pt = |i: u32| DVec2::from(data[i as usize]);
+        assert_eq!(fan_through(&pt, [0, 2, 3], &[0, 2, 3], &[1]), None);
+        let data = [[0.0, 0.0], [1.0, -2e-12], [2.0, 0.0], [1.0, 1e-12]];
+        let pt = |i: u32| DVec2::from(data[i as usize]);
+        assert_eq!(
+            fan_through(&pt, [0, 2, 3], &[0, 2, 3], &[1]),
+            Some(vec![[0, 1, 3], [1, 2, 3]])
+        );
+        // Two points on the edge, given out of order: one fan, in order along the edge.
+        let data = vec![[0.0, 0.0], [1.5, 0.0], [0.5, 0.0], [2.0, 0.0], [1.0, 1.0]];
+        let mut t = vec![[0, 3, 4]];
+        split_edges_through_vertices(&data, &[], &mut t);
+        assert_eq!(t, vec![[0, 2, 4], [2, 1, 4], [1, 3, 4]]);
+    }
+
+    #[test]
+    fn the_cheap_count_agrees_with_the_full_one() {
+        // Without points at one place, the count on the indices as given is the full count:
+        // true exactly when nothing is left over, either winding of every ring.
+        let (outer, holes) = holes_in_line();
+        let mut sq = rect(1.0, 1.0, 2.0, 2.0);
+        sq.reverse();
+        let ccw_holes: Vec<Vec<DVec2>> = holes
+            .iter()
+            .map(|h| h.iter().rev().copied().collect())
+            .collect();
+        let cw_outer: Vec<DVec2> = outer.iter().rev().copied().collect();
+        for (o, h) in [
+            (outer.clone(), holes.clone()),
+            (outer.clone(), ccw_holes.clone()),
+            (cw_outer.clone(), holes.clone()),
+            (cw_outer, ccw_holes),
+            (rect(0.0, 0.0, 4.0, 4.0), vec![sq]),
+            (rect(0.0, 0.0, 2.0, 1.0), vec![]),
+        ] {
+            let (data, starts) = flat_of(&o, &h);
+            let good = triangulate(&o, &h).unwrap();
+            assert!(meets_rings_as_given(&data, &starts, &good));
+            let raw = earcut_alone(&data, &starts);
+            assert_eq!(
+                meets_rings_as_given(&data, &starts, &raw),
+                mismatch_of(&data, &starts, &raw).is_empty()
+            );
+            let mut bad = good.clone();
+            bad[0] = [bad[0][0], bad[0][2], bad[0][1]];
+            assert!(!meets_rings_as_given(&data, &starts, &bad));
+        }
+        // earcut's in-line triangles: left over on both counts.
+        let (data, starts) = flat_of(&outer, &holes);
+        assert!(!meets_rings_as_given(
+            &data,
+            &starts,
+            &earcut_alone(&data, &starts)
+        ));
+        // Two holes touching at a point: the triangles use one copy of it and the ring edges
+        // both, so the cheap count says no and the full count, by place, says they meet.
+        let (o, h) = holes_touching_at_a_point();
+        let (data, starts) = flat_of(&o, &h);
+        let t = triangulate(&o, &h).unwrap();
+        assert!(!meets_rings_as_given(&data, &starts, &t));
+        assert_eq!(mismatch_of(&data, &starts, &t), vec![]);
+    }
+
+    #[test]
+    fn ring_mismatch_counts_by_place_and_by_the_polygon_side() {
+        // Holes given clockwise or counter-clockwise, the outer ring either way: a
+        // triangulation that meets them has nothing left over.
+        let (outer, holes) = holes_in_line();
+        let t = triangulate(&outer, &holes).unwrap();
+        let (data, starts) = flat_of(&outer, &holes);
+        assert_eq!(mismatch_of(&data, &starts, &t), vec![]);
+        let flipped: Vec<Vec<DVec2>> = holes
+            .iter()
+            .map(|h| h.iter().rev().copied().collect())
+            .collect();
+        let (d2, s2) = flat_of(&outer, &flipped);
+        let t2 = triangulate(&outer, &flipped).unwrap();
+        assert_eq!(mismatch_of(&d2, &s2, &t2), vec![]);
+        // A triangle the wrong way round is two edges left over each way... in count: each of
+        // its edges is off by two.
+        let mut bad = t.clone();
+        bad[0] = [bad[0][0], bad[0][2], bad[0][1]];
+        let left = mismatch_of(&data, &starts, &bad);
+        assert_eq!(left.len(), 3);
+        assert!(left.iter().all(|e| e.1.abs() == 2), "{left:?}");
+        // Two holes touching at a point: the triangles use one copy of it, the ring edges
+        // both; counted by place, they meet.
+        let (o, h) = holes_touching_at_a_point();
+        let (d3, s3) = flat_of(&o, &h);
+        let t3 = triangulate(&o, &h).unwrap();
+        assert_eq!(mismatch_of(&d3, &s3, &t3), vec![]);
+        let canon = canonical_points(&d3);
+        assert_eq!(canon[11], 11);
+        assert_eq!(
+            canon[14], 11,
+            "the second copy of the shared point counts as the first"
+        );
+    }
+
+    #[test]
+    fn a_flat_triangle_keeps_the_winding_of_its_neighbours() {
+        // The grid property's find (lane 104): a 23 x 11 rectangle scaled by 0.4548 with two
+        // holes, the corners (14, 2) of one and (16, 4) of the other on the line through the
+        // outer corner (23, 11). earcut gives the flat triangle (14, 2), (23, 11), (16, 4) on
+        // that line, wound like every other triangle it gives, so its edges meet theirs.
+        // Turned by the sign of its own cross product, which rounding makes negative, it ran
+        // the other way: the edge from (14, 2) to (23, 11) twice one way, the mesh not closed.
+        let s = 0.4548127553942842;
+        let at = |x: f64, y: f64| DVec2::new(x * s, y * s);
+        let outer = vec![at(0.0, 0.0), at(23.0, 0.0), at(23.0, 11.0), at(0.0, 11.0)];
+        let holes = vec![
+            vec![at(12.0, 4.0), at(16.0, 4.0), at(16.0, 5.0), at(12.0, 5.0)],
+            vec![at(8.0, 1.0), at(14.0, 1.0), at(14.0, 2.0), at(8.0, 2.0)],
+        ];
+        let (data, starts) = flat_of(&outer, &holes);
+        let mut raw: Vec<u32> = Vec::new();
+        earcut::Earcut::new().earcut(data.iter().copied(), &starts, &mut raw);
+        let raw: Vec<[u32; 3]> = raw.as_chunks::<3>().0.to_vec();
+        let flat = raw
+            .iter()
+            .copied()
+            .find(|t| t.contains(&10) && t.contains(&2) && t.contains(&5))
+            .expect("earcut's flat triangle");
+        let naive = |t: &[u32; 3]| {
+            let (a, b, c) = (
+                data[t[0] as usize],
+                data[t[1] as usize],
+                data[t[2] as usize],
+            );
+            (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        };
+        // Each turned by its own sign, as before: the flat one comes out the wrong way round.
+        let one_by_one: Vec<[u32; 3]> = raw
+            .iter()
+            .map(|t| {
+                if naive(t) >= 0.0 {
+                    *t
+                } else {
+                    [t[0], t[2], t[1]]
+                }
+            })
+            .collect();
+        assert!(meets_rings(&outer, &holes, &one_by_one).is_err());
+        // All turned one way: they meet the rings, and that is what triangulate returns.
+        let t = triangulate(&outer, &holes).unwrap();
+        meets_rings(&outer, &holes, &t).unwrap();
+        let turned = naive(&raw[0]) < 0.0;
+        let want: Vec<[u32; 3]> = raw
+            .iter()
+            .map(|t| if turned { [t[0], t[2], t[1]] } else { *t })
+            .collect();
+        assert_eq!(t, want);
+        assert!(t.contains(&if turned {
+            [flat[0], flat[2], flat[1]]
+        } else {
+            flat
+        }));
+        assert!(area_deviation(&data, &starts, &t.concat()) <= 1e-15);
+    }
+
+    /// A rectangle `w` x `h` cells with rectangular holes from `cells` (wrapped onto the grid,
+    /// kept one cell clear of the border and of each other), every corner placed by `at`.
+    fn grid_polygon(
+        w: u32,
+        h: u32,
+        cells: &[(u32, u32, u32, u32)],
+        at: impl Fn(u32, u32) -> DVec2,
+        clockwise: bool,
+    ) -> (Vec<DVec2>, Vec<Vec<DVec2>>) {
+        let mut kept: Vec<(u32, u32, u32, u32)> = Vec::new();
+        for &(x, y, cw, ch) in cells {
+            let (x0, y0) = (x % w, y % h);
+            let (x1, y1) = (x0 + cw, y0 + ch);
+            if x0 < 1 || y0 < 1 || x1 + 1 > w || y1 + 1 > h {
+                continue;
+            }
+            if kept
+                .iter()
+                .any(|&(a0, b0, a1, b1)| x0 <= a1 && a0 <= x1 && y0 <= b1 && b0 <= y1)
+            {
+                continue;
+            }
+            kept.push((x0, y0, x1, y1));
+        }
+        let outer = vec![at(0, 0), at(w, 0), at(w, h), at(0, h)];
+        let holes = kept
+            .iter()
+            .map(|&(x0, y0, x1, y1)| {
+                let mut r = vec![at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+                if clockwise {
+                    r.reverse();
+                }
+                r
+            })
+            .collect();
+        (outer, holes)
+    }
+
+    proptest! {
+        /// Lane 104 (#166): a rectangle with up to five rectangular holes on a whole-number
+        /// grid (so their edges fall in line), scaled by a power of two from 1/1024 to 16,
+        /// moved by whole units up to 5 km either way, turned by a quarter turn or none,
+        /// mirrored or not, the holes given either way round. Every coordinate is then a
+        /// short binary fraction, so every difference and product earcut and the mend work
+        /// with is exact, and the triangles must meet the rings edge for edge, cover the
+        /// polygon exactly and have no clockwise triangle (a flat one, all three corners on
+        /// a line, is allowed). Scales that are not powers of two, moves by fractions and
+        /// turns by any angle are the next property's.
+        #[test]
+        fn holes_on_a_grid_meet_their_rings_where_the_arithmetic_is_exact(
+            w in 4u32..=24, h in 4u32..=24,
+            cells in proptest::collection::vec((0u32..24, 0u32..24, 1u32..=6, 1u32..=6), 1..=5),
+            k in 0i32..=14,
+            fx in prop_oneof![Just(0i32), Just(700), -5000i32..=5000],
+            fy in prop_oneof![Just(0i32), Just(-700), -5000i32..=5000],
+            quarter in 0u8..4,
+            mirror in any::<bool>(),
+            clockwise in any::<bool>(),
+        ) {
+            let scale = 2f64.powi(k - 10);
+            let at = |x: u32, y: u32| -> DVec2 {
+                let (mut px, mut py) = (x as f64 * scale, y as f64 * scale);
+                for _ in 0..quarter {
+                    (px, py) = (-py, px);
+                }
+                if mirror {
+                    px = -px;
+                }
+                DVec2::new(px + fx as f64, py + fy as f64)
+            };
+            let (outer, holes) = grid_polygon(w, h, &cells, at, clockwise);
+            let t = triangulate(&outer, &holes).map_err(|e| TestCaseError::fail(e.to_string()))?;
+            meets_rings(&outer, &holes, &t).map_err(TestCaseError::fail)?;
+            let (data, starts) = flat_of(&outer, &holes);
+            let dev = area_deviation(&data, &starts, &t.concat());
+            prop_assert!(dev <= 1e-12, "deviation {:e}", dev);
+            let all: Vec<DVec2> = data.iter().map(|&q| DVec2::from(q)).collect();
+            for tr in &t {
+                prop_assert!(
+                    orient(all[tr[0] as usize], all[tr[1] as usize], all[tr[2] as usize]) >= 0.0,
+                    "a clockwise triangle {:?}", tr
+                );
+            }
+        }
+
+        /// Lane 104: the same grids scaled by any factor from 1 mm to 10 (and by 1 in and
+        /// 1/2 in), moved by any amount up to 5 km and turned by any angle or none. Here
+        /// rounding puts corners that are in line on the grid only nearly in line, and the
+        /// mend refuses a split whose pieces would not turn strictly counter-clockwise, so
+        /// this does NOT assert that the triangles meet the rings: they need not (the known
+        /// limit, `known_limit_corners_in_line_only_to_rounding`; about one polygon in a few
+        /// million of these was open in review, and the same polygon was open before lane
+        /// 104). It asserts what `triangulate` guarantees whatever the rounding: no error;
+        /// the area within 1e-5 of the polygon's (the area check allows 1e-9, and each split
+        /// moves at most the sliver between a point within 1e-9 of an edge's length, or 64
+        /// units in the last place, of the edge and the edge itself, which on these grids,
+        /// edges at most 34 cells long, a polygon at least 12 cells, at most 24 points, comes
+        /// to under 4e-6); every corner used by a triangle (at its place); and no triangle
+        /// clockwise by more than 1e-6 of the polygon's area (one that was would overlap
+        /// others by that much, past the area check).
+        #[test]
+        fn holes_on_a_scaled_moved_or_turned_grid_triangulate(
+            w in 4u32..=24, h in 4u32..=24,
+            cells in proptest::collection::vec((0u32..24, 0u32..24, 1u32..=6, 1u32..=6), 1..=5),
+            scale in prop_oneof![Just(0.0254), Just(0.0127), 1e-3..10.0f64],
+            far in prop_oneof![Just(0.0), Just(700.0), -5000.0..5000.0f64],
+            turn in prop_oneof![Just(0.0), 0.0..std::f64::consts::TAU],
+            clockwise in any::<bool>(),
+        ) {
+            let (c, s) = (turn.cos(), turn.sin());
+            let at = |x: u32, y: u32| -> DVec2 {
+                let q = DVec2::new(x as f64 * scale, y as f64 * scale);
+                DVec2::new(far, -far) + if turn == 0.0 { q } else { DVec2::new(c * q.x - s * q.y, s * q.x + c * q.y) }
+            };
+            let (outer, holes) = grid_polygon(w, h, &cells, at, clockwise);
+            let t = triangulate(&outer, &holes).map_err(|e| TestCaseError::fail(e.to_string()))?;
+            let (data, starts) = flat_of(&outer, &holes);
+            let dev = area_deviation(&data, &starts, &t.concat());
+            prop_assert!(dev <= 1e-5, "deviation {:e}", dev);
+            let canon = canonical_points(&data);
+            let used: std::collections::BTreeSet<u32> =
+                t.iter().flatten().map(|&i| canon[i as usize]).collect();
+            for (i, &c) in canon.iter().enumerate() {
+                prop_assert!(used.contains(&c), "corner {} unused", i);
+            }
+            let area = polygon_area2(&data, &starts).abs();
+            for tr in &t {
+                let a2 = area2(data[tr[0] as usize], data[tr[1] as usize], data[tr[2] as usize]);
+                prop_assert!(a2 >= -1e-6 * area, "triangle {:?} clockwise by {:e} of {:e}", tr, a2, area);
+            }
+        }
+    }
+
+    /// The known limit of lane 104's mend (found in review of lane 104 at
+    /// PROPTEST_CASES=2,000,000): a 14 x 18 grid with three holes, scaled by 1 in and turned
+    /// 0.383 rad. Corners that are in line on the grid are, after the turn, in line only to
+    /// rounding; earcut runs a triangle edge past them, and the fan that would mend it has a
+    /// piece that does not turn strictly counter-clockwise, so the mend leaves it and the
+    /// triangles do not meet. They did not before lane 104 either. Ignored until that is
+    /// solved; run it with `--ignored`.
+    #[test]
+    #[ignore]
+    fn known_limit_corners_in_line_only_to_rounding() {
+        let (scale, turn) = (0.0254, 0.38313401857711266f64);
+        let (c, s) = (turn.cos(), turn.sin());
+        let at = |x: u32, y: u32| {
+            let q = DVec2::new(x as f64 * scale, y as f64 * scale);
+            DVec2::new(c * q.x - s * q.y, s * q.x + c * q.y)
+        };
+        let cells = [(16, 5, 5, 6), (8, 6, 3, 1), (23, 11, 2, 1)];
+        let (outer, holes) = grid_polygon(14, 18, &cells, at, false);
+        assert_eq!(holes.len(), 3);
+        let t = triangulate(&outer, &holes).unwrap();
+        meets_rings(&outer, &holes, &t).unwrap();
+    }
+
+    #[test]
+    fn the_third_edge_of_a_triangle_is_mended_too() {
+        // The left-over edge a -> b as the triangle's first, second and third edge: the scan
+        // must look at all three (a scan of two left the third open).
+        let data = vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [1.0, 1.0]];
+        for t in [[0u32, 2, 3], [3, 0, 2], [2, 3, 0]] {
+            let mut tris = vec![t];
+            split_edges_through_vertices(&data, &[], &mut tris);
+            assert_eq!(mismatch_of(&data, &[], &tris), vec![], "{t:?}: {tris:?}");
+            assert_eq!(tris.len(), 2, "{t:?}");
+        }
+    }
+
+    #[test]
+    fn a_split_that_leaves_an_edge_over_is_followed_by_another_pass() {
+        // One triangle a, b, c with a point on a -> b and another on b -> c. The first pass
+        // cuts the triangle at the first point only; the piece it leaves still has the second
+        // edge over, which the next pass cuts. One pass alone left it open.
+        let data = vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [1.5, 1.0], [1.0, 2.0]];
+        let mut tris = vec![[0u32, 2, 4]];
+        split_edges_through_vertices(&data, &[], &mut tris);
+        assert_eq!(mismatch_of(&data, &[], &tris), vec![]);
+        assert_eq!(tris, vec![[0, 1, 4], [2, 3, 1], [3, 4, 1]]);
+    }
+
+    #[test]
+    fn a_point_at_minus_zero_is_the_point_at_zero() {
+        // Two holes touching at the origin, one of them giving it as (-0.0, 0.0): a
+        // coordinate worked out as a product with a negative zero can come out so. The two
+        // copies are one point, so the triangles meet the rings counted by place.
+        let outer = rect(-2.0, -2.0, 4.0, 4.0);
+        let holes = vec![
+            vec![
+                DVec2::new(0.0, 0.0),
+                DVec2::new(-0.5, 1.0),
+                DVec2::new(0.5, 1.0),
+            ],
+            vec![
+                DVec2::new(-0.0, 0.0),
+                DVec2::new(0.5, -1.0),
+                DVec2::new(-0.5, -1.0),
+            ],
+        ];
+        let (data, starts) = flat_of(&outer, &holes);
+        let canon = canonical_points(&data);
+        assert_eq!(canon[7], 4, "(-0.0, 0.0) is the same point as (0.0, 0.0)");
+        let t = triangulate(&outer, &holes).unwrap();
+        meets_rings(&outer, &holes, &t).unwrap();
+        assert_eq!(mismatch_of(&data, &starts, &t), vec![]);
     }
 
     #[test]

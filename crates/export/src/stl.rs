@@ -92,6 +92,34 @@ mod tests {
         ));
     }
 
+    /// Lane 104 (#166): the board with two rectangles drawn in line on its front. The
+    /// front's triangles (`Object::tri_solid`, which 3MF writes too) had a T-junction, so the
+    /// STL was not watertight though the board was: now every edge, by its corners' bytes, is
+    /// matched once the other way.
+    #[test]
+    fn holes_in_line_are_watertight() {
+        let m = fixtures::holes_in_line();
+        let bytes = document(&m, &Scope::visible(&m)).unwrap();
+        let n = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
+        let corner = |t: usize, k: usize| -> [u8; 12] {
+            let at = 84 + 50 * t + 12 + 12 * k;
+            bytes[at..at + 12].try_into().unwrap()
+        };
+        let mut edges: std::collections::BTreeMap<([u8; 12], [u8; 12]), usize> = Default::default();
+        for t in 0..n {
+            for k in 0..3 {
+                *edges
+                    .entry((corner(t, k), corner(t, (k + 1) % 3)))
+                    .or_default() += 1;
+            }
+        }
+        let open = edges
+            .iter()
+            .filter(|&(&(a, b), &c)| c != 1 || edges.get(&(b, a)) != Some(&1))
+            .count();
+        assert_eq!(open, 0);
+    }
+
     #[test]
     fn document_is_every_solid_and_refuses_meshes() {
         let m = fixtures::mixed_model();
