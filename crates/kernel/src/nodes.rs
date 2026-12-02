@@ -197,28 +197,31 @@ pub(crate) fn kids_builds() -> u64 {
 }
 
 thread_local! {
-    /// #149: set only while [`crate::document::Document::replay_guarded`] runs, for a log an
-    /// older build wrote. The kernel then refuses the first re-derivation whose result would
-    /// differ from the rule before #149 (see `rederive_at`). Not part of any model, hash,
+    /// #149: set only while [`crate::document::Document::replay_marked`] runs, for a log an
+    /// older build wrote: the mark of the rules that build replayed by (0: before #149, 1:
+    /// before #123). The kernel then refuses the first step whose result would differ from
+    /// those rules: a re-derivation before #149 (see `rederive_at`), a tidying before #123
+    /// (see `remove_empty_nodes`). `u32::MAX` otherwise. Not part of any model, hash,
     /// snapshot or log; a live edit and a plain replay never see it set.
-    static OLDER_RULE_GUARD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static OLDER_RULE_GUARD: std::cell::Cell<u32> = const { std::cell::Cell::new(u32::MAX) };
 }
 
-/// Runs `f` with the guard of [`OLDER_RULE_GUARD`] set, putting it back after (also when
-/// `f` panics).
-pub(crate) fn with_older_rule_guard<R>(f: impl FnOnce() -> R) -> R {
-    struct Reset(bool);
+/// Runs `f` with the guard of [`OLDER_RULE_GUARD`] set to `mark`, putting it back after
+/// (also when `f` panics).
+pub(crate) fn with_older_rule_guard<R>(mark: u32, f: impl FnOnce() -> R) -> R {
+    struct Reset(u32);
     impl Drop for Reset {
         fn drop(&mut self) {
             OLDER_RULE_GUARD.with(|c| c.set(self.0));
         }
     }
-    let _reset = Reset(OLDER_RULE_GUARD.with(|c| c.replace(true)));
+    let _reset = Reset(OLDER_RULE_GUARD.with(|c| c.replace(mark)));
     f()
 }
 
-fn older_rule_guard() -> bool {
-    OLDER_RULE_GUARD.with(std::cell::Cell::get)
+/// Whether a guarded replay is on for a log written before the rules marked `mark`.
+fn older_rule_guard(mark: u32) -> bool {
+    OLDER_RULE_GUARD.with(std::cell::Cell::get) < mark
 }
 
 /// The default name a new definition gets.
@@ -2320,7 +2323,7 @@ impl Model {
             // #149 gave another result. It removed every stroke in a node that goes and
             // every plane inside a vanished nested instance, and moved each vanished item's
             // own planes to the instance. Anything else here is the same in both.
-            if older_rule_guard()
+            if older_rule_guard(1)
                 && holder.iter().any(|(&c, &h)| {
                     kids.sketches.get(&Some(c)).is_some_and(|v| !v.is_empty())
                         || (!self.sections_in(c).is_empty() && (!gone_here.contains(&c) || h != i))
@@ -2380,8 +2383,8 @@ impl Model {
     }
 
     /// Remove empty groups and instances (not the open context or its ancestors, nor their
-    /// counterparts in other copies of a component), purge unused definitions, forget scene
-    /// contexts that are gone. Propagates what it changed.
+    /// counterparts in other copies of a component; a section plane is content, #123), purge
+    /// unused definitions, forget scene contexts that are gone. Propagates what it changed.
     ///
     /// A fixed point: propagating a removal can empty another node (an empty group removed
     /// from one copy of a component leaves the definition, so its counterpart in every
@@ -2391,7 +2394,7 @@ impl Model {
     /// (lane 28 follow-up).
     pub(crate) fn tidy(&mut self) -> Result<(), KernelError> {
         loop {
-            let removed = self.remove_empty_nodes();
+            let removed = self.remove_empty_nodes()?;
             let dirty = !self.dirty.containers.is_empty();
             self.propagate()?;
             if !removed && !dirty {
@@ -2437,8 +2440,8 @@ impl Model {
 
     /// One sweep of [`Model::tidy`]: remove the empty groups and instances it may remove,
     /// until none is left as the tree now stands (before any propagation). Whether it
-    /// removed any.
-    fn remove_empty_nodes(&mut self) -> bool {
+    /// removed any. Refused only in a guarded replay (#123).
+    fn remove_empty_nodes(&mut self) -> Result<bool, KernelError> {
         let mut removed = false;
         loop {
             let kids = self.kids();
@@ -2448,7 +2451,19 @@ impl Model {
             // definition, and so the open one).
             let open: BTreeSet<(DefId, u32)> =
                 path.iter().filter_map(|&k| self.member_key(k)).collect();
-            let empty: Vec<NodeId> = self
+            // #123: a section plane is content. It belongs to one copy of a component, so a
+            // member holding one in any copy stays in every copy, as an open one does. A plane
+            // whose group was deleted names it until `forget_sections`, after this.
+            let planes: BTreeSet<NodeId> = self
+                .sections
+                .values()
+                .filter_map(|s| s.parent)
+                .filter(|&k| self.nodes.contains_key(k))
+                .collect();
+            let held: BTreeSet<(DefId, u32)> =
+                planes.iter().filter_map(|&k| self.member_key(k)).collect();
+            // Empty by the rule before #123, which did not count planes.
+            let bare: Vec<NodeId> = self
                 .nodes
                 .keys()
                 .filter(|k| !path.contains(k))
@@ -2460,8 +2475,19 @@ impl Model {
                         .is_none_or(|v| v.iter().all(|&s| self.sketches[s].edge_count() == 0))
                 })
                 .collect();
+            let empty: Vec<NodeId> = bare
+                .iter()
+                .copied()
+                .filter(|k| !planes.contains(k))
+                .filter(|&k| self.member_key(k).is_none_or(|m| !held.contains(&m)))
+                .collect();
+            // A log an older build wrote: a node kept here for its planes went there, and
+            // the ids after it differ (see `Document::replay_marked`).
+            if older_rule_guard(2) && empty.len() != bare.len() {
+                return Err(DocumentError::OlderRule.into());
+            }
             if empty.is_empty() {
-                return removed;
+                return Ok(removed);
             }
             removed = true;
             for n in empty {

@@ -63,7 +63,7 @@ import { noticeMessage, StartupNotice } from "./components/StartupNotice";
 import { friendlyError, setNameSource } from "./lib/names";
 import { stepKey } from "./lib/steps";
 import { explodeOps } from "./lib/curves";
-import { adoptOffered, autosaveEnabled, clearAutosave, clearOffered, describeAutosave, droppedNote, loadOffered, logIsWorth, MAX_AUTOSAVE_BYTES, olderNote, saveAutosave, setAside, takeAutosaves, unmarked, type Offer } from "./lib/autosave";
+import { adoptOffered, autosaveEnabled, clearAutosave, clearOffered, describeAutosave, droppedNote, loadOffered, logIsWorth, MAX_AUTOSAVE_BYTES, olderNote, replayMark, saveAutosave, setAside, takeAutosaves, type Offer } from "./lib/autosave";
 import { ALL_EXTENSIONS, extensionOf, IMPORT_TYPES, isTauri, onTauriDrop, pickFile, readBrowserFile, saveFile, SHZ, stem, takeTauriPaths, type FileHandle, type PickedFile } from "./io/files";
 import { closeHandler, desktopShell } from "./io/closing";
 import { goesAhead, unsavedQuestion, type AskOptions, type SaveResult, type UnsavedOutcome, type UnsavedPrompt } from "./io/unsaved";
@@ -758,8 +758,8 @@ export function App() {
           // The log goes to the kernel as the text it was kept as (lane 16).
           const json = await loadOffered(a.id);
           if (json === null) throw new Error("the unsaved work kept in this browser cannot be read");
-          // #149: unsaved work an older build set aside is replayed guarded.
-          const s = await k.replay(json, { guarded: unmarked(a) });
+          // #149, #123: unsaved work an older build set aside is replayed guarded by its mark.
+          const s = await k.replay(json, { rules: replayMark(a) });
           // The restored work is this session's now: its offer becomes this session's autosave.
           await adoptOffered(a.id);
           // The sets the Edit menu restores before this model: those it can load (it skips
@@ -2324,7 +2324,7 @@ export function App() {
    * opened first, as Make Group and Delete do, and the context the person had open is put
    * back after. Rows from two places are refused before anything is opened (the switch is no
    * undo step). A group the move leaves empty goes, as after any step, and the status line
-   * names it, since a section plane in it goes too. */
+   * names it. A group that still holds a section plane is not empty, and stays (#123). */
   const outlinerMove = useCallback(
     async (rows: OutlineRow[], into: number | null) => {
       const items = itemsOf(rows.flatMap((r) => (r.entity ? [r.entity] : [])));

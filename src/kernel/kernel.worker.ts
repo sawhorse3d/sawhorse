@@ -130,9 +130,10 @@ ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       }
       case "replay": {
         // Build first, swap after: a refused log leaves the current document alone. #149: a
-        // log an older build wrote is replayed guarded (refused where this build differs).
+        // log an older build wrote is replayed guarded by its mark (refused where this build
+        // differs).
         const json = req.json ?? JSON.stringify(req.ops ?? []);
-        const next = req.guarded ? mod.document_replay_guarded(json) : mod.document_replay(json);
+        const next = req.rules !== undefined ? mod.document_replay_guarded(json, req.rules) : mod.document_replay(json);
         replaced = true;
         doc?.free();
         doc = next;
