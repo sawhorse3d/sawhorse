@@ -2245,4 +2245,87 @@ mod tests {
             );
         }
     }
+
+    /// The weight worked out by hand: each list's length times its element's size, and a
+    /// tree over the triangles and one over the segments.
+    fn hand_weight(n: [usize; 4], arcs: usize) -> usize {
+        use core::mem::size_of;
+        n[0] * size_of::<Tri>()
+            + n[1] * size_of::<Surface>()
+            + n[2] * size_of::<Seg>()
+            + n[3] * size_of::<SceneCurve>()
+            + arcs * size_of::<Arc>()
+            + Bvh::bytes_for(n[0])
+            + Bvh::bytes_for(n[2])
+    }
+
+    /// Lane 108 follow-up: the weight is the hand sum, term by term. Each of the five lists
+    /// alone, every pair of them, and all together, at small counts that differ from one
+    /// list to the next (so no term can stand in for another, nor one tree's count for the
+    /// other's), and a small built scene with every list in use, from its own lengths.
+    #[test]
+    fn the_weight_is_the_hand_sum() {
+        let counts = [1usize, 2, 3, 5, 7, 12, 100];
+        for list in 0..5 {
+            for &k in &counts {
+                let mut n = [0usize; 4];
+                let mut arcs = 0;
+                if list < 4 {
+                    n[list] = k;
+                } else {
+                    arcs = k;
+                }
+                assert_eq!(
+                    Scene::estimate(n, arcs),
+                    hand_weight(n, arcs),
+                    "{n:?}, {arcs}"
+                );
+            }
+        }
+        let distinct = [3usize, 5, 7, 11, 13];
+        for a in 0..5 {
+            for b in a + 1..5 {
+                let pick = |k: usize| if k == a || k == b { distinct[k] } else { 0 };
+                let (n, arcs) = ([pick(0), pick(1), pick(2), pick(3)], pick(4));
+                assert_eq!(
+                    Scene::estimate(n, arcs),
+                    hand_weight(n, arcs),
+                    "{n:?}, {arcs}"
+                );
+            }
+        }
+        for (n, arcs) in [([3, 5, 7, 11], 13), ([40, 9, 25, 2], 6), ([1, 1, 2, 1], 1)] {
+            assert_eq!(
+                Scene::estimate(n, arcs),
+                hand_weight(n, arcs),
+                "{n:?}, {arcs}"
+            );
+        }
+        // A built scene with triangles, surfaces, segments, curves and arcs.
+        let mut m = row(2);
+        let pts: Vec<[f64; 3]> = (0..24)
+            .map(|i| {
+                let a = std::f64::consts::TAU * i as f64 / 24.0;
+                [5.0 + 0.3 * a.cos(), 0.3 * a.sin(), 0.0]
+            })
+            .collect();
+        let op: Op = serde_json::from_value(serde_json::json!({
+            "op": "draw",
+            "target": {"on": "sketch", "sketch": 1},
+            "points": pts,
+            "closed": true,
+            "curve": {"kind": "circle", "centre": [5.0, 0.0, 0.0]},
+        }))
+        .expect("a draw op");
+        m.apply(&op).unwrap();
+        let s = Scene::build(&m);
+        let n = [s.tris.len(), s.surfaces.len(), s.segs.len(), s.curves.len()];
+        assert!(
+            n.iter().all(|&k| k > 0) && !s.arcs.is_empty(),
+            "{n:?}, {}",
+            s.arcs.len()
+        );
+        assert_ne!(n[0], n[2], "the two trees are over different counts");
+        assert_eq!(s.size_estimate(), hand_weight(n, s.arcs.len()));
+    }
 }
