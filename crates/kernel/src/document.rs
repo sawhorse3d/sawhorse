@@ -44,6 +44,11 @@ pub const UNDO_BYTES: usize = 512 * 1024 * 1024;
 /// kernel, an autosave) starts from that point, without the steps before it.
 pub const LOG_BYTES: usize = 256 * 1024 * 1024;
 
+/// The mark of the rules this build replays a log by (the app's `AutosaveMeta.rules`,
+/// `AUTOSAVE_RULES` in `src/lib/autosave.ts`): 1 since #149, 2 since #123. A log marked lower
+/// is replayed guarded ([`Document::replay_marked`]).
+pub const LOG_RULES: u32 = 2;
+
 #[derive(Debug, Clone, Default)]
 pub struct Document {
     model: Model,
@@ -270,15 +275,29 @@ impl Document {
     }
 
     /// [`Document::replay`] for a log written by a build before #149 (the app's unsaved
-    /// work without the mark of a newer build). It refuses, with
-    /// [`DocumentError::OlderRule`], at the first step whose result differs from what that
-    /// rule gave: a stroke or a section plane drawn in one copy and kept now where it was
-    /// removed then, or a plane of a vanished item kept in another node than the instance.
-    /// The ids after such a step differ too, so the later steps of the log could name other
-    /// things. A log it accepts gives the model the older build gave. Every other replay,
-    /// and every live edit, is unguarded.
+    /// work without the mark of a newer build): [`Document::replay_marked`] with mark 0. It
+    /// refuses, with [`DocumentError::OlderRule`], at the first step whose result differs
+    /// from what that rule gave: a stroke or a section plane drawn in one copy and kept now
+    /// where it was removed then, or a plane of a vanished item kept in another node than
+    /// the instance; and (#123) a group or instance kept for its section planes. The ids
+    /// after such a step differ too, so the later steps of the log could name other things.
+    /// A log it accepts gives the model the older build gave. Every other replay, and every
+    /// live edit, is unguarded.
     pub fn replay_guarded(ops: &[Op]) -> Result<Document, (usize, KernelError)> {
-        crate::nodes::with_older_rule_guard(|| Document::replay(ops))
+        Document::replay_marked(ops, 0)
+    }
+
+    /// [`Document::replay`] for a log a build wrote under the rules marked `mark` (the app's
+    /// `AutosaveMeta.rules`; no mark is 0): refused, with [`DocumentError::OlderRule`], at the
+    /// first step whose result differs in this build. Mark 0 is before #149 (see
+    /// [`Document::replay_guarded`]); mark 1 is before #123, where tidying did not count
+    /// section planes, so a group or instance left with only planes went, with them. A
+    /// mark of [`LOG_RULES`] or more is this build's: replayed plainly.
+    pub fn replay_marked(ops: &[Op], mark: u32) -> Result<Document, (usize, KernelError)> {
+        if mark >= LOG_RULES {
+            return Document::replay(ops);
+        }
+        crate::nodes::with_older_rule_guard(mark, || Document::replay(ops))
     }
 
     /// Hash of the current state (the model hash; see [`crate::hash`]).

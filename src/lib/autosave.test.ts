@@ -13,6 +13,7 @@ import {
   MAX_AUTOSAVE_BYTES,
   MAX_OFFERS,
   newestFirst,
+  replayMark,
   olderNote,
   saveAutosave,
   setAside,
@@ -363,19 +364,21 @@ describe("unsaved work set aside (lane 64, #94)", () => {
     expect(setAsideNote(2)).toBe("Unsaved work set aside (2). Click to restore or discard.");
   });
 
-  // #149: the mark on the record says this build wrote the log. A record without it is
-  // still read (and its log is replayed guarded on Restore, src/App.tsx).
+  // #149, #123: the mark on the record says which rules the build that wrote the log replays
+  // by. A record without it, or with an older one, is still read (and its log is replayed
+  // guarded on Restore, src/App.tsx).
   it("saveAutosave and setAside write the mark, adoptOffered keeps it, and records without it or with other fields are read", async () => {
-    expect(AUTOSAVE_RULES).toBe(1);
+    expect(AUTOSAVE_RULES).toBe(2);
     await saveAutosave(log(4, 2), { savedAt: 2000, solids: 1, steps: 4, worth: true });
-    expect(store().get("current-meta")).toEqual({ savedAt: 2000, solids: 1, steps: 4, bytes: log(4, 2).length, worth: true, rules: 1 });
+    expect(store().get("current-meta")).toEqual({ savedAt: 2000, solids: 1, steps: 4, bytes: log(4, 2).length, worth: true, rules: 2 });
     const kept = await setAside(log(5, 3), { savedAt: 3000, solids: 2, steps: 5, worth: true });
-    expect(kept?.rules).toBe(1);
-    expect(store().get(`${kept!.id}-meta`)).toMatchObject({ rules: 1 });
+    expect(kept?.rules).toBe(2);
+    expect(store().get(`${kept!.id}-meta`)).toMatchObject({ rules: 2 });
     expect(await adoptOffered(kept!.id)).toBe(true);
-    expect(store().get("current-meta")).toMatchObject({ steps: 5, rules: 1 });
-    // A record an older build wrote (no mark), one with the mark, and one with a field this
-    // build does not know: each is read, the mark carried into the offer as it is.
+    expect(store().get("current-meta")).toMatchObject({ steps: 5, rules: 2 });
+    // A record a build before #149 wrote (no mark), one a build before #123 wrote (mark 1),
+    // one with this build's mark, and one with a field this build does not know: each is read,
+    // the mark carried into the offer as it is.
     idb = new FakeIDB();
     vi.stubGlobal("indexedDB", idb);
     plant({
@@ -385,17 +388,32 @@ describe("unsaved work set aside (lane 64, #94)", () => {
       "offered-2-meta": { ...rec(2000, 4, log(4, 2)), rules: 1 },
       "offered-3": log(5, 3),
       "offered-3-meta": { ...rec(3000, 5, log(5, 3)), somethingNew: "x" },
+      "offered-4": log(6, 4),
+      "offered-4-meta": { ...rec(4000, 6, log(6, 4)), rules: 2 },
     });
     const found = await takeAutosaves();
     expect(found.offers.map((o) => [o.id, o.state, o.rules, unmarked(o)])).toEqual([
+      ["offered-4", "ok", 2, false],
       ["offered-3", "ok", undefined, true],
-      ["offered-2", "ok", 1, false],
+      ["offered-2", "ok", 1, true],
       ["offered", "ok", undefined, true],
     ]);
     expect(await loadOffered("offered")).toBe(log(3, 1));
     expect(await loadOffered("offered-3")).toBe(log(5, 3));
     expect(await adoptOffered("offered")).toBe(true);
     expect(store().get("current-meta")).toEqual(rec(1000, 3, log(3, 1)));
+  });
+
+  it("reads the mark a log is replayed guarded by; one not a whole number from 0 up is none (#123)", () => {
+    const at = (rules: unknown) => replayMark({ savedAt: 1, solids: 1, steps: 1, bytes: 1, worth: true, rules } as never);
+    // Each mark below this build's is replayed guarded by its own rules; this build's and a
+    // later build's plainly.
+    expect([undefined, 0, 1, 2, 3].map(at)).toEqual([0, 0, 1, undefined, undefined]);
+    // Hand-edited: a string, a boolean, null, a fraction, a negative, NaN or infinity reads as
+    // no mark, so every rule is guarded, as an unmarked record is.
+    expect(["1", "2", true, null, 1.5, 0.5, -1, -0.5, NaN, Infinity, -Infinity].map(at)).toEqual(Array(11).fill(0));
+    expect(unmarked({ savedAt: 1, solids: 1, steps: 1, bytes: 1, worth: true, rules: "2" } as never)).toBe(true);
+    expect(unmarked({ savedAt: 1, solids: 1, steps: 1, bytes: 1, worth: true, rules: AUTOSAVE_RULES })).toBe(false);
   });
 
   it("refuses ids that are not an offer's", async () => {

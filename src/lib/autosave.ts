@@ -51,19 +51,31 @@ export interface AutosaveMeta {
   /** More than the ground sketch every document starts with. */
   worth: boolean;
   /**
-   * #149: AUTOSAVE_RULES when the log was written by a build that keeps what was drawn in one
-   * copy of a component when the component loses the group it was in. Absent: an older build
-   * wrote it, and Restore replays it guarded (refused where the two builds differ).
+   * The rules the build that wrote the log replays by: 1 (#149) keeps what was drawn in one
+   * copy of a component when the component loses the group it was in; 2 (#123) keeps a group
+   * or instance that holds a section plane. Absent: a build before #149 wrote it. Below
+   * AUTOSAVE_RULES, Restore replays it guarded (refused where the two builds differ).
    */
   rules?: number;
 }
 
-/** #149: the mark this build writes on every autosave record (AutosaveMeta.rules). */
-export const AUTOSAVE_RULES = 1;
+/** #149, #123: the mark this build writes on every autosave record (AutosaveMeta.rules);
+ * `LOG_RULES` in crates/kernel/src/document.rs. */
+export const AUTOSAVE_RULES = 2;
 
-/** Whether a record was written by a build before the mark (its log is replayed guarded). */
+/** The mark Restore replays a record's log guarded by, or undefined for a log this build's
+ * rules replay plainly (a mark of AUTOSAVE_RULES or above). A mark that is not a whole
+ * number from 0 up (absent, or hand-edited: "1", true, -1, 1.5) is read as none, 0. */
+export function replayMark(a: AutosaveMeta): number | undefined {
+  const r: unknown = a.rules;
+  if (typeof r !== "number" || !Number.isInteger(r) || r < 0) return 0;
+  return r >= AUTOSAVE_RULES ? undefined : r;
+}
+
+/** Whether a record was written by a build before this build's mark (its log is replayed
+ * guarded). */
 export function unmarked(a: AutosaveMeta): boolean {
-  return typeof a.rules !== "number";
+  return replayMark(a) !== undefined;
 }
 
 /** An autosave found at start: its record, and whether its log can be restored. */
