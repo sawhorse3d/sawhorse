@@ -9,6 +9,9 @@
 //! narrow sides upright and turned off the axes, a pyramid, and a comb whose sides are each two
 //! faces (two thirds of its faces square to x). Each line gives the median and the spread of the
 //! runs in seconds and what the check found, so two kernels can be compared on one machine.
+//!
+//! The solids are built here, not taken from `intersect.rs`'s tests: those helpers are
+//! `cfg(test)` inside the crate, out of reach of a test in `tests/`.
 
 use std::time::Instant;
 
@@ -242,7 +245,11 @@ fn time(what: &str, p: &Polys, runs: usize) {
 #[ignore = "a timing, run on demand in release"]
 fn self_intersection_timings() {
     let turned = DVec3::new(1.0, 2.0, 3.0);
-    time("prism, 10,000 sides", &prism(10_000, 1.0, 0.5, DVec3::Z), 5);
+    time(
+        "prism, 10,000 sides",
+        &prism(10_000, 1.0, 0.5, DVec3::Z),
+        11,
+    );
     time("prism, 50,000 sides", &prism(50_000, 1.0, 0.5, DVec3::Z), 3);
     time(
         "prism turned off the axes, 10,000 sides",
@@ -253,17 +260,17 @@ fn self_intersection_timings() {
     time(
         "comb, 2,000 teeth 5 mm wide",
         &comb(2_000, 0.005, 0.1, 0.02),
-        5,
+        11,
     );
     time(
         "comb, 10,000 teeth 5 mm wide",
         &comb(10_000, 0.005, 0.1, 0.02),
-        3,
+        11,
     );
     time(
         "comb, 2,000 teeth 5 cm wide",
         &comb(2_000, 0.05, 0.1, 0.02),
-        5,
+        11,
     );
 }
 
@@ -272,9 +279,9 @@ fn self_intersection_timings() {
 #[test]
 #[ignore = "a timing, run on demand in release"]
 fn self_intersection_timings_157_set() {
-    time("prism, 2,000 sides", &prism(2_000, 1.0, 0.5, DVec3::Z), 5);
-    time("pyramid, 1,000 sides", &pyramid(1_000, 1.0, 0.5), 5);
-    time("sphere, 4,828 triangles", &sphere(71, 35), 5);
+    time("prism, 2,000 sides", &prism(2_000, 1.0, 0.5, DVec3::Z), 11);
+    time("pyramid, 1,000 sides", &pyramid(1_000, 1.0, 0.5), 11);
+    time("sphere, 4,828 triangles", &sphere(71, 35), 11);
     time(
         "box topped by 200 by 200 triangles",
         &grid_topped_box(200),
@@ -283,6 +290,6 @@ fn self_intersection_timings_157_set() {
     time(
         "box with 2,000 corners on one edge",
         &split_edge_box(2_000),
-        5,
+        11,
     );
 }
