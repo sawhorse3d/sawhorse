@@ -80,7 +80,7 @@ Every limit below is checked where the work it bounds starts, before memory is s
 | A DXF | 500,000 entities | Group codes are read as slices of the file, never copied. |
 | An SVG path | 250,000 points | A curve becomes up to 64 points. |
 | An STL facet | 1,024 vertices | |
-| One solid | 250,000 faces (a larger closed shell comes in as a mesh, with a note) | A solid is checked whole (self-intersection) whenever it changes. |
+| One solid | 250,000 faces (a larger closed shell comes in as a mesh, with a note) | A solid is checked whole (self-intersection) whenever it changes. Natively on the development machine, a prism of 50,000 narrow sides takes about 2.5 s, but a pyramid of only 10,000 sides takes about 2.7 s, and its time grows faster than its faces: 50,000 sides took 113 s, measured once (#164, timings in DEVELOPMENT.md). The WebAssembly build in the app was not timed. |
 
 ### The model
 

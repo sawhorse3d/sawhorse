@@ -40,6 +40,13 @@
 //! of face boxes ([`FaceGrid`]) instead of trying every face, once a solid has more than a
 //! few dozen faces; candidates are tried in face order, so the first contact found (and
 //! reported) is the same as trying every face. Check 3 was already a sweep.
+//!
+//! #164: the grid's cell is set per axis, so a solid with many long narrow faces (a prism of
+//! thousands of sides) keeps each query small; and check 4 tries only faces whose normals are
+//! near parallel ([`NormalBins`]), so a pyramid, whose every side's box meets a quarter of the
+//! others', tries almost none. A prism turned off the axes still puts its sides in a few cells,
+//! and a pyramid's checks 1 and 2 still try a quarter of its faces per edge and corner: both
+//! stay slow at tens of thousands of sides.
 
 use std::collections::BTreeSet;
 
@@ -220,30 +227,42 @@ fn overlap(alo: DVec3, ahi: DVec3, blo: DVec3, bhi: DVec3, pad: f64) -> bool {
         && blo.z <= ahi.z + pad
 }
 
-/// Face boxes binned in a uniform grid: the faces whose boxes may meet a query box, in face
-/// order. Faces spanning many cells are kept in a list every query tries.
+/// Face boxes binned in a grid of boxes, with a cell size per axis: the faces whose boxes may
+/// meet a query box, in face order. Faces spanning many cells are kept in a list every query
+/// tries.
 struct FaceGrid {
-    cell: f64,
+    cell: DVec3,
     origin: DVec3,
     bins: std::collections::HashMap<(i64, i64, i64), Vec<u32>>,
     big: Vec<u32>,
-    n: usize,
 }
 
 /// Below this many faces every face is tried (the grid costs more than it saves).
 const GRID_MIN_FACES: usize = 64;
 /// A face covering more cells than this goes in the always-tried list.
 const GRID_MAX_CELLS: i64 = 64;
+/// The smallest cell along any axis.
+const GRID_MIN_CELL: f64 = POINT_MERGE * 1e3;
+
+/// Twice the median of `xs` (reordered), or `None` when there are none.
+fn twice_median(xs: &mut [f64]) -> Option<f64> {
+    if xs.is_empty() {
+        return None;
+    }
+    let mid = xs.len() / 2;
+    xs.select_nth_unstable_by(mid, f64::total_cmp);
+    Some(xs[mid] * 2.0)
+}
 
 impl FaceGrid {
-    fn new(boxes: &[(DVec3, DVec3)]) -> Option<FaceGrid> {
+    /// `boxes` and `normals`: each face's box and its plane's normal.
+    fn new(boxes: &[(DVec3, DVec3)], normals: &[DVec3]) -> Option<FaceGrid> {
         if boxes.len() < GRID_MIN_FACES {
             return None;
         }
         let lo = boxes
             .iter()
             .fold(DVec3::splat(f64::INFINITY), |m, b| m.min(b.0));
-        // A cell about the size of a typical face: the median of their largest sides.
         let mut sides: Vec<f64> = boxes
             .iter()
             .map(|b| (b.1 - b.0).max_element())
@@ -252,15 +271,31 @@ impl FaceGrid {
         if sides.len() != boxes.len() || !lo.is_finite() {
             return None;
         }
-        let mid = sides.len() / 2;
-        sides.select_nth_unstable_by(mid, f64::total_cmp);
-        let cell = (sides[mid] * 2.0).max(POINT_MERGE * 1e3);
+        // #164: a cell per axis, twice the median extent along it of the faces not square to
+        // it. One cell for all three axes, from the faces' largest sides, was twice the height
+        // of a prism with many narrow sides: they fell in a few cells, and each query tried
+        // about a quarter of them. A face square to an axis (its normal along it) has no
+        // extent along it and says nothing of how faces spread there: two thirds of a comb's
+        // faces can be square to the axis its teeth are spaced along, and with them that axis's
+        // cell would sit at the floor and a tooth's end 0.64 m wide would span 64 cells. An axis every
+        // face is square to (no closed solid is flat) takes the one cell from the largest
+        // sides.
+        let one = twice_median(&mut sides).expect("64 faces or more");
+        let mut cell = DVec3::ZERO;
+        for k in 0..3 {
+            let mut ext: Vec<f64> = boxes
+                .iter()
+                .zip(normals)
+                .filter(|(_, n)| n[k].abs() < 1.0 - PLANES_PARALLEL)
+                .map(|(b, _)| b.1[k] - b.0[k])
+                .collect();
+            cell[k] = twice_median(&mut ext).unwrap_or(one).max(GRID_MIN_CELL);
+        }
         let mut g = FaceGrid {
             cell,
-            origin: lo - DVec3::splat(cell),
+            origin: lo - cell,
             bins: std::collections::HashMap::new(),
             big: Vec::new(),
-            n: boxes.len(),
         };
         for (i, b) in boxes.iter().enumerate() {
             let (a, z) = (g.at(b.0), g.at(b.1));
@@ -294,20 +329,115 @@ impl FaceGrid {
         let cells = (z.0 - a.0 + 1)
             .saturating_mul(z.1 - a.1 + 1)
             .saturating_mul(z.2 - a.2 + 1);
-        // A query box bigger than the grid is worth: every face.
-        if cells > 4096 {
-            return (0..self.n).collect();
-        }
+        // #164: a query over more cells than are occupied walks the occupied cells instead
+        // (it once handed back every face past 4,096 cells, and thin cells reach that count
+        // more often): the same faces either way.
+        self.in_cells(a, z, cells > self.bins.len() as i64)
+    }
+
+    /// The faces in the cells from `a` to `z` and the always-tried list, ascending, each once:
+    /// found by walking the occupied cells (`walk_occupied`) or the cells from `a` to `z`.
+    fn in_cells(&self, a: (i64, i64, i64), z: (i64, i64, i64), walk_occupied: bool) -> Vec<usize> {
         let mut out: Vec<u32> = self.big.clone();
-        for x in a.0..=z.0 {
-            for y in a.1..=z.1 {
-                for w in a.2..=z.2 {
-                    if let Some(v) = self.bins.get(&(x, y, w)) {
-                        out.extend_from_slice(v);
+        if walk_occupied {
+            for (&(x, y, w), v) in &self.bins {
+                if (a.0..=z.0).contains(&x) && (a.1..=z.1).contains(&y) && (a.2..=z.2).contains(&w)
+                {
+                    out.extend_from_slice(v);
+                }
+            }
+        } else {
+            for x in a.0..=z.0 {
+                for y in a.1..=z.1 {
+                    for w in a.2..=z.2 {
+                        if let Some(v) = self.bins.get(&(x, y, w)) {
+                            out.extend_from_slice(v);
+                        }
                     }
                 }
             }
         }
+        out.sort_unstable();
+        out.dedup();
+        out.into_iter().map(|i| i as usize).collect()
+    }
+}
+
+/// Checks 4 and 5 (and the grid's cells): two faces' planes are parallel when the dot product
+/// of their unit normals is `1 - PLANES_PARALLEL` or more either way round. A bound on one
+/// minus the cosine, not on the sine as [`crate::tolerance::PARALLEL_EPS`] is, though both are
+/// 1e-9: this one lets through planes up to about 4.5e-5 radians apart, the sine's 1e-9.
+const PLANES_PARALLEL: f64 = 1e-9;
+
+/// The most faces check 4 takes from [`NormalBins`] for one face. Past it (a comb's sides,
+/// all facing one way) the grid's faces near the face are tried instead.
+const NORMAL_BINS_MAX: usize = 64;
+
+/// How far from unit length a normal may be for [`NormalBins`] to be used.
+const UNIT_NORMAL: f64 = 1e-9;
+
+/// The side of a bin of [`NormalBins`], along each component of a normal. Two normals `a`
+/// and `b` within [`UNIT_NORMAL`] of unit length that check 4's parallel test lets through
+/// (`|a . b| >= 1 - PLANES_PARALLEL`) have `|a - b|^2` or `|a + b|^2` at most
+/// `4 UNIT_NORMAL + 2 UNIT_NORMAL^2 + 2 PLANES_PARALLEL` (about 6e-9: they are about 7.7e-5
+/// apart), under one bin's side, so in each component they fall in one bin or the next. The
+/// assertion below holds the three constants to that.
+const NORMAL_CELL: f64 = 1.0 / 4096.0;
+const _: () = assert!(
+    4.0 * UNIT_NORMAL + 2.0 * UNIT_NORMAL * UNIT_NORMAL + 2.0 * PLANES_PARALLEL
+        < NORMAL_CELL * NORMAL_CELL
+);
+
+/// #164: faces binned by the direction of their plane's normal, up to sign, for check 4: the
+/// faces whose planes may be parallel to a face's. Each face is kept under its normal and under
+/// its opposite, so a query by one normal over its bin and the 26 round it finds both.
+struct NormalBins {
+    bins: std::collections::HashMap<(i64, i64, i64), Vec<u32>>,
+}
+
+impl NormalBins {
+    /// `None` when a normal is not of unit length (within [`UNIT_NORMAL`]): the bins' reach
+    /// holds only for unit normals, and every face is tried instead.
+    fn new(normals: &[DVec3]) -> Option<NormalBins> {
+        if normals
+            .iter()
+            .any(|n| !n.is_finite() || (n.length() - 1.0).abs() > UNIT_NORMAL)
+        {
+            return None;
+        }
+        let mut bins: std::collections::HashMap<_, Vec<u32>> = Default::default();
+        for (i, &n) in normals.iter().enumerate() {
+            bins.entry(Self::at(n)).or_default().push(i as u32);
+            bins.entry(Self::at(-n)).or_default().push(i as u32);
+        }
+        Some(NormalBins { bins })
+    }
+
+    fn at(n: DVec3) -> (i64, i64, i64) {
+        let q = n / NORMAL_CELL;
+        (q.x.floor() as i64, q.y.floor() as i64, q.z.floor() as i64)
+    }
+
+    /// The bins `n`'s bin and the 26 round it hold.
+    fn round(&self, n: DVec3) -> impl Iterator<Item = &Vec<u32>> {
+        let (x, y, z) = Self::at(n);
+        (x - 1..=x + 1)
+            .flat_map(move |i| {
+                (y - 1..=y + 1).flat_map(move |j| (z - 1..=z + 1).map(move |k| (i, j, k)))
+            })
+            .filter_map(|key| self.bins.get(&key))
+    }
+
+    /// How many faces [`NormalBins::parallel`] would look at for `n`. Each once: a face's
+    /// two entries, under its normal and its opposite, are 2 apart, never in one 27-bin block.
+    fn count(&self, n: DVec3) -> usize {
+        self.round(n).map(Vec::len).sum()
+    }
+
+    /// Every face whose normal is parallel to `n` or opposite it as check 4 tests it, maybe
+    /// with some that are nearly so; ascending, each once.
+    fn parallel(&self, n: DVec3) -> Vec<usize> {
+        let mut out: Vec<u32> = self.round(n).flatten().copied().collect();
         out.sort_unstable();
         out.dedup();
         out.into_iter().map(|i| i as usize).collect()
@@ -393,7 +523,13 @@ fn detail_with(b: &Brep, grid: bool, five: bool) -> Option<SelfHit> {
         .collect();
 
     let boxes: Vec<(DVec3, DVec3)> = faces.iter().map(|f| (f.lo, f.hi)).collect();
-    let grid = if grid { FaceGrid::new(&boxes) } else { None };
+    let normals: Vec<DVec3> = faces.iter().map(|f| f.plane.normal).collect();
+    let grid = if grid {
+        FaceGrid::new(&boxes, &normals)
+    } else {
+        None
+    };
+    let normal_bins = grid.as_ref().and_then(|_| NormalBins::new(&normals));
     let all: Vec<usize> = (0..faces.len()).collect();
     let near = |lo: DVec3, hi: DVec3, pad: f64| -> std::borrow::Cow<'_, [usize]> {
         match &grid {
@@ -487,15 +623,23 @@ fn detail_with(b: &Brep, grid: bool, five: bool) -> Option<SelfHit> {
     }
 
     // 4. Faces in one plane must not overlap (their own vertices and edges can all be
-    //    shared, so checks 1 to 3 cannot see a zero-thickness fin).
+    //    shared, so checks 1 to 3 cannot see a zero-thickness fin). #164: only faces whose
+    //    planes are parallel can, so a face tries those its normal's bins hand back, unless
+    //    the grid's faces near it are likely fewer (a comb's many teeth all face one way).
+    //    Either list holds every face the tests below can let through, in order.
     for a in 0..faces.len() {
-        for &b in near(faces[a].lo, faces[a].hi, POINT_MERGE * 2.0).iter() {
+        let tried = check_4_tries(normal_bins.as_ref(), faces[a].plane.normal, || {
+            near(faces[a].lo, faces[a].hi, POINT_MERGE * 2.0)
+        });
+        for &b in tried.iter() {
             if b <= a {
                 continue;
             }
+            #[cfg(test)]
+            tests::CHECK_4_PAIRS.with(|c| c.set(c.get() + 1));
             let (fa, fb) = (&faces[a], &faces[b]);
             if !overlap(fa.lo, fa.hi, fb.lo, fb.hi, POINT_MERGE)
-                || fa.plane.normal.dot(fb.plane.normal).abs() < 1.0 - 1e-9
+                || fa.plane.normal.dot(fb.plane.normal).abs() < 1.0 - PLANES_PARALLEL
                 || fb
                     .verts
                     .iter()
@@ -554,7 +698,7 @@ fn detail_with(b: &Brep, grid: bool, five: bool) -> Option<SelfHit> {
             others.dedup();
             for b in others {
                 let fb = &faces[b];
-                if fa.plane.normal.dot(fb.plane.normal).abs() >= 1.0 - 1e-9 {
+                if fa.plane.normal.dot(fb.plane.normal).abs() >= 1.0 - PLANES_PARALLEL {
                     continue;
                 }
                 let (few, many) = if fa.verts.len() <= fb.verts.len() {
@@ -619,6 +763,20 @@ fn detail_with(b: &Brep, grid: bool, five: bool) -> Option<SelfHit> {
         }
     }
     None
+}
+
+/// The faces check 4 tries against a face whose normal is `n`, ascending: those its normal's
+/// bins hand back, or the grid's faces near it (`near`) when the bins would hand back more
+/// than [`NORMAL_BINS_MAX`] or there are none.
+fn check_4_tries<'a>(
+    bins: Option<&NormalBins>,
+    n: DVec3,
+    near: impl FnOnce() -> std::borrow::Cow<'a, [usize]>,
+) -> std::borrow::Cow<'a, [usize]> {
+    match bins {
+        Some(nb) if nb.count(n) <= NORMAL_BINS_MAX => std::borrow::Cow::Owned(nb.parallel(n)),
+        _ => near(),
+    }
 }
 
 /// Check 5 (#38): whether the segment from `p` to `q`, on the line where the planes of faces
@@ -715,6 +873,18 @@ mod tests {
 
     fn v(x: f64, y: f64, z: f64) -> DVec3 {
         DVec3::new(x, y, z)
+    }
+
+    thread_local! {
+        /// How many pairs check 4 has tried on this thread (the bins' wiring, #164).
+        pub(super) static CHECK_4_PAIRS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// The first contact `detail` finds, and how many pairs check 4 tried for it.
+    fn detail_counting(b: &Brep, grid: bool) -> (Option<SelfHit>, usize) {
+        CHECK_4_PAIRS.with(|c| c.set(0));
+        let hit = detail(b, grid);
+        (hit, CHECK_4_PAIRS.with(|c| c.get()))
     }
 
     #[test]
@@ -836,6 +1006,527 @@ mod tests {
             let b = cubes(&at);
             assert_eq!(detail(&b, true), detail(&b, false), "{at:?}");
         }
+    }
+
+    /// A prism of `n` sides round a circle of radius `r`, `h` tall along `axis`, its base
+    /// centred on `at`.
+    fn prism_polys(n: usize, r: f64, h: f64, axis: DVec3, at: DVec3) -> Polys {
+        let w = axis.normalize();
+        let u = w.any_orthonormal_vector();
+        let s = w.cross(u);
+        let mut points: Vec<DVec3> = (0..n)
+            .map(|i| {
+                let t = std::f64::consts::TAU * i as f64 / n as f64;
+                at + (u * t.cos() + s * t.sin()) * r
+            })
+            .collect();
+        let top: Vec<DVec3> = points.iter().map(|p| *p + w * h).collect();
+        points.extend(top);
+        let mut faces = vec![
+            PolyFace::new((0..n).rev().collect(), vec![]),
+            PolyFace::new((n..2 * n).collect(), vec![]),
+        ];
+        faces.extend((0..n).map(|i| {
+            let j = (i + 1) % n;
+            PolyFace::new(vec![i, j, n + j, n + i], vec![])
+        }));
+        Polys {
+            points,
+            faces,
+            user_edges: Default::default(),
+        }
+    }
+
+    /// A pyramid of `n` sides round a circle of radius `r` on the ground, its apex `h` up.
+    fn pyramid_polys(n: usize, r: f64, h: f64) -> Polys {
+        let mut points: Vec<DVec3> = (0..n)
+            .map(|i| {
+                let t = std::f64::consts::TAU * i as f64 / n as f64;
+                v(r * t.cos(), r * t.sin(), 0.0)
+            })
+            .collect();
+        points.push(v(0.0, 0.0, h));
+        let mut faces = vec![PolyFace::new((0..n).rev().collect(), vec![])];
+        faces.extend((0..n).map(|i| PolyFace::new(vec![i, (i + 1) % n, n], vec![])));
+        Polys {
+            points,
+            faces,
+            user_edges: Default::default(),
+        }
+    }
+
+    /// A comb `teeth` teeth long along x, each `w` wide with a gap of `w`, `len` long in y
+    /// from a back `len / 2` deep, `t` thick in z. Each side of a tooth is two faces (a corner
+    /// halfway along it, as an import can hold), so about two thirds of the faces are square
+    /// to x.
+    fn comb_polys(teeth: usize, w: f64, len: f64, t: f64) -> Polys {
+        let back = len / 2.0;
+        let top = back + len;
+        let x = |k: usize| k as f64 * 2.0 * w;
+        let end = x(teeth - 1) + w;
+        let mut ring = vec![DVec2::new(0.0, 0.0), DVec2::new(end, 0.0)];
+        for k in (0..teeth).rev() {
+            let (left, right) = (x(k), x(k) + w);
+            let from = if k == teeth - 1 { 0.0 } else { back };
+            if k < teeth - 1 {
+                ring.push(DVec2::new(right, back));
+            }
+            ring.push(DVec2::new(right, (from + top) / 2.0));
+            ring.push(DVec2::new(right, top));
+            ring.push(DVec2::new(left, top));
+            let to = if k == 0 { 0.0 } else { back };
+            ring.push(DVec2::new(left, (top + to) / 2.0));
+            if k > 0 {
+                ring.push(DVec2::new(left, back));
+            }
+        }
+        let n = ring.len();
+        let mut points: Vec<DVec3> = ring.iter().map(|p| v(p.x, p.y, 0.0)).collect();
+        points.extend(ring.iter().map(|p| v(p.x, p.y, t)));
+        let mut faces = vec![
+            PolyFace::new((0..n).rev().collect(), vec![]),
+            PolyFace::new((n..2 * n).collect(), vec![]),
+        ];
+        faces.extend((0..n).map(|i| {
+            let j = (i + 1) % n;
+            PolyFace::new(vec![i, j, n + j, n + i], vec![])
+        }));
+        Polys {
+            points,
+            faces,
+            user_edges: Default::default(),
+        }
+    }
+
+    /// Each face's box and plane normal, as `detail` hands them to the grids.
+    fn boxes_and_normals(b: &Brep) -> (Vec<(DVec3, DVec3)>, Vec<DVec3>) {
+        b.faces()
+            .map(|(_, f)| {
+                let pts: Vec<DVec3> = f
+                    .loops()
+                    .flat_map(|l| b.loop_vertices(l))
+                    .map(|k| b.vertex(k).expect("vertex").pos)
+                    .collect();
+                let lo = pts
+                    .iter()
+                    .fold(DVec3::splat(f64::INFINITY), |m, p| m.min(*p));
+                let hi = pts
+                    .iter()
+                    .fold(DVec3::splat(f64::NEG_INFINITY), |m, p| m.max(*p));
+                ((lo, hi), f.plane.normal)
+            })
+            .unzip()
+    }
+
+    /// The most faces one query of the grid hands back, over a query by each face's box.
+    fn widest_query(g: &FaceGrid, boxes: &[(DVec3, DVec3)]) -> usize {
+        boxes
+            .iter()
+            .map(|b| g.near(b.0, b.1, POINT_MERGE * 2.0).len())
+            .max()
+            .unwrap_or(0)
+    }
+
+    #[test]
+    fn issue_164_a_prism_with_narrow_sides_keeps_each_grid_query_small() {
+        // One cell for all three axes, twice the median of the faces' largest sides, was twice
+        // the prism's height: its 2,000 sides fell in a few cells and a query by a side's box
+        // handed back up to about half of them (1,004 on the code before #164). A cell per axis follows the sides'
+        // narrow extent across x and y.
+        let b = Brep::build(&prism_polys(2000, 1.0, 0.5, DVec3::Z, DVec3::ZERO)).unwrap();
+        let (boxes, normals) = boxes_and_normals(&b);
+        let g = FaceGrid::new(&boxes, &normals).expect("2,002 faces use the grid");
+        assert!(
+            g.big.len() <= 2,
+            "only the two ends span many cells: {}",
+            g.big.len()
+        );
+        let widest = widest_query(&g, &boxes[2..]);
+        assert!(widest <= 40, "a side's query handed back {widest} faces");
+        assert!(
+            (g.cell.z - 1.0).abs() < 1e-9,
+            "along the axis: {}",
+            g.cell.z
+        );
+        assert_eq!(g.cell.x, POINT_MERGE * 1e3);
+        assert_eq!(g.cell.y, POINT_MERGE * 1e3);
+    }
+
+    #[test]
+    fn issue_164_a_comb_whose_faces_are_mostly_square_to_x_keeps_a_cell_its_teeth_fit() {
+        // Two thirds of the comb's faces are square to x, so the median of every face's extent
+        // along x is zero; a cell from it would sit at the floor (1 cm) and each tooth's end,
+        // 0.64 m wide, would span 64 cells and more, into the list every query tries. Faces
+        // square to an axis say nothing of how faces spread along it and are left out of its
+        // median.
+        let b = Brep::build(&comb_polys(100, 0.64, 1.0, 0.5)).unwrap();
+        assert!(crate::validate::validate(&b).unwrap().watertight);
+        assert_eq!(detail(&b, false), None, "the comb is a clean solid");
+        let (boxes, normals) = boxes_and_normals(&b);
+        assert!(
+            normals.iter().all(|n| n.x.abs() == 1.0 || n.x == 0.0),
+            "every face square to x or along it"
+        );
+        let square_to_x = normals.iter().filter(|n| n.x.abs() > 0.5).count();
+        assert!(
+            square_to_x * 3 >= boxes.len() * 2 - 6,
+            "{square_to_x} of {}",
+            boxes.len()
+        );
+        let g = FaceGrid::new(&boxes, &normals).expect("the grid");
+        assert!(g.cell.x >= 0.64, "{}", g.cell.x);
+        // The back's two faces and its underside run the comb's whole length.
+        assert!(
+            g.big.len() <= 3,
+            "{} faces in the list every query tries",
+            g.big.len()
+        );
+        let widest = widest_query(&g, &boxes[3..]);
+        assert!(widest <= 40, "a query handed back {widest} faces");
+    }
+
+    #[test]
+    fn issue_164_an_axis_every_face_is_square_to_takes_the_cell_from_the_largest_sides() {
+        // Cubes: two faces in six are square to each axis; each axis takes the median of the
+        // four that are not (1 m, the cell 2 m). An axis every face is square to has no such
+        // median: no closed solid is flat, so this is reached only by hand, with boxes, and
+        // that axis takes one cell from the faces' largest sides, as before #164.
+        let row: Vec<(DVec3, f64)> = (0..20)
+            .map(|i| (v(i as f64 * 2.0, 0.0, 0.0), 1.0))
+            .collect();
+        let b = cubes(&row);
+        let (boxes, normals) = boxes_and_normals(&b);
+        let g = FaceGrid::new(&boxes, &normals).unwrap();
+        assert_eq!(g.cell, DVec3::splat(2.0));
+        let flat: Vec<(DVec3, DVec3)> = (0..64)
+            .map(|i| (v(i as f64, 0.0, 0.0), v(i as f64 + 0.5, 0.25, 0.0)))
+            .collect();
+        let up = vec![DVec3::Z; 64];
+        let g = FaceGrid::new(&flat, &up).unwrap();
+        assert_eq!(
+            g.cell.z, 1.0,
+            "the median of the largest sides (0.5), twice"
+        );
+        assert_eq!(g.cell.x, 1.0);
+        assert_eq!(g.cell.y, 0.5);
+    }
+
+    #[test]
+    fn issue_164_a_grid_query_hands_back_every_face_whose_box_meets_it_in_order() {
+        // `near` may hand back more faces than meet the query, never fewer, ascending and each
+        // once: the checks try faces in that order, so the first contact reported is the one
+        // trying every face finds. Random boxes, thin and long along each axis, and queries
+        // from a point to past the whole grid (over the cells worth walking, the occupied
+        // cells are walked instead).
+        let mut seed = 0x2026_1203_u64;
+        let mut rnd = || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for round in 0..200 {
+            let n = 64 + (rnd() * 300.0) as usize;
+            let mut boxes = Vec::with_capacity(n);
+            let mut normals = Vec::with_capacity(n);
+            for _ in 0..n {
+                let lo = v(rnd() * 10.0, rnd() * 10.0, rnd() * 10.0);
+                let axis = (rnd() * 4.0) as usize;
+                let mut size = v(rnd(), rnd(), rnd()) * 0.05;
+                if axis < 3 {
+                    size[axis] = rnd() * 8.0;
+                    size[(axis + 1) % 3] = 0.0;
+                }
+                boxes.push((lo, lo + size));
+                let mut nrm = v(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize();
+                if axis < 3 {
+                    nrm = DVec3::ZERO;
+                    nrm[(axis + 1) % 3] = 1.0;
+                }
+                normals.push(nrm);
+            }
+            let g = FaceGrid::new(&boxes, &normals).unwrap();
+            for _ in 0..20 {
+                let a = v(rnd() * 12.0 - 1.0, rnd() * 12.0 - 1.0, rnd() * 12.0 - 1.0);
+                let span = [0.0, 0.01, 0.5, 4.0, 20.0][(rnd() * 5.0) as usize];
+                let z = a + v(rnd(), rnd(), rnd()) * span;
+                let pad = POINT_MERGE * 2.0;
+                let got = g.near(a, z, pad);
+                assert!(got.windows(2).all(|w| w[0] < w[1]), "round {round}: order");
+                for (i, b) in boxes.iter().enumerate() {
+                    if overlap(a, z, b.0, b.1, pad) {
+                        assert!(got.binary_search(&i).is_ok(), "round {round}: face {i}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn issue_164_walking_the_occupied_cells_hands_back_what_walking_the_querys_cells_does() {
+        // A large query walks the occupied cells instead of its own; the two must hand back the
+        // same list exactly, not only every face whose box meets the query (most faces sit in
+        // several cells, so a cell left out would rarely lose a face from that test).
+        let mut seed = 0x0164_0303_u64;
+        let mut rnd = || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for round in 0..100 {
+            let n = 64 + (rnd() * 200.0) as usize;
+            let boxes: Vec<(DVec3, DVec3)> = (0..n)
+                .map(|_| {
+                    let lo = v(rnd() * 10.0, rnd() * 10.0, rnd() * 10.0);
+                    (lo, lo + v(rnd(), rnd(), rnd()) * 0.3)
+                })
+                .collect();
+            let normals = vec![DVec3::Z; n];
+            let g = FaceGrid::new(&boxes, &normals).unwrap();
+            for _ in 0..20 {
+                let a = g.at(v(
+                    rnd() * 12.0 - 1.0,
+                    rnd() * 12.0 - 1.0,
+                    rnd() * 12.0 - 1.0,
+                ));
+                let z = g.at(v(
+                    rnd() * 12.0 - 1.0,
+                    rnd() * 12.0 - 1.0,
+                    rnd() * 12.0 - 1.0,
+                ));
+                let (a, z) = (
+                    (a.0.min(z.0), a.1.min(z.1), a.2.min(z.2)),
+                    (a.0.max(z.0), a.1.max(z.1), a.2.max(z.2)),
+                );
+                assert_eq!(
+                    g.in_cells(a, z, true),
+                    g.in_cells(a, z, false),
+                    "round {round}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn issue_164_check_4_tries_a_pyramids_faces_through_the_bins() {
+        // Through `detail`: with the bins, check 4 tries no pair on a 2,000-sided pyramid (no two
+        // faces parallel); trying every pair, it tries 2,001,000. A comb's
+        // sides, more than the bins are worth, still go through the grid.
+        let b = Brep::build(&pyramid_polys(2000, 1.0, 0.5)).unwrap();
+        let (hit, binned) = detail_counting(&b, true);
+        assert_eq!(hit, None);
+        assert_eq!(binned, 0);
+        let (hit, every) = detail_counting(&b, false);
+        assert_eq!(hit, None);
+        assert_eq!(every, 2001 * 2000 / 2);
+        let b = Brep::build(&comb_polys(100, 0.64, 1.0, 0.5)).unwrap();
+        let (_, binned) = detail_counting(&b, true);
+        let (_, every) = detail_counting(&b, false);
+        assert!(binned > 0 && binned * 20 < every, "{binned} of {every}");
+    }
+
+    /// Unit normals near `n`, turned by up to `by` radians.
+    fn turned(n: DVec3, by: f64, a: f64) -> DVec3 {
+        let u = n.any_orthonormal_vector();
+        let s = n.cross(u);
+        (n * by.cos() + (u * a.cos() + s * a.sin()) * by.sin()).normalize()
+    }
+
+    #[test]
+    fn issue_164_check_4_pairs_by_normal_find_every_pair_its_parallel_test_passes() {
+        // Check 4 tries a pair only when |na . nb| >= 1 - PLANES_PARALLEL. Normals binned by direction up
+        // to sign must hand back every face that passes, whichever side of a bin's edge it falls
+        // and either sign, and only faces near parallel. Normals on and across bin edges, at the
+        // test's limit and just past it, and turned the other way.
+        let mut seed = 0x0164_2026_u64;
+        let mut rnd = || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let limit = (2.0f64 * PLANES_PARALLEL).sqrt();
+        for round in 0..300 {
+            let mut normals: Vec<DVec3> = Vec::new();
+            for _ in 0..8 {
+                // A direction on a bin edge in one, two or three components.
+                let mut c = v(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5);
+                for k in 0..3 {
+                    if rnd() < 0.5 {
+                        c[k] = (c[k] / NORMAL_CELL).round() * NORMAL_CELL;
+                    }
+                }
+                let c = c.normalize();
+                normals.push(c);
+                for _ in 0..6 {
+                    let by = limit * [0.0, 0.5, 0.999, 1.001, 3.0][(rnd() * 5.0) as usize];
+                    let mut m = turned(c, by, rnd() * std::f64::consts::TAU);
+                    if rnd() < 0.5 {
+                        m = -m;
+                    }
+                    normals.push(m);
+                }
+            }
+            let bins = NormalBins::new(&normals).expect("unit normals");
+            for (a, na) in normals.iter().enumerate() {
+                let got = bins.parallel(*na);
+                assert!(got.windows(2).all(|w| w[0] < w[1]), "round {round}: order");
+                for (b, nb) in normals.iter().enumerate() {
+                    if na.dot(*nb).abs() >= 1.0 - PLANES_PARALLEL {
+                        assert!(got.binary_search(&b).is_ok(), "round {round}: {a} {b}");
+                    }
+                }
+                for &b in &got {
+                    assert!(na.dot(normals[b]).abs() > 0.999, "round {round}: {a} {b}");
+                }
+            }
+        }
+        // A normal that is not of unit length (no plane holds one, but a stored plane is read
+        // as it was written) turns the bins off: every face is tried.
+        assert!(NormalBins::new(&[DVec3::Z, v(0.0, 0.0, 1.0 + 1e-6)]).is_none());
+        assert!(NormalBins::new(&[DVec3::Z, v(f64::NAN, 0.0, 1.0)]).is_none());
+    }
+
+    #[test]
+    fn issue_164_a_pyramid_tries_check_4_only_on_faces_whose_planes_are_parallel() {
+        // Every side's box reaches the apex, so each meets about a quarter of the others' boxes,
+        // and check 4 tried all of those. Its sides' normals are all different: none has another
+        // face to try. Tried pairs counted by hand: the bins hand back each face itself only.
+        let b = Brep::build(&pyramid_polys(2000, 1.0, 0.5)).unwrap();
+        let (_, normals) = boxes_and_normals(&b);
+        let bins = NormalBins::new(&normals).unwrap();
+        for (a, n) in normals.iter().enumerate() {
+            let tried = check_4_tries(Some(&bins), *n, || panic!("face {a}: the grid asked"));
+            assert_eq!(tried.as_ref(), [a], "face {a}");
+        }
+        // A comb's sides all face along x: more than the bins are worth, so the grid's
+        // faces near each are tried instead.
+        let b = Brep::build(&comb_polys(100, 0.64, 1.0, 0.5)).unwrap();
+        let (_, normals) = boxes_and_normals(&b);
+        let bins = NormalBins::new(&normals).unwrap();
+        let near = [7usize, 9];
+        let side = normals.iter().position(|n| n.x > 0.5).unwrap();
+        let tried = check_4_tries(Some(&bins), normals[side], || {
+            std::borrow::Cow::Borrowed(&near[..])
+        });
+        assert_eq!(tried.as_ref(), near);
+        let along_x = normals.iter().filter(|n| n.x.abs() > 0.5).count();
+        assert_eq!(bins.parallel(normals[side]).len(), along_x);
+        // A prism of an even number of sides: each side and the one across from it, and the
+        // two ends.
+        let b = Brep::build(&prism_polys(2000, 1.0, 0.5, DVec3::Z, DVec3::ZERO)).unwrap();
+        let (_, normals) = boxes_and_normals(&b);
+        let bins = NormalBins::new(&normals).unwrap();
+        assert_eq!(bins.parallel(normals[0]), vec![0, 1]);
+        for (a, n) in normals.iter().enumerate().skip(2) {
+            let across = 2 + (a - 2 + 1000) % 2000;
+            assert_eq!(bins.parallel(*n), vec![a.min(across), a.max(across)]);
+        }
+    }
+
+    #[test]
+    fn issue_164_check_4_takes_up_to_64_faces_from_the_bins_and_asks_the_grid_past_that() {
+        // n faces all facing along x: the bins hand back all n for each. Up to
+        // NORMAL_BINS_MAX they are tried; one more and the grid's faces near it are.
+        assert_eq!(NORMAL_BINS_MAX, 64);
+        for n in [63usize, 64, 65] {
+            let normals = vec![DVec3::X; n];
+            let bins = NormalBins::new(&normals).unwrap();
+            assert_eq!(bins.count(DVec3::X), n);
+            assert_eq!(bins.count(-DVec3::X), n, "under the opposite normal too");
+            let near = [7usize, 9];
+            let tried = check_4_tries(Some(&bins), DVec3::X, || {
+                std::borrow::Cow::Borrowed(&near[..])
+            });
+            if n <= 64 {
+                assert_eq!(tried.as_ref(), (0..n).collect::<Vec<_>>(), "{n} faces");
+            } else {
+                assert_eq!(tried.as_ref(), near, "{n} faces");
+            }
+        }
+        // No bins (a normal not of unit length): the grid's faces, however few.
+        let near = [3usize];
+        let tried = check_4_tries(None, DVec3::X, || std::borrow::Cow::Borrowed(&near[..]));
+        assert_eq!(tried.as_ref(), near);
+    }
+
+    /// A flat sheet: one triangle's two sides, front and back, the same three corners. Every
+    /// edge and corner is shared, so only check 4 sees the two cover each other.
+    fn sheet_polys(a: DVec3, b: DVec3, c: DVec3) -> Polys {
+        Polys {
+            points: vec![a, b, c],
+            faces: vec![
+                PolyFace::new(vec![0, 1, 2], vec![]),
+                PolyFace::new(vec![0, 2, 1], vec![]),
+            ],
+            user_edges: Default::default(),
+        }
+    }
+
+    fn joined(mut p: Polys, q: Polys) -> Polys {
+        let n = p.points.len();
+        p.points.extend(q.points);
+        for mut f in q.faces {
+            f.outer.iter_mut().for_each(|i| *i += n);
+            f.holes
+                .iter_mut()
+                .for_each(|h| h.iter_mut().for_each(|i| *i += n));
+            p.faces.push(f);
+        }
+        p
+    }
+
+    #[test]
+    fn issue_164_the_grids_find_what_trying_every_face_finds_on_random_solids() {
+        // The kept comparison: prisms upright and turned, pyramids, combs and sheets, each with
+        // a scatter of cubes, some touching it. Through the grid and the normal bins, and
+        // trying every face and every pair, the first contact reported is the same.
+        let mut seed = 0x2026_0164_u64;
+        let mut rnd = || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let (mut hits, mut sheets_hit) = (0, 0);
+        for round in 0..120 {
+            let axis = if rnd() < 0.5 {
+                DVec3::Z
+            } else {
+                v(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize()
+            };
+            let sides = 40 + (rnd() * 200.0) as usize;
+            let mut p = match round % 4 {
+                0 => prism_polys(sides, 1.0, 0.5, axis, DVec3::ZERO),
+                1 => pyramid_polys(sides, 1.0, 0.5),
+                2 => comb_polys(10 + (rnd() * 20.0) as usize, 0.1, 0.4, 0.2),
+                _ => {
+                    let (a, b, c) = (
+                        v(rnd(), rnd(), rnd()) * 2.0,
+                        v(rnd(), rnd(), rnd()) * 2.0,
+                        v(rnd(), rnd(), rnd()) * 2.0,
+                    );
+                    sheet_polys(a, b, c)
+                }
+            };
+            for i in 0..12 {
+                // Beside a sheet the cubes stand apart in a row, so check 4 is reached.
+                let o = if round % 4 == 3 {
+                    v(5.0 + i as f64, rnd(), rnd())
+                } else {
+                    v(rnd() * 4.0 - 2.0, rnd() * 4.0 - 2.0, rnd() * 2.0 - 1.0)
+                };
+                p = joined(p, cube_polys(o, 0.05 + rnd() * 0.3));
+            }
+            let b = Brep::build(&p).unwrap();
+            let want = detail(&b, false);
+            assert_eq!(detail(&b, true), want, "round {round}");
+            hits += want.is_some() as usize;
+            sheets_hit += matches!(want, Some(SelfHit::FacesOverlap { .. })) as usize;
+        }
+        assert!(hits >= 60, "{hits} of 120 found a contact");
+        assert_eq!(sheets_hit, 30, "every sheet reached check 4");
     }
 
     #[test]
