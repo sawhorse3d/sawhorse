@@ -887,8 +887,9 @@ export interface WasmModule {
   document_new(): WasmDoc;
   /** A document rebuilt by replaying an op log (JSON). Throws on a refused entry. */
   document_replay(opsJson: string): WasmDoc;
-  /** #149: the same for unsaved work an older build set aside, refused where this build differs. */
-  document_replay_guarded(opsJson: string): WasmDoc;
+  /** #149: the same for unsaved work an older build set aside, its record marked `rules`
+   * (AutosaveMeta.rules, 0 when it has none): refused where this build differs. */
+  document_replay_guarded(opsJson: string, rules: number): WasmDoc;
   kernel_version(): string;
   /** The built-in material library, as JSON. */
   material_library(): string;
@@ -905,7 +906,8 @@ export type RequestBody =
   | { kind: "memory" }
   | { kind: "init" }
   /** An op log to rebuild from: the ops, or (lane 16) their JSON as one text. */
-  | { kind: "replay"; ops?: KernelOp[]; json?: string; guarded?: boolean }
+  /** `rules` (#149, #123): the mark of unsaved work an older build set aside (0: none); replayed guarded. */
+  | { kind: "replay"; ops?: KernelOp[]; json?: string; rules?: number }
   | { kind: "scene" }
   /** `stallForTest` (#144, tests only): the worker stays busy this long (ms) before it runs. */
   | { kind: "apply"; op: KernelOp; stallForTest?: number }
