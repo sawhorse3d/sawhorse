@@ -3,7 +3,7 @@
 // A person draws a room from a tape: typed lengths that do not add up leave the last wall short of
 // the first corner, or two opposite walls of a "square" room a few inches apart. This says so, and
 // can correct a length (the points after the wall move with it) or close the last gap. Pure.
-import { roomSide, seg, TOL, wallCount } from "./room.js";
+import { chainAt, chainsOf, ownCount, roomSide, seg, TOL, wallCount } from "./room.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").V2} V2 */
@@ -17,7 +17,9 @@ const SQUARE = (2 * Math.PI) / 180;
  * the last point is from the first (null with under 3 corners), `by` the half wall that joins the ends when none does otherwise.
  * @param {Room} room @returns {{ closed: boolean, gap: number | null, by: number | null }} */
 export function closure(room) {
-  const { pts, closed } = room.walls;
+  const { pts, closed, more } = room.walls;
+  // Walls in several pieces: there is no one last corner to measure from the first.
+  if (more?.length) return { closed: false, gap: null, by: null };
   if (closed) return { closed: true, gap: 0, by: null };
   if (pts.length < 3) return { closed: false, gap: null, by: null };
   const a = pts[0];
@@ -34,7 +36,7 @@ export function closure(room) {
  * @param {Room} room @returns {{ a: number, b: number, la: number, lb: number }[]} */
 export function disagree(room) {
   const w = room.walls;
-  if (!w.closed || w.pts.length !== 4) return [];
+  if (w.more?.length || !w.closed || w.pts.length !== 4) return [];
   const s = [0, 1, 2, 3].map((i) => seg(w, i));
   if (s.some((g) => g.len <= TOL)) return [];
   for (let i = 0; i < 4; i++) {
@@ -56,14 +58,15 @@ export function setWallLength(room, i, len) {
   const n = wallCount(w);
   if (!Number.isInteger(i) || i < 0 || i >= n || !(len > TOL)) return null;
   const g = seg(w, i);
-  const pts = w.pts.map((p) => /** @type {V2} */ ([p[0], p[1]]));
+  const { chain, k: own, c } = chainAt(w, i);
+  const pts = chain.pts.map((p) => /** @type {V2} */ ([p[0], p[1]]));
   const d = len - g.len;
   const move = (/** @type {number} */ k, /** @type {number} */ sign) => {
     pts[k] = [pts[k][0] + g.dir[0] * d * sign, pts[k][1] + g.dir[1] * d * sign];
   };
-  if (w.closed && i === n - 1) move(i, -1);
-  else for (let k = i + 1; k < pts.length; k++) move(k, 1);
-  return { ...room, walls: { ...w, pts } };
+  if (chain.closed && own === ownCount(chain) - 1) move(own, -1);
+  else for (let k = own + 1; k < pts.length; k++) move(k, 1);
+  return { ...room, walls: c ? { ...w, more: w.more?.map((x, j) => (j === c - 1 ? { ...x, pts } : x)) } : { ...w, pts } };
 }
 
 /** The room with its walls joined: the last point to the first by a wall of the gap's length. Refused (with why) when
@@ -71,7 +74,7 @@ export function setWallLength(room, i, len) {
  * @param {Room} room @returns {{ room: Room } | { error: string }} */
 export function closeGap(room) {
   const w = room.walls;
-  if (w.closed || w.pts.length < 3) return { error: "There is nothing to close: it takes three corners." };
+  if (w.more?.length || w.closed || w.pts.length < 3) return { error: "There is nothing to close: it takes three corners." };
   const next = { ...room, walls: { ...w, closed: true } };
   const before = roomSide(w);
   const after = roomSide(next.walls);
@@ -87,7 +90,8 @@ export function sketchFindings(room, fmt) {
   /** @type {import("./room.js").Finding[]} */
   const out = [];
   const c = closure(room);
-  if (c.closed) out.push({ tone: "info", text: c.by != null ? `The walls close, with H${c.by} across the gap.` : "The walls close." });
+  if (room.walls.more?.length) out.push({ tone: "info", text: `The walls are in ${chainsOf(room.walls).length} pieces. Start a wall on an open end to join them.` });
+  else if (c.closed) out.push({ tone: "info", text: c.by != null ? `The walls close, with H${c.by} across the gap.` : "The walls close." });
   else out.push({ tone: "info", text: `The walls do not close: the last corner is ${fmt(c.gap ?? 0)} from the first.`, fix: { kind: "close" } });
   for (const d of disagree(room)) out.push({ tone: "warning", text: `Walls ${d.a} and ${d.b} should match but are ${fmt(d.la)} and ${fmt(d.lb)}.` });
   return out;

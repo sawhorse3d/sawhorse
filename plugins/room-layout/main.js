@@ -18,8 +18,9 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
 import { roomItems } from "./items.js";
+import { addWalls, flipWalls, freeEnds, removeWall } from "./walledit.js";
 import { closeGap, setWallLength, sketchFindings } from "./closure.js";
 import { runsAlong } from "./runalong.js";
 import { planPicture } from "./plan.js";
@@ -418,10 +419,11 @@ function roomSummary() {
   const n = wallCount(room.walls);
   const tag = room.sketch ? "Sketch · " : "";
   if (!n) return room.halves.length ? `${tag}${room.halves.length} half or invisible wall${room.halves.length === 1 ? "" : "s"}` : "Nothing drawn yet";
-  const pts = room.walls.pts;
+  const all = chainsOf(room.walls);
+  const pts = all.flatMap((c) => c.pts);
   const xs = pts.map((p) => p[0]);
   const ys = pts.map((p) => p[1]);
-  return `${tag}${n} wall${n === 1 ? "" : "s"}${room.walls.closed ? "" : ", open"} · ${fmt(Math.max(...xs) - Math.min(...xs))} × ${fmt(Math.max(...ys) - Math.min(...ys))} · ${fmt(room.walls.height)} high`;
+  return `${tag}${n} wall${n === 1 ? "" : "s"}${all.length > 1 ? `, ${all.length} pieces` : room.walls.closed ? "" : ", open"} · ${fmt(Math.max(...xs) - Math.min(...xs))} × ${fmt(Math.max(...ys) - Math.min(...ys))} · ${fmt(room.walls.height)} high`;
 }
 
 /** The plan's picture, as last drawn, by what it shows (not drawn again when nothing changed). */
@@ -453,17 +455,20 @@ function body() {
   if (open === "room") {
     out.push(length("wallHeight", "Wall height", room.walls.height), length("thickness", "Wall thickness", room.walls.thickness));
     const walled = wallCount(room.walls) > 0;
-    if (room.sketch) out.push({ type: "button", id: "sketchWalls", label: walled ? "Sketch the walls again" : "Sketch the walls" }, { type: "button", id: "raise", label: "Raise the walls", primary: hasPlan() });
-    else if (hasPlan()) out.push({ type: "button", id: "drawWalls", label: walled ? "Draw the walls again" : "Draw walls" }, { type: "button", id: "unraise", label: "Back to the sketch" });
+    if (room.sketch) out.push({ type: "button", id: "sketchWalls", label: walled ? "Sketch more walls" : "Sketch the walls" }, { type: "button", id: "raise", label: "Raise the walls", primary: hasPlan() });
+    else if (hasPlan()) out.push({ type: "button", id: "drawWalls", label: walled ? "Draw more walls" : "Draw walls" }, { type: "button", id: "unraise", label: "Back to the sketch" });
     else out.push({ type: "button", id: "sketchWalls", label: "Sketch the room", primary: true }, { type: "button", id: "drawWalls", label: "Draw walls" });
-    if (walled && !room.walls.closed) out.push({ type: "button", id: "flip", label: "Walls on the other side" });
+    if (walled && !room.walls.closed && !room.walls.more) out.push({ type: "button", id: "flip", label: "Walls on the other side" });
     if (hasPlan()) out.push({ type: "button", id: "toggleWalls", label: wallsShown ? "Hide walls" : "Show walls" }, { type: "button", id: "clearRoom", label: "Remove the room" });
     if (walled) {
       const walls = segs(room.walls);
       out.push({ type: "table", id: "wallTable", columns: ["Wall", "Length"], rows: walls.map((g) => [`${wallName(g.i)}`, fmt(g.len)]), align: ["left", "right"] });
       out.push({ type: "select", id: "editWall", label: "Change wall", value: editWall, options: [{ value: "", label: "—" }, ...walls.map((g) => ({ value: `${g.i}`, label: `Wall ${wallName(g.i)} · ${fmt(g.len)}` }))] });
       const g = walls.find((x) => `${x.i}` === editWall);
-      if (g) out.push(length("wallLength", "Length", g.len));
+      if (g) {
+        out.push(length("wallLength", "Length", g.len), { type: "button", id: "deleteWall", label: `Remove wall ${wallName(g.i)}` });
+        if (room.walls.more && typeof g.i === "number" && !chainAt(room.walls, g.i).chain.closed) out.push({ type: "button", id: "flip", label: `Room on the other side of wall ${wallName(g.i)}` });
+      }
     }
     out.push(help("Half wall: a peninsula's spine. Put base runs on both faces.", "One top covers them. An invisible wall has no thickness: the runs' backs meet on it.", "halfNote"));
     out.push(length("halfHeight", "Half wall height", settings.half.height), length("halfThickness", "Half wall thickness", settings.half.thickness));
@@ -820,10 +825,16 @@ panel = await ui.registerPanel({
       }
       return refresh();
     }
-    if (id === "flip") return rebuild({ ...room, walls: { ...room.walls, flip: !room.walls.flip }, runs: [], openings: [] }, "Walls on the other side");
+    if (id === "flip") return rebuild(flipWalls(room, Number(editWall) || 0), "Walls on the other side");
+    if (id === "deleteWall") {
+      const i = editWall === "" ? -1 : Number(editWall);
+      if (i < 0 || i >= wallCount(room.walls)) return;
+      editWall = "";
+      return rebuild(removeWall(room, i), `Remove wall ${i + 1}`);
+    }
     if (id === "clearRoom") {
       if (!(await ui.confirm({ title: "Remove the room?", text: "The walls, half walls, runs, doors and windows go (one undo step). The cabinets stay.", ok: "Remove" }))) return;
-      return rebuild({ ...emptyRoom(metric()), walls: { ...room.walls, pts: [], closed: false }, top: room.top }, "Remove the room");
+      return rebuild({ ...emptyRoom(metric()), walls: { ...emptyRoom(metric()).walls, thickness: room.walls.thickness, height: room.walls.height }, top: room.top }, "Remove the room");
     }
     if (id === "deleteRun") {
       const runs = room.runs.filter((r) => r.id !== editRun);
@@ -914,7 +925,7 @@ async function showWalls(tool) {
     overlay: pts.length >= 2 ? [{ kind: "strip", points: pts.map((p) => v3(p)), color: closing ? "ok" : "accent", width: 2 }] : [],
     labels,
     busy: chain.length > 0,
-    status: !chain.length ? "Click the room's first inside corner on the floor." : closing ? "Click to close the room." : chain.length >= 2 ? "Click the next corner, type a length, click the first corner to close, or double-click to stop here." : "Click the next corner, or type the wall's length.",
+    status: !chain.length ? (wallCount(room.walls) ? "Click where the next wall starts. An open end joins it. Esc when done." : "Click the room's first inside corner on the floor.") : closing ? "Click to close the room." : chain.length >= 2 ? "Click the next corner, type a length, click the first corner to close, or press Esc to stop here." : "Click the next corner, or type the wall's length.",
     value: last && cursor ? fmt(Math.hypot(cursor[0] - last[0], cursor[1] - last[1])) : "",
     inference: { start: last ? v3(last) : null, plane: FLOOR, grid: true },
   });
@@ -923,20 +934,27 @@ async function showWalls(tool) {
 /** Whether the walls being drawn are a sketch (the Sketch tool): a room already a sketch stays one. */
 let drawingSketch = false;
 
-/** Finish the walls: the room drawn again with them. Runs and openings go: their walls are new.
- * @param {boolean} closed @param {import("sawhorse").Tool} tool */
-async function finishWalls(closed, tool) {
+/** Put the walls drawn so far in the room, with what is already there. @param {boolean} closed */
+async function keepWalls(closed) {
   const pts = chain.slice();
   chain = [];
   cursor = null;
-  if (pts.length < 2) return showWalls(tool);
-  if ((room.runs.length || room.openings.length) && !(await ui.confirm({ title: "Draw the walls again?", text: "The runs, doors and windows on the old walls go with them.", ok: "Draw again" }))) return showWalls(tool);
+  if (pts.length < 2) return;
+  // Walls added to a raised room are raised; the first ones are a sketch when the Sketch tool draws them.
+  const sketchy = hasPlan() ? !!room.sketch : drawingSketch;
   const { sketch: _, ...kept } = room;
-  const sketchy = drawingSketch || !!room.sketch;
-  const next = { ...kept, ...(sketchy ? { sketch: /** @type {const} */ (true) } : {}), walls: { ...room.walls, pts, closed: closed && pts.length >= 3, flip: false, thickness: settings.thickness, height: settings.wallHeight }, runs: [], openings: [] };
+  const start = wallCount(room.walls) ? room.walls : { ...room.walls, thickness: settings.thickness, height: settings.wallHeight };
+  const next = addWalls({ ...kept, ...(sketchy ? { sketch: /** @type {const} */ (true) } : {}), walls: start }, pts, closed);
   if (await rebuild(next, sketchy ? "Sketch the walls" : closed ? "Draw the room" : "Draw walls")) await ui.notify(sketchy ? `${wallCount(next.walls)} walls sketched. Check the lengths in the plan, add runs, then Raise the walls.` : `${wallCount(next.walls)} walls drawn. Next: Run, along a wall.`);
+}
+/** @param {boolean} closed @param {import("sawhorse").Tool} tool */
+async function finishWalls(closed, tool) {
+  await keepWalls(closed);
   await showWalls(tool);
 }
+
+/** A point put on the end of something already drawn when it is that near it. @param {V2} p @returns {V2} */
+const toEnd = (p) => freeEnds(room).find((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < near()) ?? p;
 
 /** The walls tool and the sketch tool: the same drawing, the sketch one leaving the walls flat. @param {"walls" | "sketch"} id @returns {import("sawhorse").ToolSpec} */
 const wallsTool = (id) => ({
@@ -947,17 +965,16 @@ const wallsTool = (id) => ({
     cursor = null;
     return showWalls(tool);
   },
-  onDeactivate: () => {
-    chain = [];
-    cursor = null;
-  },
+  // Another tool picked: what was drawn stays.
+  onDeactivate: () => keepWalls(false),
   async onEvent(e, tool) {
     if (e.type === "leave") {
       cursor = null;
       return showWalls(tool);
     }
-    const p = floorPoint(e);
-    if (!p) return;
+    const on = floorPoint(e);
+    if (!on) return;
+    const p = toEnd(on);
     cursor = p;
     if (e.type === "click") {
       if (chain.length >= 3 && Math.hypot(p[0] - chain[0][0], p[1] - chain[0][1]) < near()) return finishWalls(true, tool);
@@ -1382,7 +1399,11 @@ const later = () => {
 };
 events.on("documentChanged", later);
 events.on("selectionChanged", later);
-events.on("documentOpened", later);
+events.on("documentOpened", () => {
+  // Walls half drawn belong to the document that closed.
+  chain = [];
+  later();
+});
 events.on("unitsChanged", later);
 
 await refresh();

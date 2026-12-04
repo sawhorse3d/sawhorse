@@ -6,7 +6,7 @@
 //   invisible wall dashed line
 // The Room stays the same one, with `sketch: true` kept in it, so runs, openings and the check
 // work as they do for a raised room. Pure: no app calls.
-import { at, halfFace, isLine, MARK, outsidePts, seg, spansLeft, TOL, wallCount } from "./room.js";
+import { at, halfFace, isLine, MARK, outsideEnds, seg, spansLeft, TOL, wallCount } from "./room.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").V2} V2 */
@@ -35,14 +35,12 @@ export function dashes(len, dash, gap) {
  * @returns {{ name: string, style: Style, poly: V2[], z0: number, z1: number }[]} */
 export function sketchMarks(room) {
   const w = { ...room.walls, thickness: LINE };
-  const outside = outsidePts(w);
-  const k = w.pts.length;
+  const outside = outsideEnds(w);
   /** @type {{ name: string, style: Style, poly: V2[], z0: number, z1: number }[]} */
   const out = [];
   for (let i = 0; i < wallCount(w); i++) {
     const g = seg(w, i);
-    const o0 = outside[i];
-    const o1 = outside[(i + 1) % k];
+    const [o0, o1] = outside[i];
     const holes = room.openings.filter((o) => o.wall === i && o.kind !== "window").map((o) => /** @type {[number, number]} */ ([o.from, o.to]));
     for (const [a, b] of spansLeft(g.len, holes))
       out.push({ name: `Sketch wall ${i + 1}`, style: "wall", poly: [at(g, a), at(g, b), b >= g.len - TOL ? o1 : at(g, b, -LINE), a <= TOL ? o0 : at(g, a, -LINE)], z0: 0, z1: MARK });

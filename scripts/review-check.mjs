@@ -145,8 +145,9 @@ const classOf = (c, x) => {
  * corner of the room's walls, and the cabinet's box reaches it). */
 function wallEnds(c, x) {
   const r = x.runs.get(c.run?.id);
-  const pts = x.room?.walls?.points;
-  if (!r || !c.run || !Array.isArray(pts)) return { left: false, right: false };
+  const first = x.room?.walls?.points;
+  const pts = Array.isArray(first) ? [...first, ...(x.room.walls.more ?? []).flatMap((m) => m.points ?? [])] : null;
+  if (!r || !c.run || !pts) return { left: false, right: false };
   const at = (e) => Array.isArray(e) && pts.some((q) => Math.hypot(e[0] - q[0], e[1] - q[1]) < 2 * MM);
   const length = r.length ?? r.to - r.from;
   return { left: c.run.from <= TOL && at(r.leftEnd), right: length - c.run.to <= TOL && at(r.rightEnd) };

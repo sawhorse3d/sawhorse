@@ -18,7 +18,7 @@ export function findRoom(nodes: PacketNode[], store: unknown): { room: Room | nu
 /** The room as the packet writes it: every length in metres, walls' wall numbers counted from 0. */
 export function roomSection(room: Room) {
   return {
-    walls: { points: room.walls.pts, closed: room.walls.closed, flip: room.walls.flip, height: room.walls.height, thickness: room.walls.thickness },
+    walls: { points: room.walls.pts, closed: room.walls.closed, flip: room.walls.flip, height: room.walls.height, thickness: room.walls.thickness, ...(room.walls.more ? { more: room.walls.more.map((c) => ({ points: c.pts, closed: c.closed, flip: c.flip })) } : {}) },
     halfWalls: room.halves.map((h) => ({ id: h.id, a: h.a, b: h.b, thickness: h.thickness, height: h.height })),
     runs: room.runs.map((r) => {
       const { g, left, forward } = runEnds(room, r);

@@ -2,7 +2,7 @@
 // The plan: the room from above as shapes to draw (pixels, y down), for the panel's picture. Walls solid, windows
 // thin, half walls dotted, invisible walls dashed, runs filled and lettered, every wall and half wall with its length,
 // and a red dashed line where the walls do not close. Pure: main.js draws the shapes on a canvas.
-import { runRect, seg, spansLeft, TOL, wallCount } from "./room.js";
+import { chainsOf, runRect, seg, spansLeft, TOL, wallCount } from "./room.js";
 import { closure } from "./closure.js";
 
 /** @typedef {import("./room.js").Room} Room */
@@ -20,7 +20,7 @@ export function planPicture(room, width, maxHeight, fmt) {
   if (!wallCount(w) && !room.halves.length) return null;
   /** @type {Fill[]} */
   const fills = [...room.runs].sort((p, q) => "wall tall base".indexOf(p.kind) - "wall tall base".indexOf(q.kind)).map((r) => ({ pts: runRect(room, r), kind: r.kind }));
-  const all = [...w.pts, ...room.halves.flatMap((h) => [h.a, h.b]), ...fills.flatMap((f) => f.pts)];
+  const all = [...chainsOf(w).flatMap((c) => c.pts), ...room.halves.flatMap((h) => [h.a, h.b]), ...fills.flatMap((f) => f.pts)];
   const xs = all.map((p) => p[0]);
   const ys = all.map((p) => p[1]);
   const pad = 40;

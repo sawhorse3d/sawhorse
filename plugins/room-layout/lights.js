@@ -24,7 +24,7 @@
 //   sill), round the room either way; with SLACK and a SERVICE loop at each end. Its gauge is the
 //   thinnest that drops at most DROP of the voltage over both conductors.
 
-import { runEnds } from "./room.js";
+import { chainAt, runEnds } from "./room.js";
 
 const IN = 0.0254;
 const FT = 12 * IN;
@@ -135,6 +135,14 @@ export function stripError(s) {
 /** @typedef {import("./room.js").Run} Run */
 /** @typedef {import("./room.js").Cab} Cab */
 /** @typedef {{ cab: Cab, t0: number, t1: number, label: string }} Member */
+
+/** The room with only the piece of wall that wall `i` is in (its walls numbered from 0), `i`'s number there and which piece: a
+ * wire in the wall stays in its piece. @param {Room} room @param {number} i */
+function pieceOf(room, i) {
+  const { chain, k, c } = chainAt(room.walls, i);
+  const { more: _, ...walls } = chain;
+  return { room: { ...room, walls, openings: room.openings.filter((o) => chainAt(room.walls, o.wall).c === c).map((o) => ({ ...o, wall: chainAt(room.walls, o.wall).k })) }, k, c };
+}
 
 /** Along the room's walls from the first point to where `s` along wall `i` is. @param {Room} room @param {number} i @param {number} s */
 function along(room, i, s) {
@@ -326,7 +334,7 @@ export function planLights(room, byRun, opts) {
   const lengths = litLengths(room, byRun, new Set(opts.skip ?? []));
 
   // Where the drivers are: a cabinet on a room wall's run.
-  /** @type {{ s: number, z: number } | null} */
+  /** @type {{ s: number, z: number, c: number } | null} */
   let driver = null;
   /** @type {string | null} */
   let driverError = null;
@@ -341,7 +349,8 @@ export function planLights(room, byRun, opts) {
         }
         const z0 = m.cab.world.translation[2] + m.cab.min[2];
         const z1 = m.cab.world.translation[2] + m.cab.max[2];
-        driver = { s: along(room, r.wall, sOf(room, r, (m.t0 + m.t1) / 2)), z: (z0 + z1) / 2 };
+        const at = pieceOf(room, r.wall);
+        driver = { s: along(at.room, at.k, sOf(room, r, (m.t0 + m.t1) / 2)), z: (z0 + z1) / 2, c: at.c };
         driverError = null;
       }
   }
@@ -392,10 +401,13 @@ export function planLights(room, byRun, opts) {
     // Each piece fed from whichever of its own ends has the shorter wire (a piece's feeds may not
     // come out of the wall over a window: its other end may). Its sections then run from there.
     const wall = /** @type {number} */ (L.run.wall);
+    const own = pieceOf(room, wall);
+    /** @param {{ s: number, z: number, c: number }} d @param {number} b @param {number} zb @param {number} [rise] */
+    const path = (d, b, zb, rise) => (d.c === own.c ? wirePath(own.room, d.s, d.z, b, zb, rise) : Infinity);
     /** The wire to a feed `x` along the strip from its left end (m), or 0 with no driver. @param {number} x */
-    const wireTo = (x) => (driver ? wirePath(room, driver.s, driver.z, along(room, wall, sOf(room, L.run, L.t0 + END + x)), L.z0, L.z1 - L.z0) * SLACK + 2 * SERVICE : 0);
+    const wireTo = (x) => (driver ? path(driver, along(own.room, own.k, sOf(room, L.run, L.t0 + END + x)), L.z0, L.z1 - L.z0) * SLACK + 2 * SERVICE : 0);
     /** Whether that wire comes out of the wall inside the cabinet (over a window's header): shorter than in the wall alone. @param {number} x */
-    const inside = (x) => !!driver && wireTo(x) < wirePath(room, driver.s, driver.z, along(room, wall, sOf(room, L.run, L.t0 + END + x)), L.z0) * SLACK + 2 * SERVICE - 1e-9;
+    const inside = (x) => !!driver && wireTo(x) < path(driver, along(own.room, own.k, sOf(room, L.run, L.t0 + END + x)), L.z0) * SLACK + 2 * SERVICE - 1e-9;
     let p0 = 0;
     /** @type {Set<"left" | "right">} */
     const ends = new Set();

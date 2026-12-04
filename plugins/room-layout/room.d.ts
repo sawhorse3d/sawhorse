@@ -14,6 +14,8 @@ export interface Walls {
   flip: boolean;
   thickness: number;
   height: number;
+  /** Walls drawn apart from the first piece; left out when there are none. */
+  more?: { pts: V2[]; closed: boolean; flip: boolean }[];
 }
 export type WallKey = number | string;
 export interface Half {
@@ -94,6 +96,10 @@ export function emptyRoom(metric?: boolean): Room;
 export function readRoom(raw: unknown): Room | null;
 export function signedArea(pts: V2[]): number;
 export function wallCount(w: Walls): number;
+export function chainsOf(w: Walls): Walls[];
+export function ownCount(w: Walls): number;
+export function chainAt(w: Walls, i: number): { chain: Walls; k: number; c: number };
+export function outsideEnds(w: Walls): [V2, V2][];
 export function roomSide(w: Walls): 1 | -1;
 export function seg(w: Walls, i: number): Seg;
 export function segs(w: Walls): Seg[];

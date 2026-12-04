@@ -13,7 +13,7 @@
 /** @typedef {{ linear: number[][], translation: V3 }} Frame */
 /** @typedef {"base" | "wall" | "tall"} RunKind */
 /** @typedef {"door" | "window" | "walkway"} OpeningKind */
-/** @typedef {{ pts: V2[], closed: boolean, flip: boolean, thickness: number, height: number }} Walls */
+/** @typedef {{ pts: V2[], closed: boolean, flip: boolean, thickness: number, height: number, more?: { pts: V2[], closed: boolean, flip: boolean }[] }} Walls */
 /** Which wall a run or opening is on: a room wall's number (0 first), or one face of a half wall,
  * "h3a" (half wall 3's left side, walking from its `a` to its `b`) or "h3b" (its right side).
  * @typedef {number | string} WallKey */
@@ -137,7 +137,11 @@ export function readRoom(raw) {
   if (!w || !Array.isArray(w.pts) || !pos(w.thickness) || !pos(w.height)) return null;
   const pts = w.pts.filter((/** @type {unknown} */ p) => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1])).map((/** @type {number[]} */ p) => /** @type {V2} */ ([p[0], p[1]]));
   if (pts.length !== w.pts.length) return null;
-  const walls = { pts, closed: !!w.closed && pts.length >= 3, flip: !!w.flip, thickness: w.thickness, height: w.height };
+  const ok = (/** @type {unknown} */ p) => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1]);
+  const extra = Array.isArray(w.more) ? w.more : [];
+  if (!extra.every((/** @type {any} */ c) => c && Array.isArray(c.pts) && c.pts.length >= 2 && c.pts.every(ok))) return null;
+  const more = extra.map((/** @type {any} */ c) => ({ pts: c.pts.map((/** @type {V2} */ p) => /** @type {V2} */ ([p[0], p[1]])), closed: !!c.closed && c.pts.length >= 3, flip: !!c.flip }));
+  const walls = { pts, closed: !!w.closed && pts.length >= 3, flip: !!w.flip, thickness: w.thickness, height: w.height, ...(more.length ? { more } : {}) };
   const n = wallCount(walls);
   const pt = (/** @type {unknown} */ p) => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1]);
   /** @type {Half[]} */
@@ -175,10 +179,28 @@ export function signedArea(pts) {
   return s;
 }
 
-/** How many walls: one between each pair of points, and one back to the first when closed. @param {Walls} w */
-export function wallCount(w) {
+/** The room's pieces of wall, each with the walls' thickness and height: the first, then any drawn apart from it. @param {Walls} w @returns {Walls[]} */
+export const chainsOf = (w) => [w, ...(w.more ?? []).map((c) => ({ ...c, thickness: w.thickness, height: w.height }))];
+
+/** How many walls one piece has: one between each pair of points, and one back to the first when closed. @param {Walls} w */
+export function ownCount(w) {
   if (w.pts.length < 2) return 0;
   return w.closed ? w.pts.length : w.pts.length - 1;
+}
+
+/** How many walls, in every piece. @param {Walls} w */
+export const wallCount = (w) => chainsOf(w).reduce((n, c) => n + ownCount(c), 0);
+
+/** The piece wall `i` is in, its number in that piece, and which piece. Walls are numbered through the pieces in order. @param {Walls} w @param {number} i */
+export function chainAt(w, i) {
+  let k = i;
+  const all = chainsOf(w);
+  for (let c = 0; c < all.length; c++) {
+    const n = ownCount(all[c]);
+    if (k < n) return { chain: all[c], k, c };
+    k -= n;
+  }
+  return { chain: w, k: i, c: 0 };
 }
 
 /** Which side the room is on: +1 left of the walls' direction, -1 right. A closed room is inside
@@ -191,8 +213,14 @@ export function roomSide(w) {
 
 /** Wall `i`'s inside face. @param {Walls} w @param {number} i @returns {Seg} */
 export function seg(w, i) {
-  const a = w.pts[i];
-  const b = w.pts[(i + 1) % w.pts.length];
+  const { chain, k } = chainAt(w, i);
+  return ownSeg(chain, k, i);
+}
+
+/** Wall `k` of one piece, named `i`. @param {Walls} w @param {number} k @param {number} i @returns {Seg} */
+function ownSeg(w, k, i) {
+  const a = w.pts[k];
+  const b = w.pts[(k + 1) % w.pts.length];
   const d = sub(b, a);
   const len = len2(d);
   const dir = /** @type {V2} */ (len > 0 ? mul(d, 1 / len) : [1, 0]);
@@ -281,12 +309,19 @@ function meet(p, r, q, s) {
   return add(p, mul(r, t));
 }
 
-/** The walls' outside corners: each inside point pushed out by the thickness, mitred where two
+/** Each wall's two outside corners, every piece's in order. @param {Walls} w @returns {[V2, V2][]} */
+export const outsideEnds = (w) =>
+  chainsOf(w).flatMap((c) => {
+    const o = outsidePts(c);
+    return Array.from({ length: ownCount(c) }, (_, k) => /** @type {[V2, V2]} */ ([o[k], o[(k + 1) % o.length]]));
+  });
+
+/** One piece's outside corners: each inside point pushed out by the thickness, mitred where two
  * walls meet (square at an open chain's ends). @param {Walls} w @returns {V2[]} */
 export function outsidePts(w) {
   const k = w.pts.length;
   const t = w.thickness;
-  const all = segs(w);
+  const all = Array.from({ length: ownCount(w) }, (_, i) => ownSeg(w, i, i));
   return w.pts.map((p, j) => {
     const before = w.closed ? all[(j - 1 + k) % k] : all[j - 1];
     const after = all[j];
@@ -335,12 +370,10 @@ export function prism(poly, z0, z1) {
 export function wallPieces(room) {
   const w = room.walls;
   const out = [];
-  const outside = outsidePts(w);
-  const k = w.pts.length;
+  const outside = outsideEnds(w);
   for (const g of segs(w)) {
     const i = /** @type {number} */ (g.i);
-    const o0 = outside[i];
-    const o1 = outside[(i + 1) % k];
+    const [o0, o1] = outside[i];
     const t = w.thickness;
     /** A piece of this wall from a to b along it: mitred at the wall's own ends. @param {number} a @param {number} b @returns {V2[]} */
     const piece = (a, b) => [at(g, a), at(g, b), b >= g.len - TOL ? o1 : at(g, b, -t), a <= TOL ? o0 : at(g, a, -t)];
