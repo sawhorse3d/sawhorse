@@ -716,3 +716,10 @@ button.chip:hover{border-color:var(--accent)}
 /* ---- Chrome restyle: graphite panels a shade off the viewport, one accent, hairlines ---- */
 ::selection{background:color-mix(in srgb,var(--accent) 30%,transparent)}
 .pane,.rail,.tablewrap{scrollbar-color:var(--line) transparent}
+
+.finish-row{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--line);font-size:12px}
+.finish-row label.check{flex:1}
+.finish-row>span{flex:1}
+.finish-row small{display:block;color:var(--muted);font-size:11px}
+.finish-row>b{font-family:var(--mono);font-size:11.5px;white-space:nowrap}
+.finish-row input[type=color]{width:44px;height:30px;padding:1px}

@@ -29,7 +29,7 @@ import { deadCorner, deadSide } from "./deadcorner.js";
 import { fillOffers, withUnit } from "./filloffers.js";
 import { withNext } from "./nextstep.js";
 import { differences } from "./differ.js";
-import { facingPatch, heightKind, heightsOf, ladderStart, projectHeight, readProject, withoutKick } from "./project.js";
+import { facingPatch, heightKind, heightsOf, inFinish, ladderStart, projectHeight, readProject, withoutKick } from "./project.js";
 import { runUnder, stripBox } from "./runfill.js";
 
 const IN = 0.0254;
@@ -1371,8 +1371,9 @@ function anchorCabinet(editingId, snap, list) {
 /** Each material a batch adds, once: those the model lacks (so a stock chosen for one is kept). */
 async function materialsToAdd() {
   const have = new Set((await model.materials()).map((m) => m.name));
+  const finishes = await storage.app.get("finishes");
   return (/** @type {{ name: string, color: [number, number, number, number] }[]} */ list) => {
-    const out = list.filter((m) => !have.has(m.name));
+    const out = inFinish(list.filter((m) => !have.has(m.name)), finishes);
     for (const m of out) have.add(m.name);
     return out;
   };

@@ -22,8 +22,10 @@ import { measureNest, type MeasuredNest } from "./nesting/measure";
 import { asDrawnOps, cncNotes, cutProblems, handWork, handWorkText, isBlocking, nestProblems, routerShare, routerSheetProblems, sawShare, type HandWork, type NestProblem } from "./nesting/cnc";
 import { caliperKey, caliperProblems, rememberSheets } from "./nesting/caliper";
 import { CABINET_PLUGIN, ROOM_PLUGIN, applyToShop, cabinetDraft, cabinetProject, loadSetup, orderedRunner, saveSetup, shopSetup, stockPlan, withProjectBits, type ProjectSetup } from "./cam/project";
+import { FinishesDialog } from "./components/FinishesDialog";
 import { ProjectSetupDialog } from "./components/ProjectSetupDialog";
 import { AppStore } from "./plugins/store";
+import { cabinetFinish, finishOps, loadFinishes, pullDraft, roomFinish, saveFinishes, type Finishes } from "./finishes/finishes";
 import { renestPatch } from "./nesting/spacingFix";
 import { leadProblems, lastCheck } from "./nesting/sheetGate";
 import { loadShop, onShop, profileBit, saveShop, toolById as shopToolById, type Shop } from "./cam/shop";
@@ -380,6 +382,16 @@ interface RememberedStep {
   afterTarget: Target | null;
 }
 
+/** Give the plugins the finishes they draw with (their own stores; nothing is kept when storage is blocked). */
+function shareFinishes(f: Finishes) {
+  try {
+    new AppStore(CABINET_PLUGIN).set("finishes", cabinetFinish(f));
+    new AppStore(ROOM_PLUGIN).set("finishes", roomFinish(f));
+  } catch {
+    /* the plugins keep their own colours */
+  }
+}
+
 export function App() {
   const [toolId, setToolId] = useState<ToolId>("select");
   const tool = toolById(toolId);
@@ -515,6 +527,9 @@ export function App() {
   // CNC setup: shop data kept on this device (src/cam/store.ts), never the model's.
   const [cncSetupOpen, setCncSetupOpen] = useState(false);
   const [projectOpen, setProjectOpen] = useState(false);
+  const [finishes, setFinishes] = useState(loadFinishes);
+  const [finishesOpen, setFinishesOpen] = useState(false);
+  const [pullsNeeded, setPullsNeeded] = useState<number | null>(null);
   // The saved project setup, for the top bar's machine chip (read again when it is applied).
   const [savedSetup, setSavedSetup] = useState<ProjectSetup | null>(() => loadSetup());
   const [dragging, setDragging] = useState(false);
@@ -1959,6 +1974,7 @@ export function App() {
       looks: () => engineRef.current?.looksState() ?? null,
       // Lane 12: what the viewport shows of the section planes, and the kernel's cuts.
       sections: () => engineRef.current?.sectionsState() ?? null,
+      materials: () => live.current.scene?.state.materials ?? [],
       sectionView: () => live.current.scene?.sections ?? null,
       sectionAt: (x: number, y: number) => engineRef.current?.pickSection(x, y) ?? null,
       paint: {
@@ -2621,6 +2637,44 @@ export function App() {
     },
     [applyFromStock, units],
   );
+  /** Keep the finishes on this device, and give the plugins their part of them. */
+  const changeFinishes = useCallback(
+    (next: Finishes) => {
+      setFinishes(next);
+      saveFinishes(next);
+      shareFinishes(next);
+      const holes = next.pull !== finishes.pull ? pullDraft(next.pull) : {};
+      if (!Object.keys(holes).length) return;
+      try {
+        const store = new AppStore(CABINET_PLUGIN);
+        const sizes = store.get("sizes");
+        store.set("sizes", { ...(sizes && typeof sizes === "object" ? sizes : {}), ...holes });
+        const m = pluginsRef.current?.manager;
+        if (m?.get(CABINET_PLUGIN)?.enabled) void m.reload(CABINET_PLUGIN);
+      } catch {
+        /* storage blocked: the cabinet panel keeps its own hole spacing */
+      }
+    },
+    [finishes.pull],
+  );
+  useEffect(() => {
+    shareFinishes(finishes);
+    // Once, at the start: the plugins' stores may never have had them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  /** Open Finishes, with the pulls the model's cabinets need. */
+  const openFinishes = useCallback(async () => {
+    setPullsNeeded(null);
+    setFinishesOpen(true);
+    const list = await kernelRef.current?.cutList({ rounding: cutRounding, visible_only: false }).catch(() => null);
+    setPullsNeeded(list ? list.rows.reduce((n, r) => n + (r.bom ?? []).filter((b) => b.item.startsWith("Pull, ")).reduce((k, b) => k + b.qty * r.qty, 0), 0) : null);
+  }, [cutRounding]);
+  const colorModel = useCallback(() => {
+    const s = live.current.scene?.state;
+    const ops = finishOps(finishes, s?.materials ?? [], (s?.textures ?? []).map((t) => t.path));
+    if (!ops.length) return setMessage({ text: "The model already has these finishes.", error: false });
+    void apply({ op: "batch", ops }, () => "The model has your finishes.");
+  }, [apply, finishes, setMessage]);
   // The track saw's kerf and trim when it was last turned off in this document.
   const lastSaw = useRef<{ kerf: number; trim: number } | null>(null);
   useEffect(() => {
@@ -3704,6 +3758,7 @@ export function App() {
       Shop: [
         { label: "Project setup…", title: "Your machine, sheets and bits", onSelect: () => setProjectOpen(true) },
         { label: "CNC setup…", title: "The CNC's bits, feeds and depths", onSelect: () => setCncSetupOpen(true) },
+        { label: "Finishes…", title: "Cabinet color, countertop and pulls, with prices", onSelect: () => void openFinishes() },
         "-",
         { label: "Build plans (PDF)…", title: "An install plan, a page per wall, and an assembly sheet per cabinet, in the job's folder under Plans", onSelect: () => void exportPlans() },
         { label: "Review file (.zip)…", title: "The room, every cabinet and the fit check as one file for a chat agent to review, with a checker script", onSelect: () => void exportReview() },
@@ -3715,7 +3770,7 @@ export function App() {
       ),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [st?.can_undo, st?.can_redo, st?.guides?.length, st?.meshes, st?.scenes, st?.graph, st?.style, toolId, apply, undo, redo, zoomExtents, projection, setView, selectAll, eraseSelection, selection, selItems, offers, restore, newDocument, openDialog, save, importDialog, importUnits, exportAs, exportSection, sectionAction, makeGroup, makeComponent, explode, explodeCurves, addScene, goScene, activeScene, plugins.menu, mode, setMode, scene?.sheets, exportSheets, setGrid, units, chooseUnits, closeShell, setMessage, exportPlans, exportReview],
+    [st?.can_undo, st?.can_redo, st?.guides?.length, st?.meshes, st?.scenes, st?.graph, st?.style, toolId, apply, undo, redo, zoomExtents, projection, setView, selectAll, eraseSelection, selection, selItems, offers, restore, newDocument, openDialog, save, importDialog, importUnits, exportAs, exportSection, sectionAction, makeGroup, makeComponent, explode, explodeCurves, addScene, goScene, activeScene, plugins.menu, mode, setMode, scene?.sheets, exportSheets, setGrid, units, chooseUnits, closeShell, setMessage, exportPlans, exportReview, openFinishes],
   );
 
   const valueLabel = active?.valueLabel() ?? null;
@@ -3782,6 +3837,9 @@ export function App() {
       {plugins.dialogs}
       <CutListReport list={printing ? cutList : null} title={cutTitle} />
       {cncSetupOpen ? <CncSetupDialog units={units} onClose={() => setCncSetupOpen(false)} stocks={nesting ? [...new Set(nesting.pieces.filter((p) => !p.saw).map((p) => p.stock))] : []} /> : null}
+      {finishesOpen ? (
+        <FinishesDialog value={finishes} pulls={pullsNeeded} onChange={changeFinishes} onModel={colorModel} onLink={(url) => openLink(url, (text) => setMessage({ text, error: true }))} onClose={() => setFinishesOpen(false)} />
+      ) : null}
       {projectOpen ? (
         <ProjectSetupDialog
           units={units}
