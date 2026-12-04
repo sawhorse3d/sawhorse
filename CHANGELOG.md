@@ -10,7 +10,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ### Added (Cabinets: a farmhouse sink base, 2026-12-04)
 
-- **Farmhouse sink base.** Pick a Kohler Whitehaven sink, or type another's five sizes. The apron shows over the doors, and rails on posts carry the sink. Every other cabinet is cut as before.
+- **Farmhouse sink base.** Pick a Kohler Whitehaven sink, or type another's five sizes. The sink is drawn in place, its apron over the doors, and is never cut. Rails on posts carry it. Every other cabinet is cut as before.
 
 ### Fixed (2026-12-04)
 

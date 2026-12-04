@@ -266,10 +266,12 @@ async function cabinets() {
     const d = n.definition == null ? undefined : byDef.get(n.definition);
     if (!d || !(d.max[0] > d.min[0] && d.max[1] > d.min[1] && d.max[2] > d.min[2])) continue;
     // Where it really stands: its parts say, since the generator builds a cabinet beside a neighbour already turned.
-    const mine = parts.get(n.id) ?? [];
+    // A farmhouse sink is drawn in its cabinet and is no part of it (the cabinet generator's SINK).
+    const every = parts.get(n.id) ?? [];
+    const mine = every.filter((x) => x.name !== "Farmhouse sink");
     const named = (/** @type {string} */ nm) => mine.filter((x) => x.name === nm);
     const hull = (/** @type {import("sawhorse").Solid[]} */ list) => (list.length ? { min: /** @type {V3} */ ([0, 1, 2].map((k) => Math.min(...list.map((x) => x.min[k])))), max: /** @type {V3} */ ([0, 1, 2].map((k) => Math.max(...list.map((x) => x.max[k])))) } : undefined);
-    const f = cabinetFrame(n.transform, d, { left: hull(named("Left side")), right: hull(named("Right side")), all: mine });
+    const f = cabinetFrame(n.transform, d, { left: hull(named("Left side")), right: hull(named("Right side")), all: mine, shown: mine.length < every.length });
     out.push({ id: n.id, name: n.name ?? n.label, min: f.min, max: f.max, world: f.world, node: n });
   }
   return out;

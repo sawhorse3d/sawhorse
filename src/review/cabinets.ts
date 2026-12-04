@@ -5,7 +5,8 @@
 import type { Sizes } from "../../plugins/cabinet-generator/cabinet.js";
 import { keptFor, keptMetric, unpack, validFrame, type Kept } from "../../plugins/cabinet-generator/keep.js";
 import { apply, compose, IDENTITY, invert, type Frame } from "../../plugins/cabinet-generator/row.js";
-import { trimEnds } from "../../plugins/cabinet-generator/trim.js";
+import { sinkShown } from "../../plugins/cabinet-generator/sinkbase.js";
+import { frontProud, trimEnds } from "../../plugins/cabinet-generator/trim.js";
 import type { Cab as RoomCab } from "../../plugins/room-layout/room.js";
 
 export type V3 = [number, number, number];
@@ -149,6 +150,12 @@ export function roomCabsOf(nodes: PacketNode[], defs: PacketDefinition[], roomGr
       const box = boxUnder(compose(invert(m.world), n.xform), d.min, d.max);
       out.push({ id: n.id, name, min: box.min, max: box.max, world: m.world });
     } else out.push({ id: n.id, name, min: d.min, max: d.max, world: n.xform });
+    // A farmhouse sink is drawn in its cabinet, its apron in front of the doors, and is no part of it: the box starts at the doors.
+    if (m?.sizes && upright && sinkShown(m.sizes).length) {
+      const c = out[out.length - 1];
+      const front = apply(invert(c.world), m.world.translation)[1] - frontProud(m.sizes);
+      c.min = [c.min[0], Math.max(c.min[1], front), c.min[2]];
+    }
   }
   return out;
 }

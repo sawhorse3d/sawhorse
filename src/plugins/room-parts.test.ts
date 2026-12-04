@@ -113,6 +113,16 @@ describe("cabinetFrame", () => {
     close(c.world, T);
   });
 
+  it.each([0, 1, 2, 3])("leaves out a farmhouse sink drawn in the cabinet, turned %i quarter turn(s)", (q) => {
+    const T = turn(q, [30 * IN, 2 * IN, 0]);
+    // The component's box reaches the apron, 2 1/4 in in front; the parts without the sink stop at the door.
+    const withSink = { min: v([0, -2.25, 0]), max: BOX.max };
+    const c = cabinetFrame(T, withSink, { ...sides(under(T)), shown: true });
+    expect(c.world).toBe(T);
+    expect(c.min.map((n) => r4(n / IN))).toEqual([0, -0.75, 0]);
+    expect(c.max.map((n) => r4(n / IN))).toEqual([24, 23.25, 34.5]);
+  });
+
   it("keeps the transform of a cabinet tilted by hand", () => {
     const tilt: Frame = { linear: [[1, 0, 0], [0, Math.cos(0.1), -Math.sin(0.1)], [0, Math.sin(0.1), Math.cos(0.1)]], translation: [0, 0, 0] };
     expect(cabinetFrame(tilt, BOX, sides(under(turn(1)))).world).toBe(tilt);

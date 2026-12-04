@@ -135,7 +135,7 @@ export function invert(m: Frame): Frame;
 export function frameOnRun(room: Room, r: Run, box: { min: V3; max: V3 }, t: number, z0: number, back?: number): Frame;
 export function moveTo(parent: Frame, now: Frame, target: Frame): Frame;
 export function frameFromParts(left: { min: V3; max: V3 }, right: { min: V3; max: V3 }, all: { min: V3; max: V3 }[]): { world: Frame; min: V3; max: V3 } | null;
-export function cabinetFrame(world: Frame, box: { min: V3; max: V3 }, parts?: { left?: { min: V3; max: V3 }; right?: { min: V3; max: V3 }; all: { min: V3; max: V3 }[] } | null): { world: Frame; min: V3; max: V3 };
+export function cabinetFrame(world: Frame, box: { min: V3; max: V3 }, parts?: { left?: { min: V3; max: V3 }; right?: { min: V3; max: V3 }; all: { min: V3; max: V3 }[]; shown?: boolean } | null): { world: Frame; min: V3; max: V3 };
 export function footprint(c: Cab): { corners: V2[]; z0: number; z1: number };
 export function overlaps(p: V2[], q: V2[], tol?: number): boolean;
 export function kindOf(c: Cab): RunKind;

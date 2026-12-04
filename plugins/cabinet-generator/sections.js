@@ -18,7 +18,7 @@ const INSIDE = ["trays", "shelves", "drawers"];
 /** @type {("door" | "shared" | "open")[]} */
 const FRONT = ["door", "shared", "open"];
 
-/** Two sections to start: pull-outs with shelves over them. The tray's 4 in is KraftMaid's roll-out tray
+/** Two sections to start: pull-outs with shelves over them. The tray's 4 in is a 2015 dealer spec book's roll-out tray
  * (docs/research/pullout-pantry-sources.md); the heights and counts are starting values. @param {boolean} metric @returns {SectionSizes} */
 export const sectionDefaults = (metric) => ({
   sections: 2,

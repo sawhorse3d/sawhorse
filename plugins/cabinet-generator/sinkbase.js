@@ -6,6 +6,8 @@
 // A cabinet with `apron: "none"` never uses this.
 //
 // Axes are the cabinet's (cabinet.js): y = 0 the carcass front, z up from the floor.
+import { partMesh } from "./mesh.js";
+
 const IN = 0.0254;
 const MM = 0.001;
 
@@ -15,9 +17,9 @@ const MM = 0.001;
  * least from the cabinet's top to the doors' (its "IMPORTANT!" note), and the narrowest base. `rail` is how far below the
  * cabinet's top the support goes: installation guide 1159656-2-C p. 5 (K-6487, K-6489) and 1400422-2-A p. 4 (short apron). */
 export const APRONS = {
-  k6489: { label: "Kohler Whitehaven K-6489, 36 in base", body: 34, deep: 19.3125, high: 9.625, doors: 9, rail: 0.625, base: 36 },
-  k6488: { label: "Kohler Whitehaven K-6488, short apron, 36 in base", body: 34, deep: 19.3125, high: 9.625, doors: 6.875, rail: 0.5, base: 36 },
-  k6487: { label: "Kohler Whitehaven K-6487, 30 in base", body: 28, deep: 19.3125, high: 9.625, doors: 9, rail: 0.625, base: 30 },
+  k6489: { label: "Kohler Whitehaven K-6489, 36 in base", body: 34, deep: 19.3125, high: 9.625, doors: 9, rail: 0.625, base: 36, apron: [35.6875, 8.8125] },
+  k6488: { label: "Kohler Whitehaven K-6488, short apron, 36 in base", body: 34, deep: 19.3125, high: 9.625, doors: 6.875, rail: 0.5, base: 36, apron: [35.5, 6.6875] },
+  k6487: { label: "Kohler Whitehaven K-6487, 30 in base", body: 28, deep: 19.3125, high: 9.625, doors: 9, rail: 0.625, base: 30, apron: [29.6875, 8.8125] },
 };
 export const APRON_KINDS = /** @type {const} */ (["none", "k6489", "k6488", "k6487", "other"]);
 
@@ -52,7 +54,7 @@ export const apronOn = (s) => !!s.apron && s.apron !== "none";
 /** The sink's sizes, in metres. @param {Sizes} s @returns {ApronSink} */
 function sinkOf(s) {
   if (s.apron === "other" || s.apron === "none") return { body: s.apronBody, deep: s.apronDeep, high: s.apronHigh, doors: s.apronDoors, rail: s.apronRail, base: 0 };
-  const { label: _, ...k } = APRONS[s.apron];
+  const { label: _, apron: __, ...k } = APRONS[s.apron];
   return /** @type {ApronSink} */ (Object.fromEntries(Object.entries(k).map(([n, v]) => [n, v * IN])));
 }
 
@@ -123,4 +125,33 @@ export function apronRows(s, say, narrowed) {
   ];
   if (narrowed) rows.push(["Stretchers", `The rear one is narrower, to stand behind the sink (${say(k.deep)} deep behind its apron)`, "-", "-", "Hand"]);
   return rows;
+}
+
+/** The sink's material in the model. @type {{ name: string, color: [number, number, number, number] }} */
+export const SINK = { name: "Farmhouse sink", color: [246, 246, 242, 255] };
+/** How far the apron stands in front of the cabinet, and the rim's thickness: the same on all three sheets. */
+const APRON_DEEP = 2.25 * IN;
+const RIM = 0.4375 * IN;
+/** The bowl's walls as drawn: for the eye only. */
+const WALL = 1.75 * IN;
+
+/** The sink where it stands, to look at: never cut, and left out of the cut list. A typed sink's apron is not known, so it is not
+ * drawn. @param {Sizes} s @returns {import("./cabinet.js").Part[]} */
+export function sinkShown(s) {
+  if (!apronOn(s) || s.apron === "other" || s.apron === "none") return [];
+  const k = sinkOf(s);
+  const [w, h] = APRONS[s.apron].apron.map((v) => v * IN);
+  const side = (w - k.body) / 2;
+  const deep = APRON_DEEP + k.deep;
+  const size = /** @type {[number, number, number]} */ ([w, deep, k.high]);
+  const mesh = partMesh(SINK.name, size, [
+    { min: [0, APRON_DEEP, 0], max: [side, deep, k.high] },
+    { min: [w - side, APRON_DEEP, 0], max: [w, deep, k.high] },
+    // Under the rim, which lies on the rails: the bowl is an inch in.
+    { min: [0, APRON_DEEP, 0], max: [side + 1 * IN, deep, k.high - RIM] },
+    { min: [w - side - 1 * IN, APRON_DEEP, 0], max: [w, deep, k.high - RIM] },
+    { min: [0, 0, 0], max: [w, APRON_DEEP, k.high - h] },
+    { min: [side + WALL, APRON_DEEP, WALL / 2], max: [w - side - WALL, deep - WALL, k.high] },
+  ]);
+  return [{ name: SINK.name, material: SINK.name, blank: size, copies: [{ at: [(s.width - w) / 2, -APRON_DEEP, s.height - k.rail + RIM - k.high], name: SINK.name }], mesh, grain: "none", bought: true }];
 }
