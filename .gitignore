@@ -3,6 +3,7 @@
 # a pull request's text, one per worktree (AGENTS.md)
 /PR.md
 node_modules
+.vite/
 target/
 dist/
 # the end-to-end tests' build, with the plugin test hooks (scripts/e2e-serve.mjs)

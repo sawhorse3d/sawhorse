@@ -77,6 +77,8 @@ export default defineConfig(({ command, mode }) => ({
   define: { __SAWHORSE_TEST_HOOKS__: JSON.stringify(testHooks(command, mode)) },
   plugins: [react(), cspMeta()],
   clearScreen: false,
+  // Each checkout its own: worktrees share node_modules, and a run in one broke the app open from another.
+  cacheDir: `${root}/.vite`,
   // Relative by default (the Tauri webview and any static folder). The public demo is built
   // with VITE_BASE=/app/ (.github/workflows/pages.yml, scripts/build-site.mjs) so it is
   // served at https://sawhorse3d.com/app/; the kernel worker and its WASM resolve under it.
@@ -86,11 +88,11 @@ export default defineConfig(({ command, mode }) => ({
     strictPort: true,
     host: host || false,
     hmr: host ? { protocol: "ws", host, port: 5174 } : undefined,
-    // Other lanes' git worktrees (this checkout's .worktrees/) and lane-end captures
+    // Other git worktrees (this checkout's .worktrees/ and .claude/) and lane-end captures
     // (_captures/) never trigger a reload. Anchored at this checkout: a bare
     // "**/.worktrees/**" also matched every file of a server run from inside a worktree, so
     // edits there were never picked up.
-    watch: { ignored: [`${root}/src-tauri/**`, `${root}/crates/**`, `${root}/.worktrees/**`, "**/_captures/**"] },
+    watch: { ignored: [`${root}/src-tauri/**`, `${root}/crates/**`, `${root}/.worktrees/**`, `${root}/.claude/**`, "**/_captures/**"] },
   },
   envPrefix: ["VITE_", "TAURI_ENV_*"],
   // openskp is only imported on the first .skp import (by the kernel worker). Without this,

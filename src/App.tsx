@@ -1112,12 +1112,13 @@ export function App() {
 
   const importDialog = useCallback(async () => {
     try {
-      const f = await pickFile(IMPORT_TYPES);
-      if (f) await importBytes(f);
+      // A .shz picked here opens, as from Open.
+      const f = await pickFile([SHZ, ...IMPORT_TYPES]);
+      if (f) await takeFiles([f]);
     } catch (e) {
       setMessage({ text: `Could not import the file: ${e instanceof Error ? e.message : String(e)}`, error: true });
     }
-  }, [importBytes]);
+  }, [takeFiles]);
 
   const save = useCallback(
     async (as: boolean) => {

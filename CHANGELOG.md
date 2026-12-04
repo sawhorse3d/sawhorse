@@ -4,6 +4,11 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (2026-12-04)
+
+- **File > Import takes a .shz**, and opens it as **Open** does. It was grayed out.
+- **The app no longer breaks or reloads while an agent works in another worktree.** Each checkout has its own cache, and the dev server ignores the others.
+
 ### Added (Room layout: under-cabinet lights, 2026-12-03)
 
 - **6 · Under-cabinet lights** plans an LED strip under the uppers: each lit length, its feeds, wire size, Class 2 drivers and what to buy. Planning only: an electrician and the local code have the final say. Sources: `docs/research/led-lighting-sources.md`.
