@@ -112,7 +112,7 @@ describe("addSpot on a wall run", () => {
   });
 });
 
-describe("addSpot on a peninsula line", () => {
+describe("addSpot on an invisible wall", () => {
   // Line at x = 72 in out from wall 1, 80 in; A (24 in) on "h1b" (left end at the wall), B (12 in) on "h1a" (left end the far end).
   const rm = room();
   rm.halves = [{ id: 1, a: [72 * IN, 0], b: [72 * IN, 80 * IN], thickness: 0, height: 34.5 * IN }];

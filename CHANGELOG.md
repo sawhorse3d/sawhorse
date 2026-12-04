@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Room layout: the peninsula line is an invisible wall, 2026-12-03)
+
+- **Invisible wall.** What the panel, the tool, its status and notifications, the object names in the model and the README called a peninsula line is now an invisible wall: a wall with no thickness that cabinets line up on. Nothing about it changed: documents and objects already named "Peninsula line H1" keep working (the next rebuild names them "Invisible wall H1"), and its stored shape and the tool's id are the same.
+
 ### Added (Cabinet generator: the waste pull-out that was ordered, and a wine cooler opening, 2026-12-03)
 
 - **Trash pull-out · Rev-A-Shelf 50 qt kit.** **Pull-out** is built here, as before, or the bought 4VLWCSC-1550DM-1: a plain box with one full-height front, no drawer box or runners. A box too small inside is refused with the width it needs. The front is cut from the sheet the cabinet names.

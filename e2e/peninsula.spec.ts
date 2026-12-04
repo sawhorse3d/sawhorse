@@ -45,7 +45,7 @@ async function put(page: Page, x: number, y: number, name: string) {
   }).toPass({ timeout: 40_000 });
 }
 
-test("a peninsula line, back to back runs, and a deep cabinet that passes the line", async ({ page }) => {
+test("an invisible wall, back to back runs, and a deep cabinet that passes the line", async ({ page }) => {
   test.setTimeout(420_000);
   await start(page, true);
   // Zoom out first: the starting view does not reach a 100 x 90 in room.

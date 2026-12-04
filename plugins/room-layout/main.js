@@ -147,7 +147,7 @@ async function build(next, title, more) {
   const items = [
     ...pieces.map((p) => ({ name: `Wall ${p.wall + 1}`, group: ROOM, tag: WALLS_TAG, material: MATERIALS.wall.name, ...prism(p.poly, p.z0, p.z1) })),
     ...halfPieces(next).map((p) => ({ name: `Half wall H${p.half}`, group: ROOM, tag: WALLS_TAG, material: MATERIALS.wall.name, ...prism(p.poly, p.z0, p.z1) })),
-    ...halfLines(next).map((l) => ({ name: `Peninsula line H${l.half}`, group: ROOM, tag: WALLS_TAG, material: MATERIALS.wall_run.name, ...prism(l.poly, l.z0, l.z1) })),
+    ...halfLines(next).map((l) => ({ name: `Invisible wall H${l.half}`, group: ROOM, tag: WALLS_TAG, material: MATERIALS.wall_run.name, ...prism(l.poly, l.z0, l.z1) })),
     ...tops(next, next.halves.some(isLine) ? await cabinets() : []).map((t) => ({ name: t.name, group: ROOM, tag: TOPS_TAG, material: MATERIALS.top.name, ...prism(t.poly, t.z0, t.z1) })),
     ...next.runs.map((r) => {
       const m = runMark(next, r);
@@ -383,12 +383,12 @@ function body() {
     out.push({ type: "button", id: "drawWalls", label: wallCount(room.walls) ? "Draw the walls again" : "Draw walls", primary: !wallCount(room.walls) });
     if (wallCount(room.walls) && !room.walls.closed) out.push({ type: "button", id: "flip", label: "Walls on the other side" });
     if (wallCount(room.walls)) out.push({ type: "button", id: "toggleWalls", label: wallsShown ? "Hide walls" : "Show walls" }, { type: "button", id: "clearRoom", label: "Remove the room" });
-    out.push(help("Half wall: a peninsula's spine. Put base runs on both faces.", "One top covers them. A peninsula line has no thickness: the runs' backs meet on it.", "halfNote"));
+    out.push(help("Half wall: a peninsula's spine. Put base runs on both faces.", "One top covers them. An invisible wall has no thickness: the runs' backs meet on it.", "halfNote"));
     out.push(length("halfHeight", "Half wall height", settings.half.height), length("halfThickness", "Half wall thickness", settings.half.thickness));
     out.push({ type: "button", id: "drawHalf", label: "Draw a half wall", disabled: !wallCount(room.walls) });
-    out.push({ type: "button", id: "drawLine", label: "Draw a peninsula line", disabled: !wallCount(room.walls) });
+    out.push({ type: "button", id: "drawLine", label: "Draw an invisible wall", disabled: !wallCount(room.walls) });
     if (room.halves.length) {
-      out.push({ type: "select", id: "editHalf", label: "Change half wall", value: editHalf, options: [{ value: "", label: "—" }, ...room.halves.map((h) => ({ value: `${h.id}`, label: `H${h.id} · ${fmt(Math.hypot(h.b[0] - h.a[0], h.b[1] - h.a[1]))}${isLine(h) ? " · line" : ""}` }))] });
+      out.push({ type: "select", id: "editHalf", label: "Change half wall", value: editHalf, options: [{ value: "", label: "—" }, ...room.halves.map((h) => ({ value: `${h.id}`, label: `H${h.id} · ${fmt(Math.hypot(h.b[0] - h.a[0], h.b[1] - h.a[1]))}${isLine(h) ? " · invisible" : ""}` }))] });
       const h = room.halves.find((x) => `${x.id}` === editHalf);
       if (h) {
         const n = room.runs.filter((r) => halfOf(room, r.wall)?.half.id === h.id).length;
@@ -945,7 +945,7 @@ function toWallFace(p) {
   return hit && typeof hit.wall === "number" ? at(seg(room.walls, hit.wall), hit.s) : p;
 }
 
-/** A half wall's thickness as drawn: none for a peninsula line. @param {boolean} line */
+/** A half wall's thickness as drawn: none for an invisible wall. @param {boolean} line */
 const drawn = (line) => (line ? 0 : settings.half.thickness);
 
 /** @param {import("sawhorse").Tool} tool @param {boolean} line */
@@ -967,7 +967,7 @@ async function showHalf(tool, line) {
   await tool.setView({
     ...pic,
     busy: !!halfStart,
-    status: !wallCount(room.walls) ? "Draw the walls first (Room layout › Draw walls)." : !halfStart ? `Click where the ${line ? "peninsula line" : "half wall"} starts (on a wall's face, or anywhere on the floor).` : "Click where it ends, or type its length. Esc starts over.",
+    status: !wallCount(room.walls) ? "Draw the walls first (Room layout › Draw walls)." : !halfStart ? `Click where the ${line ? "invisible wall" : "half wall"} starts (on a wall's face, or anywhere on the floor).` : "Click where it ends, or type its length. Esc starts over.",
     value: halfStart && halfCursor ? fmt(Math.hypot(halfCursor[0] - halfStart[0], halfCursor[1] - halfStart[1])) : "",
     inference: { start: halfStart ? v3(halfStart) : null, plane: FLOOR, grid: true },
   });
@@ -979,10 +979,10 @@ async function addHalf(a, b, line) {
   if (l <= TOL) return;
   const id = room.halves.reduce((m, h) => Math.max(m, h.id), 0) + 1;
   const h = { id, a, b, thickness: drawn(line), height: settings.half.height };
-  if (await rebuild({ ...room, halves: [...room.halves, h] }, `${line ? "Peninsula line" : "Half wall"} H${id}`)) await ui.notify(`${line ? "Peninsula line" : "Half wall"} H${id}: ${fmt(l)}. Draw a base run on each face for a peninsula; one top covers both.`);
+  if (await rebuild({ ...room, halves: [...room.halves, h] }, `${line ? "Invisible wall" : "Half wall"} H${id}`)) await ui.notify(`${line ? "Invisible wall" : "Half wall"} H${id}: ${fmt(l)}. Draw a base run on each face for a peninsula; one top covers both.`);
 }
 
-/** The half wall tool, and the peninsula line tool (the same drawing, no thickness). */
+/** The half wall tool, and the invisible wall tool (the same drawing, no thickness). */
 /** @param {"half" | "line"} id @returns {import("sawhorse").ToolSpec} */
 const halfTool = (id) => {
   const line = id === "line";
@@ -1081,7 +1081,7 @@ function spotFor(p, c, cabs) {
   // On the floor, or the base frame it stood on (under 12 in); one that hung on a wall comes down.
   const stood = footprint(c).z0;
   const z0 = r.kind === "wall" ? r.bottom : stood > 12 * IN ? 0 : Math.max(stood, 0);
-  // On a peninsula line a cabinet deeper than the run has its front in line with the run's fronts and its back past the line.
+  // On an invisible wall a cabinet deeper than the run has its front in line with the run's fronts and its back past the line.
   const deep = lineOf(room, r.wall) && c.max[1] - c.min[1] > r.depth + TOL;
   const frame = frameOnRun(room, r, c, snap.t, z0, deep ? frontLine(room, r, others) - (c.max[1] - c.min[1]) : 0);
   // Fail closed: say why it would not fit before it is dropped.

@@ -54,9 +54,9 @@ describe("room panel words", () => {
     // Nothing the note said is lost: it is one click away.
     const all = `${half.text} ${half.more}`;
     expect(half.more).toContain("One top covers them.");
-    expect(half.more).toContain("A peninsula line has no thickness");
+    expect(half.more).toContain("An invisible wall has no thickness");
     expect(half.more).toContain("the runs' backs meet on it.");
-    expect(all).toBe("Half wall: a peninsula's spine. Put base runs on both faces. One top covers them. A peninsula line has no thickness: the runs' backs meet on it.");
+    expect(all).toBe("Half wall: a peninsula's spine. Put base runs on both faces. One top covers them. An invisible wall has no thickness: the runs' backs meet on it.");
     // A short note stays as it was, with nothing folded.
     expect(shown.cabinets.find((n) => n.id === "nestNote")).toMatchObject({ text: "The room is left out of the cut list: Nesting cuts every cabinet here at once." });
     expect(shown.cabinets.find((n) => n.id === "nestNote")!.more).toBeUndefined();

@@ -81,7 +81,7 @@ Ordered in December 2026: 70 Blum 71B3550 hinges and 70 173L8100 plates, 18 pair
 | Fill leftover space | In **Rows and base frames**, a row that stops short of its run's end offers what fits: a filler or scribe filler cut to the gap, a wider cabinet, an end panel, or a new cabinet. Nothing the planner refuses is offered. | Built |
 | Corners in the room check | **Pack run** starts past another run's corner cabinet and never moves a corner cabinet out of its corner; leftover space says where it is. | Built |
 | A cabinet generated beside a placed one | The room reads which way a cabinet faces from its parts, so one made "Right of" a placed cabinet is on its run, and Place keeps its doors to the room. | Built |
-| A peninsula, back to back | **Draw a peninsula line**: a run on each face, each its own depth, one top. A cabinet deeper than its run stands with its fronts in line and its box past the line, to fill the corner from the bar side. | Built |
+| A peninsula, back to back | **Draw an invisible wall**: a run on each face, each its own depth, one top. A cabinet deeper than its run stands with its fronts in line and its box past the line, to fill the corner from the bar side. | Built |
 | Add a cabinet to a run | A cabinet built anywhere gets **Add … to run A**: the first free space that fits, back on the wall, labelled. | Built |
 
 ## 4. What a job saves

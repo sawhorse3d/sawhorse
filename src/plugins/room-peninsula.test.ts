@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { alongRun, check, emptyRoom, frameOnRun, frontLine, footprint, halfFace, halfLines, halfPieces, labelled, lineOf, membership, nearestWall, packPlan, readRoom, runOf, tops, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
 
-// A peninsula line: a half wall of no thickness. Base runs back to back on its two faces (24 in and 12 in
+// An invisible wall: a half wall of no thickness. Base runs back to back on its two faces (24 in and 12 in
 // deep), and a deep cabinet on the 12 in run, its front in line with the 12 in cabinets' fronts and its
 // back past the line, in the 24 in run's void. 23/32 in doors: a 24 in drawer base is 23 1/4 + 23/32.
 
@@ -38,7 +38,7 @@ function peninsula(shallow: "h1a" | "h1b") {
   return { rm, A: rm.runs[0], B: rm.runs[1] };
 }
 
-describe("a peninsula line", () => {
+describe("an invisible wall", () => {
   it("has two faces on one line and no floor polygon to stand in; a mark is drawn for it", () => {
     const rm = room();
     const h = rm.halves[0];
@@ -80,7 +80,7 @@ describe("a peninsula line", () => {
   });
 });
 
-describe("cabinets back to back on a peninsula line", () => {
+describe("cabinets back to back on an invisible wall", () => {
   it("two 24 in cabinets each way are each on their run and not in each other", () => {
     const { rm, A, B } = peninsula("h1a");
     const cabs = [cab(rm, A, 1, "Base 1", B24, 0), cab(rm, A, 2, "Base 2", B24, 24), cab(rm, B, 3, "Base 3", B24, 0), cab(rm, B, 4, "Base 4", B24, 24)];
@@ -106,7 +106,7 @@ describe("cabinets back to back on a peninsula line", () => {
   });
 });
 
-describe("a deep cabinet on a peninsula line", () => {
+describe("a deep cabinet on an invisible wall", () => {
   // The 12 in run on face "h1b" (its left end is the wall end), 12 in cabinets at 27 and 51 in, the deep one at the wall end.
   const setup = () => {
     const { rm, A, B } = peninsula("h1b");
@@ -210,7 +210,7 @@ describe("a deep cabinet on a peninsula line", () => {
   });
 });
 
-describe("the countertop over a peninsula line", () => {
+describe("the countertop over an invisible wall", () => {
   it("is one top from front to front, over runs of different depths", () => {
     const { rm } = peninsula("h1b");
     const t = tops(rm);
