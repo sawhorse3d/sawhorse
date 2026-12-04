@@ -17,6 +17,7 @@
     "typecheck": "tsc -b",
     "feature": "bash scripts/feature.sh",
     "hooks": "git config core.hooksPath .githooks",
+    "check:budget": "node scripts/check-budget.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",

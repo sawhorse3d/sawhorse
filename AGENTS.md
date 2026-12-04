@@ -71,4 +71,4 @@ SAWHORSE_TEST_HOOKS=1 node node_modules/vite/bin/vite.js preview --outDir <dir> 
 PW_PORT=<that port> REQUIRE_KERNEL=1 npx playwright test <specs> --project=chromium --reporter=line --output=<dir>
 ```
 
-Do not rebuild the wasm kernel (`npm run wasm`) unless the Rust in `crates/` changed.
+Do not rebuild the wasm kernel (`npm run wasm`) unless the Rust in `crates/` changed. A feature's worktree has a copy of the kernel: there, `npm run build` needs `SAWHORSE_SKIP_WASM_CHECKOUT=1`.
