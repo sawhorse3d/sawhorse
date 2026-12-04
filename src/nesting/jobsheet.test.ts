@@ -13,7 +13,7 @@ import type { BlankFeatures, MachineDrill, MachineLoop } from "./machine";
 import type { MeasuredNest } from "./measure";
 import { cncSaveMessage } from "./exportGuard";
 import { nestingPdf } from "./booklet";
-import { faceUp, jobSheet, jobSheetsFileName, jobSheetsText, jobSheetText, narrowestWidth, orderSummary, stepText, type JobSheet } from "./jobsheet";
+import { faceUp, jobSheet, jobSheetsText, jobSheetText, narrowestWidth, orderSummary, stepText, type JobSheet } from "./jobsheet";
 import { labelAt, labelGrid, partLabels } from "./partlabels";
 
 const IN = 0.0254;
@@ -567,7 +567,6 @@ describe("review M3: one job sheets file for every router sheet, after the DXFs"
   it("is named for the model and the date, names each sheet by its DXF's default name, and says it assumes those names", () => {
     const { n, measured } = drawerSheet();
     const js = build(n, measured, shopWith(() => {}));
-    expect(jobSheetsFileName("Kitchen", new Date(2026, 10, 15))).toBe("Kitchen job sheets 2026-11-15.txt");
     const text = jobSheetsText([js, { ...js, number: "2. Sheet 1 of 1", file: "Kitchen 2 CNC.dxf" }], "Kitchen");
     expect(text).toContain("Kitchen 1 sheet 1 of 1 - x CNC.dxf");
     expect(text).toContain("Kitchen 2 CNC.dxf");

@@ -136,14 +136,18 @@ interface FsaWindow {
   showSaveFilePicker(o: { suggestedName?: string; types?: { description: string; accept: Record<string, string[]> }[] }): Promise<FsaFileHandle>;
 }
 
+/** `?io=basic` on the URL: the input-and-download path, whatever the browser has. */
+export function ioBasic(): boolean {
+  try {
+    return typeof window !== "undefined" && new URLSearchParams(window.location.search).get("io") === "basic";
+  } catch {
+    return false; // no URL: fine
+  }
+}
+
 /** The File System Access API, unless `?io=basic` asks for the input-and-download path. */
 function fsa(): FsaWindow | null {
-  if (typeof window === "undefined") return null;
-  try {
-    if (new URLSearchParams(window.location.search).get("io") === "basic") return null;
-  } catch {
-    /* no URL: fine */
-  }
+  if (typeof window === "undefined" || ioBasic()) return null;
   const w = window as unknown as Partial<FsaWindow>;
   return typeof w.showOpenFilePicker === "function" && typeof w.showSaveFilePicker === "function" ? (w as FsaWindow) : null;
 }
@@ -354,12 +358,6 @@ export function download(name: string, bytes: Uint8Array, mime: string): void {
     );
 }
 
-/** Whether a save here opens the system's save dialog (the desktop app, or a browser with the
- * File System Access API). Without one a save is a download. */
-export function savesWithDialog(): boolean {
-  return isTauri() || fsa() !== null;
-}
-
 /** Files as one .zip, each under its own name (a second of the same name gets " (2)"). */
 export function zipFiles(files: readonly { name: string; bytes: Uint8Array }[]): Uint8Array {
   const entries: Record<string, Uint8Array> = {};
@@ -369,33 +367,6 @@ export function zipFiles(files: readonly { name: string; bytes: Uint8Array }[]):
     entries[name] = f.bytes;
   }
   return zipSync(entries, { level: 6 });
-}
-
-/**
- * Several files saved together (a sheet set and its run sheet). Where a save opens the system's
- * dialog, each file gets its own, as `saveFile` does. Where a save is a download, a row of them
- * is dropped by the browser, so they are kept until `finish` and handed over as one .zip (one
- * file alone is downloaded as it is). `finish` returns the name of what was downloaded, or null
- * when the dialogs did the saving or nothing was saved.
- */
-export function fileSet(zipName: string): { save: (name: string, bytes: Uint8Array, type: FileType) => Promise<{ name: string } | null>; finish: () => string | null } {
-  if (savesWithDialog()) return { save: (name, bytes, type) => saveFile(name, bytes, type), finish: () => null };
-  const kept: { name: string; bytes: Uint8Array; mime: string }[] = [];
-  return {
-    save: async (name, bytes, type) => {
-      kept.push({ name, bytes, mime: type.mime });
-      return { name };
-    },
-    finish: () => {
-      if (!kept.length) return null;
-      if (kept.length === 1) {
-        download(kept[0].name, kept[0].bytes, kept[0].mime);
-        return kept[0].name;
-      }
-      download(zipName, zipFiles(kept), "application/zip");
-      return zipName;
-    },
-  };
 }
 
 // ---- drag and drop in Tauri -------------------------------------------------------------

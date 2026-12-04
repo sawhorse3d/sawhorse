@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cncSettings } from "../components/NestingSection";
-import { asDrawnOps, bitProblem, cncFileName, cncNotes, cutProblems, isBlocking, KERF_MAX, nestProblems, openPockets, routerSheetProblems, safeName, sheetOps, spacingNeeded, spacingProblem, squareEnds, thicknessMismatches, type NestProblem } from "./cnc";
+import { asDrawnOps, bitProblem, cncFileName, cncNotes, cutProblems, isBlocking, KERF_MAX, nestProblems, openPockets, routerSheetProblems, safeName, spacingNeeded, spacingProblem, squareEnds, thicknessMismatches, type NestProblem } from "./cnc";
 import type { StockLibrary } from "../kernel/types";
 import DxfParser from "dxf-parser";
 import { nestingDxf, overcutLoop, pieceLabel, pocketOvercut, reachesEdge } from "./dxf";
@@ -53,20 +53,23 @@ describe("CNC export notes", () => {
     }
   });
 
-  it("names each sheet's file by its number, cabinet, parts, stock and cuts", () => {
+  it("names each sheet's file by its number, material, stock and place among its stock's sheets", () => {
     const n = smallNesting();
     const piece = n.pieces[0];
-    const owner = (q: { name: string }) => (q.name === "Shelf" ? "Sink base" : null);
-    const plain = cncFileName("Kitchen", n, 0, undefined, owner);
+    const plain = cncFileName(n, 0);
     // The fixture's first piece is a board, and is called one.
-    expect(plain).toBe("Kitchen 01 board 1 of 1 - Sink base Shelf - 4-4 x 12 x 96 (Oak) - profile CNC.dxf");
-    expect(plain).toMatch(/ - profile CNC\.dxf$/);
+    expect(plain).toBe("01 Oak - 4-4 x 12 x 96 - board 1 of 1.dxf");
     expect(plain).toContain(safeName(piece.stock));
-    // Cuts measured on its parts say what the router does.
-    const f: BlankFeatures = { profile: null, cutouts: [], pockets: [{ loop: [], depth: 0.006 }], drills: [{ loop: [], center: [0, 0], depth: 0.013, diameter: 0.035, through: false }], flip: { pockets: [], drills: [] }, skipped: false };
-    const features = new Map([[piece.placements[0].tag, f]]);
-    expect(sheetOps(piece, features)).toEqual(["profile", "pockets", "drills"]);
-    expect(cncFileName("Kitchen", n, 0, features, owner)).toMatch(/ - profile, pockets, drills CNC\.dxf$/);
+    // The parts on the sheet and what the router does to it are not in the name.
+    expect(plain).not.toMatch(/Shelf|profile|CNC/);
+    // The material is left out when the sheet has none, or the stock's name already says it.
+    expect(cncFileName(n, 1)).toBe("02 4 x 8 sheet, 1-4 - 1 of 1.dxf");
+    n.pieces[1].material = "Door plywood";
+    expect(cncFileName(n, 1)).toBe("02 Door plywood - 4 x 8 sheet, 1-4 - 1 of 1.dxf");
+    n.pieces[1].material = "4 x 8 SHEET";
+    expect(cncFileName(n, 1)).toBe("02 4 x 8 sheet, 1-4 - 1 of 1.dxf");
+    n.pieces[0].stock = "Oak 4/4 x 12 x 96";
+    expect(cncFileName(n, 0)).toBe("01 Oak 4-4 x 12 x 96 - board 1 of 1.dxf");
     // Quotes and slashes never reach the file system.
     expect(safeName('3/4" 4x4: Front?')).toBe("3-4in 4x4 Front");
   });
@@ -78,12 +81,8 @@ describe("CNC export notes", () => {
     const sheet = n.pieces[1];
     n.pieces = [n.pieces[0], { ...sheet, index: 2, seq: 1, count: 3 }, { ...sheet, index: 3, seq: 2, count: 3, saw: true }, { ...sheet, index: 4, seq: 3, count: 3, material: "Back plywood" }];
     const router = { ...n, pieces: n.pieces.filter((p) => !p.saw) };
-    const names = router.pieces.map((_, i) => cncFileName("Kitchen", router, i, undefined, () => null));
-    expect(names).toEqual([
-      "Kitchen 01 board 1 of 1 - Shelf - 4-4 x 12 x 96 (Oak) - profile CNC.dxf",
-      "Kitchen 02 sheet 1 of 3 - Back panel - 4 x 8 sheet, 1-4 - profile CNC.dxf",
-      "Kitchen 04 sheet 3 of 3 - Back panel - 4 x 8 sheet, 1-4 (Back plywood) - profile CNC.dxf",
-    ]);
+    const names = router.pieces.map((_, i) => cncFileName(router, i));
+    expect(names).toEqual(["01 Oak - 4-4 x 12 x 96 - board 1 of 1.dxf", "02 4 x 8 sheet, 1-4 - 1 of 3.dxf", "04 Back plywood - 4 x 8 sheet, 1-4 - 3 of 3.dxf"]);
     expect(new Set(names).size).toBe(names.length);
     router.pieces.forEach((p, i) => {
       const label = pieceLabel(p);
@@ -91,8 +90,9 @@ describe("CNC export notes", () => {
       expect(label).toBe(`${p.index}. ${pieceTitle(p).replace(/ · /g, " - ")}`);
       // ...and is what the file holds, and the file's name starts with the same two numbers.
       expect(nestingDxf(router, "lwpolyline", undefined, { piece: i })).toContain(`\n${label}\n`);
-      const kind = p.kind === "sheet" ? "sheet" : "board";
-      expect(names[i].startsWith(`Kitchen ${String(p.index).padStart(2, "0")} ${kind} ${p.seq} of ${p.count} - `)).toBe(true);
+      const kind = p.kind === "sheet" ? "" : "board ";
+      expect(names[i].startsWith(`${String(p.index).padStart(2, "0")} `)).toBe(true);
+      expect(names[i].endsWith(` - ${kind}${p.seq} of ${p.count}.dxf`)).toBe(true);
     });
     expect(pieceLabel(n.pieces[2])).toBe("3. Sheet 2 of 3 - 4 x 8 sheet, 1/4 - track saw");
   });
@@ -115,28 +115,61 @@ describe("CNC export notes", () => {
     expect(bytes(greek)).toBeLessThanOrEqual(50);
     expect(greek).toMatch(/^(\u03b1\u03b2\u03b3)+\u03b1?\u03b2?\.\.\.$/);
     expect(safeName("\u{1f600}".repeat(40), 30)).toMatch(/^(\u{1f600})+\.\.\.$/u);
-    // A whole CNC file name: a 334-character part, a long title, a long stock, all in three-byte characters.
+    // A whole CNC file name: a 334-character part, a long stock and material, all in three-byte characters.
     const n = smallNesting();
     const piece = n.pieces[1];
     piece.stock = "\u5408\u677f".repeat(60);
     piece.material = "\u6750".repeat(60);
     piece.placements = [{ ...piece.placements[0], name: "\u90e8".repeat(334) }, { ...piece.placements[0], tag: "9", name: "Door" }];
-    const name = cncFileName(`.${"\u53f0\u6240".repeat(80)}`, n, 1, undefined, () => "\u30ad\u30e3\u30d3\u30cd\u30c3\u30c8");
+    const name = cncFileName(n, 1);
     expect(bytes(name)).toBeLessThanOrEqual(255);
     expect(name.startsWith(".")).toBe(false);
-    expect(name).toMatch(/ 02 sheet 1 of 1 - /);
-    expect(name).toMatch(/ - profile CNC\.dxf$/);
+    expect(name).toMatch(/^02 /);
+    expect(name).toMatch(/ - 1 of 1\.dxf$/);
     // A plain one is not touched.
-    expect(cncFileName("Kitchen", smallNesting(), 1, undefined, () => "Sink base")).toBe("Kitchen 02 sheet 1 of 1 - Sink base Back panel - 4 x 8 sheet, 1-4 - profile CNC.dxf");
+    expect(cncFileName(smallNesting(), 1)).toBe("02 4 x 8 sheet, 1-4 - 1 of 1.dxf");
   });
 
-  it("a long list of parts is cut short with how many more", () => {
+  it("however many parts a sheet holds, its name is the same short one", () => {
     const n = smallNesting();
     const piece = n.pieces[0];
     piece.placements = Array.from({ length: 30 }, (_, i) => ({ ...piece.placements[0], tag: `t${i}`, name: `Part number ${i}` }));
-    const name = cncFileName("Kitchen", n, 0, undefined, () => "Pantry");
-    expect(name).toMatch(/\+\d+ more/);
-    expect(name.length).toBeLessThan(220);
+    const name = cncFileName(n, 0);
+    expect(name).toBe("01 Oak - 4-4 x 12 x 96 - board 1 of 1.dxf");
+    expect(name.length).toBeLessThan(60);
+  });
+
+  it("no two files of a job share a name: stocks of one material and thickness in two sizes, and names too long to tell apart", () => {
+    const n = smallNesting();
+    const sheet = n.pieces[1];
+    const mk = (index: number, stock: string, seq: number, count: number, material: string | null) => ({ ...sheet, index, stock, seq, count, material });
+    // Two sizes of 3/4 plywood, one material: sheets 1-3 of the 4 x 4, 4-5 of the 4 x 8.
+    n.pieces = [
+      mk(1, "4 x 4 sheet, 3/4", 1, 3, "Cabinet plywood"),
+      mk(2, "4 x 4 sheet, 3/4", 2, 3, "Cabinet plywood"),
+      mk(3, "4 x 4 sheet, 3/4", 3, 3, "Cabinet plywood"),
+      mk(4, "4 x 8 sheet, 3/4", 1, 2, "Cabinet plywood"),
+      mk(5, "4 x 8 sheet, 3/4", 2, 2, "Cabinet plywood"),
+      { ...n.pieces[0], index: 6, seq: 1, count: 1 },
+      { ...n.pieces[0], index: 7, seq: 1, count: 1 },
+    ];
+    const names = n.pieces.map((_, i) => cncFileName(n, i));
+    expect(names.slice(0, 5)).toEqual([
+      "01 Cabinet plywood - 4 x 4 sheet, 3-4 - 1 of 3.dxf",
+      "02 Cabinet plywood - 4 x 4 sheet, 3-4 - 2 of 3.dxf",
+      "03 Cabinet plywood - 4 x 4 sheet, 3-4 - 3 of 3.dxf",
+      "04 Cabinet plywood - 4 x 8 sheet, 3-4 - 1 of 2.dxf",
+      "05 Cabinet plywood - 4 x 8 sheet, 3-4 - 2 of 2.dxf",
+    ]);
+    expect(new Set(names).size).toBe(names.length);
+    // The same stock and place twice (two groups of a stock): the sheet's number still tells them apart.
+    n.pieces = n.pieces.map((p, i) => ({ ...p, stock: "4 x 4 sheet, 3/4", seq: 1, count: 1, material: "Cabinet plywood", index: i + 1 }));
+    expect(new Set(n.pieces.map((_, i) => cncFileName(n, i))).size).toBe(n.pieces.length);
+    // Stocks whose names agree for the first hundred characters: cut short alike, told apart by number.
+    n.pieces = n.pieces.map((p, i) => ({ ...p, stock: `${"x".repeat(150)} ${i}`, material: `${"m".repeat(150)} ${i}` }));
+    const long = n.pieces.map((_, i) => cncFileName(n, i));
+    expect(new Set(long).size).toBe(long.length);
+    expect(long.every((x) => new TextEncoder().encode(x).length <= 255)).toBe(true);
   });
 });
 

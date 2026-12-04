@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { savedFiles } from "./saved-files";
+import { savedFiles, type SavedFile } from "./saved-files";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -24,7 +24,7 @@ async function start(page: Page) {
 }
 
 /** Files the page downloads while `click` runs, in order, as bytes. */
-async function downloads(page: Page, count: number, click: () => Promise<void>): Promise<{ name: string; bytes: Buffer }[]> {
+async function downloads(page: Page, count: number, click: () => Promise<void>): Promise<SavedFile[]> {
   return savedFiles(page, count, click);
 }
 
@@ -92,8 +92,11 @@ test("Carbide Create files: a .c2d for each router sheet with its toolpaths set 
   });
   const c2ds = files.slice(0, sheets);
   const run = files[sheets];
-  expect(c2ds.every((f) => / CNC\.c2d$/.test(f.name))).toBe(true);
-  expect(run.name).toMatch(/ run sheet \d{4}-\d\d-\d\d\.txt$/);
+  // One folder for the job: the sheets in CNC/, the run sheet at its top.
+  expect(c2ds.every((f) => /^\d+ .+ - \d+ of \d+\.c2d$/.test(f.name))).toBe(true);
+  expect(c2ds.every((f) => /^[^/]+ \d{4}-\d\d-\d\d\/CNC\/[^/]+$/.test(f.path))).toBe(true);
+  expect(run.name).toBe("Run sheet.txt");
+  expect(run.path).toMatch(/^[^/]+ \d{4}-\d\d-\d\d\/Run sheet\.txt$/);
   const text = run.bytes.toString("utf8");
   let cut = 0;
   for (const f of c2ds) {
@@ -118,6 +121,6 @@ test("Carbide Create files: a .c2d for each router sheet with its toolpaths set 
   expect(cut).toBeGreaterThan(sheets);
   expect(text).toContain("STOP: the router is done. Finish on the saw.");
   expect(text).toContain("ASSEMBLY: every part by cabinet");
-  await expect(page.locator("#hint")).toContainText(`Saved ${sheets} Carbide Create files, toolpaths set up`);
-  await expect(page.locator("#hint")).toContainText("Saved the run sheet as");
+  await expect(page.locator("#hint")).toContainText(`${sheets + 1} files`);
+  await expect(page.locator("#hint")).toContainText("Toolpaths are set up");
 });

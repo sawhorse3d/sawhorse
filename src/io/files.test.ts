@@ -2,7 +2,7 @@
 // limit is refused by its size, without its bytes ever being read.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { unzipSync } from "fflate";
-import { askYesNo, checkSize, FileTooLarge, fileSet, MAX_READ_BYTES, readBrowserFile, readLimit, savesWithDialog, zipFiles } from "./files";
+import { askYesNo, checkSize, FileTooLarge, MAX_READ_BYTES, readBrowserFile, readLimit, zipFiles } from "./files";
 
 const dialog = vi.hoisted(() => ({ confirm: vi.fn<(message: string, options?: object) => Promise<boolean>>() }));
 vi.mock("@tauri-apps/plugin-dialog", () => dialog);
@@ -82,40 +82,11 @@ describe("asking before discarding", () => {
   });
 });
 
-describe("a set of files where a save is a download", () => {
+describe("a set of files as one .zip", () => {
   it("zipFiles keeps every file under its own name, in order, and a second of one name beside the first", () => {
     const enc = (t: string) => new TextEncoder().encode(t);
     const zip = unzipSync(zipFiles([{ name: "a.c2d", bytes: enc("one") }, { name: "b.txt", bytes: enc("two") }, { name: "a.c2d", bytes: enc("three") }]));
     expect(Object.keys(zip)).toEqual(["a.c2d", "b.txt", "a (2).c2d"]);
     expect(new TextDecoder().decode(zip["a (2).c2d"])).toBe("three");
-  });
-
-  it("fileSet keeps the files and hands over one .zip at the end (one file alone goes as it is), where there is no save dialog", async () => {
-    expect(savesWithDialog()).toBe(false);
-    vi.useFakeTimers();
-    const made: string[] = [];
-    const create = URL.createObjectURL;
-    URL.createObjectURL = () => "blob:x";
-    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
-      made.push(this.download);
-    });
-    try {
-      const type = { description: "x", mime: "application/octet-stream", extensions: [".c2d"] };
-      const set = fileSet("Kitchen Carbide Create files.zip");
-      void set.save("1.c2d", new Uint8Array([1]), type);
-      void set.save("2.c2d", new Uint8Array([2]), type);
-      expect(set.finish()).toBe("Kitchen Carbide Create files.zip");
-      const one = fileSet("unused.zip");
-      void one.save("only.c2d", new Uint8Array([1]), type);
-      expect(one.finish()).toBe("only.c2d");
-      expect(fileSet("none.zip").finish()).toBeNull();
-      // Two downloads, a moment apart, never a row of them.
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(made).toEqual(["Kitchen Carbide Create files.zip", "only.c2d"]);
-    } finally {
-      vi.useRealTimers();
-      URL.createObjectURL = create;
-      click.mockRestore();
-    }
   });
 });

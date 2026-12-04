@@ -64,7 +64,7 @@ describe("a sheet finished on the saw", () => {
   const m = decodeC2d(sheet.file);
 
   it("is named for its DXF, sized as the sheet, and passes the check", () => {
-    expect(sheet.name).toMatch(/^Kitchen .* CNC\.c2d$/);
+    expect(sheet.name).toMatch(/^\d+ .+ - \d+ of \d+\.c2d$/);
     expect([m.width, m.height, m.thickness, sheet.thickness]).toEqual([1220, 1220, 18, 18]);
     expect(sheet.check.ready).toBe(true);
     expect(sheet.check.warnings.map((w) => w.layer)).toEqual(["PROFILE_THRU"]);
