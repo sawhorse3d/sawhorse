@@ -312,11 +312,12 @@ test("mixed CNC and track saw: a pantry too tall for a 4 x 4 goes to the saw, th
     await section.getByRole("button", { name: "CNC files" }).click();
     await sayYes(page);
   });
-  expect(files.filter((f) => / job sheets \d{4}-\d\d-\d\d\.txt$/.test(f.name))).toHaveLength(1);
+  expect(files.filter((f) => f.name === "Job sheets.txt")).toHaveLength(1);
   const dxfs = files.filter((f) => f.name.endsWith(".dxf"));
   expect(dxfs).toHaveLength(router);
-  expect(dxfs.every((f) => !/Left side|Right side/.test(f.name))).toBe(true);
-  const work = files.find((f) => f.name.endsWith("track saw hand work.txt"));
+  // A sheet's file is named by its number, stock and place, not by the parts on it.
+  expect(dxfs.every((f) => /^\d+ .+ - \d+ of \d+\.dxf$/.test(f.name) && !/Left side|Right side/.test(f.name))).toBe(true);
+  const work = files.find((f) => f.name === "Track saw hand work.txt");
   expect(work?.text).toContain("hand work on the track saw's parts");
   // The entry names its sheet as the Nesting section does, material and all.
   expect(work?.text).toMatch(/Left side \(Sheet \d of \d · 4 x 8 sheet, 3\/4 · Cabinet plywood\)/);
@@ -485,9 +486,10 @@ test("CNC files are not saved from a nesting the model has moved on from: an und
   const dxfs = files.filter((f) => f.name.endsWith(".dxf"));
   expect(dxfs).toHaveLength(after.pieces.length);
   expect(dxfs.every((f) => !/Drawer base/.test(f.name))).toBe(true);
-  expect(files[files.length - 1].name).toMatch(/ job sheets \d{4}-\d\d-\d\d\.txt$/);
+  expect(files[files.length - 1].name).toBe("Job sheets.txt");
   await expect(page.locator("#hint")).toContainText(`Saved ${after.pieces.length} CNC files`);
-  expect(got).toHaveLength(after.pieces.length + 1);
+  // One download: the job's folder as one .zip, the files above inside it.
+  expect(got).toHaveLength(1);
 });
 
 test("a cabinet drawn at a thickness its sheets are not blocks every CNC file until the sheets are set as drawn; a material keeps its own stock and the status says so", async ({ page }) => {

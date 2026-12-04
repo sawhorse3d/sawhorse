@@ -89,7 +89,7 @@ const boxSpan = (r: V3[]) => {
  * planner. Doors and drawer fronts all round; the sides, the top, the bottom, the front stretcher
  * and every shelf at the front; nothing else. */
 function expectedEdges(name: string): (keyof typeof EDGE_AXES)[] {
-  if (/door$/i.test(name) || /^Drawer \d+ front$/.test(name)) return ["left", "right", "bottom", "top"];
+  if (/door$/i.test(name) || name === "Blind panel" || /^Drawer \d+ front$/.test(name)) return ["left", "right", "bottom", "top"];
   if (["Left side", "Right side", "Top", "Bottom", "Front stretcher"].includes(name) || /^Shelf \d+$/.test(name)) return ["front"];
   return [];
 }
@@ -149,7 +149,10 @@ run("edge banding through the kernel", () => {
         let compared = 0;
         let cuts = 0;
         let holes = 0;
-        for (const front of ["overlay", "inset"] as const) {
+        // A blind corner base is overlay only (it refuses inset fronts).
+        const fronts = p.id === "blind" ? (["overlay"] as const) : (["overlay", "inset"] as const);
+        const cabinets = fronts.length * 2;
+        for (const front of fronts) {
           for (const catalog of ["us", "eu"] as const) {
             // A document each: the kernel's import slows as a document fills. The cabinet, then
             // the same cabinet with each band, side by side.
@@ -197,10 +200,10 @@ run("edge banding through the kernel", () => {
           }
         }
         // Four cabinets, four bands each, every part of each (a cabinet has at least 8 parts).
-        expect(compared).toBeGreaterThanOrEqual(4 * 4 * 8);
-        expect(cuts).toBeGreaterThan(4 * 4 * 100);
+        expect(compared).toBeGreaterThanOrEqual(cabinets * 4 * 8);
+        expect(cuts).toBeGreaterThan(cabinets * 4 * 100);
         // Every cabinet drills holes: shelf pins, plates, cups, runner screws or pull holes.
-        expect(holes).toBeGreaterThan(4 * 4 * 4);
+        expect(holes).toBeGreaterThan(cabinets * 4 * 4);
       }, 300_000);
     }
   }

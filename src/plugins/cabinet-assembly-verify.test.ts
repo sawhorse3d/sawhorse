@@ -67,6 +67,30 @@ const cases: Case[] = [
   { id: "inch dowels, 1/2 in back", metric: false, s: { ...defaults(false), dados: false, fastener: "dowels", backThickness: 0.5 * IN } },
   { id: "inch dowels, 0.6 in back, no toe kick", metric: false, s: { ...defaults(false), dados: false, fastener: "dowels", backThickness: 0.6 * IN, base: "none" } },
   { id: "metric thin stock, 11 mm back, no toe kick (corners clipped)", metric: true, s: { ...defaults(true), layout: "shelves", shelves: 1, hardware: false, dados: false, base: "none", shelfType: "fixed", thickness: 12 * MM, frontThickness: 16 * MM, backThickness: 11 * MM, backGrooveDepth: 6 * MM, backInset: 12 * MM } },
+  // Doors of another sheet than the box (cabinet-doorstock.test.ts has the numbers): thicker and thinner, overlay and inset, a blind corner too.
+  ...(
+    [
+      ["thicker", 0.709, 0.78],
+      ["thinner", 0.78, 0.709],
+    ] as const
+  ).flatMap(([what, box, door]) => [
+    ...(["overlay", "inset"] as const).map((front): Case => ({ id: `doors ${what} than the box, ${front}`, metric: false, s: { ...applyPreset(defaults(false), "base", false), front, thickness: box * IN, frontThickness: box * IN, doorThickness: door * IN, backThickness: 0.25 * IN } })),
+    { id: `doors ${what} than the box, drawer over door`, metric: false, s: { ...applyPreset(defaults(false), "mixed", false), doors: "one" as const, thickness: box * IN, frontThickness: door * IN, doorThickness: door * IN, backThickness: 0.25 * IN } },
+    { id: `doors ${what} than the box, blind corner`, metric: false, s: { ...applyPreset(defaults(false), "blind", false), shelves: 2, thickness: box * IN, frontThickness: box * IN, doorThickness: door * IN, backThickness: 0.25 * IN } },
+  ]),
+  // A blind corner base, both ends, both units, a full top and stretchers, loose and fixed shelves
+  // (banded ones are in cabinet-blind.test.ts: this verifier measures unbanded parts).
+  ...(["left", "right"] as const).flatMap((blind) =>
+    [false, true].flatMap((metric) =>
+      (["full", "stretchers"] as const).flatMap((top) =>
+        (["adjustable", "fixed"] as const).map((shelfType): Case => ({
+          id: `blind ${blind} (${metric ? "metric" : "inch"}), ${top}, ${shelfType} shelves`,
+          metric,
+          s: { ...applyPreset(defaults(metric), "blind", metric), blind, top, shelfType, shelves: 2 },
+        })),
+      ),
+    ),
+  ),
 ];
 
 // --- building the model ----------------------------------------------------------------------
@@ -629,6 +653,82 @@ function check10(m: Model): string[] {
   return fails;
 }
 
+/**
+ * 11: a blind corner base, from the parts as placed: the stile stands on the bottom, under the top
+ * (or the front stretcher), its face flush with the carcass front and clear of the sides; the panel's
+ * back face is against the stile's front, over it, in the door's height and a gap off the door.
+ */
+function check11(m: Model): string[] {
+  if (m.s.blind === "none") return [];
+  const fails: string[] = [];
+  const W = m.s.width;
+  const t = m.s.thickness;
+  const td = m.s.doorThickness > 0 ? m.s.doorThickness : t;
+  const box = (c: Copy) => ({ lo: c.at, hi: [0, 1, 2].map((k) => c.at[k] + c.blank[k]) as V3 });
+  const stile = box(need(m, "Blind stile"));
+  const panel = box(need(m, "Blind panel"));
+  const bottom = box(need(m, "Bottom"));
+  const upper = box(need(m, m.s.top === "stretchers" ? "Front stretcher" : "Top"));
+  const door = box(need(m, "Door"));
+  const left = box(need(m, "Left side"));
+  const check = (item: string, got: number, want: number) => {
+    const ok = near(got, want);
+    m.rows.push({ check: "11", item, measured: mm(got), expected: mm(want), ok });
+    if (!ok) fails.push(`[11] ${item}: measured ${mm(got)}, expected ${mm(want)}`);
+  };
+  check("stile stands on the bottom's top face", stile.lo[2], bottom.hi[2]);
+  check("stile's top meets the underside of the top or front stretcher", stile.hi[2], upper.lo[2]);
+  check("stile's face flush with the carcass front", stile.lo[1], left.lo[1]);
+  check("stile is a thickness deep", stile.hi[1] - stile.lo[1], t);
+  check("panel's back face is against the stile's face", panel.hi[1], stile.lo[1]);
+  check("panel is a door thickness thick, in front", panel.hi[1] - panel.lo[1], td);
+  check("panel is flush with the door's front face", panel.lo[1], door.lo[1]);
+  const inside = stile.lo[0] >= t - TOL && stile.hi[0] <= W - t + TOL;
+  m.rows.push({ check: "11", item: "stile is between the sides", measured: `${mm(stile.lo[0])} to ${mm(stile.hi[0])}`, expected: `${mm(t)} to ${mm(W - t)}`, ok: inside });
+  if (!inside) fails.push("[11] the stile is not between the sides");
+  const along = Math.min(stile.hi[0], panel.hi[0]) - Math.max(stile.lo[0], panel.lo[0]);
+  if (!(along > 0.5 * stile.hi[0] - 0.5 * stile.lo[0])) fails.push(`[11] the panel is over only ${mm(along)} of the stile`);
+  // The panel stands on the side of the door that the corner is on.
+  const gap = m.s.blind === "right" ? panel.lo[0] - door.hi[0] : door.lo[0] - panel.hi[0];
+  if (gap < m.s.gap - 2 * TOL - 3 * MM) fails.push(`[11] the panel is ${mm(gap)} from the door, less than the gap`);
+  if (gap < -TOL) fails.push("[11] the panel and the door overlap across");
+  // Nothing floats: everything of the blind corner touches the carcass or a part that does.
+  const ok = door.lo[2] <= panel.lo[2] + TOL && door.hi[2] >= panel.hi[2] - TOL;
+  if (!ok) fails.push("[11] the panel is not in the door's height");
+  return fails;
+}
+
+/**
+ * 12: doors of their own thickness: an overlay door's back face is on the carcass's front plane (y = 0)
+ * and its front face a door thickness in front; an inset door's front face is on that plane and it
+ * stands inside the opening (its back face a door thickness behind), clear of the sides.
+ */
+function check12(m: Model): string[] {
+  if (!(m.s.doorThickness > 0)) return [];
+  const fails: string[] = [];
+  const td = m.s.doorThickness;
+  const doors = m.copies.filter((c) => c.part === "Door" || c.part === "Left door" || c.part === "Right door");
+  if (!doors.length) return fails;
+  const left = need(m, "Left side");
+  const right = need(m, "Right side");
+  const check = (item: string, got: number, want: number) => {
+    const ok = near(got, want);
+    m.rows.push({ check: "12", item, measured: mm(got), expected: mm(want), ok });
+    if (!ok) fails.push(`[12] ${item}: measured ${mm(got)}, expected ${mm(want)}`);
+  };
+  for (const d of doors) {
+    check(`${d.name} is a door thickness thick`, d.blank[1], td);
+    if (m.s.front === "overlay") {
+      check(`${d.name}'s back face is on the carcass front plane`, d.at[1] + d.blank[1], left.at[1]);
+      check(`${d.name}'s front face is a door thickness in front`, d.at[1], left.at[1] - td);
+    } else {
+      check(`${d.name}'s front face is on the carcass front plane`, d.at[1], left.at[1]);
+      if (!(d.at[0] >= left.at[0] + left.blank[0] - TOL && d.at[0] + d.blank[0] <= right.at[0] + TOL)) fails.push(`[12] ${d.name} is not between the sides`);
+    }
+  }
+  return fails;
+}
+
 describe.each(cases)("cabinet assembly: $id", (c) => {
   const get = () => model(c);
 
@@ -695,6 +795,18 @@ describe.each(cases)("cabinet assembly: $id", (c) => {
     const m = get();
     expect(m.error).toBeNull();
     expect(check10(m)).toEqual([]);
+  });
+
+  it("11: a blind corner base's stile and panel stand where they are fastened", () => {
+    const m = get();
+    expect(m.error).toBeNull();
+    expect(check11(m)).toEqual([]);
+  });
+
+  it("12: a door of its own thickness stands on the carcass front, in front or inside the opening", () => {
+    const m = get();
+    expect(m.error).toBeNull();
+    expect(check12(m)).toEqual([]);
   });
 
   it.skipIf(!process.env.VERIFY_REPORT || c.id !== "inch defaults")("VERIFY_REPORT: prints every measured joint dimension", () => {

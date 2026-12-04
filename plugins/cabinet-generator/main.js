@@ -18,11 +18,19 @@
 //
 // Sizes are metres inside; the panel shows and reads them in the document's units.
 import { events, model, storage, ui, units } from "sawhorse";
-import { applyPreset, BAND, bandList, END_NOTCH, BINS, binRoom, CONFIRMAT, CONFIRMAT_LAYOUT, exactThickness, flatImportOp, isMetric, issue, MATERIALS, phrase, plan, normalize, PRESETS, runnerLine, summary } from "./cabinet.js";
+import { applyPreset, BAND, bandList, END_NOTCH, BINS, binRoom, CONFIRMAT, CONFIRMAT_LAYOUT, doorThick, exactThickness, flatImportOp, isMetric, issue, materialsFor, MATERIALS, phrase, plan, normalize, PRESETS, runnerLine, stockMaterial, summary } from "./cabinet.js";
 import { BUDGET, describes, keep, keptFor, keptMetric, liveKeysOf, migrateDraft, pack, prune, stampOf, strangers, unpack, validFrame } from "./keep.js";
 import { clearanceText, areaText, fitFromPicks, ladderRecord, liveLadders, partArea, pickOptions, testCut, TEST_TAG, TEST_TITLES, validLadderRecord } from "./testcuts.js";
 import { apply, applyVector, BASE_LUMBER, boxesOf, cncLength, edgesOf, freeName, ladderPicture, nextName, rigid, sawStripDefaults, compose, cutRows, IDENTITY, invert, lineUp, lumberDefaults, normalizeBase, placeNext, planBase, reach, rightOf, rowLayout, rowOf, TOUCH, translation, unturned } from "./row.js";
-import { APPLIANCES, KCMA, openingStart, OTR, planCabinet, rowChecks, trimChecks, trimEnds } from "./trim.js";
+import { APPLIANCES, finishedLine, KCMA, openingStart, OTR, planCabinet, trimChecks, trimEnds } from "./trim.js";
+import { blindOn } from "./blind.js";
+import { blindFixes, checksAround, cornerPlace, stripDefault } from "./blindrow.js";
+import { deadCorner, deadSide } from "./deadcorner.js";
+import { fillOffers, withUnit } from "./filloffers.js";
+import { withNext } from "./nextstep.js";
+import { differences } from "./differ.js";
+import { facingPatch, heightKind, heightsOf, ladderStart, projectHeight, readProject, withoutKick } from "./project.js";
+import { runUnder, stripBox } from "./runfill.js";
 
 const IN = 0.0254;
 const MM = 0.001;
@@ -31,6 +39,11 @@ const MM = 0.001;
 /** @typedef {import("sawhorse").Field} Field */
 
 const metric = () => isMetric(units.system());
+
+/** The project Project setup stored (docs/PROJECT-DEFAULTS.md), checked: the document's, else the app's; null when there is none.
+ * Read again at each sync, as the app writes it, not the plugin. */
+const projectNow = async () => readProject((await storage.document.get("project")) ?? (await storage.app.get("project")));
+let project = await projectNow();
 
 /** The settings for a new cabinet (kept for next time). */
 // The remembered draft, moved to the current clearance default once (keep.js migrateDraft).
@@ -51,6 +64,12 @@ let kept = /** @type {Sizes | null} */ (null);
 let keptUnits = false;
 /** The row checks for the cabinet being edited (trim.js rowChecks), as of the last sync. @type {string[]} */
 let aroundChecks = [];
+/** The fixes for the blind-corner warnings among them (blindrow.js blindFixes), as of the last sync: one button each. @type {{ id: number, name: string, side: "left" | "right", width: number }[]} */
+let aroundFixes = [];
+/** The ends of the row the new cabinet goes against (the first and last cabinet of the anchor's row), as of the last sync. @type {{ left: Placed, right: Placed } | null} */
+let rowEnds = null;
+/** The filler strip tick as the user set it, or null: it follows the cabinet it goes round (blind at that end: on). */
+let stripChoice = /** @type {boolean | null} */ (null);
 /** Why the edited cabinet is not rebuilt as the panel changes (null: it is), and whether a
  * press of "replace" rebuilds it anyway. */
 let why = /** @type {string | null} */ (null);
@@ -59,6 +78,19 @@ let replace = /** @type {string | null} */ (null);
 const planMetric = () => (editing !== null ? keptUnits : metric());
 /** The names of the cabinets in the model, so a new one gets a name of its own. */
 let taken = /** @type {Set<string>} */ (new Set());
+/** What the Room layout plugin's room holds, as of the last sync (nextstep.js): none, runs, or a room without runs. @type {import("./nextstep.js").NextState["room"]} */
+let roomHolds = "none";
+
+/** Whether a Room group is in the model and has run strips (the same strips fillFor reads); a read that fails counts as no runs. @param {Snapshot} snap @returns {Promise<import("./nextstep.js").NextState["room"]>} */
+async function roomOf(snap) {
+  const room = snap.nodes.find((n) => n.kind === "group" && n.parent == null && (n.name === "Room" || n.label === "Room"));
+  if (!room) return "none";
+  try {
+    return (await model.solids()).some((x) => x.tag === "Room runs" && x.parent === room.id) ? "runs" : "bare";
+  } catch {
+    return "bare";
+  }
+}
 /** Which group is open ("" for none). */
 let view = /** @type {string} */ ((await storage.app.get("view")) ?? "");
 
@@ -125,11 +157,11 @@ const record = (v) => /** @type {Record<string, any>} */ (v && typeof v === "obj
  * instances, the selection (each item as the node it starts from), the open context, and what
  * is kept in the document. A sync used to ask for the whole node list three times and the
  * store five times for each click.
- * @typedef {{ nodes: import("sawhorse").Node[], byId: Map<number, import("sawhorse").Node>, kids: Map<number, number[]>, copies: Map<number, number[]>, starts: (number | null)[], context: number | null, cabinets: Record<string, Kept>, bases: Record<string, any>, last: number | null, legacy: number | null, ladders: import("./testcuts.js").LadderRecord | null }} Snapshot
+ * @typedef {{ nodes: import("sawhorse").Node[], byId: Map<number, import("sawhorse").Node>, kids: Map<number, number[]>, copies: Map<number, number[]>, starts: (number | null)[], context: number | null, cabinets: Record<string, Kept>, bases: Record<string, any>, last: number | null, legacy: number | null, ladders: import("./testcuts.js").LadderRecord | null, project: import("./project.js").Project | null }} Snapshot
  * @returns {Promise<Snapshot>}
  */
 async function snapshot() {
-  const [nodes, sel, doc, cabs, bs, last, legacy, ladders] = await Promise.all([
+  const [nodes, sel, doc, cabs, bs, last, legacy, ladders, proj] = await Promise.all([
     model.nodes(),
     model.selection(),
     model.document(),
@@ -138,6 +170,7 @@ async function snapshot() {
     storage.document.get(LAST),
     storage.document.get("cabinet"),
     storage.document.get(LADDERS),
+    projectNow(),
   ]);
   // A solid or a face selected starts from the group or instance it is in.
   const starts = await Promise.all(
@@ -163,6 +196,7 @@ async function snapshot() {
     last: typeof last === "number" ? last : null,
     legacy: typeof legacy === "number" ? legacy : null,
     ladders: validLadderRecord(ladders),
+    project: proj,
   };
 }
 
@@ -264,7 +298,8 @@ const moveTo = (c, world) => /** @type {import("sawhorse").Transform} */ (compos
 const slide = (parent, v) => /** @type {import("sawhorse").Transform} */ (compose(compose(invert(parent), translation(v)), parent));
 
 /** Where a new cabinet goes: against the last cabinet worked on, or apart. Kept for next time.
- * @typedef {import("./row.js").Place | "apart"} PlaceNew */
+ * `deadRight` and `deadLeft`: at a dead corner, a filler strip on each row closing the corner (deadcorner.js).
+ * @typedef {import("./row.js").Place | "deadRight" | "deadLeft" | "apart"} PlaceNew */
 let place = /** @type {PlaceNew} */ ((await storage.app.get("place")) ?? "right");
 let filler = /** @type {number} */ ((await storage.app.get("filler")) ?? (metric() ? 75 * MM : 3 * IN));
 /** The cabinet a new one goes against (the one edited, else the last made or edited), named. @type {{ id: number, name: string } | null} */
@@ -307,26 +342,58 @@ const read = (values) => {
   else if (v.joinery === "dowels" || v.joinery === "confirmat") Object.assign(v, { dados: false, fastener: v.joinery });
   if (v.backType === "groove" || v.backType === "butt") Object.assign(v, { back: true, backMount: v.backType });
   else if (v.backType === "none") v.back = false;
-  for (const k of ["preset", "view", "joinery", "backType", "place", "filler", ...TEST_FIELDS, ...SECTIONS.map((x) => x.id)]) delete v[k];
+  for (const k of ["preset", "sheet", "view", "joinery", "backType", "place", "filler", "stripOn", ...TEST_FIELDS, ...SECTIONS.map((x) => x.id)]) delete v[k];
   return normalize({ ...sizes, .../** @type {Partial<Sizes>} */ (v) }, metric());
 };
+
+/** The project's sheets as a select: each by name and measured thickness, or "Typed below" (the
+ * thicknesses under it are whatever is typed). Picking one sets the carcass and drawer face
+ * thickness and the cabinet's `stock` together. @param {Sizes} s @returns {Field} */
+function sheetField(s) {
+  const sheets = project?.stocks ?? [];
+  const at = sheets.findIndex((x) => x.name === s.stock && Math.abs(x.thickness - s.thickness) < 1e-9 && Math.abs(x.thickness - s.frontThickness) < 1e-9);
+  return pick("sheet", "Sheet", at < 0 ? "typed" : String(at), [...sheets.map((x, i) => /** @type {[string, string]} */ ([String(i), `${x.name || "Carcass"} · ${exactThickness(x.thickness, metric())}`])), ["typed", "Typed below"]]);
+}
+
+/** The doors' and drawer faces' sheet as a select: "As the box", a project sheet (its thickness
+ * and name for the doors and the faces), or "Typed above". @param {Sizes} s @returns {Field} */
+function frontsField(s) {
+  const sheets = project?.stocks ?? [];
+  const same = (/** @type {number} */ a, /** @type {number} */ b) => Math.abs(a - b) < 1e-9;
+  const box = !(s.doorThickness > 0) && !s.doorStock && same(s.frontThickness, s.thickness);
+  const at = sheets.findIndex((x) => s.doorStock === x.name && same(x.thickness, doorThick(s)) && same(x.thickness, s.frontThickness) && s.doorThickness > 0);
+  return pick("frontsSheet", "Fronts sheet", box ? "box" : at < 0 ? "typed" : String(at), [["box", "As the box"], ...sheets.map((x, i) => /** @type {[string, string]} */ ([String(i), `${x.name || "Carcass"} · ${exactThickness(x.thickness, metric())}`])), ["typed", "Typed above"]]);
+}
 
 /** @param {string} id @param {string} label @param {number} value */
 const len = (id, label, value) => /** @type {Field} */ ({ type: "number", id, label, unit: "length", value, min: 0 });
 /** @param {string} id @param {string} label @param {string} value @param {[string, string][]} options */
 const pick = (id, label, value, options) => /** @type {Field} */ ({ type: "select", id, label, value, options: options.map(([v, l]) => ({ value: v, label: l })) });
-/** One line of help under a field. @param {string} text */
-const help = (text) => /** @type {Field} */ ({ type: "note", text, tone: "info" });
+/** One short line of help under a field; `why` (the reasons, sources, standards) is folded under "Why?". @param {string} text @param {string} [why] */
+const help = (text, why) => /** @type {Field} */ (why ? { type: "note", text, more: why, tone: "info" } : { type: "note", text, tone: "info" });
 /** A small heading inside a group, in capitals so it reads apart from help. @param {string} text */
 const heading = (text) => /** @type {Field} */ ({ type: "note", text: text.toUpperCase() });
 
 const f = (/** @type {number} */ m) => units.format(m);
+/** A length for a sentence that stands alone, with the document's unit (f has none: the fields carry it). */
+const said = (/** @type {number} */ m) => withUnit(units.format(m), units.system(), typeof units.short === "function" ? units.short() : "");
 const stock = (/** @type {number} */ m) => exactThickness(m, metric()).replace(/ (in|mm)$/, "");
+/** A length as the document writes it, but exact where its precision would round ("~ 24" for 23 31/32 in). */
+const exact = (/** @type {number} */ m) => {
+  const t = f(m);
+  return t.startsWith("~ ") ? stock(m) : t;
+};
 
 /** What the Joinery select says for each choice. */
 const JOINERY = { dado: "Blind dados", butt: "Butt joints", dowels: "Dowels", confirmat: "Confirmat screws" };
 /** Which Joinery choice the settings are. @param {Sizes} s @returns {keyof typeof JOINERY} */
 const joineryOf = (s) => (s.dados ? "dado" : s.fastener === "none" ? "butt" : s.fastener);
+
+/** A closed group's one line: its first three items, then "…" when there are more (items are joined by " · "). @param {string} text */
+const capSummary = (text) => {
+  const items = text.split(" · ");
+  return items.length > 3 ? `${items.slice(0, 3).join(" · ")} · …` : text;
+};
 
 /** The panel's groups, in a cabinet shop's order. Each says what is in it while closed. */
 const SECTIONS = [
@@ -350,13 +417,13 @@ const SECTIONS = [
     id: "secFronts",
     label: "3 · Fronts and pulls",
     applies: () => sizes.layout !== "shelves",
-    summary: () => `${sizes.front === "overlay" ? "Full overlay" : "Inset"} · ${f(sizes.gap)} gaps${hasDoors() ? ` · hinged ${sizes.doors === "two" ? "both sides" : sizes.hingeSide}` : ""}${sizes.grainMatch ? " · grain-matched" : ""}`,
+    summary: () => `${sizes.front === "overlay" ? "Full overlay" : "Inset"} · ${f(sizes.gap)} gaps${sizes.grainMatch ? " · grain-matched" : ""}${hasDoors() ? ` · hinged ${blindOn(sizes) ? (sizes.blind === "right" ? "left" : "right") : sizes.doors === "two" ? "both sides" : sizes.hingeSide}` : ""}`,
   },
   {
     id: "secMaterials",
     label: "4 · Materials",
     applies: () => true,
-    summary: () => [`${stock(sizes.thickness)} carcass`, ...(hasDrawers() ? [`${stock(sizes.frontThickness)} faces`, `${stock(sizes.drawerThickness)} boxes`] : []), `${stock(sizes.backThickness)} back`].join(" · "),
+    summary: () => [`${stock(sizes.thickness)} carcass`, ...(hasDoors() && sizes.doorThickness > 0 ? [`${stock(sizes.doorThickness)} doors`] : []), ...(hasDrawers() ? [`${stock(sizes.frontThickness)} faces`, `${stock(sizes.drawerThickness)} boxes`] : []), `${stock(sizes.backThickness)} back`].join(" · "),
   },
   {
     id: "secBuild",
@@ -384,9 +451,11 @@ function trimSummary() {
   const out = [];
   for (const [side, kind, w] of /** @type {const} */ ([["left", s.endLeft, s.fillerLeft], ["right", s.endRight, s.fillerRight]])) {
     if (kind === "panel") out.push(`${side} end panel`);
+    else if (kind === "laminate") out.push(`${side} laminate ${exactThickness(s.endLaminate, metric())}`);
     else if (kind === "filler" || kind === "scribe") out.push(`${side} ${kind === "scribe" ? "scribe filler" : "filler"} ${f(w)}`);
   }
   for (const [side, kind, w] of /** @type {const} */ ([["left", s.openLeft, s.openLeftWidth], ["right", s.openRight, s.openRightWidth]])) if (kind !== "none") out.push(`${APPLIANCES[kind].short.toLowerCase()} ${side}${w > 0 ? ` ${f(w)}` : ""}`);
+  if (blindOn(s)) out.push(`blind ${s.blind} ${f(s.blindWidth)}`);
   if (s.base === "toekick" && s.kickSkin !== "none") out.push("kick skin");
   if (s.sinkWidth > 0 || s.sinkApron) out.push(s.sinkApron ? "farmhouse sink" : `${f(s.sinkWidth)} sink`);
   if (s.otr) out.push("over a microwave");
@@ -422,6 +491,9 @@ function details() {
     out.push(pick("base", "Toe kick", s.base, [["toekick", "Notched into the sides"], ["none", "None (on a separate base)"]]));
     if (s.base === "toekick") out.push(len("toeKick", "Kick height", s.toeKick), len("toeSetback", "Kick setback", s.toeSetback));
     out.push(help("Height includes the toe kick. Depth is the box, without the doors."));
+    out.push({ type: "note", id: "finishedSize", text: finishedLine(s, exact), tone: "info" });
+    if (project?.base === "frame") out.push(help("Project: ladder base, no toe kicks."));
+    if (project?.heights) out.push(help(`Project: counter ${units.format(project.heights.counter)}, uppers to ${units.format(heightsOf(project.heights, project.base).upperTop)}.`));
   } else if (view === "secLayout") {
     out.push(pick("layout", "Style", s.layout, [["doors", "Doors and shelves"], ["drawers", "Drawers"], ["mixed", "Drawers over a door"], ["trash", "Trash pull-out"], ["shelves", "Open shelves"]]));
     if (hasShelves()) {
@@ -431,7 +503,8 @@ function details() {
     if (s.layout === "drawers" || s.layout === "mixed") out.push({ type: "number", id: "drawers", label: "Drawers", unit: "count", value: s.drawers, min: 0, max: 8 });
     if (s.layout === "drawers") out.push(pick("drawerFronts", "Drawer heights", s.drawerFronts, [["equal", "All equal"], ["graduated", "Short top drawer, rest equal"]]));
     if (s.layout === "mixed" || (s.layout === "drawers" && s.drawerFronts === "graduated")) out.push(len("drawerFront", s.layout === "mixed" ? "Drawer face height" : "Top face height", s.drawerFront));
-    if (hasDoors()) {
+    if (hasDoors() && blindOn(s)) out.push(help("Blind corner: one door, hinged away from the corner."));
+    else if (hasDoors()) {
       out.push(pick("doors", "Doors", s.doors, [["auto", `Automatic: a pair over ${metric() ? "609.6 mm" : "24 in"}`], ["one", "Single"], ["two", "Double"]]));
       if (s.doors !== "two") out.push(pick("hingeSide", "Hinge side", s.hingeSide, [["left", "Left"], ["right", "Right"]]));
     }
@@ -441,10 +514,10 @@ function details() {
       if (s.bin === "custom") {
         out.push(len("binWidth", "Cutout, side to side", s.binWidth), len("binLength", "Cutout, front to back", s.binLength), len("binHeight", "Frame height", s.binHeight));
         const room = binRoom(s, metric());
-        out.push(help(`Measure the bin just under its rim for the cutout, and the rim's height with the bin standing on the floor for the frame.${room ? ` This cabinet takes cutouts up to ${f(room.across)} × ${f(room.deep)}.` : ""}`));
+        out.push(help("Measure the bin just under its rim for the cutout.", `Measure the rim's height with the bin standing on the floor for the frame.${room ? ` This cabinet takes cutouts up to ${f(room.across)} × ${f(room.deep)}.` : ""}`));
       } else {
         const b = BINS[s.bin];
-        out.push(help(`Each bin hangs by its rim in a cutout sized from Rev-A-Shelf's drawing (${b.cut[0]} × ${b.cut[1]} in minimum opening), its bottom 1/4 in off the tray floor. Other brands differ: pick Other and measure.`));
+        out.push(help("Each bin hangs by its rim in a cutout.", `The cutout is sized from Rev-A-Shelf's drawing (${b.cut[0]} × ${b.cut[1]} in minimum opening), its bottom 1/4 in off the tray floor. Other brands differ: pick Other and measure.`));
       }
       out.push(len("trayHeight", "Tray side height", s.trayHeight));
     }
@@ -453,11 +526,12 @@ function details() {
     out.push(help(s.front === "overlay" ? "Gap between fronts; half of it at the cabinet's edges." : "Gap all round each front, inside the opening."));
     out.push({ type: "checkbox", id: "grainMatch", label: "Grain-matched fronts", value: s.grainMatch });
     out.push(
-      help(
-        s.grainMatch
-          ? "Cut from one panel in the order they stand, a kerf apart: the grain runs on from front to front, jumping only by the gap the router leaves between them (Nesting's Kerf; the reveal gap is a separate number). Needs one column of fronts, the grain one way (Materials › Grain) and one thickness. Vertical grain is cut end to end, grain across side by side. A stack longer than the sheet is reported in Nesting, never split."
-          : "Off: each front is nested on its own.",
-      ),
+      s.grainMatch
+        ? help(
+            "Fronts are cut from one panel, so the grain runs on between them.",
+            "Cut from one panel in the order they stand, a kerf apart: the grain runs on from front to front, jumping only by the gap the router leaves between them (Nesting's Kerf; the reveal gap is a separate number). Needs one column of fronts, the grain one way (Materials › Grain) and one thickness. Vertical grain is cut end to end, grain across side by side. A stack longer than the sheet is reported in Nesting, never split.",
+          )
+        : help("Off: each front is nested on its own."),
     );
     if (hasDoors()) {
       out.push(heading("Door pull"));
@@ -482,16 +556,19 @@ function details() {
       if (!s.hardware) out.push(help("Pull holes are drilled when Hardware > Drill holes is on."));
     }
   } else if (view === "secMaterials") {
+    if (project?.stocks.length) out.push(sheetField(s));
     out.push(len("thickness", hasDoors() ? "Carcass, doors" : "Carcass", s.thickness));
+    if (hasDoors()) out.push(/** @type {Field} */ ({ type: "number", id: "doorThickness", label: "Doors (0: as the box)", unit: "length", min: 0, ...(s.doorThickness > 0 ? { value: s.doorThickness } : {}) }));
     if (hasDrawers()) out.push(len("frontThickness", "Drawer faces", s.frontThickness), len("drawerThickness", "Drawer boxes", s.drawerThickness));
     out.push(len("backThickness", hasDrawers() ? "Back, bottoms" : "Back", s.backThickness));
-    out.push(help(`Measure each sheet: every joint is cut to it. "3/4" plywood is usually 23/32. For a 4 × 4 bed: Nesting › Stock › Use 4 × 4 plywood.`));
+    if (project?.stocks.length && (hasDoors() || hasDrawers())) out.push(frontsField(s));
+    out.push(help("Measure each sheet: every joint is cut to it.", `"3/4" plywood is usually 23/32. For a 4 × 4 bed: Nesting › Stock › Use 4 × 4 plywood.`));
     out.push(heading("Grain"));
     if (hasDoors() || isTrash()) out.push(pick("grainDoors", isTrash() ? "Pull-out front" : "Doors", s.grainDoors, [["vertical", "Vertical"], ["horizontal", "Across"]]));
     if (hasDrawers() && !isTrash()) out.push(pick("grainFronts", "Drawer faces", s.grainFronts, [["horizontal", "Across"], ["vertical", "Vertical"]]));
     out.push(pick("grainSides", "Sides", s.grainSides, [["vertical", "Vertical"], ["any", "Free to turn"]]));
     out.push(pick("grainHidden", "Inside parts", s.grainHidden, [["any", "Free to turn"], ["length", "Along their length"]]));
-    out.push(help("Free to turn lets nesting rotate a part to save plywood: the bottom, stretchers, back, toe kick, nailers and drawer boxes. Shelves always run along their span, where plywood is stiffest."));
+    out.push(help("Free to turn lets nesting rotate a part to save plywood.", "The parts: the bottom, stretchers, back, toe kick, nailers and drawer boxes. Shelves always run along their span, where plywood is stiffest."));
   } else if (view === "secBuild") {
     out.push(pick("joinery", "Joinery", joineryOf(s), /** @type {[string, string][]} */ (Object.entries(JOINERY))));
     if (s.dados) {
@@ -499,15 +576,15 @@ function details() {
       out.push(len("dadoDepth", "Dado depth", s.dadoDepth));
       // A through dado has no stop: the field is left out.
       if (s.dadoEnd === "stopped") out.push(len("dadoStop", "Dado stop", s.dadoStop));
-      out.push(help(s.dadoEnd === "through" ? "Dados run out of the front, so the rails are plain rectangles (no notches). Not with inset fronts and fixed shelves, nor with edge banding on the carcass." : "Dados stop short of the front so they don't show; the rails are notched to match."));
+      out.push(s.dadoEnd === "through" ? help("Dados run out of the front, so the rails are plain rectangles (no notches).", "Not with inset fronts and fixed shelves, nor with edge banding on the carcass.") : help("Dados stop short of the front so they don't show; the rails are notched to match."));
     } else if (s.fastener === "dowels") {
-      out.push(help(`8 mm dowels where the top, bottom and fixed shelves meet the sides. Häfele's layout: 37 mm from the front and back edges, at least 3 up to 18 in deep, 4 up to 24 in, those between on the 32 mm grid. The router drills the sides' holes, 11 mm deep; the rails' end holes, 25 mm deep, are listed for a doweling jig (Cuts and holes). The depths are Häfele's for its 8 mm assembly dowel.`));
+      out.push(help("8 mm dowels where the top, bottom and fixed shelves meet the sides.", `Häfele's layout: 37 mm from the front and back edges, at least 3 up to 18 in deep, 4 up to 24 in, those between on the 32 mm grid. The router drills the sides' holes, 11 mm deep; the rails' end holes, 25 mm deep, are listed for a doweling jig (Cuts and holes). The depths are Häfele's for its 8 mm assembly dowel.`));
     } else if (s.fastener === "confirmat") {
       out.push(pick("confirmatLength", "Confirmat length", String(s.confirmatLength), Object.entries(CONFIRMAT.lengths).map(([l, x]) => /** @type {[string, string]} */ ([l, `7 x ${l} mm · Häfele ${x.sku}`]))));
-      out.push(help(`Self-countersinking Confirmat screws (no countersink cut). The router drills a 7 mm through hole in the sides; the rails' 5 mm end pilots are listed for a jig, as deep as the screw maker's instructions give. Placed by ${CONFIRMAT_LAYOUT}.`));
+      out.push(help("Self-countersinking Confirmat screws: no countersink cut.", `The router drills a 7 mm through hole in the sides; the rails' 5 mm end pilots are listed for a jig, as deep as the screw maker's instructions give. Placed by ${CONFIRMAT_LAYOUT}.`));
     }
     out.push(pick("top", "Top", s.top, [["full", "Full panel"], ["stretchers", "Two stretchers"]]));
-    if (s.top === "stretchers") out.push(len("stretcher", "Stretcher width", s.stretcher), (!s.dados && s.fastener !== "none" ? help("Front and rear, under the countertop: open for a sink. With dowels or Confirmat they are made at least 117 mm (4-5/8 in) wide, for Häfele's three.") : help("Front and rear, under the countertop: open for a sink.")));
+    if (s.top === "stretchers") out.push(len("stretcher", "Stretcher width", s.stretcher), help("Front and rear, under the countertop: open for a sink.", !s.dados && s.fastener !== "none" ? "With dowels or Confirmat they are made at least 117 mm (4-5/8 in) wide, for Häfele's three." : undefined));
     out.push(pick("backType", "Back", !s.back ? "none" : s.backMount, [["groove", "In a groove"], ["butt", "Between the sides"], ["none", "None"]]));
     if (s.back && s.backMount === "groove") {
       out.push(len("backGrooveDepth", "Groove depth", s.backGrooveDepth), len("backInset", "Back inset", s.backInset));
@@ -517,7 +594,7 @@ function details() {
     if (s.nailers !== "none") out.push(len("nailerHeight", "Nailer height", s.nailerHeight), help("Boards behind the back, to screw the cabinet to the wall."));
     if (hasShelves() && s.shelves && s.shelfType === "adjustable") {
       out.push(pick("lineBoring", "Line boring", s.lineBoring, [["shelves", "Around each shelf"], ["full", "Full height"]]));
-      if (s.lineBoring === "full") out.push(help("Shelf-pin rows the full height on the 32 mm grid: the lowest hole 46.5 mm above the bottom of the box, none nearer the top than 56.5 mm (Blum Process 32's 775 mm side, generalised). Holes that would meet a hinge plate, a runner screw or a joint are left out."));
+      if (s.lineBoring === "full") out.push(help("Shelf-pin rows the full height on the 32 mm grid.", "The lowest hole 46.5 mm above the bottom of the box, none nearer the top than 56.5 mm (Blum Process 32's 775 mm side, generalised). Holes that would meet a hinge plate, a runner screw or a joint are left out."));
     }
   } else if (view === "secHardware") {
     out.push({ type: "checkbox", id: "hardware", label: "Drill hinge, runner and pull holes", value: s.hardware });
@@ -537,10 +614,10 @@ function details() {
       out.push(pick("hingeClose", "Hinges", s.hingeClose, [["soft", "BLUMOTION (soft close)"], ["self", "Self-closing"]]));
       out.push(help("Which CLIP top hinge the shopping list names: the holes are the same."));
     }
-    if (s.shelfType === "adjustable" && hasShelves() && s.shelves) out.push(heading("Shelf pins"), help(`5 mm holes, 10 deep, 32 mm apart, ${s.lineBoring === "full" ? "the full height (Construction › Line boring)" : "five around each shelf"}: a row 37 mm from the front and a rear row on the same 32 mm grid. Drilled whenever shelves are adjustable.`));
+    if (s.shelfType === "adjustable" && hasShelves() && s.shelves) out.push(heading("Shelf pins"), help("5 mm shelf-pin holes, 32 mm apart.", `5 mm holes, 10 deep, 32 mm apart, ${s.lineBoring === "full" ? "the full height (Construction › Line boring)" : "five around each shelf"}: a row 37 mm from the front and a rear row on the same 32 mm grid. Drilled whenever shelves are adjustable.`));
   } else if (view === "secCnc") {
     out.push(len("bit", "Bit diameter", s.bit), len("fit", "Joint clearance", s.fit));
-    out.push(help("Clearance is added to every dado and groove over the stock. Grooves and holes smaller than the bit are listed in Cuts and holes, for a smaller bit."));
+    out.push(help("Clearance is added to every dado and groove over the stock.", "Grooves and holes smaller than the bit are listed in Cuts and holes, for a smaller bit."));
     out.push(help("To cut: Nesting › CNC spacing, then CNC files for a DXF per sheet."));
   } else if (view === "secCuts") {
     out.push({ type: "table", id: "holes", columns: ["Part", "What", "Hole", "Depth", "How"], rows: [], align: ["left", "left", "right", "right", "left"] });
@@ -561,11 +638,13 @@ function trimFields() {
   /** @type {Field[]} */
   const out = [heading("Sides")];
   /** @type {[string, string][]} */
-  const sideOptions = [["none", "Nothing: a cabinet or the bare side"], ["panel", "Finished end panel"], ["filler", "Filler"], ["scribe", "Scribe filler: cut wider, scribed by hand"]];
+  const sideOptions = [["none", "Nothing: a cabinet or the bare side"], ["panel", "Finished end panel"], ["filler", "Filler"], ["scribe", "Scribe filler: cut wider, scribed by hand"], ["laminate", "Laminated by hand"]];
   out.push(pick("endLeft", "Left side", s.endLeft, sideOptions));
   if (s.endLeft === "filler" || s.endLeft === "scribe") out.push(len("fillerLeft", "Left filler width", s.fillerLeft));
   out.push(pick("endRight", "Right side", s.endRight, sideOptions));
   if (s.endRight === "filler" || s.endRight === "scribe") out.push(len("fillerRight", "Right filler width", s.fillerRight));
+  if (s.endLeft === "laminate" || s.endRight === "laminate")
+    out.push(len("endLaminate", "Laminate thickness", s.endLaminate), help("Inside the cabinet's width: the box is narrower by this.", "The laminate is glued to the side's outer face by hand after the cabinet is built: no plywood part is cut. The cabinet's width is its finished width, laminate included, so the carcass is that much narrower. High-pressure laminate is about 0.9 mm thick: measure yours. Buy it by the side's depth and height."));
   const panels = s.endLeft === "panel" || s.endRight === "panel";
   const fillers = [s.endLeft, s.endRight].some((k) => k === "filler" || k === "scribe");
   const scribes = panels || s.endLeft === "scribe" || s.endRight === "scribe";
@@ -574,36 +653,42 @@ function trimFields() {
     if (s.base === "toekick") out.push(pick("endDown", "Panel bottom", s.endDown, [["floor", "To the floor, over the toe kick"], ["box", "Flush with the cabinet's bottom"]]));
     out.push(pick("endFront", "Panel front", s.endFront, [["doors", "Flush with the door faces"], ["carcass", "Flush with the carcass front"]]));
     out.push(pick("endBand", "Panel edges banded", s.endBand, [["front", "Front edge"], ["frontBottom", "Front and bottom edges"], ["frontTopBottom", "Front, bottom and top edges"], ["none", "None"]]));
-    out.push(help(`An end panel is a part of its own on the side's outer face, its grain up, ${exactThickness(s.thickness, m)} thick (the stock's thickness in 4 · Materials). Screw it on from inside the cabinet: Decor's guide uses 1-1/8 in screws. It is not drilled: no source gives a hole pattern. Its edges take the band the carcass front edges take (10 · Edge banding${s.band ? "" : ", off now"}). On a base frame the panel stops at the cabinet's bottom: set the frame's showing end back (Rows and base frames › Ends) so the toe space turns the corner.`));
+    out.push(help("An end panel is a part of its own on the side's outer face.", `Its grain is up, ${exactThickness(s.thickness, m)} thick (the stock's thickness in 4 · Materials). Screw it on from inside the cabinet: Decor's guide uses 1-1/8 in screws. It is not drilled: no source gives a hole pattern. Its edges take the band the carcass front edges take (10 · Edge banding${s.band ? "" : ", off now"}). On a base frame the panel stops at the cabinet's bottom: set the frame's showing end back (Rows and base frames › Ends) so the toe space turns the corner.`));
   }
   if (scribes) {
     out.push(len("endScribe", "Scribe allowance", s.endScribe));
-    out.push(help("Your setting, not a standard: how much wider a scribe filler is cut, and how much deeper an end panel is cut at its back edge, to scribe to the wall by hand. The AWS standard allows scribes up to 1-1/2 in (38.1 mm) wide at wall-to-wall installations: wider is warned of."));
+    out.push(help("Extra width cut for scribing to the wall by hand.", "Your setting, not a standard: how much wider a scribe filler is cut, and how much deeper an end panel is cut at its back edge, to scribe to the wall by hand. The AWS standard allows scribes up to 1-1/2 in (38.1 mm) wide at wall-to-wall installations: wider is warned of."));
   }
-  if (fillers) out.push(help(`A filler is a strip ${s.base === "toekick" ? "above the toe kick" : "the cabinet's height"}, its face flush with the carcass front, so doors and drawers clear a wall or the next cabinet: the row counts its width. KraftMaid ships a 3 in filler with each blind corner base; IKEA's planning guide puts at least 50 mm between a cabinet and a wall (its Canadian checklist says 1 in). No general table of filler widths was found. Screw through the cabinet's side into the filler (IKEA); not drilled.`));
+  if (fillers) out.push(help("A filler strip keeps doors and drawers clear of a wall.", `A filler is a strip ${s.base === "toekick" ? "above the toe kick" : "the cabinet's height"}, its face flush with the carcass front, so doors and drawers clear a wall or the next cabinet: the row counts its width. KraftMaid ships a 3 in filler with each blind corner base; IKEA's planning guide puts at least 50 mm between a cabinet and a wall (its Canadian checklist says 1 in). No general table of filler widths was found. Screw through the cabinet's side into the filler (IKEA); not drilled.`));
+  out.push(heading("Blind corner"));
+  out.push(pick("blind", "Blind corner", s.blind, [["none", "None"], ["left", "Left end in the corner"], ["right", "Right end in the corner"]]));
+  if (blindOn(s)) out.push(len("blindWidth", "Blind width", s.blindWidth), help("The next cabinet's depth plus the corner filler."), len("blindPanel", "Blind panel width", s.blindPanel));
   out.push(heading("Appliance openings"));
   /** @type {[string, string][]} */
   const openOptions = [["none", "None"], ...Object.entries(APPLIANCES).map(([k, a]) => /** @type {[string, string]} */ ([k, a.label]))];
   for (const [side, kind, w] of /** @type {const} */ ([["Left", s.openLeft, s.openLeftWidth], ["Right", s.openRight, s.openRightWidth]])) {
     out.push(pick(`open${side}`, `${side} of it`, kind, openOptions));
-    if (kind !== "none") out.push(len(`open${side}Width`, `${side} opening width`, w), help(`${APPLIANCES[kind].source} Check your appliance's installation guide: models differ.`));
+    if (kind !== "none") out.push(len(`open${side}Width`, `${side} opening width`, w), help("Preset width from the maker's installation guide.", `${APPLIANCES[kind].source} Check your appliance's installation guide: models differ.`));
   }
-  out.push(help("An opening is space in the row where no cabinet goes: the next cabinet stands past it, and nothing is cut. Picking a preset sets its width; every check is a warning."));
+  out.push(help("An opening is space in the row where no cabinet goes.", "The next cabinet stands past it, and nothing is cut. Picking a preset sets its width; every check is a warning."));
   if (s.base === "toekick") {
     out.push(heading("Toe kick"));
     out.push(pick("kickSkin", "Toe-kick skin", s.kickSkin, [["none", "None"], ["carcass", "Carcass plywood"], ["doors", "Door plywood"], ["back", "Back plywood"]]));
-    if (s.kickSkin !== "none") out.push(help(`A strip in front of the toe kick, as tall as the kick, under the cabinet and its fillers. KCMA A161.1 asks a toe kick to be at least ${m ? `${KCMA.height.mm} mm` : `${KCMA.height.in} in`} high and ${m ? `${KCMA.depth.mm} mm` : `${KCMA.depth.in} in`} deep: less is warned of, never refused.`));
+    if (s.kickSkin !== "none") out.push(help("A strip in front of the toe kick, as tall as the kick.", `It goes under the cabinet and its fillers. KCMA A161.1 asks a toe kick to be at least ${m ? `${KCMA.height.mm} mm` : `${KCMA.height.in} in`} high and ${m ? `${KCMA.depth.mm} mm` : `${KCMA.depth.in} in`} deep: less is warned of, never refused.`));
   }
   out.push(heading("Sink and microwave"));
   out.push(len("sinkWidth", "Sink width (0: no sink)", s.sinkWidth), { type: "checkbox", id: "sinkApron", label: "Farmhouse (apron-front) sink", value: s.sinkApron });
-  out.push(help("Kohler's spec sheets: a 24 to 25 in sink needs a base at least 27 in (686 mm) wide; 32 to 33 in, 36 in; its 35 in sink, 36 in (which may need modifications); a farmhouse sink, at least 36 in (914 mm). A narrower cabinet is warned of. Check your sink's own spec sheet."));
+  out.push(help("Narrower than the sink needs is warned of.", "Kohler's spec sheets: a 24 to 25 in sink needs a base at least 27 in (686 mm) wide; 32 to 33 in, 36 in; its 35 in sink, 36 in (which may need modifications); a farmhouse sink, at least 36 in (914 mm). A narrower cabinet is warned of. Check your sink's own spec sheet."));
   if (s.base === "none") {
     out.push({ type: "checkbox", id: "otr", label: "An over-the-range microwave hangs under it", value: s.otr });
-    if (s.otr) out.push(help(`${OTR.source} Check your microwave's installation guide.`));
+    if (s.otr) out.push(help("Space limits from GE's installation guide.", `${OTR.source} Check your microwave's installation guide.`));
   }
-  out.push(heading("Checks"), { type: "note", id: "trimChecks", text: "" });
+  out.push(heading("Checks"), { type: "note", id: "trimChecks", text: "" }, ...blindFixFields(editing !== null ? aroundFixes : []));
   return out;
 }
+
+/** A button under the checks for each cabinet that a blind-corner warning is cured by making blind. @param {{ id: number, name: string, side: string }[]} fixes @returns {Field[]} */
+const blindFixFields = (fixes) => fixes.map((f) => ({ type: "button", id: `blind_${f.id}_${f.side}`, label: `Make ${f.name} blind ${f.side}` }));
 
 /** The Edge banding group's fields. @returns {Field[]} */
 function bandFields() {
@@ -611,7 +696,7 @@ function bandFields() {
   /** @type {Field[]} */
   const out = [
     { type: "checkbox", id: "band", label: "Band the edges", value: s.band },
-    help("Each banded edge is cut short by its band's thickness, so the part comes out at its size with the band on. Holes, dados and notches stay where they are in the finished part: Blum gives the boring distance from the door's edge and the 37 mm lines from the side's front edge, and with a band on, that edge is the band's face. No maker's rule for this was found: it is the geometry. The model shows the blanks: a banded edge stands a band short, and a size measured in the model is the cut size."),
+    help("Each banded edge is cut short by its band.", "The cut is short by the band's thickness, so the part comes out at its size with the band on. Holes, dados and notches stay where they are in the finished part: Blum gives the boring distance from the door's edge and the 37 mm lines from the side's front edge, and with a band on, that edge is the band's face. No maker's rule for this was found: it is the geometry. The model shows the blanks: a banded edge stands a band short, and a size measured in the model is the cut size."),
   ];
   if (!s.band) return out;
   out.push(pick("bandCount", "Bands", String(s.bandCount), [["1", "One band"], ["2", "Two bands"], ["3", "Three bands"]]));
@@ -626,19 +711,19 @@ function bandFields() {
     if (size === "custom") out.push({ type: "number", id: `${id}Thick`, label: "Measured thickness", unit: "length", value: thick, min: BAND.minThick, max: BAND.maxThick });
     out.push({ type: "text", id: `${id}Name`, label: "Name or colour", value: name, placeholder: "White PVC" }, len(`${id}Width`, "Width", width));
   });
-  out.push(help(`Measure the band with calipers, as you did the plywood, and type what it measures: REHAU's 1 mm band is made to +-0.1 mm. REHAU sells 0.018 in (0.457 mm), 1, 2 and 3 mm, 15/16 in wide among other widths. Sawhorse's own limits, not sourced rules: at most 1/4 in thick, and at least as wide as the stock it covers.`));
+  out.push(help("Measure the band with calipers and type its thickness.", `As you did the plywood: REHAU's 1 mm band is made to +-0.1 mm. REHAU sells 0.018 in (0.457 mm), 1, 2 and 3 mm, 15/16 in wide among other widths. Sawhorse's own limits, not sourced rules: at most 1/4 in thick, and at least as wide as the stock it covers.`));
   const list = bandList(s, planMetric());
   const which = [["none", "No banding"], ...list.map((b) => /** @type {[string, string]} */ ([String(b.n), `Band ${b.n} · ${b.label}`]))];
   out.push(heading("Which edges"));
   out.push(pick("bandFronts", "Doors and drawer fronts, all four edges", s.bandFronts, /** @type {[string, string][]} */ (which)));
   out.push(pick("bandCarcass", "Front edges of the sides, top, bottom, fixed shelves and front stretcher", s.bandCarcass, /** @type {[string, string][]} */ (which)));
   out.push(pick("bandShelves", "Adjustable shelves, front edge", s.bandShelves, /** @type {[string, string][]} */ (which)));
-  out.push(help("The starting choices follow the AWS standard (2009): it counts the \"visible front edges of stretchers, ends, divisions, tops, bottoms, shelves, and nailers\" as exposed, and an adjustable shelf's three hidden edges as concealed. Nailers are not banded here: they sit behind the back, at the rear edge. Doors and drawer fronts are banded all round, as one owner's spec asks (all exposed edges, 3 mm on fronts and 1 mm elsewhere: one spec, not a standard). The rear stretcher, the back, the toe kick, nailers and drawer boxes are never banded. An applied end panel (11 · Ends, fillers and openings) takes the carcass front edges' band on the edges picked there."));
+  out.push(help("Pick which band goes on which edges.", "The starting choices follow the AWS standard (2009): it counts the \"visible front edges of stretchers, ends, divisions, tops, bottoms, shelves, and nailers\" as exposed, and an adjustable shelf's three hidden edges as concealed. Nailers are not banded here: they sit behind the back, at the rear edge. Doors and drawer fronts are banded all round, as one owner's spec asks (all exposed edges, 3 mm on fronts and 1 mm elsewhere: one spec, not a standard). The rear stretcher, the back, the toe kick, nailers and drawer boxes are never banded. An applied end panel (11 · Ends, fillers and openings) takes the carcass front edges' band on the edges picked there."));
   out.push(heading("Edgebander and waste"));
   out.push(len("bandPremill", "Edgebander pre-mill", s.bandPremill));
-  out.push(help("Edgebanders only: what the jointing cutter takes off each edge before the band goes on (Felder and SCM: 0 to 3 mm). Each banded edge's blank is cut that much larger. Iron-on banding: 0."));
+  out.push(help("Extra left on each edge for the jointing cutter. Iron-on: 0.", "Edgebanders only: what the jointing cutter takes off each edge before the band goes on (Felder and SCM: 0 to 3 mm). Each banded edge's blank is cut that much larger. Iron-on banding: 0."));
   out.push(len("bandWasteEnd", "Waste per banded side", s.bandWasteEnd));
-  out.push(help(`Microvellum's default, not a standard: ${metric() ? "25.4 mm" : "1 in"} per banded side, then 5% of the total. Each part carries the ${metric() ? "25.4 mm" : "1 in"} a side; the 5% is the shopping list's banding overage, added once. An edge with a notch at its end (the toe kick, a rail's tongues) counts its whole run: the band runs across the notch and is trimmed by hand at its inside corner.`));
+  out.push(help("Band waste per banded side; 5% more is added once.", `Microvellum's default, not a standard: ${metric() ? "25.4 mm" : "1 in"} per banded side, then 5% of the total. Each part carries the ${metric() ? "25.4 mm" : "1 in"} a side; the 5% is the shopping list's banding overage, added once. An edge with a notch at its end (the toe kick, a rail's tongues) counts its whole run: the band runs across the notch and is trimmed by hand at its inside corner.`));
   out.push(heading("Banded parts"), { type: "table", id: "bandRows", columns: ["Part", "Qty", "Banded edges", "Band", "Finished", "Cut", "Band each"], rows: [], align: ["left", "right", "left", "left", "right", "right", "right"] });
   out.push({ type: "note", id: "bandTotal", text: "" });
   return out;
@@ -756,8 +841,8 @@ function explainTests(fields, planned) {
   fields.testArea = { text: t.error ? "" : `${t.name}${size}: ${pieces} ${pieces === 1 ? "part" : "parts"}, ${areaText(t.area, m)} of plywood${cab ? `, ${pct < 1 ? pct.toFixed(1) : Math.round(pct)}% of the ${areaText(cab, m)} in ${sizes.name}` : ""}.` };
   fields.makeTest = { label: `Add the ${TEST_TITLES[testKind].toLowerCase()} to the model`, disabled: !!t.error };
   fields.testStatus = t.error
-    ? { text: t.error, tone: "warning" }
-    : { text: `It goes beside the model as ${t.name}, on the tag ${TEST_TAG}, and nests with everything shown. To cut one test alone: hide the cabinets, the base frames and the other tests (Outliner), and tick Visible only in the Cut list. For a test cut from MDF, add your MDF sheet at its measured thickness (Stock…) and give the test's parts that sheet (Cut list, right-click, Stock / material…), or it nests on your plywood. To cut only the cabinets: hide the tag ${TEST_TAG} (Tags pane) and tick Visible only.`, tone: "info" };
+    ? { text: t.error, more: "", tone: "warning" }
+    : { text: `It goes beside the model as ${t.name}, on the tag ${TEST_TAG}.`, more: `It nests with everything shown. To cut one test alone: hide the cabinets, the base frames and the other tests (Outliner), and tick Visible only in the Cut list. For a test cut from MDF, add your MDF sheet at its measured thickness (Stock…) and give the test's parts that sheet (Cut list, right-click, Stock / material…), or it nests on your plywood. To cut only the cabinets: hide the tag ${TEST_TAG} (Tags pane) and tick Visible only.`, tone: "info" };
   if (testKind === "ladders" && pickLadders().length) {
     const a = fitAdvice();
     fields.fitStatus = { text: a.text, tone: a.tone };
@@ -789,7 +874,7 @@ async function makeTestNow(kind, s) {
   const world = { ...IDENTITY, translation: b ? [b.max[0] + (metric() ? 50 * MM : 2 * IN), b.min[1], 0] : [0, 0, 0] };
   const frame = compose(invert(await contextFrame()), world);
   const batch = model.batch(`Test cuts: ${TEST_TITLES[kind]}`);
-  const items = addParts(batch, t.parts, frame, (await materialsToAdd())(Object.values(MATERIALS)));
+  const items = addParts(batch, t.parts, frame, (await materialsToAdd())(materialsFor(s.stock, s.doorStock)));
   const label = t.sizes ? `${t.name} ${f(t.sizes.width)} x ${f(t.sizes.height)} x ${f(t.sizes.depth)}` : t.name;
   const ref = batch.makeComponent(items, label);
   batch.rename({ node: ref.node }, t.name);
@@ -880,14 +965,17 @@ function body() {
         ["left", `Left of ${by}, at its row's start`],
         ["cornerRight", `Around the corner, right of ${by}'s row`],
         ["cornerLeft", `Around the corner, left of ${by}'s row`],
+        ["deadRight", `Dead corner, right of ${by}'s row`],
+        ["deadLeft", `Dead corner, left of ${by}'s row`],
         ["apart", "Apart, beside the model"],
       ]),
     );
-    if (place === "cornerRight" || place === "cornerLeft") out.push(len("filler", "Corner filler", filler), help("From the corner cabinet's carcass front to the new one's side, for its doors and pulls to clear; a filler strip covers it."));
+    if (place === "cornerRight" || place === "cornerLeft") out.push(len("filler", "Corner filler", filler), help("From the corner cabinet's carcass front to the new one's side, for its doors and pulls to clear."), { type: "checkbox", id: "stripOn", label: "Add the filler strip", value: stripOn() });
+    else if (deadSide(place)) out.push(len("filler", "Corner filler", filler), help("Each row's fronts stop this far short of the other's."));
   }
   for (const sec of SECTIONS) {
     if (!sec.applies()) continue;
-    out.push({ type: "section", id: sec.id, label: sec.label, summary: sec.summary(), value: view === sec.id });
+    out.push({ type: "section", id: sec.id, label: sec.label, summary: capSummary(sec.summary()), value: view === sec.id });
     if (view === sec.id) out.push(...details());
   }
   out.push({ type: "button", id: "generate", label: "Generate cabinet", primary: true });
@@ -937,8 +1025,15 @@ const panel = await ui.registerPanel({
       return refresh();
     }
     // Where the next cabinet goes: not a setting of this one.
+    if (id === "stripOn") {
+      stripChoice = values.stripOn === true;
+      return refresh();
+    }
     if (id === "place" || id === "filler") {
-      if (id === "place") place = /** @type {PlaceNew} */ (String(values.place));
+      if (id === "place") {
+        place = /** @type {PlaceNew} */ (String(values.place));
+        stripChoice = null;
+      }
       else if (typeof values.filler === "number" && values.filler >= 0) filler = values.filler;
       void storage.app.set(id, id === "place" ? place : filler);
       shown = "";
@@ -948,11 +1043,34 @@ const panel = await ui.registerPanel({
     if (id === "preset") {
       const p = String(values.preset ?? "");
       if (!p) return;
-      sizes = applyPreset(read(values), p, metric());
+      // On a ladder base (the project's) a cabinet starts with no toe kick, its box the kick shorter: the base frame's own arithmetic.
+      const started = applyPreset(read(values), p, metric());
+      sizes = project?.base === "frame" ? withoutKick(started) : started;
+      // With the project's heights, it starts at the height the project gives its kind (wall, tall or base); the planner then takes or refuses it as always.
+      const h = projectHeight(project, heightKind(started));
+      if (h !== null) sizes = { ...sizes, height: h };
       // Its values are new: rebuild with them.
       shown = "";
     } else {
       sizes = read(values);
+      // A sheet of the project: its thickness for the carcass and the drawer faces, and its name on the materials.
+      if (id === "sheet") {
+        const x = project?.stocks[Number(values.sheet)];
+        sizes = x ? { ...sizes, thickness: x.thickness, frontThickness: x.thickness, stock: x.name } : { ...sizes, stock: "" };
+        shown = "";
+      } else if (id === "frontsSheet") {
+        // The doors' and drawer faces' sheet in one pick; "As the box" is the carcass's thickness and sheet.
+        const x = project?.stocks[Number(values.frontsSheet)];
+        if (values.frontsSheet === "box") sizes = { ...sizes, doorThickness: 0, doorStock: "", frontThickness: sizes.thickness };
+        else if (x) sizes = { ...sizes, doorThickness: x.thickness, frontThickness: x.thickness, doorStock: x.name };
+        shown = "";
+      } else if (id === "doorThickness" && sizes.doorStock && !project?.stocks.some((x) => x.name === sizes.doorStock && Math.abs(x.thickness - sizes.doorThickness) < 1e-9)) {
+        // Typed by hand to what is no project sheet: no sheet is named for the doors.
+        sizes = { ...sizes, doorStock: "" };
+      } else if ((id === "thickness" || id === "frontThickness") && sizes.stock && !project?.stocks.some((x) => x.name === sizes.stock && Math.abs(x.thickness - sizes.thickness) < 1e-9 && Math.abs(x.thickness - sizes.frontThickness) < 1e-9)) {
+        // Typed by hand to what is no project sheet: no sheet is named.
+        sizes = { ...sizes, stock: "" };
+      }
       // Fewer bands: a kind of part that took one no longer listed takes band 1.
       if (id === "bandCount") {
         const n = sizes.bandCount;
@@ -964,7 +1082,9 @@ const panel = await ui.registerPanel({
       // A new opening starts at its preset's width (the maker's), or none to type.
       if (id === "openLeft" && sizes.openLeft !== before.openLeft) sizes = { ...sizes, openLeftWidth: openingStart(sizes.openLeft, planMetric()) };
       if (id === "openRight" && sizes.openRight !== before.openRight) sizes = { ...sizes, openRightWidth: openingStart(sizes.openRight, planMetric()) };
-      if (["doorPullFrom", "layout", "slides", "catalog", "front", "trashBins", "shelves", "drawerFronts", "top", "backType", "joinery", "lineBoring", "nailers", "base", "drawerPull", "doorPull", "doors", "endLeft", "endRight", "openLeft", "openRight", "kickSkin", "otr", "sinkApron", "grainMatch"].includes(id) || before.runner !== sizes.runner) shown = "";
+      // The first laminated side starts at the project's facing, when it has one.
+      if ((id === "endLeft" || id === "endRight") && sizes[id] === "laminate" && before.endLeft !== "laminate" && before.endRight !== "laminate" && project?.facing) sizes = { ...sizes, endLaminate: project.facing.thickness };
+      if (["doorPullFrom", "layout", "slides", "catalog", "front", "trashBins", "shelves", "drawerFronts", "top", "backType", "joinery", "lineBoring", "nailers", "base", "drawerPull", "doorPull", "doors", "endLeft", "endRight", "openLeft", "openRight", "kickSkin", "otr", "sinkApron", "grainMatch", "blind"].includes(id) || before.runner !== sizes.runner) shown = "";
     }
     if (!SECTIONS.some((x) => x.id === view && x.applies())) view = "";
     if (editing === null) {
@@ -989,6 +1109,8 @@ const panel = await ui.registerPanel({
         return exclusive(() => makeTestNow(kind, s));
       }
       if (id === "applyFit") return applyFit(values);
+      const blind = /^blind_(\d+)_(left|right)$/.exec(id);
+      if (blind) return fixCabinet(Number(blind[1]), "blind", /** @type {"left" | "right"} */ (blind[2]));
       if (id === "replace" && editing !== null && replace) {
         sizes = read(values);
         const s = sizes;
@@ -1000,12 +1122,39 @@ const panel = await ui.registerPanel({
 });
 shown = idsOf(body());
 
+/** Whether the filler strip is on: as ticked, else on when the cabinet the new one goes round the corner of is blind at that end. */
+function stripOn() {
+  if (stripChoice !== null) return stripChoice;
+  const end = rowEnds?.[place === "cornerRight" ? "right" : "left"];
+  return !!end && !!end.sizes && stripDefault(end.sizes, /** @type {import("./row.js").Place | "apart"} */ (place));
+}
+
+/** How a new cabinet would go round a corner now (its filler strip, where it stands), or null when it is not going round one. @param {Sizes} s */
+function cornerNow(s) {
+  if (editing !== null || !anchor || (place !== "cornerRight" && place !== "cornerLeft")) return null;
+  const end = rowEnds?.[place === "cornerRight" ? "right" : "left"];
+  return end && end.sizes ? cornerPlace({ ...end, sizes: end.sizes }, s, place, filler, stripOn(), planMetric(), said) : null;
+}
+
+/** How a new cabinet would stand at a dead corner now (its strip, the anchor's, where it stands), or null when it is not going to one. @param {Sizes} s */
+function deadNow(s) {
+  const side = deadSide(place);
+  if (editing !== null || !anchor || !side) return null;
+  const end = rowEnds?.[side];
+  return end && end.sizes ? deadCorner({ ...end, sizes: end.sizes }, s, side, filler, planMetric(), said) : null;
+}
+
+/** What the next step is chosen from (nextstep.js), now. */
+const stepState = () => ({ cabinets: taken.size, hasProject: project !== null, room: roomHolds, selected: editing !== null });
+
 /** Keep the note, the summary and the button saying what Generate will do. */
 async function explain() {
   const m = planMetric();
   // Planned once, with its ends, fillers and skin: what cannot be built among them is refused too.
-  const all = planCabinet(sizes, m);
-  const wrong = all.error;
+  const round = cornerNow(sizes);
+  const corner = round ?? deadNow(sizes);
+  const all = planCabinet(corner && !corner.error ? corner.sizes : sizes, m);
+  const wrong = corner?.error ?? all.error;
   const what = phrase(sizes, units.format, m);
   const planned = wrong ? null : all;
   /** @type {Record<string, Record<string, unknown>>} */
@@ -1017,19 +1166,28 @@ async function explain() {
         : wrong
           ? { text: editing === null ? wrong : `${wrong} The cabinet keeps its last good build.`, tone: "warning" }
           : editing === null
-            ? { text: `Adds ${freeName(sizes.name, taken)}: ${what}${anchor && place !== "apart" ? `, ${place === "right" ? "right of" : place === "left" ? "left of" : "around the corner from"} ${anchor.name}'s row` : ""}.`, tone: "info" }
-            : { text: `Editing ${sizes.name}: changes apply as you make them (Ctrl+Z undoes each). Click empty space for a new cabinet.`, tone: "info" },
+            ? { text: withNext(`Adds ${freeName(sizes.name, taken)}: ${what}${anchor && place !== "apart" ? `, ${place === "right" ? "right of" : place === "left" ? "left of" : deadSide(place) ? "at a dead corner, " + deadSide(place) + " of" : "around the corner from"} ${anchor.name}'s row` : ""}.`, stepState()), tone: "info" }
+            : { text: withNext(`Editing ${sizes.name}: changes apply as you make them (Ctrl+Z undoes each). Click empty space for a new cabinet.`, stepState()), tone: "info" },
     summary: { text: planned ? summary(sizes, planned, m) : "" },
   };
   if (editing !== null && replace) fields.replace = { disabled: !!wrong };
+  // The strip's tick follows the cabinet it goes round (that one may have been made blind since).
+  if (round) fields.stripOn = { value: stripOn() };
+  // The Sheet select follows the thicknesses (typed by hand, it says so) without redrawing the field being typed in.
+  if (project?.stocks.length && view === "secMaterials") {
+    fields.sheet = { value: /** @type {{ value: string }} */ (sheetField(sizes)).value };
+    if (sizes.layout !== "shelves") fields.frontsSheet = { value: /** @type {{ value: string }} */ (frontsField(sizes)).value };
+  }
   // Each group's heading says what is in it now.
-  for (const sec of SECTIONS) if (sec.applies()) fields[sec.id] = { summary: sec.summary() };
+  for (const sec of SECTIONS) if (sec.applies()) fields[sec.id] = { summary: capSummary(sec.summary()) };
+  if (view === "secSize") fields.finishedSize = { text: finishedLine(sizes, exact) };
   if (view === "secCuts") fields.holes = { rows: planned ? planned.rows : [] };
   if (view === "secTests") explainTests(fields, planned);
   if (view === "secBand") explainBand(fields, planned);
   if (view === "secTrim") {
-    const warn = [...trimChecks(sizes, m), ...(editing !== null ? aroundChecks : [])];
+    const warn = [...trimChecks(sizes, m, said), ...(editing !== null ? aroundChecks : [])];
     fields.trimChecks = warn.length ? { text: warn.join(" "), tone: "warning" } : { text: editing !== null ? "Nothing to warn of." : "Nothing to warn of in its own settings. The cabinets beside and over its openings are checked once it is made.", tone: "info" };
+    if (editing !== null) for (const f of aroundFixes) fields[`blind_${f.id}_${f.side}`] = { label: `Make ${f.name} blind ${f.side}` };
   }
   await send(panel, fields);
 }
@@ -1124,13 +1282,22 @@ function whyNot(f, snap) {
 /** Edit the cabinet the selection is in, or go back to a new one; then the rows panel. */
 async function syncOnce() {
   const snap = await snapshot();
+  // A project changed in the app since the last sync: the panels are drawn again.
+  if (JSON.stringify(snap.project) !== JSON.stringify(project)) {
+    project = snap.project;
+    shown = "";
+    if (rowsReady) rowsShown = "";
+  }
   const f = await focused(snap);
   const id = f ? f.node.id : null;
   const key = f ? f.key : null;
   const { list } = await placed(snap);
   taken = new Set(list.map((c) => c.name));
+  roomHolds = await roomOf(snap);
   // What the cabinets around the edited one's openings, and over them, say (Ends, fillers and openings).
-  aroundChecks = id !== null && list.some((c) => c.id === id) ? rowChecks(rowOf(list, id), list, metric()) : [];
+  const around = id !== null && list.some((c) => c.id === id) ? rowOf(list, id) : [];
+  aroundChecks = around.length ? checksAround(around, list, metric(), said) : [];
+  aroundFixes = around.length ? blindFixes(around, list) : [];
   // The last joint ladders added, while they are in the model: what the picks name. This session's
   // record first (its write to the document may have failed), then the document's; one whose
   // ladders are gone (an Undo of the Add, deleted) names nothing.
@@ -1144,6 +1311,9 @@ async function syncOnce() {
   if (id !== null) lastId = id;
   const was = anchor;
   anchor = anchorCabinet(id, snap, list);
+  const anchorRow = anchor ? rowOf(list, anchor.id) : [];
+  rowEnds = anchorRow.length ? { left: anchorRow[0], right: anchorRow[anchorRow.length - 1] } : null;
+  if (was?.name !== anchor?.name) stripChoice = null;
   // The Place labels name it: redraw only when that changes. A rebuilt cabinet has a new id
   // and the same name; redrawing then would throw away what is being typed in the panel.
   if (!!was !== !!anchor || was?.name !== anchor?.name) shown = "";
@@ -1333,14 +1503,44 @@ function generate(mode, s) {
 }
 
 /**
+ * The anchor of a dead corner, to be rebuilt with its strip in the same batch as the new cabinet:
+ * what the batch needs of it, or null after saying (a warning) why not. As a rebuild in place from
+ * outside refuses: a cabinet scaled or mirrored by hand, one made before settings were kept, one open
+ * for editing, one holding what the plugin did not make.
+ * @param {Snapshot} snap @param {Placed} end @param {Sizes} sizes the anchor's settings with the strip
+ */
+async function anchorRebuild(snap, end, sizes) {
+  const refuse = async (/** @type {string} */ text) => {
+    await ui.notify(text, { kind: "warning" });
+    return null;
+  };
+  const own = end.node;
+  const f0 = focusOf(snap, own);
+  const scaled = f0 ? whyNot(f0, snap) : null;
+  if (!f0 || !f0.sizes || !f0.kept) return refuse(scaled ?? `${end.name} cannot be rebuilt from its settings: choose another Place.`);
+  if (scaled) return refuse(`${scaled} The dead corner needs it rebuilt with its strip: choose another Place.`);
+  if (openPath(snap).some((n) => n.id === own.id)) return refuse(`Leave ${end.name} first (Esc): the dead corner rebuilds it with its strip.`);
+  const extra = await strangersIn(snap, f0.kept, f0.owner, true);
+  if (extra.length) return refuse(holdsText(end.name, extra, "choose another Place"));
+  const planned = planCabinet(sizes, f0.metric);
+  if (planned.error) return refuse(planned.error);
+  const f = units.format;
+  const label = `${sizes.name} ${f(sizes.width)} x ${f(sizes.height)} x ${f(sizes.depth)}`;
+  // Its copies keep the old component, and go on as cabinets with the settings it had.
+  const adopt = f0.owner === own.id && own.definition != null ? (snap.copies.get(own.definition) ?? []).filter((c) => c !== own.id) : [];
+  return { own, f0, sizes, m: f0.metric, planned, frame: compose(/** @type {Frame} */ (own.transform), f0.frame), label, adopt };
+}
+
+/**
  * Make a cabinet: a new one, or `target` again in its place (one undo step either way). A
  * cabinet open for editing (double-clicked) is rebuilt from inside instead: new parts in, old
  * parts out, the same cabinet.
  * @param {"new" | "update"} mode @param {Sizes} s the settings, read once
  * @param {number | null} [target] the cabinet to rebuild
  * @param {boolean} [force] rebuild it although its settings were never kept, or it holds what the plugin did not make
+ * @param {{ rowShift: number, lift?: number } | null} [extra] a rebuilt cabinet's whole row moves this far along itself as well (filling the space left at a row's left end: the row grows left); `lift` raises the rebuilt cabinet (its toe kick taken off: the box stays where it was)
  */
-async function generateNow(mode, s, target = null, force = false) {
+async function generateNow(mode, s, target = null, force = false, extra = null) {
   const snap = await snapshot();
   /** @type {Focus | null} */
   let f0 = null;
@@ -1353,6 +1553,37 @@ async function generateNow(mode, s, target = null, force = false) {
   const own = f0 ? f0.node : null;
   // A cabinet is planned in its own units, whatever the document's are now.
   const m = f0 ? f0.metric : metric();
+  const { list } = await placed(snap);
+  // Round a corner, the new cabinet may take a filler strip on its near side (blindrow.js).
+  const typed = s;
+  /** @type {ReturnType<typeof cornerPlace> | null} */
+  let corner = null;
+  /** At a dead corner: the strips and the new cabinet's frame, and the anchor to rebuild with its strip, in the same step. @type {ReturnType<typeof deadCorner> | null} */
+  let dead = null;
+  /** @type {Awaited<ReturnType<typeof anchorRebuild>>} */
+  let rebuild = null;
+  const deadAt = deadSide(place);
+  if (mode === "new" && anchor && place !== "apart") {
+    const row = rowOf(list, anchor.id);
+    const end = place === "right" || place === "cornerRight" || place === "deadRight" ? row[row.length - 1] : row[0];
+    if (end && end.sizes && deadAt) {
+      dead = deadCorner({ ...end, sizes: end.sizes }, s, deadAt, filler, m, said);
+      if (dead.error) {
+        await ui.notify(dead.error, { kind: "warning" });
+        return;
+      }
+      s = dead.sizes;
+      rebuild = await anchorRebuild(snap, end, dead.endSizes);
+      if (!rebuild) return;
+    } else if (end && end.sizes) {
+      corner = cornerPlace({ ...end, sizes: end.sizes }, s, /** @type {import("./row.js").Place} */ (place), filler, stripOn(), m, said);
+      if (corner.error) {
+        await ui.notify(corner.error, { kind: "warning" });
+        return;
+      }
+      s = corner.sizes;
+    }
+  }
   const planned = planCabinet(s, m);
   if (planned.error) {
     // A live change that cannot be made: the panel's note says why.
@@ -1361,7 +1592,6 @@ async function generateNow(mode, s, target = null, force = false) {
   }
   const path = openPath(snap);
   const inside = !!own && snap.context === own.id;
-  const { list } = await placed(snap);
   if (own && f0) {
     const refuse = async (/** @type {string} */ text) => {
       await ui.notify(text, { kind: "warning" });
@@ -1417,6 +1647,7 @@ async function generateNow(mode, s, target = null, force = false) {
     frame = inside ? f0.frame : compose(/** @type {Frame} */ (own.transform), f0.frame);
     const old = f0.sizes;
     if (old) {
+      if (extra?.lift) frame = compose(frame, translation([0, 0, extra.lift]));
       // A deeper or shallower box keeps its back where it was: on the wall.
       if (Math.abs(old.depth - made.depth) > 1e-9) frame = compose(frame, translation([0, old.depth - made.depth, 0]));
       // A wider or narrower one moves the cabinets right of it in its row along with its side,
@@ -1424,7 +1655,7 @@ async function generateNow(mode, s, target = null, force = false) {
       // its left moves the cabinet itself, and those right of it, by that much.
       const was = { ends: trimEnds(old) };
       const now = { ends: trimEnds(made) };
-      const dl = reach(now, "left") - reach(was, "left");
+      const dl = reach(now, "left") - reach(was, "left") + (extra?.rowShift ?? 0);
       const dw = dl + made.width + reach(now, "right") - old.width - reach(was, "right");
       if (Math.abs(dl) > 1e-9) frame = compose(frame, translation([dl, 0, 0]));
       if (Math.abs(dw) > 1e-9) {
@@ -1437,16 +1668,17 @@ async function generateNow(mode, s, target = null, force = false) {
     if (at && place !== "apart") {
       // Against the anchor's row, at the end the place names.
       const row = rowOf(list, at.id);
-      const end = place === "right" || place === "cornerRight" ? row[row.length - 1] : row[0];
-      frame = compose(invert(await contextFrame()), placeNext(end, { ...made, ends: trimEnds(made) }, place, filler));
-      if (place === "cornerRight") turned = "right";
-      else if (place === "cornerLeft") turned = "left";
+      const end = place === "right" || place === "cornerRight" || place === "deadRight" ? row[row.length - 1] : row[0];
+      frame = compose(invert(await contextFrame()), dead?.frame ?? corner?.frame ?? placeNext(end, { ...made, ends: trimEnds(made) }, /** @type {import("./row.js").Place} */ (place), filler));
+      if (place === "cornerRight" || place === "deadRight") turned = "right";
+      else if (place === "cornerLeft" || place === "deadLeft") turned = "left";
     } else {
       const b = await model.bounds();
       frame = { ...IDENTITY, translation: b ? [b.max[0] + (metric() ? 50 * MM : 2 * IN), b.min[1], 0] : [0, 0, 0] };
     }
   }
-  const items = addParts(batch, planned.parts, frame, (await materialsToAdd())(Object.values(MATERIALS)));
+  const need = await materialsToAdd();
+  const items = addParts(batch, planned.parts, frame, need(materialsFor(made.stock, made.doorStock)));
   // The old parts or the old cabinet go last: deleted first, their ids would be free for the
   // new parts, and the batch would number them differently from the same ops one by one.
   /** @type {import("sawhorse").Ref | null} */
@@ -1466,6 +1698,16 @@ async function generateNow(mode, s, target = null, force = false) {
       carryOver(batch, cabinet, own);
       batch.delete({ node: own.id });
     }
+  }
+  // A dead corner's anchor, rebuilt with its strip in the same batch: the same cabinet, its parts and its place.
+  /** @type {import("sawhorse").Ref | null} */
+  let anchorRef = null;
+  if (rebuild) {
+    const parts = addParts(batch, rebuild.planned.parts, rebuild.frame, need(materialsFor(rebuild.sizes.stock, rebuild.sizes.doorStock)));
+    anchorRef = batch.makeComponent(parts, rebuild.label);
+    batch.rename({ node: anchorRef.node }, rebuild.sizes.name);
+    carryOver(batch, anchorRef, rebuild.own);
+    batch.delete({ node: rebuild.own.id });
   }
   // Rebuilt from outside, the cabinet gets a component of its own: its copies keep the old one,
   // and go on as cabinets with the settings it had.
@@ -1499,6 +1741,14 @@ async function generateNow(mode, s, target = null, force = false) {
     const { p: _p, n: _n, k: _k, ...was } = f0.kept;
     for (const c of adopt) if (kids.has(c)) keepList.push([c, { ...was, ...stampOf(kids.get(c) ?? []) }]);
   }
+  if (rebuild && anchorRef) {
+    // The anchor, rebuilt with its strip: kept as the update keeps a cabinet rebuilt from outside.
+    const aid = /** @type {number} */ (result.value(anchorRef.node));
+    keepList.push([aid, entry(rebuild.sizes, rebuild.m, rebuild.frame, kids.get(aid) ?? [])]);
+    const { p: _p, n: _n, k: _k, ...was } = rebuild.f0.kept ?? /** @type {Kept} */ ({});
+    if (rebuild.f0.kept) for (const c of rebuild.adopt) if (kids.has(c)) keepList.push([c, { ...was, ...stampOf(kids.get(c) ?? []) }]);
+    retarget(rebuild.own.id, aid);
+  }
   await rememberOrWarn(name, keepList);
   if (own) {
     retarget(own.id, id);
@@ -1516,7 +1766,8 @@ async function generateNow(mode, s, target = null, force = false) {
     await storage.document.set(LAST, id);
   } else {
     // The next new cabinet gets the next number ("Base 1", then "Base 2"), and goes against this one.
-    draft = { ...made, name: nextName(name, new Set([...list.map((c) => c.name), name])) };
+    // The next cabinet starts from what was typed, not from the strip this one took.
+    draft = { ...typed, name: nextName(name, new Set([...list.map((c) => c.name), name])) };
     void storage.app.set("sizes", draft);
     lastId = id;
     await storage.document.set(LAST, id);
@@ -1529,7 +1780,7 @@ async function generateNow(mode, s, target = null, force = false) {
   await syncOnce();
   if (!own) {
     const parts = planned.parts.map((p) => (p.copies.length > 1 ? `${p.name} x ${p.copies.length}` : p.name)).join(", ");
-    await ui.notify(`Made ${name}: ${parts}. It is selected, so changes now apply to it; click empty space for a new cabinet.`);
+    await ui.notify(`Made ${name}: ${parts}.${rebuild && deadAt ? ` ${rebuild.sizes.name} now has its ${deadAt} filler.` : ""} It is selected, so changes now apply to it; click empty space for a new cabinet.`);
   }
 }
 
@@ -1601,7 +1852,12 @@ const fingerprint = (row) => {
 /** @type {RowView} */
 let rowView = { kind: "none" };
 /** The base frame settings for a new frame (kept for next time). */
-let baseDraft = normalizeBase(/** @type {Partial<BaseSizes> | null} */ (await storage.app.get("base")), metric());
+const savedBase = /** @type {Partial<BaseSizes> | null} */ (await storage.app.get("base"));
+let baseDraft = normalizeBase(savedBase, metric());
+// On a ladder base with a laminate facing (the project's), a new frame starts with its front rails faced, unless a skin was ever chosen.
+if (project?.base === "frame" && project.facing && !(savedBase && typeof savedBase === "object" && "skin" in savedBase)) baseDraft = { ...baseDraft, skin: "facing" };
+// With the project's heights, a new frame starts at the project's ladder (and its lumber), for each field the saved draft never held.
+if (project?.base === "frame" && project.heights) baseDraft = normalizeBase({ ...baseDraft, ...ladderStart(project, savedBase, lumberDefaults(metric())) }, metric());
 /** What the fields show: the draft, or the selected frame's settings. */
 let baseSizes = baseDraft;
 /** The plan the rows panel shows now (null: none, or one that cannot be made). @type {ReturnType<typeof planBase> | null} */
@@ -1642,6 +1898,39 @@ async function rowFocus(/** @type {Snapshot} */ snap) {
   return { kind: "row", row, selected, base: frames.find((b) => row.some((c) => standsOn(b, c))) ?? null };
 }
 
+/** The space left on the Room layout's run under the selected row, and what fills it (filloffers.js). @typedef {{ run: string, ends: import("./filloffers.js").End[] }} Fill */
+/** @type {Fill | null} */
+let fill = null;
+/** The run strips of the Room layout plugin's room: solids named `Run A` on the tag `Room runs`, in the top-level
+ * group named `Room` (plugins/room-layout/main.js). Read in the model's axes, so only while that group has not been
+ * moved or turned by hand. Null when there is no room, or the row stands on no run (or anything is not as expected).
+ * @param {Snapshot} snap @param {Placed[]} row @returns {Promise<Fill | null>} */
+async function fillFor(snap, row) {
+  try {
+    const room = snap.nodes.find((n) => n.kind === "group" && n.parent == null && (n.name === "Room" || n.label === "Room"));
+    if (!room || !row.length) return null;
+    const home = worldOf(snap.byId, room.id);
+    if (!unturned(home) || home.translation.some((v) => Math.abs(v) > 1e-9)) return null;
+    const strips = (await model.solids()).filter((x) => x.tag === "Room runs" && x.parent === room.id && /^Run [A-Z]{1,2}$/.test(x.name ?? ""));
+    if (!strips.length) return null;
+    /** @type {(import("./runfill.js").RunBox)[]} */
+    const runs = [];
+    for (const x of strips) {
+      const box = stripBox(x, await model.faces(x.id), row[0].world);
+      if (box) runs.push({ name: /** @type {string} */ (x.name), ...box });
+    }
+    const run = runUnder(row, runs);
+    if (!run) return null;
+    const { list } = await placed(snap);
+    const others = list.filter((c) => !row.some((r) => r.id === c.id));
+    const ends = fillOffers({ row, run, others, metric: metric(), fmt: said, draft });
+    return ends.length ? { run: run.name, ends } : null;
+  } catch (e) {
+    console.error("The space left on the run could not be read:", e instanceof Error ? e.message : String(e));
+    return null;
+  }
+}
+
 /** The base frame's fields. @param {BaseSizes} b @returns {Field[]} */
 function baseFields(b) {
   /** @type {Field[]} */
@@ -1652,15 +1941,17 @@ function baseFields(b) {
   out.push(pick("joints", "Sleepers", b.joints, [["dado", "In dados in the rails"], ["butt", "Butted between the rails"]]));
   if (b.joints === "dado") out.push(len("dadoDepth", "Dado depth", b.dadoDepth));
   out.push(len("spacing", "Sleepers at most", b.spacing), len("maxLength", "Longest piece", b.maxLength));
-  out.push(pick("skin", "Toe-kick skin", b.skin, [["none", "None"], ["carcass", "Carcass plywood"], ["doors", "Door plywood"], ["back", "Back plywood"]]));
-  if (b.skin !== "none") out.push(help(`A strip of the row's first cabinet's stock in front of each front rail, as long and as tall. KCMA A161.1 asks a toe kick to be at least ${metric() ? `${KCMA.height.mm} mm` : `${KCMA.height.in} in`} high and ${metric() ? `${KCMA.depth.mm} mm` : `${KCMA.depth.in} in`} deep: less is warned of, never refused.`));
+  out.push(pick("skin", "Toe-kick skin", b.skin, [["none", "None"], ["carcass", "Carcass plywood"], ["doors", "Door plywood"], ["back", "Back plywood"], ...(project?.facing || b.skin === "facing" ? [/** @type {[string, string]} */ (["facing", "Laminate facing"])] : [])]));
+  if (b.skin === "facing") out.push(help(project?.facing ? "The front rails are faced with laminate: no plywood part is made." : "The project has no laminate facing.", `${project?.facing ? `The front rails are faced with ${project.facing.name} laminate, ${exactThickness(project.facing.thickness, metric())}: no plywood part is made.` : "The project has no laminate facing."} The toe setback must be more than its thickness.`));
+  else if (b.skin !== "none") out.push(help("A strip of the row's first cabinet's stock in front of each front rail.", `As long and as tall as the rail. KCMA A161.1 asks a toe kick to be at least ${metric() ? `${KCMA.height.mm} mm` : `${KCMA.height.in} in`} high and ${metric() ? `${KCMA.depth.mm} mm` : `${KCMA.depth.in} in`} deep: less is warned of, never refused.`));
   out.push(
     help(
+      "Sleepers: centre to centre, and one under every joint between cabinets.",
       b.stock === "plywood"
-        ? `Sleepers: centre to centre, and one under every joint between cabinets. Longest piece: ${f(cncLength(metric()))} fits a 4 × 4 sheet inside the CNC trim; a longer row is split into ladders at the joints between cabinets. Plywood strips nest with the carcass.`
+        ? `Longest piece: ${f(cncLength(metric()))} fits a 4 × 4 sheet inside the CNC trim; a longer row is split into ladders at the joints between cabinets. Plywood strips nest with the carcass.`
         : b.stock === "saw"
-          ? `Sleepers: centre to centre, and one under every joint between cabinets. Longest piece: ${f(sawStripDefaults(metric()).maxLength)} fits a 4 × 8 inside the track saw's trim. Rails longer than ${f(cncLength(metric()))} are ripped on the track saw (Nesting › Track saw what won't fit); the sleepers stay on the CNC.`
-          : "Sleepers: centre to centre, and one under every joint between cabinets. Longest piece: the boards you buy; a longer row is split into ladders at the joints between cabinets.",
+          ? `Longest piece: ${f(sawStripDefaults(metric()).maxLength)} fits a 4 × 8 inside the track saw's trim. Rails longer than ${f(cncLength(metric()))} are ripped on the track saw (Nesting › Track saw what won't fit); the sleepers stay on the CNC.`
+          : "Longest piece: the boards you buy; a longer row is split into ladders at the joints between cabinets.",
     ),
   );
   return out;
@@ -1669,11 +1960,34 @@ function baseFields(b) {
 /** Whether anything stands beside a cabinet of the row (an end panel, a filler, an opening). @param {Placed[]} row */
 const hasPieces = (row) => row.some((c) => c.ends && (c.ends.left.length || c.ends.right.length));
 
+/** The cabinets that differ from the project, with their lines: as of the last sync. @type {{ id: number, name: string, lines: import("./differ.js").Difference[] }[]} */
+let diffsNow = [];
+/** The blind-corner fixes for the row the rows panel shows, as of the last sync (a button each). @type {{ id: number, name: string, side: "left" | "right", width: number }[]} */
+let rowFixes = [];
+/** The most cabinets the list names: a kitchen full of them is one change in Project setup, not a wall of buttons. */
+const MOST_DIFFS = 8;
+const FIXES = { kick: "Remove its toe kick", facing: "Use the laminate facing", height: "" };
+
+/** What differs from the project, one line a cabinet's difference and a button under a line with a fix (none without a project or a difference). @returns {Field[]} */
+function diffFields() {
+  /** @type {Field[]} */
+  const out = [];
+  if (!diffsNow.length) return out;
+  out.push(heading("Not the project's"));
+  for (const d of diffsNow.slice(0, MOST_DIFFS))
+    d.lines.forEach((l, i) => {
+      out.push({ type: "note", id: `diff_${d.id}_${i}`, text: `${d.name}: ${l.text}`, tone: "warning" });
+      if (l.fix) out.push({ type: "button", id: `fix_${d.id}_${l.fix}`, label: l.label ?? FIXES[l.fix] });
+    });
+  if (diffsNow.length > MOST_DIFFS) out.push(help(`And ${diffsNow.length - MOST_DIFFS} more cabinets.`));
+  return out;
+}
+
 /** The rows panel for what is selected. @returns {Field[]} */
 function rowsBody() {
   const v = rowView;
   /** @type {Field[]} */
-  const out = [];
+  const out = [...diffFields()];
   if (v.kind === "none") {
     out.push({ type: "note", id: "row", text: "Select a cabinet to see its row and plan the base frame it stands on. Select two or more to line them up.", tone: "info" });
     out.push(help("Rows build themselves: Cabinet › Place puts each new cabinet against the last one, its back in line."));
@@ -1682,7 +1996,17 @@ function rowsBody() {
   out.push({ type: "note", id: "row", text: "", tone: "info" });
   // What stands beside the cabinets (end panels, fillers, openings), along the row, and what its checks say.
   if (hasPieces(v.row)) out.push({ type: "table", id: "rowItems", columns: ["Along the row", "What", "From", "Width"], rows: [], align: ["left", "left", "right", "right"] });
-  out.push({ type: "note", id: "rowChecks", text: "" });
+  out.push({ type: "note", id: "rowChecks", text: "" }, ...blindFixFields(rowFixes));
+  // Space left on a Room run at either end of the row, and what fills it: one line and its buttons per end.
+  if (v.kind === "row" && fill)
+    for (const e of fill.ends) {
+      out.push({ type: "note", id: `fill_${e.side}`, text: e.line, tone: "info" });
+      for (const o of e.offers) {
+        out.push({ type: "button", id: `fill_${e.side}_${o.id}`, label: o.label });
+        if (o.help) out.push({ type: "note", id: `fillhelp_${e.side}_${o.id}`, text: o.help, tone: "info" });
+      }
+      if (e.why) out.push({ type: "note", id: `fillwhy_${e.side}`, text: e.why, tone: "warning" });
+    }
   if (v.kind === "row" && v.selected.length > 1 && rowOf(v.selected, v.selected[0].id).length < v.selected.length) {
     out.push({ type: "button", id: "lineUp", label: "Line up the selected cabinets" }, help("The longest row among them stays put; the others butt against its ends in the order they stand, backs in line, on its floor."));
   }
@@ -1703,13 +2027,21 @@ function rowsBody() {
   return out;
 }
 
+/** The material of a base frame's plywood strips: the row's first cabinet's carcass material
+ * (a project sheet when it names one). @param {Placed[]} row */
+const rowCarcass = (row) => stockMaterial("carcass", row[0]?.sizes?.stock).name;
+
+/** The project's laminate facing for a base frame whose front rails are faced (none otherwise), with how this document writes a length.
+ * @param {BaseSizes} b */
+const facingOf = (b) => (b.skin === "facing" && project?.facing ? { ...project.facing, say: f, thick: (/** @type {number} */ m) => exactThickness(m, metric()) } : null);
+
 /** The stock a base frame's toe-kick skin is cut from: the row's first cabinet's carcass, door or
  * back plywood (its measured thickness), or none. @param {Placed[]} row @param {BaseSizes} b */
 const skinOf = (row, b) => {
-  if (b.skin === "none" || !row[0]) return undefined;
+  if (b.skin === "none" || b.skin === "facing" || !row[0]) return undefined;
   const s0 = row[0].sizes;
-  const of = b.skin === "back" ? MATERIALS.back : b.skin === "doors" ? MATERIALS.doors : MATERIALS.carcass;
-  return { thickness: b.skin === "back" ? s0.backThickness : s0.thickness, material: of.name, of };
+  const of = b.skin === "back" ? MATERIALS.back : stockMaterial(b.skin === "doors" ? "doors" : "carcass", s0.stock, s0.doorStock);
+  return { thickness: b.skin === "back" ? s0.backThickness : b.skin === "doors" ? doorThick(s0) : s0.thickness, material: of.name, of };
 };
 
 /** Each cabinet's top above the floor once on the frame (a toe kick comes off its box). @param {Placed[]} row @param {BaseSizes} b */
@@ -1742,7 +2074,7 @@ async function explainRows() {
     if (hasPieces(row)) fields.rowItems = { rows: lay.items.map((it) => [it.label, it.kind === "cabinet" ? word.cabinet : `${word[it.kind]}, ${it.side} of ${row[it.cab].name}`, f(it.x0 - x0), f(it.x1 - it.x0)]) };
   }
   {
-    const warn = row.length ? rowChecks(row, (await placed()).list, metric()) : [];
+    const warn = row.length ? checksAround(row, (await placed()).list, metric(), said) : [];
     // KCMA's least toe space, against a frame with a skin: the draft frame, or the row's existing frame.
     const bs = v.kind === "row" && v.base ? v.base.sizes : baseSizes;
     const skin = skinOf(row, bs);
@@ -1754,6 +2086,16 @@ async function explainRows() {
       if (bs.setback - skin.thickness < d - 1e-6 && bs.setback - skin.thickness > 0) warn.push(`With the skin on, the toe space is ${f(bs.setback - skin.thickness)} deep: KCMA A161.1 asks for at least ${m ? `${KCMA.depth.mm} mm` : `${KCMA.depth.in} in`}.`);
     }
     fields.rowChecks = warn.length ? { text: warn.join(" "), tone: "warning" } : { text: "" };
+    for (const f of rowFixes) fields[`blind_${f.id}_${f.side}`] = { label: `Make ${f.name} blind ${f.side}` };
+    if (v.kind === "row" && fill)
+      for (const e of fill.ends) {
+        fields[`fill_${e.side}`] = { text: e.line };
+        for (const o of e.offers) {
+          fields[`fill_${e.side}_${o.id}`] = { label: o.label };
+          if (o.help) fields[`fillhelp_${e.side}_${o.id}`] = { text: o.help };
+        }
+        if (e.why) fields[`fillwhy_${e.side}`] = { text: e.why };
+      }
   }
   if (!(v.kind === "row" && v.base)) {
     /** @type {ReturnType<typeof planBase> | null} */
@@ -1761,7 +2103,7 @@ async function explainRows() {
     /** Why planning failed outright (a row the plan's checks did not foresee), or null. */
     let broke = null;
     try {
-      if (row.length) p = planBase(row, baseSizes, undefined, skinOf(row, baseSizes));
+      if (row.length) p = planBase(row, baseSizes, rowCarcass(row), skinOf(row, baseSizes), facingOf(baseSizes));
     } catch (e) {
       broke = `A base frame cannot be planned for this row: ${e instanceof Error ? e.message : String(e)}`;
     }
@@ -1819,10 +2161,12 @@ async function pictureOf(layout, length) {
   for (const scale of [2, 1]) {
     try {
       const pic = ladderPicture(layout, length, f, 640);
-      const canvas = new OffscreenCanvas(Math.ceil(pic.width * scale), Math.ceil(pic.height * scale));
+      // The panel takes no image over 2048 px a side: a narrow, deep row (a 12 in cabinet is 1157 px tall at 640 wide) is drawn smaller.
+      const k = Math.min(scale, 2040 / Math.max(pic.width, pic.height));
+      const canvas = new OffscreenCanvas(Math.ceil(pic.width * k), Math.ceil(pic.height * k));
       const ctx = canvas.getContext("2d");
       if (!ctx) return null;
-      ctx.scale(scale, scale);
+      ctx.scale(k, k);
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, pic.width, pic.height);
       for (const r of pic.rects) {
@@ -1872,7 +2216,7 @@ async function pictureOf(layout, length) {
 let rowsShown = "";
 async function rowsRefresh() {
   const b = rowsBody();
-  const ids = idsOf(b);
+  const ids = idsOf(b) + JSON.stringify(diffsNow);
   if (ids !== rowsShown) {
     rowsShown = ids;
     lastSent.delete("rows");
@@ -1882,12 +2226,64 @@ async function rowsRefresh() {
   await showPreview();
 }
 
+/** The cabinets in the model that differ from the project (differ.js); none without a project. @param {Snapshot} snap */
+async function projectDiffs(snap) {
+  if (!snap.project) return [];
+  const { list } = await placed(snap);
+  return list.flatMap((c) => {
+    const lines = differences(c.sizes, snap.project, (m) => exactThickness(m, c.metric), (m) => units.format(m));
+    return lines.length ? [{ id: c.id, name: c.name, lines }] : [];
+  });
+}
+
+/**
+ * Settle a difference from the project on one cabinet: rebuild only it, in one undo step. "kick"
+ * takes the toe kick off as a ladder base does (the box the kick shorter, kept where it stood);
+ * "facing" sets its edge banding to the project's laminate; "blind" makes it blind at `side`,
+ * its blind width what the warning of a cabinet standing round the corner in front of it names
+ * (blindrow.js blindFixes, read again now). A rebuild the planner refuses changes nothing and says why.
+ * @param {number} id @param {"kick" | "facing" | "height" | "blind"} fix @param {"left" | "right"} [side] the end, for "blind"
+ */
+async function fixCabinet(id, fix, side) {
+  await flushEdit();
+  return exclusive(async () => {
+    const snap = await snapshot();
+    const node = snap.byId.get(id);
+    const f0 = node ? focusOf(snap, node) : null;
+    const proj = snap.project;
+    if (!node || !f0 || !f0.sizes || (!proj && fix !== "blind")) return;
+    const name = node.name ?? f0.sizes.name;
+    if (openPath(snap).some((n) => n.id === id)) return void (await ui.notify(`Leave ${name} first (Esc): it is rebuilt from outside.`, { kind: "warning" }));
+    if (fix === "facing" && !proj?.facing) return void (await ui.notify("The project has no laminate facing.", { kind: "warning" }));
+    /** @type {Sizes} */
+    let s;
+    if (fix === "blind") {
+      const { list } = await placed(snap);
+      const need = blindFixes(rowOf(list, id), list).find((x) => x.id === id && x.side === side);
+      if (!need) return;
+      s = { ...f0.sizes, blind: need.side, blindWidth: need.width };
+    } else if (fix === "height") {
+      // Its kind's height from the project's heights, as the base takes it (no toe kick under a ladder base).
+      const want = projectHeight(proj, heightKind(f0.sizes));
+      if (want === null) return;
+      s = { ...f0.sizes, height: want };
+    } else s = fix === "kick" ? withoutKick(f0.sizes) : { ...f0.sizes, ...facingPatch(/** @type {{ thickness: number, name: string }} */ (proj?.facing)) };
+    if (s === f0.sizes) return;
+    const planned = planCabinet(/** @type {Sizes} */ (s), f0.metric);
+    if (planned.error) return void (await ui.notify(`${name}: ${planned.error}`, { kind: "warning" }));
+    await generateNow("update", /** @type {Sizes} */ (s), id, false, fix === "kick" ? { rowShift: 0, lift: f0.sizes.toeKick } : null);
+  });
+}
+
 /** The base frame the fields show (its id), or null for a new frame's. */
 let editingBase = /** @type {number | null} */ (null);
 /** The selection moved or the model changed: show the row or the base frame it is in. */
 async function rowsSync(/** @type {Snapshot} */ snap) {
   if (!rowsReady) return;
+  diffsNow = await projectDiffs(snap);
   rowView = await rowFocus(snap);
+  rowFixes = rowView.kind === "none" || !rowView.row.length ? [] : blindFixes(rowView.row, (await placed(snap)).list);
+  fill = rowView.kind === "row" ? await fillFor(snap, rowView.row) : null;
   const isBase = rowView.kind === "base" ? rowView.base.id : null;
   // Another frame (a frame rebuilt for a change made here keeps what is typed meanwhile).
   if (isBase !== editingBase) {
@@ -1932,7 +2328,13 @@ const rowsPanel = await ui.registerPanel({
   onAction: (id) =>
     press(async () => {
       const v = rowView;
+      const blind = /^blind_(\d+)_(left|right)$/.exec(id);
+      if (blind) return fixCabinet(Number(blind[1]), "blind", /** @type {"left" | "right"} */ (blind[2]));
+      const fix = /^fix_(\d+)_(kick|facing|height)$/.exec(id);
+      if (fix) return fixCabinet(Number(fix[1]), /** @type {"kick" | "facing" | "height"} */ (fix[2]));
       if (id === "lineUp" && v.kind === "row") return lineUpCabinets(v.selected.map((c) => c.id));
+      const fills = /^fill_(left|right)_(filler|scribe|wider|panel|new)$/.exec(id);
+      if (fills && v.kind === "row") return fillRun(/** @type {"left" | "right"} */ (fills[1]), fills[2]);
       if (id === "selectBase" && v.kind === "row" && v.base) return model.select([{ kind: "instance", id: v.base.id }]);
       if (id === "makeBase" && v.kind === "row") return buildBase({ kind: "make", sizes: baseSizes });
       if (id === "refit" && v.kind === "base") {
@@ -1947,7 +2349,7 @@ const rowsPanel = await ui.registerPanel({
       if (id === "previewBase" && (v.kind === "row" || v.kind === "base")) return ui.activateTool("frame");
     }),
 });
-rowsShown = idsOf(rowsBody());
+rowsShown = idsOf(rowsBody()) + JSON.stringify(diffsNow);
 rowsReady = true;
 
 let baseTimer = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
@@ -2038,6 +2440,38 @@ await ui.registerTool({
   },
 });
 
+/**
+ * Fill the space left at one end of the selected row, as its panel offers: the end cabinet rebuilt with the change
+ * (one undo step; the left end grows left, so the row moves along with it), or, for a new cabinet, the panel's
+ * draft width and Place set (nothing is made: Generate does). Offers are read again here, from the model as it is.
+ * @param {"left" | "right"} side @param {string} what
+ */
+async function fillRun(side, what) {
+  await flushEdit();
+  await exclusive(async () => {
+    const snap = await snapshot();
+    const v = await rowFocus(snap);
+    const now = v.kind === "row" ? await fillFor(snap, v.row) : null;
+    const end = now?.ends.find((e) => e.side === side);
+    const offer = end?.offers.find((o) => o.id === what);
+    if (v.kind !== "row" || !now || !end || !offer) return void (await ui.notify("That no longer fits: the space has changed.", { kind: "warning" }));
+    const edge = side === "right" ? v.row[v.row.length - 1] : v.row[0];
+    if (offer.id === "new") {
+      draft = { ...draft, width: /** @type {number} */ (offer.width) };
+      void storage.app.set("sizes", draft);
+      place = side;
+      void storage.app.set("place", place);
+      lastId = edge.id;
+      await storage.document.set(LAST, edge.id);
+      await model.select([]);
+      await ui.notify(`Place is ${side} of ${edge.name}'s row, the width ${f(/** @type {number} */ (offer.width))}. Generate to add it.`);
+      return;
+    }
+    if (openPath(snap).some((n) => n.id === edge.id)) return void (await ui.notify(`Leave ${edge.name} first (Esc): the change rebuilds it.`, { kind: "warning" }));
+    await generateNow("update", /** @type {Sizes} */ (offer.sizes), edge.id, false, { rowShift: offer.shift });
+  });
+}
+
 /** Butt the selected cabinets into one row: one undo step. @param {number[]} ids */
 function lineUpCabinets(ids) {
   return exclusive(() => lineUpNow(ids));
@@ -2113,7 +2547,7 @@ async function buildBaseNow(job) {
   // Made in the open context, a frame inside one of ours would go with it at its next rebuild.
   const holder = openPath(snap).find((n) => focusOf(snap, n) || baseOf(snap, n));
   if (holder) return refuse(`Leave ${holder.name ?? holder.label} first (Esc): a base frame cannot be made or changed inside a cabinet or a base frame.`);
-  const p = planBase(row, b, undefined, skinOf(row, b));
+  const p = planBase(row, b, rowCarcass(row), skinOf(row, b), facingOf(b));
   if (p.error) return refuse(p.error);
   const ctxId = snap.context;
   const kicks = row.filter((c) => c.sizes.base === "toekick");
@@ -2147,13 +2581,13 @@ async function buildBaseNow(job) {
   for (const c of row) {
     const up = applyVector(row[0].world, [0, 0, floor + b.height - bottom(c)]);
     if (c.sizes.base === "toekick") {
-      const s = { ...c.sizes, name: c.name, base: /** @type {const} */ ("none"), height: c.sizes.height - c.sizes.toeKick };
+      const s = { ...withoutKick(c.sizes), name: c.name };
       // Planned in the cabinet's own units, as an edit of it would be.
       const planned = planCabinet(s, c.metric);
       if (planned.error) return refuse(`${c.name} without its toe kick: ${planned.error}`);
       // Its origin goes from the floor to the frame's top: the box stays put when the frame is its kick tall.
       const frame = compose(invert(ctx), compose(translation(up), c.world));
-      const items = addParts(batch, planned.parts, frame, add(Object.values(MATERIALS)));
+      const items = addParts(batch, planned.parts, frame, add(materialsFor(s.stock, s.doorStock)));
       const ref = batch.makeComponent(items, `${s.name} ${f(s.width)} x ${f(s.height)} x ${f(s.depth)}`);
       batch.rename({ node: ref.node }, c.name);
       carryOver(batch, ref, c.node);
@@ -2165,7 +2599,7 @@ async function buildBaseNow(job) {
   const name = old?.node.name ?? freeName(`Base frame ${frames.length + 1}`, new Set(frames.map((x) => x.node.name ?? "")));
   const frame = compose(invert(ctx), baseWorld);
   const skin = skinOf(row, b);
-  const items = addParts(batch, p.parts, frame, add([...(b.stock === "lumber" ? [BASE_LUMBER] : [MATERIALS.carcass]), ...(skin ? [skin.of] : [])]));
+  const items = addParts(batch, p.parts, frame, add([...(b.stock === "lumber" ? [BASE_LUMBER] : [stockMaterial("carcass", row[0]?.sizes.stock)]), ...(skin ? [skin.of] : [])]));
   const ref = batch.makeComponent(items, `${name} ${f(p.length)}`);
   batch.rename({ node: ref.node }, name);
   if (old) carryOver(batch, ref, old.node);

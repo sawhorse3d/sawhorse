@@ -20,7 +20,7 @@
 //
 // Lengths are metres inside. The guide's numbers are for calipers: inches to 0.001 with
 // millimetres, or millimetres, whatever the document's display precision.
-import { BLUM, CUP, MATERIALS, PIN, PLATE_HOLE, WEB, backInsetOf, holeClear, plan, runnerLine, validate } from "./cabinet.js";
+import { BLUM, CUP, MATERIALS, PIN, PLATE_HOLE, WEB, backInsetOf, holeClear, plan, runnerLine, stockMaterial, validate } from "./cabinet.js";
 import { partMesh } from "./mesh.js";
 
 const IN = 0.0254;
@@ -228,7 +228,7 @@ export function machineCheck(s, metric) {
     { min: [a / 2 - pocket.side / 2, 0.3 * a - pocket.side / 2, t - pocket.depth], max: [a / 2 + pocket.side / 2, 0.3 * a + pocket.side / 2, t] },
   ];
   try {
-    return { error: null, part: coupon("Machine check", MATERIALS.carcass.name, [a, a, t], prisms, []), spec };
+    return { error: null, part: coupon("Machine check", stockMaterial("carcass", s.stock).name, [a, a, t], prisms, []), spec };
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e), part: null, spec: null };
   }
@@ -258,10 +258,10 @@ export function ladderCoupons(s, metric, steps = clearanceSteps(s.fit, metric)) 
   const ds = s.drawerThickness;
   /** @type {{ kind: LadderKind, name: string, material: string, host: string, mating: string, stock: number, matingStock: number, depth: number }[]} */
   const want = [];
-  if (s.dados) want.push({ kind: "dado", name: "Dado ladder", material: MATERIALS.carcass.name, host: "carcass", mating: "an offcut of the same carcass sheet", stock: t, matingStock: t, depth: s.dadoDepth });
+  if (s.dados) want.push({ kind: "dado", name: "Dado ladder", material: stockMaterial("carcass", s.stock).name, host: "carcass", mating: "an offcut of the same carcass sheet", stock: t, matingStock: t, depth: s.dadoDepth });
   else if (s.fastener === "dowels" || s.fastener === "confirmat") skipped.push(`Dado ladder: the carcass is joined with ${s.fastener === "dowels" ? "dowels" : "Confirmat screws"}, not dados. A ladder proves a dado's clearance; it does not apply to ${s.fastener === "dowels" ? "dowel holes" : "Confirmat holes"}.`);
   else skipped.push("Dado ladder: Butt joints, no dados to fit.");
-  if (s.back && s.backMount === "groove" && backInsetOf(s) > 1e-9) want.push({ kind: "back", name: "Back groove ladder", material: MATERIALS.carcass.name, host: "carcass", mating: "a piece of the back plywood", stock: t, matingStock: bT, depth: s.backGrooveDepth });
+  if (s.back && s.backMount === "groove" && backInsetOf(s) > 1e-9) want.push({ kind: "back", name: "Back groove ladder", material: stockMaterial("carcass", s.stock).name, host: "carcass", mating: "a piece of the back plywood", stock: t, matingStock: bT, depth: s.backGrooveDepth });
   else skipped.push(`Back groove ladder: ${!s.back ? "no back" : s.backMount !== "groove" ? "the back sits between the sides, not in a groove" : "a back inset of 0 is a rabbet, with nothing to fit"}.`);
   // The drawer bottom's groove as build() cuts it: half the box stock, at most 1/4 in.
   want.push({ kind: "bottom", name: "Drawer bottom ladder", material: MATERIALS.box.name, host: "drawer box", mating: "a piece of the back plywood (the drawer bottoms' stock)", stock: ds, matingStock: bT, depth: Math.min(ds / 2, 0.25 * IN) });
@@ -436,6 +436,8 @@ export function miniDoor(s, metric) {
  * @returns {TestCut}
  */
 export function testCut(kind, s, metric, steps) {
+  // The tests prove the machine and the joints, not a corner: a blind corner base's own are a plain base's.
+  if (s.blind !== "none") s = { ...s, blind: "none" };
   const L = (/** @type {number} */ m) => measureText(m, metric);
   /** @type {TestCut} */
   const out = { error: null, kind, name: `${TEST_TAG} · ${TEST_TITLES[kind]}`, parts: [], area: 0, size: null, proves: "", stock: "", rows: [], holes: [], columns: [], steps: [], coupons: [], skipped: [], sizes: null };
@@ -443,7 +445,7 @@ export function testCut(kind, s, metric, steps) {
     const m = machineCheck(s, metric);
     out.columns = ["Cut", "Size", "Depth", "Toolpath"];
     out.proves = "That the machine moves the distances the file says, its axes are square, the bit cuts the width you think, and depths are measured from where you zero Z. Cut it first, before any test in real sheet goods.";
-    out.stock = `Any flat scrap at least ${metric ? "130 × 130 mm" : "5 × 5 in"}: MDF is cheapest. It is drawn in Cabinet plywood at the carcass thickness, so it nests on that sheet; set the CAM job's thickness to the scrap's measured thickness.`;
+    out.stock = `Any flat scrap at least ${metric ? "130 × 130 mm" : "5 × 5 in"}: MDF is cheapest. It is drawn in ${stockMaterial("carcass", s.stock).name} at the carcass thickness, so it nests on that sheet; set the CAM job's thickness to the scrap's measured thickness.`;
     if (m.error || !m.part || !m.spec) return { ...out, error: m.error };
     const { side: a, slot, pocket } = m.spec;
     const diag = a * Math.SQRT2;

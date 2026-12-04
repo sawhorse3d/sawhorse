@@ -344,3 +344,57 @@ describe("names and frames", () => {
     expect(rigid({ linear: [[-1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [0, 0, 0] })).toBe(false);
   });
 });
+
+describe("a base frame faced with the project's laminate", () => {
+  const MM = 0.001;
+  const row = (...widths: number[]) => {
+    const out: Cab[] = [];
+    for (const w of widths) out.push({ ...cab(out.length + 1, w), world: out.length ? placeNext(out[out.length - 1], { width: w * IN, depth: 23.25 * IN }, "right") : IDENTITY });
+    return out;
+  };
+  const b = (o = {}) => normalizeBase({ ...baseDefaults(false), ...o }, false);
+  const facing = { thickness: 0.5 * MM, name: "White" };
+
+  it("is a kept skin choice", () => {
+    expect(b({ skin: "facing" }).skin).toBe("facing");
+    expect(b({ skin: "marble" }).skin).toBe("none");
+  });
+
+  it("makes no plywood part, one note, and the laminate by the metre on each front rail", () => {
+    const plain = planBase(row(24, 18, 36), b());
+    const p = planBase(row(24, 18, 36), b({ skin: "facing" }), undefined, undefined, facing);
+    expect(p.error).toBeNull();
+    // The same parts as no skin at all, but for the laminate on the front rails.
+    expect(p.parts.map((x) => x.name)).toEqual(plain.parts.map((x) => x.name));
+    expect(p.parts.some((x) => x.name === "Toe kick skin")).toBe(false);
+    const front = p.parts.filter((x) => x.name === "Base front rail");
+    const lengths = p.layout.ladders.map((l) => l.x1 - l.x0);
+    const total = lengths.reduce((n, v) => n + v, 0);
+    for (const part of front) expect(part.bom).toEqual([{ item: "Edge banding, 0.5 mm, White", qty: Math.ceil(part.blank[0] * 1000 - 1e-6) / 1000, unit: "m" }]);
+    expect(front.reduce((n, x) => n + x.copies.length * x.bom![0].qty, 0)).toBeCloseTo(total, 2);
+    expect(p.parts.filter((x) => x.name !== "Base front rail").every((x) => !x.bom)).toBe(true);
+    const note = p.notes.find((n) => n[0] === "Facing")!;
+    expect(note[1]).toMatch(/^Face each front rail with White laminate, 0\.5 mm: \d+ mm x 102 mm\./);
+    expect(note[1]).toContain(`${Math.round(total / MM)} mm`);
+  });
+
+  it("writes the note in the caller's units", () => {
+    const say = (m: number) => `${(m / IN).toFixed(1)} in`;
+    const p = planBase(row(24), b({ skin: "facing" }), undefined, undefined, { ...facing, say, thick: () => "0.020 in" });
+    expect(p.notes.find((n) => n[0] === "Facing")![1]).toMatch(/^Face each front rail with White laminate, 0\.020 in: 24\.0 in x 4\.0 in\./);
+  });
+
+  it("refuses a setback that is not more than the facing, and a facing that is not there", () => {
+    expect(planBase(row(24), b({ skin: "facing", setback: 0.4 * MM }), undefined, undefined, facing).error).toMatch(/toe setback must be more than the skin's thickness/);
+    expect(planBase(row(24), b({ skin: "facing", setback: 0.5 * MM }), undefined, undefined, facing).error).toMatch(/toe setback must be more than/);
+    expect(planBase(row(24), b({ skin: "facing" })).error).toMatch(/no laminate facing/);
+    expect(planBase(row(24), b({ skin: "facing" }), undefined, undefined, facing).error).toBeNull();
+  });
+
+  it("leaves a frame with another skin or none as before", () => {
+    const withSkin = planBase(row(24, 18), b({ skin: "carcass" }), undefined, undefined, facing);
+    expect(withSkin.parts.some((x) => x.name === "Toe kick skin")).toBe(true);
+    expect(withSkin.parts.every((x) => !x.bom)).toBe(true);
+    expect(withSkin.notes.some((n) => n[0] === "Facing")).toBe(false);
+  });
+});

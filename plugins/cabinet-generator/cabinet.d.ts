@@ -180,7 +180,15 @@ export interface Sizes extends TrimSizes {
   bandPremill: number;
   /** The waste allowance per banded side (metres; Microvellum's default, 1 in). Microvellum's 5% is the shopping list's banding overage. */
   bandWasteEnd: number;
+  /** The project sheet this cabinet is cut from ("" none): the carcass, door and drawer front materials are named with it. */
+  stock: string;
+  /** The doors' and drawer fronts' own thickness (metres) when they are cut from another sheet than the box; 0 is the carcass's `thickness`. */
+  doorThickness: number;
+  /** That sheet's name ("" none, then `stock`): the door and drawer front materials are named with it. */
+  doorStock: string;
 }
+/** The doors' (and the blind panel's) own thickness: `doorThickness` when more than 0, else `thickness`. */
+export function doorThick(s: { thickness: number; doorThickness?: number }): number;
 export interface Part {
   name: string;
   material: string;
@@ -228,6 +236,11 @@ export const BINS: Record<Exclude<Bin, "custom">, { label: string; rim: [number,
 export const RUNNERS_EU: Record<Slides, Runner>;
 export function runnerLine(s: { slides: Slides; catalog: Catalog }): Runner;
 export const MATERIALS: Record<"carcass" | "back" | "box" | "doors" | "drawerFronts", { name: string; color: [number, number, number, number] }>;
+export type Material = { name: string; color: [number, number, number, number] };
+/** The material of a carcass-class part: MATERIALS', or named with the cabinet's project sheet. */
+export function stockMaterial(kind: "carcass" | "doors" | "drawerFronts", stock: string | undefined, doorStock?: string): Material;
+/** Every material a cabinet's batch defines, the carcass-class ones named by its `stock`. */
+export function materialsFor(stock: string | undefined, doorStock?: string): Material[];
 export interface Preset {
   id: string;
   label: string;
@@ -249,6 +262,8 @@ export interface Preset {
   doors?: DoorCount;
   /** The hinges' inset from the door's ends, inches then millimetres, when not the defaults'. */
   hingeInset?: [number, number];
+  /** Which end of the cabinet stands in the corner, for a blind corner base. */
+  blind?: "left" | "right";
 }
 export const PRESETS: Preset[];
 export function applyPreset(s: Sizes, id: string, metric: boolean): Sizes;

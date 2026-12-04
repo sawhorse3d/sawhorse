@@ -10,9 +10,10 @@
 //
 // Axes are the cabinet's (cabinet.js): x across from its left side, y back from the carcass
 // front, z up from its bottom (the floor, for a cabinet with a toe kick).
-import { bandFor, bandList, bandPart, exactThickness, MATERIALS, plan } from "./cabinet.js";
+import { bandFor, bandList, bandPart, doorThick, exactThickness, MATERIALS, plan, stockMaterial } from "./cabinet.js";
 import { partMesh } from "./mesh.js";
 import { apply, invert, TOUCH } from "./row.js";
+import { LAMINATE_MAX, LAMINATE_MIN } from "./trimsizes.js";
 
 const IN = 0.0254;
 const MM = 0.001;
@@ -167,18 +168,38 @@ export function trimUsed(s) {
 }
 
 /** How far an overlay front stands in front of the carcass: the door or drawer front stock
- * (none for open shelves, or inset fronts). @param {Sizes} s */
+ * (the door's own sheet when the cabinet has one; none for open shelves, or inset fronts). @param {Sizes} s */
 export function frontProud(s) {
   if (s.front !== "overlay") return 0;
-  const door = s.layout === "doors" || s.layout === "mixed" ? s.thickness : 0;
+  const door = s.layout === "doors" || s.layout === "mixed" ? doorThick(s) : 0;
   const drawer = s.layout === "drawers" || s.layout === "mixed" || s.layout === "trash" ? s.frontThickness : 0;
   return Math.max(door, drawer);
 }
 
 /**
+ * The laminate on each side of a cabinet, glued on by hand: its thickness, or 0 where the side
+ * has none. The cabinet's typed width is its finished width, laminate included: the carcass is
+ * that less both, and stands `left` in from the finished left face.
+ * @param {Sizes} s @returns {{ left: number, right: number }}
+ */
+export function laminateOf(s) {
+  return { left: s.endLeft === "laminate" ? s.endLaminate : 0, right: s.endRight === "laminate" ? s.endLaminate : 0 };
+}
+
+/** Why a laminate cannot be used, or null: its thickness outside a measured band's limits.
+ * @param {Sizes} s @param {boolean} metric @returns {string | null} */
+function laminateIssue(s, metric) {
+  const { left, right } = laminateOf(s);
+  const bad = (/** @type {number} */ l) => !(l >= LAMINATE_MIN - E && l <= LAMINATE_MAX + E);
+  if ((s.endLeft === "laminate" && bad(left)) || (s.endRight === "laminate" && bad(right))) return `The laminate must be ${len(LAMINATE_MIN, metric)} to ${len(LAMINATE_MAX, metric)} thick.`;
+  return null;
+}
+
+/**
  * What stands beside each side of a cabinet in its row, from its side outward: an end panel (its
  * stock's thickness) or a filler (its width as typed: a scribe filler's extra is scribed off at
- * the wall, so the row counts the width it ends at), then an opening. Nothing on a side: [].
+ * the wall, so the row counts the width it ends at), then an opening. A side laminated by hand
+ * adds nothing: its laminate is inside the cabinet's finished width. Nothing on a side: [].
  * @param {Sizes} s @returns {{ left: Piece[], right: Piece[] }}
  */
 export function trimEnds(s) {
@@ -214,12 +235,19 @@ export function trimParts(s, metric) {
   const fail = (/** @type {string} */ error) => ({ error, parts: [], rows: [] });
   const T = s.thickness;
   const kick = s.base === "toekick" ? s.toeKick : 0;
-  const stockName = s.endStock === "doors" ? MATERIALS.doors.name : MATERIALS.carcass.name;
+  const stockName = stockMaterial(s.endStock === "doors" ? "doors" : "carcass", s.stock, s.doorStock).name;
+  // Pieces beside the cabinet are cut at the carcass's thickness (the row's widths rest on it): not out of a door sheet of another.
+  if (s.endStock === "doors" && doorThick(s) !== T && [s.endLeft, s.endRight].some((k) => k === "panel" || k === "filler" || k === "scribe")) return fail("End panels and fillers in door plywood need doors as thick as the box: set End stock to Carcass plywood.");
   const stockWord = s.endStock === "doors" ? "door plywood" : "carcass plywood";
   if (!(s.endScribe >= 0)) return fail("The scribe allowance cannot be less than 0.");
   if (!(s.openLeftWidth >= 0) || !(s.openRightWidth >= 0)) return fail("An opening's width cannot be less than 0.");
   for (const [side, kind, w] of /** @type {const} */ ([["left", s.endLeft, s.fillerLeft], ["right", s.endRight, s.fillerRight]]))
     if ((kind === "filler" || kind === "scribe") && !(w > 0)) return fail(`The ${side} filler needs a width more than 0.`);
+  const lamIssue = laminateIssue(s, metric);
+  if (lamIssue) return fail(lamIssue);
+  const lam = laminateOf(s);
+  /** The carcass's width: the finished width less the laminate on its sides. */
+  const carcassWidth = s.width - lam.left - lam.right;
   const band = bandFor(s, "carcass", metric) ?? null;
   const bandSet = bandList(s, metric);
   /** Grain up the part: along its length when its height is its longer side. @param {V3} b */
@@ -263,6 +291,14 @@ export function trimParts(s, metric) {
     if (s.endScribe > 0) rows.push([name, `Cut ${len(s.endScribe, metric)} deeper at its back edge: scribe it to the wall by hand (the scribe allowance, your setting)`, "-", "-", "Hand"]);
   }
 
+  // --- laminate on a side: no part, one row (the laminate is bought, glued on by hand) -------
+  for (const side of /** @type {const} */ (["left", "right"])) {
+    if ((side === "left" ? s.endLeft : s.endRight) !== "laminate") continue;
+    const word = side === "left" ? "Left" : "Right";
+    const th = len(s.endLaminate, metric);
+    rows.push([`${word} laminate`, `${word} side: laminate its outer face by hand after assembly, ${len(s.depth, metric)} x ${len(s.height, metric)}, ${th} laminate; the cabinet's width, ${len(s.width, metric)}, includes it (the carcass is ${len(carcassWidth, metric)})`, "-", "-", "Hand"]);
+  }
+
   // --- fillers: a strip beside the side, its face flush with the carcass front ----------------
   for (const side of /** @type {const} */ (["left", "right"])) {
     const kind = side === "left" ? s.endLeft : s.endRight;
@@ -281,8 +317,8 @@ export function trimParts(s, metric) {
 
   // --- the toe-kick skin: in front of the kick, under the cabinet and its fillers ------------
   if (s.base === "toekick" && s.kickSkin !== "none") {
-    const ts = s.kickSkin === "back" ? s.backThickness : s.thickness;
-    const material = s.kickSkin === "back" ? MATERIALS.back.name : s.kickSkin === "doors" ? MATERIALS.doors.name : MATERIALS.carcass.name;
+    const ts = s.kickSkin === "back" ? s.backThickness : s.kickSkin === "doors" ? doorThick(s) : s.thickness;
+    const material = s.kickSkin === "back" ? MATERIALS.back.name : stockMaterial(s.kickSkin === "doors" ? "doors" : "carcass", s.stock, s.doorStock).name;
     if (!(s.toeSetback - ts > 0)) return fail(`The kick setback (${len(s.toeSetback, metric)}) must be more than the skin's ${exactThickness(ts, metric)}, or the skin stands in front of the cabinet: set the kick back further, or skin it in thinner stock.`);
     // A filler and an end panel flush with the box's bottom stand over the kick: the skin runs
     // under them; an end panel to the floor closes the kick, and the skin stops at it.
@@ -292,8 +328,9 @@ export function trimParts(s, metric) {
       if (kind === "panel" && s.endDown === "box") return T;
       return 0;
     };
-    const x0 = -beyond("left");
-    const length = s.width + beyond("left") + beyond("right");
+    // The skin runs under the carcass, not the laminate: from the carcass's left face.
+    const x0 = lam.left - beyond("left");
+    const length = carcassWidth + beyond("left") + beyond("right");
     const size = /** @type {V3} */ ([length, ts, kick]);
     parts.push({ name: "Toe kick skin", material, blank: size, copies: [{ at: [x0, s.toeSetback - ts, 0], name: "Toe kick skin" }], mesh: partMesh("Toe kick skin", size), grain: length >= kick ? "length" : "width" });
     rows.push(["Toe kick skin", `${len(length, metric)} x ${len(kick, metric)} in ${s.kickSkin === "back" ? "back" : s.kickSkin === "doors" ? "door" : "carcass"} plywood, ${exactThickness(ts, metric)}, in front of the toe kick: glue and pin or screw it on from behind. Scribe it to the floor as needed (Decor: "Scribe the toe kick as needed")`, "-", "-", "Hand"]);
@@ -313,14 +350,38 @@ export function trimParts(s, metric) {
 /**
  * plan(), with the cabinet's row features: its end panels, fillers and skin added to its parts,
  * their rows to Cuts and holes. A cabinet that uses none gets plan()'s own result, untouched.
+ * A cabinet with a side laminated by hand is planned as its carcass: the plan of the typed
+ * (finished) width less the laminate, every part copy then moved in by the left laminate.
  * @param {Sizes} s @param {boolean} metric @returns {ReturnType<typeof plan>}
  */
 export function planCabinet(s, metric) {
-  const p = plan(s, metric);
+  const lam = laminateOf(s);
+  const narrowed = lam.left > 0 || lam.right > 0;
+  if (narrowed) {
+    const bad = laminateIssue(s, metric);
+    if (bad) {
+      const p = plan(s, metric);
+      return p.error ? p : { ...p, error: bad, parts: [], rows: [] };
+    }
+  }
+  const p = plan(narrowed ? { ...s, width: s.width - lam.left - lam.right } : s, metric);
   if (p.error || !trimUsed(s)) return p;
   const t = trimParts(s, metric);
   if (t.error) return { ...p, error: t.error, parts: [], rows: [] };
-  return { ...p, parts: [...p.parts, ...t.parts], rows: [...p.rows, ...t.rows] };
+  const own = lam.left > 0 ? p.parts.map((x) => ({ ...x, copies: x.copies.map((c) => ({ ...c, at: /** @type {V3} */ ([c.at[0] + lam.left, c.at[1], c.at[2]]) })) })) : p.parts;
+  return { ...p, parts: [...own, ...t.parts], rows: [...p.rows, ...t.rows] };
+}
+
+/**
+ * What the Size group says about a cabinet as built: its finished width (laminate included when
+ * a side has it), its height, and its depth with the fronts that stand out in front of the box.
+ * @param {Sizes} s @param {(m: number) => string} say a length as text @returns {string}
+ */
+export function finishedLine(s, say) {
+  const lam = laminateOf(s);
+  const proud = frontProud(s);
+  const fronts = s.layout === "doors" ? "doors" : s.layout === "shelves" ? "fronts" : s.layout === "drawers" || s.layout === "trash" ? "drawer fronts" : "fronts";
+  return `Finished: ${say(s.width)} wide${lam.left > 0 || lam.right > 0 ? " (laminate included)" : ""}, ${say(s.height)} tall, ${say(s.depth + proud)} deep${proud > 0 ? ` with the ${fronts}` : ""}`;
 }
 
 /**
@@ -329,39 +390,42 @@ export function planCabinet(s, metric) {
  * Kohler's base widths, an over-the-range microwave's wall cabinet against GE's width and depth,
  * and each opening's width against its preset. Checks against the cabinets beside or over an
  * opening are rowChecks'.
- * @param {Sizes} s @param {boolean} metric @returns {string[]}
+ * @param {Sizes} s @param {boolean} metric @param {(metres: number) => string} [say] how a length of the cabinet is written; the document's own writer, or decimal
+ * (a maker's or standard's quoted figure is printed as quoted either way)
+ * @returns {string[]}
  */
-export function trimChecks(s, metric) {
+export function trimChecks(s, metric, say) {
+  const l = say ?? ((/** @type {number} */ m) => len(m, metric));
   /** @type {string[]} */
   const out = [];
   const usesScribe = s.endLeft === "panel" || s.endRight === "panel" || s.endLeft === "scribe" || s.endRight === "scribe";
-  if (usesScribe && s.endScribe > AWS_SCRIBE + E) out.push(`The scribe allowance, ${len(s.endScribe, metric)}, is wider than the 1-1/2 in (38.1 mm) the AWS standard allows a scribe at wall-to-wall installations.`);
+  if (usesScribe && s.endScribe > AWS_SCRIBE + E) out.push(`The scribe allowance, ${l(s.endScribe)}, is wider than the 1-1/2 in (38.1 mm) the AWS standard allows a scribe at wall-to-wall installations.`);
   if (s.base === "toekick" && s.kickSkin !== "none") {
-    const ts = s.kickSkin === "back" ? s.backThickness : s.thickness;
+    const ts = s.kickSkin === "back" ? s.backThickness : s.kickSkin === "doors" ? doorThick(s) : s.thickness;
     const h = printed(KCMA.height, metric);
     const d = printed(KCMA.depth, metric);
-    if (s.toeKick < h - E) out.push(`The toe kick is ${len(s.toeKick, metric)} high: KCMA A161.1 asks for at least ${printedText(KCMA.height, metric)}.`);
-    if (s.toeSetback - ts < d - E && s.toeSetback - ts > 0) out.push(`With the skin on, the toe space is ${len(s.toeSetback - ts, metric)} deep: KCMA A161.1 asks for at least ${printedText(KCMA.depth, metric)}. Set the kick back further, or skin it in thinner stock.`);
+    if (s.toeKick < h - E) out.push(`The toe kick is ${l(s.toeKick)} high: KCMA A161.1 asks for at least ${printedText(KCMA.height, metric)}.`);
+    if (s.toeSetback - ts < d - E && s.toeSetback - ts > 0) out.push(`With the skin on, the toe space is ${l(s.toeSetback - ts)} deep: KCMA A161.1 asks for at least ${printedText(KCMA.depth, metric)}. Set the kick back further, or skin it in thinner stock.`);
   }
   if (s.sinkWidth > 0 || s.sinkApron) {
     const w = s.sinkWidth / IN;
     if (s.sinkApron) {
       const need = printed(KOHLER_APRON.base, metric);
-      if (s.width < need - E) out.push(`A farmhouse (apron) sink needs a base cabinet at least ${printedText(KOHLER_APRON.base, metric)} wide (Kohler, Whitehaven K-6489 and K-6488); this one is ${len(s.width, metric)}.`);
+      if (s.width < need - E) out.push(`A farmhouse (apron) sink needs a base cabinet at least ${printedText(KOHLER_APRON.base, metric)} wide (Kohler, Whitehaven K-6489 and K-6488); this one is ${l(s.width)}.`);
     } else {
       const rule = KOHLER.find((r) => w >= r.from - SAME / IN && w <= r.to + SAME / IN);
-      if (!rule) out.push(`Kohler's spec sheets read here give no base width for a ${len(s.sinkWidth, metric)} sink: check the sink's own spec sheet for the narrowest base it takes.`);
+      if (!rule) out.push(`Kohler's spec sheets read here give no base width for a ${l(s.sinkWidth)} sink: check the sink's own spec sheet for the narrowest base it takes.`);
       else {
         const need = printed(rule.base, metric);
-        if (s.width < need - E) out.push(`A ${rule.from === rule.to ? rule.from : `${rule.from} to ${rule.to}`} in sink needs a base cabinet at least ${printedText(rule.base, metric)} wide (Kohler's spec sheets); this one is ${len(s.width, metric)}.${rule.note}`);
+        if (s.width < need - E) out.push(`A ${rule.from === rule.to ? rule.from : `${rule.from} to ${rule.to}`} in sink needs a base cabinet at least ${printedText(rule.base, metric)} wide (Kohler's spec sheets); this one is ${l(s.width)}.${rule.note}`);
         else if (rule.note) out.push(rule.note.trim());
       }
     }
   }
   if (s.otr) {
-    if (s.width < OTR.width * IN - SAME) out.push(`An over-the-range microwave: GE asks for a 30 in (762 mm) space between the cabinets; this cabinet over it is ${len(s.width, metric)}, narrower. Check your microwave's installation guide.`);
-    if (s.width > OTR.width * IN + SAME) out.push(`An over-the-range microwave under a ${len(s.width, metric)} cabinet: GE's microwaves take a 30 in (762 mm) space, and GE says a Filler Panel Kit may be used where it is wider. Check your microwave's installation guide.`);
-    if (s.depth > OTR.depth * IN + E) out.push(`The cabinet over an over-the-range microwave is ${len(s.depth, metric)} deep: GE's standard installation takes at most 13 in (330.2 mm). Check your microwave's installation guide.`);
+    if (s.width < OTR.width * IN - SAME) out.push(`An over-the-range microwave: GE asks for a 30 in (762 mm) space between the cabinets; this cabinet over it is ${l(s.width)}, narrower. Check your microwave's installation guide.`);
+    if (s.width > OTR.width * IN + SAME) out.push(`An over-the-range microwave under a ${l(s.width)} cabinet: GE's microwaves take a 30 in (762 mm) space, and GE says a Filler Panel Kit may be used where it is wider. Check your microwave's installation guide.`);
+    if (s.depth > OTR.depth * IN + E) out.push(`The cabinet over an over-the-range microwave is ${l(s.depth)} deep: GE's standard installation takes at most 13 in (330.2 mm). Check your microwave's installation guide.`);
   }
   for (const side of /** @type {const} */ (["left", "right"])) {
     const kind = side === "left" ? s.openLeft : s.openRight;
@@ -375,7 +439,7 @@ export function trimChecks(s, metric) {
     if (a.width) {
       const lo = printed(a.width.min, metric);
       const hi = a.width.max ? printed(a.width.max, metric) : Infinity;
-      if (w < lo - E || w > hi + E) out.push(`The ${side} opening is ${len(w, metric)} wide: ${a.maker} asks for ${a.width.max ? `${printedText(a.width.min, metric)} to ${printedText(a.width.max, metric)}` : `at least ${printedText(a.width.min, metric)}`}. Check your appliance's installation guide.`);
+      if (w < lo - E || w > hi + E) out.push(`The ${side} opening is ${l(w)} wide: ${a.maker} asks for ${a.width.max ? `${printedText(a.width.min, metric)} to ${printedText(a.width.max, metric)}` : `at least ${printedText(a.width.min, metric)}`}. Check your appliance's installation guide.`);
     }
   }
   return out;
@@ -393,9 +457,11 @@ export function trimChecks(s, metric) {
  * - a cabinet of the row with an over-the-range microwave under it: its bottom at least 66 in
  *   above the floor.
  * @param {Checked[]} row the row, left to right (rowOf) @param {Checked[]} all every cabinet of ours @param {boolean} metric
+ * @param {(metres: number) => string} [say] how a length of ours is written (as trimChecks')
  * @returns {string[]}
  */
-export function rowChecks(row, all, metric) {
+export function rowChecks(row, all, metric, say) {
+  const l = say ?? ((/** @type {number} */ m) => len(m, metric));
   /** @type {string[]} */
   const out = [];
   const top = (/** @type {Checked} */ c) => Math.max(...corners(c).map((p) => p[2]));
@@ -420,7 +486,7 @@ export function rowChecks(row, all, metric) {
         const hi = a.height.max ? printed(a.height.max, metric) : Infinity;
         if (h < lo - E || h > hi + E) {
           const want = a.height.max ? `${printedText(a.height.min, metric)} to ${printedText(a.height.max, metric)}` : `at least ${printedText(a.height.min, metric)}`;
-          out.push(`${open.label} beside ${beside.map((x) => x.name).join(" and ")}: the countertop's underside would be ${len(h, metric)} above the floor (the cabinets' tops); ${a.maker} asks for ${want}. Check your dishwasher's installation guide.`);
+          out.push(`${open.label} beside ${beside.map((x) => x.name).join(" and ")}: the countertop's underside would be ${l(h)} above the floor (the cabinets' tops); ${a.maker} asks for ${want}. Check your dishwasher's installation guide.`);
         }
       }
       if (a.kind === "range" && a.overhead) {
@@ -432,7 +498,7 @@ export function rowChecks(row, all, metric) {
           const lo = [0, 1, 2].map((k) => Math.min(...pts.map((p) => p[k])));
           const hi = [0, 1, 2].map((k) => Math.max(...pts.map((p) => p[k])));
           const over = Math.min(hi[0], x1) - Math.max(lo[0], x0) > TOUCH && Math.min(hi[1], c.depth) - Math.max(lo[1], 0) > TOUCH && lo[2] >= cTop - TOUCH;
-          if (over && o.sizes.depth > a.overhead * IN + E) out.push(`${o.name} is over the ${open.label.toLowerCase()} and ${len(o.sizes.depth, metric)} deep: ${a.maker} allows cabinets over it at most ${a.overhead} in (${Math.round(a.overhead * 25.4 * 10) / 10} mm) deep${a.width?.max ? "; GE's slide-in manual allows 16 in" : ""}. Check your range's installation guide.`);
+          if (over && o.sizes.depth > a.overhead * IN + E) out.push(`${o.name} is over the ${open.label.toLowerCase()} and ${l(o.sizes.depth)} deep: ${a.maker} allows cabinets over it at most ${a.overhead} in (${Math.round(a.overhead * 25.4 * 10) / 10} mm) deep${a.width?.max ? "; GE's slide-in manual allows 16 in" : ""}. Check your range's installation guide.`);
         }
       }
     }
@@ -440,7 +506,7 @@ export function rowChecks(row, all, metric) {
   for (const c of row) {
     if (!c.sizes.otr) continue;
     const z = bottom(c);
-    if (z < OTR.floorToTop * IN - E) out.push(`${c.name} is over an over-the-range microwave with its bottom ${len(z, metric)} above the floor: GE asks for 66 in (1676.4 mm) or more from the floor to the microwave's top. Check your microwave's installation guide.`);
+    if (z < OTR.floorToTop * IN - E) out.push(`${c.name} is over an over-the-range microwave with its bottom ${l(z)} above the floor: GE asks for 66 in (1676.4 mm) or more from the floor to the microwave's top. Check your microwave's installation guide.`);
   }
   return out;
 }
