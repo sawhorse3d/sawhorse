@@ -25,6 +25,7 @@ import { runsAlong } from "./runalong.js";
 import { planPicture } from "./plan.js";
 import { drawPlan } from "./planimage.js";
 import { sayArea, topAreas, topsStale } from "./countertops.js";
+import { planLights, STRIPS } from "./lights.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").Run} Run */
@@ -105,6 +106,38 @@ async function syncProject() {
 }
 await syncProject();
 
+// --- Under-cabinet lights, kept in the document --------------------------------------------
+
+const LIGHTS = "lights";
+/** @typedef {import("./lights.js").Strip} Strip */
+/** The strip (a STRIPS key, or "other" with its numbers typed), the cabinet the driver goes in
+ * (its label), and the cabinets left unlit (labels, "B5, C2"). */
+const lightsStart = () => ({
+  strip: "btf-ws2814",
+  /** @type {Strip} */
+  other: { label: "Other strip", volts: 24, wPerM: 0, cutMm: 0, widthMm: 10, feedM: 0, reelM: 5, data: false, source: "" },
+  driverAt: "",
+  skip: "",
+});
+let lights = lightsStart();
+/** The lights as kept, each value checked (a document can come from anyone). @param {unknown} raw */
+function readLights(raw) {
+  const d = lightsStart();
+  if (!raw || typeof raw !== "object") return d;
+  const r = /** @type {Record<string, any>} */ (raw);
+  const o = r.other && typeof r.other === "object" ? r.other : {};
+  const pos = (/** @type {unknown} */ v, /** @type {number} */ dv) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : dv);
+  return {
+    strip: typeof r.strip === "string" && (r.strip === "other" || r.strip in STRIPS) ? r.strip : d.strip,
+    other: { ...d.other, volts: [5, 12, 24].includes(o.volts) ? o.volts : d.other.volts, wPerM: pos(o.wPerM, 0), cutMm: pos(o.cutMm, 0), widthMm: pos(o.widthMm, d.other.widthMm), feedM: pos(o.feedM, 0), reelM: pos(o.reelM, 5) || 5, data: o.data === true },
+    driverAt: typeof r.driverAt === "string" ? r.driverAt : "",
+    skip: typeof r.skip === "string" ? r.skip : "",
+  };
+}
+const saveLights = () => storage.document.set(LIGHTS, lights).catch((e) => ui.notify(`The lights could not be kept in the document (${e instanceof Error ? e.message : String(e)}).`, { kind: "warning" }));
+/** @returns {Strip} */
+const stripOf = () => (lights.strip === "other" ? lights.other : STRIPS[lights.strip]);
+
 // --- The room, kept by its group ---------------------------------------------------------
 
 /** A room not drawn yet: its countertops as thick as the project's slab, when it has heights. @returns {Room} */
@@ -123,7 +156,8 @@ async function kept() {
 
 /** Read the room that stands in the model: the kept room whose group is there. */
 async function load() {
-  const [all, nodes] = await Promise.all([kept(), model.nodes()]);
+  const [all, nodes, lit] = await Promise.all([kept(), model.nodes(), storage.document.get(LIGHTS)]);
+  lights = readLights(lit);
   const g = nodes.find((n) => n.kind === "group" && n.parent == null && all[`g${n.id}`] != null);
   const r = g ? readRoom(all[`g${g.id}`]) : null;
   if (g && r) {
@@ -328,7 +362,7 @@ async function shortenRun(id) {
 // --- The panel ---------------------------------------------------------------------------
 
 /** Which group of the panel is open. */
-let open = /** @type {"room" | "runs" | "openings" | "cabinets" | "tops" | null} */ ("room");
+let open = /** @type {"room" | "runs" | "openings" | "cabinets" | "tops" | "lights" | null} */ ("room");
 let editRun = "";
 /** Whether the walls' tag is shown, as this panel last set it. */
 let wallsShown = true;
@@ -509,7 +543,55 @@ function body() {
       out.push(help("A rough area for an estimate: cut-outs for a sink or cooktop are not taken off.", slabs.sum - slabs.total > 1e-6 ? `Where two tops overlap at a corner it counts once: the lines add to ${say(slabs.sum)}, the total is ${say(slabs.total)}.` : undefined, "areaNote"));
     }
   }
+
+  lightsBody(out, byRun);
   return out;
+}
+
+/** Section 6: the under-cabinet strips, planned (lights.js). @param {any[]} out @param {Map<string, import("./lights.js").Member[]>} byRun */
+function lightsBody(out, byRun) {
+  const strip = stripOf();
+  const skip = lights.skip.split(/[\s,]+/).map((x) => x.trim().toUpperCase()).filter(Boolean);
+  const p = planLights(room, byRun, { strip, driverAt: lights.driverAt, skip });
+  const bad = p.lit.filter((l) => l.error).length;
+  const summary = !p.lit.length ? "No uppers placed" : `${p.lit.length} length${p.lit.length === 1 ? "" : "s"} · ${p.lit.reduce((w, l) => w + (l.error ? 0 : l.watts), 0).toFixed(0)} W · ${p.drivers.length} driver${p.drivers.length === 1 ? "" : "s"}${bad || p.error ? " · fix" : ""}`;
+  out.push(section("lights", "6 · Under-cabinet lights", summary, open === "lights"));
+  if (open !== "lights") return;
+  out.push({ type: "select", id: "lightStrip", label: "Strip", value: lights.strip, options: [...Object.entries(STRIPS).map(([k, x]) => ({ value: k, label: x.label })), { value: "other", label: "Other: type its numbers" }] });
+  if (lights.strip === "other") {
+    const o = lights.other;
+    out.push(
+      { type: "select", id: "lightVolts", label: "Volts", value: `${o.volts}`, options: [5, 12, 24].map((v) => ({ value: `${v}`, label: `${v} V` })) },
+      { type: "number", id: "lightW", label: "Watts a metre", value: o.wPerM, unit: "none", min: 0 },
+      { type: "number", id: "lightCut", label: "Cut every (mm)", value: o.cutMm, unit: "none", min: 0 },
+      { type: "number", id: "lightWidth", label: "Width (mm)", value: o.widthMm, unit: "none", min: 0 },
+      length("lightFeed", "One feed runs", o.feedM),
+      length("lightReel", "Reel", o.reelM),
+      { type: "checkbox", id: "lightData", label: "Addressable (data wire)", value: o.data },
+    );
+  }
+  const labels = [...byRun.entries()].flatMap(([id, list]) => (typeof room.runs.find((r) => r.id === id)?.wall === "number" ? list.map((m) => m.label) : []));
+  out.push({ type: "select", id: "driverAt", label: "Driver in", value: lights.driverAt, options: [{ value: "", label: "— pick a cabinet" }, ...labels.map((l) => ({ value: l, label: l }))] });
+  out.push({ type: "text", id: "lightSkip", label: "Leave out", value: lights.skip, placeholder: "B5, C2" });
+  if (p.error) out.push({ type: "note", id: "lightErr", text: p.error, tone: "error" });
+  if (!p.lit.length) return;
+  const wires = (/** @type {import("./lights.js").Lit} */ l) => (l.sections.some((x) => x.gauge) ? l.sections.map((x) => (x.gauge ? `${x.wire.toFixed(1)} m ${x.gauge.awg} AWG` : "—")).join(", ") : "—");
+  out.push({
+    type: "table",
+    id: "lightTable",
+    columns: ["Length", "Cabinets", "Strip", "Watts", "Feeds", "Wire"],
+    rows: p.lit.map((l) => [l.id, `${l.labels[0]}${l.labels.length > 1 ? `–${l.labels[l.labels.length - 1]}` : ""}`, l.error ? "—" : fmt(l.strip), l.error ? "—" : `${l.watts.toFixed(1)}`, l.error ? "refused" : `${l.sections.length}${l.parts > 1 ? ` on ${l.parts} drivers` : ""} · ${l.feedEnd === "both" ? "both ends" : `${l.feedEnd} end`}`, l.error ? "—" : wires(l)]),
+    align: ["left", "left", "right", "right", "right", "left"],
+  });
+  p.lit.forEach((l, k) => {
+    if (l.error) out.push({ type: "note", id: `lightE${k}`, text: l.error, tone: "error" });
+    l.warnings.forEach((w, j) => out.push({ type: "note", id: `lightW${k}_${j}`, text: w, tone: "warning" }));
+  });
+  if (p.drivers.length) out.push({ type: "note", id: "lightDrivers", text: `${p.drivers.length} × ${strip.volts} V ${p.driverWatts} W Class 2 driver${p.drivers.length > 1 ? "s" : ""}: ${p.drivers.map((d) => `${d.load.toFixed(1)} W (${Math.round((100 * d.load) / d.watts)}%)`).join(", ")}.${p.drivers.length > 1 ? ` Keep them apart: no wire joins two drivers' outputs${strip.data ? ", and each has its own controller" : ""} (NEC 725.121(B)).` : ""}`, tone: "info" });
+  const gaps = [...new Map(p.lit.map((l) => [l.run, l])).values()].map((l) => `${l.run}: ${l.overCounter == null ? "" : `${fmt(l.overCounter)} over the counter, `}${fmt(l.underCeiling)} under the ceiling`);
+  out.push({ type: "note", id: "lightGaps", text: gaps.join(" · "), tone: "info" });
+  if (p.buy.length) out.push({ type: "table", id: "lightBuy", columns: ["Buy", "How much"], rows: p.buy.map((b) => [b.item, b.qty]), align: ["left", "right"] });
+  out.push({ type: "note", id: "lightHow", text: "Driver in a cabinet you can open, on a lighting circuit (not a counter outlet). CL2-rated cable in the wall, out just under each cabinet at its feed end.", tone: "info" });
 }
 
 /** @type {import("sawhorse").Panel | null} */
@@ -555,11 +637,25 @@ panel = await ui.registerPanel({
   body: body(),
   async onChange(id, values) {
     const v = values[id];
-    if (id === "room" || id === "runs" || id === "openings" || id === "cabinets" || id === "tops") {
+    if (id === "room" || id === "runs" || id === "openings" || id === "cabinets" || id === "tops" || id === "lights") {
       open = v ? id : null;
       return panel?.setBody(body());
     }
     const num = typeof v === "number" && Number.isFinite(v) ? v : null;
+    if (id.startsWith("light") || id === "driverAt") {
+      if (id === "lightStrip" && typeof v === "string") lights.strip = v;
+      else if (id === "lightVolts" && typeof v === "string") lights.other.volts = Number(v);
+      else if (id === "lightW" && num != null && num >= 0) lights.other.wPerM = num;
+      else if (id === "lightCut" && num != null && num >= 0) lights.other.cutMm = num;
+      else if (id === "lightWidth" && num != null && num >= 0) lights.other.widthMm = num;
+      else if (id === "lightFeed" && num != null && num >= 0) lights.other.feedM = num;
+      else if (id === "lightReel" && num != null && num > 0) lights.other.reelM = num;
+      else if (id === "lightData" && typeof v === "boolean") lights.other.data = v;
+      else if (id === "driverAt" && typeof v === "string") lights.driverAt = v;
+      else if (id === "lightSkip" && typeof v === "string") lights.skip = v;
+      await saveLights();
+      return panel?.setBody(body());
+    }
     if (id === "wallHeight" && num && num > 0) {
       settings.wallHeight = num;
       await saveSettings();
