@@ -8,30 +8,39 @@
 
 const IN = 0.0254;
 const MM = 0.001;
+/** A hand-laminated side's laminate: the thickness of a measured edge band (0.1 mm to 1/4 in). */
+export const LAMINATE_MIN = 0.1 * MM;
+export const LAMINATE_MAX = 6.35 * MM;
 
-/** What covers a side: nothing, a finished end panel, a filler, or a scribe filler (a filler cut
- * wider by the scribe allowance, to scribe to the wall by hand). @typedef {"none" | "panel" | "filler" | "scribe"} EndKind */
+/** What covers a side: nothing, a finished end panel, a filler, a scribe filler (a filler cut
+ * wider by the scribe allowance, to scribe to the wall by hand), or laminate glued to the side's
+ * outer face by hand after the cabinet is built (no plywood part: the row leaves its thickness).
+ * @typedef {"none" | "panel" | "filler" | "scribe" | "laminate"} EndKind */
 /** An appliance opening beside a cabinet: none, a preset (trim.js APPLIANCES), or another
  * opening of a typed width. An over-the-range microwave is not an opening in a row: it hangs
  * under a wall cabinet, which says so (`otr`).
- * @typedef {"none" | "dw-ge" | "dw-bosch" | "dw-bosch-int" | "range-free" | "range-slide" | "fridge" | "other"} OpenKind */
+ * @typedef {"none" | "dw-ge" | "dw-bosch" | "dw-bosch-int" | "range-free" | "range-slide" | "cooler-tcl" | "fridge" | "other"} OpenKind */
+/** Which end of a cabinet stands in an inside corner as a blind corner base: neither, or the left or right end.
+ * @typedef {"none" | "left" | "right"} BlindEnd */
 /** The stock a toe-kick skin is cut from: the cabinet's carcass, door or back plywood, or none.
  * @typedef {"none" | "carcass" | "doors" | "back"} SkinStock */
 /**
  * @typedef {{
  *   endLeft: EndKind, endRight: EndKind,
  *   endStock: "carcass" | "doors", endDown: "floor" | "box", endFront: "doors" | "carcass",
- *   endBand: "front" | "frontBottom" | "frontTopBottom" | "none", endScribe: number,
+ *   endBand: "front" | "frontBottom" | "frontTopBottom" | "none", endScribe: number, endLaminate: number,
  *   fillerLeft: number, fillerRight: number,
  *   openLeft: OpenKind, openRight: OpenKind, openLeftWidth: number, openRightWidth: number,
  *   kickSkin: SkinStock,
+ *   blind: BlindEnd, blindWidth: number, blindPanel: number,
  *   sinkWidth: number, sinkApron: boolean, otr: boolean,
  * }} TrimSizes
  */
 
-export const END_KINDS = /** @type {const} */ (["none", "panel", "filler", "scribe"]);
-export const OPEN_KINDS = /** @type {const} */ (["none", "dw-ge", "dw-bosch", "dw-bosch-int", "range-free", "range-slide", "fridge", "other"]);
+export const END_KINDS = /** @type {const} */ (["none", "panel", "filler", "scribe", "laminate"]);
+export const OPEN_KINDS = /** @type {const} */ (["none", "dw-ge", "dw-bosch", "dw-bosch-int", "range-free", "range-slide", "cooler-tcl", "fridge", "other"]);
 export const SKIN_STOCKS = /** @type {const} */ (["none", "carcass", "doors", "back"]);
+export const BLIND_ENDS = /** @type {const} */ (["none", "left", "right"]);
 
 /**
  * Where a cabinet's row features start: none of them. The filler width is what a filler starts
@@ -40,6 +49,15 @@ export const SKIN_STOCKS = /** @type {const} */ (["none", "carcass", "doors", "b
  * between a cabinet and a wall. Starting values, not a general standard (no table of filler widths
  * was found, and IKEA's Canadian checklist says 1 in). The scribe allowance starts at 0: none.
  * An opening's width is set from its preset when one is picked (trim.js APPLIANCES).
+ * The laminate on a hand-laminated side starts at 0.9 mm in both unit systems: the owner's
+ * starting value, to be measured (0.9 mm is what he expects his high-pressure laminate to be),
+ * not a standard.
+ * A blind corner base starts at none. Its blind width (the end of the carcass to the door's edge
+ * line) starts at the base depth plus the corner filler: 23 1/4 + 3 = 26 1/4 in, 560 + 75 = 635
+ * mm: Sawhorse's rule, no source. Its fixed panel starts at 8 in (200 mm): KraftMaid's 2016 Spec
+ * Book p. 247 says "Blind panel (stile) is 8" wide" (a face-frame stile; medium confidence; the
+ * 200 mm is Sawhorse's rounding of it). Starting values, not a standard
+ * (docs/research/blind-corner-sources.md).
  * @param {boolean} metric @returns {TrimSizes}
  */
 export function trimDefaults(metric) {
@@ -51,6 +69,7 @@ export function trimDefaults(metric) {
     endFront: "doors",
     endBand: "front",
     endScribe: 0,
+    endLaminate: 0.9 * MM,
     fillerLeft: metric ? 50 * MM : 3 * IN,
     fillerRight: metric ? 50 * MM : 3 * IN,
     openLeft: "none",
@@ -58,6 +77,9 @@ export function trimDefaults(metric) {
     openLeftWidth: 0,
     openRightWidth: 0,
     kickSkin: "none",
+    blind: "none",
+    blindWidth: metric ? 635 * MM : 26.25 * IN,
+    blindPanel: metric ? 200 * MM : 8 * IN,
     sinkWidth: 0,
     sinkApron: false,
     otr: false,
@@ -78,14 +100,21 @@ export function normalizeTrim(s, d) {
   };
   /** @template {string} T @param {keyof TrimSizes} k @param {readonly T[]} options @returns {T} */
   const pick = (k, options) => (options.includes(/** @type {T} */ (s[k])) ? /** @type {T} */ (s[k]) : /** @type {T} */ (d[k]));
+  const endLeft = pick("endLeft", END_KINDS);
+  const endRight = pick("endRight", END_KINDS);
+  // The laminate's thickness is kept only while a side uses it (else it is the default, so a
+  // cabinet that does not laminate stores nothing for it); out of its limits it is the default.
+  const typed = s.endLaminate;
+  const laminate = (endLeft === "laminate" || endRight === "laminate") && typeof typed === "number" && Number.isFinite(typed) && typed >= LAMINATE_MIN - 1e-9 && typed <= LAMINATE_MAX + 1e-9 ? typed : d.endLaminate;
   return {
-    endLeft: pick("endLeft", END_KINDS),
-    endRight: pick("endRight", END_KINDS),
+    endLeft,
+    endRight,
     endStock: pick("endStock", /** @type {const} */ (["carcass", "doors"])),
     endDown: pick("endDown", /** @type {const} */ (["floor", "box"])),
     endFront: pick("endFront", /** @type {const} */ (["doors", "carcass"])),
     endBand: pick("endBand", /** @type {const} */ (["front", "frontBottom", "frontTopBottom", "none"])),
     endScribe: num("endScribe"),
+    endLaminate: laminate,
     fillerLeft: num("fillerLeft"),
     fillerRight: num("fillerRight"),
     openLeft: pick("openLeft", OPEN_KINDS),
@@ -93,6 +122,9 @@ export function normalizeTrim(s, d) {
     openLeftWidth: num("openLeftWidth"),
     openRightWidth: num("openRightWidth"),
     kickSkin: pick("kickSkin", SKIN_STOCKS),
+    blind: pick("blind", BLIND_ENDS),
+    blindWidth: num("blindWidth"),
+    blindPanel: num("blindPanel"),
     sinkWidth: num("sinkWidth"),
     sinkApron: s.sinkApron === true,
     otr: s.otr === true,

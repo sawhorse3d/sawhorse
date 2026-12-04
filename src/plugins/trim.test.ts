@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyPreset, defaults, normalize, plan, PRESETS, type Sizes } from "../../plugins/cabinet-generator/cabinet.js";
+import { checksAround } from "../../plugins/cabinet-generator/blindrow.js";
 import { pack, unpack } from "../../plugins/cabinet-generator/keep.js";
 import { baseDefaults, IDENTITY, lineUp, normalizeBase, placeNext, planBase, reach, rowLayout, rowOf, solidRuns, touchesRight, translation, type Frame } from "../../plugins/cabinet-generator/row.js";
 import { APPLIANCES, frontProud, openingStart, planCabinet, rowChecks, trimChecks, trimEnds, trimParts, trimUsed, type Checked } from "../../plugins/cabinet-generator/trim.js";
@@ -267,6 +268,12 @@ describe("checks, at their cited boundaries", () => {
     expect(openingStart("dw-bosch", true)).toBeCloseTo(0.61, 12);
     expect(openingStart("dw-bosch", false)).toBeCloseTo(24 * IN, 12);
     expect(openingStart("range-slide", false)).toBeCloseTo(30 * IN, 12);
+    // TCL TRW052S3AS: a cutout more than 23.8 in wide (its manual's drawing), held to 23 13/16.
+    expect(w("cooler-tcl", 24)).toEqual([]);
+    expect(w("cooler-tcl", 23 + 13 / 16)).toEqual([]);
+    expect(w("cooler-tcl", 23.8).join()).toMatch(/TCL \(TRW052S3AS\) asks for at least 23 13\/16 in/);
+    expect(openingStart("cooler-tcl", false)).toBeCloseTo(24 * IN, 12);
+    expect(openingStart("cooler-tcl", true)).toBeCloseTo(24 * IN, 12);
     expect(openingStart("fridge", false)).toBe(0);
     expect(openingStart("other", true)).toBe(0);
   });
@@ -290,6 +297,10 @@ describe("checks, at their cited boundaries", () => {
     expect(row("dw-bosch", 33.87).join()).toMatch(/at least 33 7\/8 in/);
     expect(row("dw-bosch", 860, true)).toEqual([]);
     expect(row("dw-bosch", 859.9, true).join()).toMatch(/860 mm/);
+    // TCL's wine cooler: more than 33.2 in under the countertop (held to 33 1/4); it says no most.
+    expect(row("cooler-tcl", 34.5)).toEqual([]);
+    expect(row("cooler-tcl", 33.25)).toEqual([]);
+    expect(row("cooler-tcl", 33.2).join()).toMatch(/Wine cooler \(TCL\).*at least 33 1\/4 in.*cooler's installation guide/);
     expect(row("dw-bosch-int", 870, true)).toEqual([]);
     expect(row("dw-bosch-int", 870.1, true).join()).toMatch(/813 mm to 870 mm/);
     expect(row("dw-bosch-int", 812.9, true).join()).toMatch(/813 mm to 870 mm/);
@@ -354,3 +365,89 @@ describe("the settings are kept", () => {
   });
 });
 
+
+describe("a length in a check is written the way the caller says; a maker's figure is printed as quoted", () => {
+  /** The nearest 1/8 in, as the document's own writer prints it ("23 1/4 in"). */
+  const fr = (m: number) => {
+    const e = Math.round((m / IN) * 8);
+    const whole = Math.floor(e / 8);
+    const part = e % 8 === 0 ? "" : e % 4 === 0 ? "1/2" : e % 2 === 0 ? `${(e % 8) / 2}/4` : `${e % 8}/8`;
+    return `${[whole || "", part].filter(Boolean).join(" ") || "0"} in`;
+  };
+  const dishwasher = (kind: keyof typeof APPLIANCES, height: number, say?: (m: number) => string) => {
+    const a = cab(1, base(false, { height: height * IN, openRight: kind, openRightWidth: openingStart(kind, false) }));
+    const b = cab(2, base(false, { height: height * IN }), placeNext(a, base(false), "right"));
+    return { row: [a, b], texts: rowChecks([a, b], [a, b], false, say) };
+  };
+
+  it("the opening-width warning reads the width in the writer's output, the maker's figure as quoted", () => {
+    const s = base(false, { openRight: "dw-ge", openRightWidth: 23.25 * IN });
+    expect(trimChecks(s, false)).toEqual(["The right opening is 23.25 in wide: GE (PDT750 family) asks for at least 24 in. Check your appliance's installation guide."]);
+    expect(trimChecks(s, false, fr)).toEqual(["The right opening is 23 1/4 in wide: GE (PDT750 family) asks for at least 24 in. Check your appliance's installation guide."]);
+    const mm = base(true, { openLeft: "dw-bosch-int", openLeftWidth: 620 * MM });
+    expect(trimChecks(mm, true)).toEqual(["The left opening is 620 mm wide: Bosch (fully integrated) asks for 600 mm to 616 mm. Check your appliance's installation guide."]);
+    expect(trimChecks(mm, true, (m) => `${Math.round(m * 100)} cm`)).toEqual(["The left opening is 62 cm wide: Bosch (fully integrated) asks for 600 mm to 616 mm. Check your appliance's installation guide."]);
+  });
+
+  it("the dishwasher-height warning reads the height in the writer's output, the maker's range as quoted", () => {
+    expect(dishwasher("dw-ge", 34.1).texts).toEqual(["Dishwasher (GE) beside Cab 1 and Cab 2: the countertop's underside would be 34.1 in above the floor (the cabinets' tops); GE (PDT750 family) asks for 34 1/4 in to 34 3/4 in. Check your dishwasher's installation guide."]);
+    expect(dishwasher("dw-ge", 34.1, fr).texts).toEqual(["Dishwasher (GE) beside Cab 1 and Cab 2: the countertop's underside would be 34 1/8 in above the floor (the cabinets' tops); GE (PDT750 family) asks for 34 1/4 in to 34 3/4 in. Check your dishwasher's installation guide."]);
+    expect(dishwasher("dw-bosch", 33.5, fr).texts).toEqual(["Dishwasher (Bosch) beside Cab 1 and Cab 2: the countertop's underside would be 33 1/2 in above the floor (the cabinets' tops); Bosch asks for at least 33 7/8 in. Check your dishwasher's installation guide."]);
+  });
+
+  it("checksAround passes the writer on to the row checks, and none leaves them as they were", () => {
+    const { row, texts } = dishwasher("dw-ge", 34.1);
+    expect(checksAround(row, row, false).slice(0, 1)).toEqual(texts);
+    expect(checksAround(row, row, false, fr)[0]).toBe(dishwasher("dw-ge", 34.1, fr).texts[0]);
+  });
+
+  it("every other length of a check the cabinet or the row has is written by the writer; with none, the text is as it was", () => {
+    const wallOtr = (w: number, d: number, say?: (m: number) => string) => trimChecks(wall(false, { otr: true, width: w * IN, depth: d * IN }), false, say);
+    const sink = (sinkWidth: number, width: number, say?: (m: number) => string) => trimChecks(base(false, { sinkWidth: sinkWidth * IN, width: width * IN }), false, say);
+    const toe = { ...base(false, { kickSkin: "carcass" }), toeKick: 2.5 * IN, toeSetback: 1.5 * IN };
+    // No writer: verbatim the strings the code gave before the writer was added.
+    expect(trimChecks(base(false, { endLeft: "scribe", fillerLeft: 1.5 * IN, endScribe: 2 * IN }), false)).toEqual(["The scribe allowance, 2 in, is wider than the 1-1/2 in (38.1 mm) the AWS standard allows a scribe at wall-to-wall installations."]);
+    expect(trimChecks(toe, false)).toEqual([
+      "The toe kick is 2.5 in high: KCMA A161.1 asks for at least 3 in.",
+      "With the skin on, the toe space is 0.781 in deep: KCMA A161.1 asks for at least 2 in. Set the kick back further, or skin it in thinner stock.",
+    ]);
+    expect(trimChecks({ ...base(true, { kickSkin: "carcass" }), toeKick: 60 * MM, toeSetback: 40 * MM }, true)).toEqual([
+      "The toe kick is 60 mm high: KCMA A161.1 asks for at least 76 mm.",
+      "With the skin on, the toe space is 22 mm deep: KCMA A161.1 asks for at least 51 mm. Set the kick back further, or skin it in thinner stock.",
+    ]);
+    expect(trimChecks(base(false, { sinkWidth: 0, width: 30 * IN, sinkApron: true }), false)).toEqual(["A farmhouse (apron) sink needs a base cabinet at least 36 in wide (Kohler, Whitehaven K-6489 and K-6488); this one is 30 in."]);
+    expect(sink(24, 26)).toEqual(["A 24 to 25 in sink needs a base cabinet at least 27 in wide (Kohler's spec sheets); this one is 26 in."]);
+    expect(sink(35, 34.5)).toEqual(["A 35 in sink needs a base cabinet at least 36 in wide (Kohler's spec sheets); this one is 34.5 in. Kohler says \"36\"–39\" (36\" may require cabinet modifications)\" for its 35 in Strive."]);
+    expect(sink(28, 36)).toEqual(["Kohler's spec sheets read here give no base width for a 28 in sink: check the sink's own spec sheet for the narrowest base it takes."]);
+    expect(wallOtr(29, 15)).toEqual([
+      "An over-the-range microwave: GE asks for a 30 in (762 mm) space between the cabinets; this cabinet over it is 29 in, narrower. Check your microwave's installation guide.",
+      "The cabinet over an over-the-range microwave is 15 in deep: GE's standard installation takes at most 13 in (330.2 mm). Check your microwave's installation guide.",
+    ]);
+    expect(wallOtr(33, 13)).toEqual(["An over-the-range microwave under a 33 in cabinet: GE's microwaves take a 30 in (762 mm) space, and GE says a Filler Panel Kit may be used where it is wider. Check your microwave's installation guide."]);
+    expect(dishwasher("dw-bosch", 33.5).texts).toEqual(["Dishwasher (Bosch) beside Cab 1 and Cab 2: the countertop's underside would be 33.5 in above the floor (the cabinets' tops); Bosch asks for at least 33 7/8 in. Check your dishwasher's installation guide."]);
+    const r = cab(1, base(false, { openRight: "range-free", openRightWidth: 30 * IN }));
+    const over = cab(2, wall(false, { depth: 14 * IN }), translation([24 * IN, 0, 54 * IN]));
+    expect(rowChecks([r], [r, over], false)).toEqual(["Cab 2 is over the range (freestanding) and 14 in deep: Frigidaire (FFEF3003U) allows cabinets over it at most 13 in (330.2 mm) deep. Check your range's installation guide."]);
+    const microwave = cab(3, wall(false, { otr: true, width: 30 * IN, depth: 13 * IN }), translation([0, 0, 60 * IN]));
+    expect(rowChecks([microwave], [microwave], false)).toEqual(["Cab 3 is over an over-the-range microwave with its bottom 60 in above the floor: GE asks for 66 in (1676.4 mm) or more from the floor to the microwave's top. Check your microwave's installation guide."]);
+    // With a writer, only the lengths of ours change; every quoted figure stays.
+    const mark = (m: number) => `<${Math.round((m / IN) * 1000) / 1000}>`;
+    expect(trimChecks(toe, false, mark)).toEqual([
+      "The toe kick is <2.5> high: KCMA A161.1 asks for at least 3 in.",
+      "With the skin on, the toe space is <0.781> deep: KCMA A161.1 asks for at least 2 in. Set the kick back further, or skin it in thinner stock.",
+    ]);
+    expect(trimChecks(base(false, { endLeft: "scribe", fillerLeft: 1.5 * IN, endScribe: 2 * IN }), false, mark)).toEqual(["The scribe allowance, <2>, is wider than the 1-1/2 in (38.1 mm) the AWS standard allows a scribe at wall-to-wall installations."]);
+    expect(sink(24, 26, mark)).toEqual(["A 24 to 25 in sink needs a base cabinet at least 27 in wide (Kohler's spec sheets); this one is <26>."]);
+    expect(sink(35, 34.5, mark)[0]).toMatch(/^A 35 in sink needs .*this one is <34.5>\. Kohler says "36"–39" /);
+    expect(sink(28, 36, mark)).toEqual(["Kohler's spec sheets read here give no base width for a <28> sink: check the sink's own spec sheet for the narrowest base it takes."]);
+    expect(wallOtr(29, 15, mark)).toEqual([
+      "An over-the-range microwave: GE asks for a 30 in (762 mm) space between the cabinets; this cabinet over it is <29>, narrower. Check your microwave's installation guide.",
+      "The cabinet over an over-the-range microwave is <15> deep: GE's standard installation takes at most 13 in (330.2 mm). Check your microwave's installation guide.",
+    ]);
+    expect(wallOtr(33, 13, mark)[0]).toMatch(/under a <33> cabinet: GE's microwaves take a 30 in \(762 mm\) space/);
+    expect(rowChecks([r], [r, over], false, mark)).toEqual(["Cab 2 is over the range (freestanding) and <14> deep: Frigidaire (FFEF3003U) allows cabinets over it at most 13 in (330.2 mm) deep. Check your range's installation guide."]);
+    expect(rowChecks([microwave], [microwave], false, mark)).toEqual(["Cab 3 is over an over-the-range microwave with its bottom <60> above the floor: GE asks for 66 in (1676.4 mm) or more from the floor to the microwave's top. Check your microwave's installation guide."]);
+    // The Check rows of Cuts and holes print both units by design: no writer there.
+    expect(trimParts(toe, false).rows.filter((x) => x[0] === "Check").map((x) => x[1])).toEqual(trimChecks(toe, false));
+  });
+});

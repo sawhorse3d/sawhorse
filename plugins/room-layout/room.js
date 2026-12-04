@@ -13,7 +13,7 @@
 /** @typedef {{ linear: number[][], translation: V3 }} Frame */
 /** @typedef {"base" | "wall" | "tall"} RunKind */
 /** @typedef {"door" | "window" | "walkway"} OpeningKind */
-/** @typedef {{ pts: V2[], closed: boolean, flip: boolean, thickness: number, height: number }} Walls */
+/** @typedef {{ pts: V2[], closed: boolean, flip: boolean, thickness: number, height: number, more?: { pts: V2[], closed: boolean, flip: boolean }[] }} Walls */
 /** Which wall a run or opening is on: a room wall's number (0 first), or one face of a half wall,
  * "h3a" (half wall 3's left side, walking from its `a` to its `b`) or "h3b" (its right side).
  * @typedef {number | string} WallKey */
@@ -27,7 +27,8 @@
  * @typedef {{ id: string, wall: WallKey, from: number, to: number, kind: RunKind, depth: number, height: number, bottom: number }} Run */
 /** A door, window or walkway on a wall: `sill` the bottom of the hole (0 for a door), `head` its top.
  * @typedef {{ id: number, wall: number, from: number, to: number, kind: OpeningKind, sill: number, head: number }} Opening */
-/** @typedef {{ v: 1, walls: Walls, halves: Half[], top: Top, runs: Run[], openings: Opening[] }} Room */
+/** `sketch: true` while the walls are not raised: only flat marks on the floor (sketch.js). Absent in a room saved before
+ * the sketch existed, and in a raised room: those build solid walls. @typedef {{ v: 1, sketch?: true, walls: Walls, halves: Half[], top: Top, runs: Run[], openings: Opening[] }} Room */
 /** A wall's inside face: from `a` to `b`, `dir` along it, `n` into the room, `len` long, `t` of
  * wall behind it. `u` is along it left to right as you face it from the room (the way a
  * cabinet's width runs). @typedef {{ i: WallKey, a: V2, b: V2, dir: V2, n: V2, u: V2, len: number, t: number }} Seg */
@@ -66,6 +67,58 @@ export function defaults(metric) {
   };
 }
 
+/** @typedef {{ ceiling: number, ceilingGap: number, counter: number, counterThickness: number, ladder: number, ladderStock: "plywood" | "lumber", upperBottom: number, cabinetTop: number, upperTop: number, upperHeight: number }} Heights */
+
+/** The project's heights from what the app keeps under `project` (its `heights`), or null: not
+ * used, or any of it makes no sense (the whole object is then ignored). All metres. Every number
+ * is finite and above 0, the gap is less than the ceiling, the slab is less than the counter, the
+ * uppers start above the counter, and the uppers have height. @param {unknown} raw @returns {Heights | null} */
+export function readHeights(raw) {
+  const h = raw && typeof raw === "object" && !Array.isArray(raw) ? /** @type {Record<string, any>} */ (raw).heights : null;
+  if (!h || typeof h !== "object" || Array.isArray(h)) return null;
+  const { ceiling, ceilingGap, counter, counterThickness, ladder, ladderStock, upperBottom } = h;
+  if (![ceiling, ceilingGap, counter, counterThickness, ladder, upperBottom].every(pos)) return null;
+  if (ladderStock !== "plywood" && ladderStock !== "lumber") return null;
+  if (ceilingGap >= ceiling || counterThickness >= counter || upperBottom <= counter) return null;
+  const upperTop = ceiling - ceilingGap;
+  const upperHeight = upperTop - upperBottom;
+  if (!(upperHeight > 0)) return null;
+  return { ceiling, ceilingGap, counter, counterThickness, ladder, ladderStock, upperBottom, cabinetTop: counter - counterThickness, upperTop, upperHeight };
+}
+
+/** `defaults(...)` with the project's heights in it (the same object when there are none): the
+ * wall as high as the ceiling, base runs to the cabinets' top, wall runs from `upperBottom` and
+ * `upperHeight` high, tall runs to `upperTop`, the top as thick as the slab.
+ * @template {ReturnType<typeof defaults>} D @param {D} d @param {unknown} project @returns {D} */
+export function withProject(d, project) {
+  const h = readHeights(project);
+  if (!h) return d;
+  return { ...d, wallHeight: h.ceiling, base: { ...d.base, height: h.cabinetTop }, wall: { ...d.wall, bottom: h.upperBottom, height: h.upperHeight }, tall: { ...d.tall, height: h.upperTop }, top: { ...d.top, thickness: h.counterThickness } };
+}
+
+/** What a run is at, and what the project would have it be: only the fields that differ by more
+ * than 0.5 mm (base: height; wall: bottom and height; tall: height). @param {Run} r @param {Heights} h
+ * @returns {{ height?: number, bottom?: number }} */
+export function runWants(r, h) {
+  /** @type {{ height?: number, bottom?: number }} */
+  const w = {};
+  const [height, bottom] = r.kind === "base" ? [h.cabinetTop, null] : r.kind === "wall" ? [h.upperHeight, h.upperBottom] : [h.upperTop, null];
+  if (Math.abs(r.height - height) > TOL) w.height = height;
+  if (bottom != null && Math.abs(r.bottom - bottom) > TOL) w.bottom = bottom;
+  return w;
+}
+
+/** The runs not at the project's heights. @param {Room} room @param {Heights | null} h */
+export const runsOff = (room, h) => (h ? room.runs.filter((r) => Object.keys(runWants(r, h)).length) : []);
+
+/** Whether the countertops drawn are not as thick as the project's slab (its counter would be at
+ * another height). @param {Room} room @param {Heights | null} h */
+export const topOff = (room, h) => !!h && room.top.on && room.runs.some((r) => r.kind === "base") && Math.abs(room.top.thickness - h.counterThickness) > TOL;
+
+/** The runs with the off ones set to the project's heights, and the countertops as thick as its slab.
+ * @param {Room} room @param {Heights} h @returns {Room} */
+export const snapRuns = (room, h) => ({ ...room, top: { ...room.top, thickness: h.counterThickness }, runs: room.runs.map((r) => ({ ...r, ...runWants(r, h) })) });
+
 /** @returns {Room} */
 export function emptyRoom(metric = false) {
   const d = defaults(metric);
@@ -84,11 +137,15 @@ export function readRoom(raw) {
   if (!w || !Array.isArray(w.pts) || !pos(w.thickness) || !pos(w.height)) return null;
   const pts = w.pts.filter((/** @type {unknown} */ p) => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1])).map((/** @type {number[]} */ p) => /** @type {V2} */ ([p[0], p[1]]));
   if (pts.length !== w.pts.length) return null;
-  const walls = { pts, closed: !!w.closed && pts.length >= 3, flip: !!w.flip, thickness: w.thickness, height: w.height };
+  const ok = (/** @type {unknown} */ p) => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1]);
+  const extra = Array.isArray(w.more) ? w.more : [];
+  if (!extra.every((/** @type {any} */ c) => c && Array.isArray(c.pts) && c.pts.length >= 2 && c.pts.every(ok))) return null;
+  const more = extra.map((/** @type {any} */ c) => ({ pts: c.pts.map((/** @type {V2} */ p) => /** @type {V2} */ ([p[0], p[1]])), closed: !!c.closed && c.pts.length >= 3, flip: !!c.flip }));
+  const walls = { pts, closed: !!w.closed && pts.length >= 3, flip: !!w.flip, thickness: w.thickness, height: w.height, ...(more.length ? { more } : {}) };
   const n = wallCount(walls);
   const pt = (/** @type {unknown} */ p) => Array.isArray(p) && p.length === 2 && finite(p[0]) && finite(p[1]);
   /** @type {Half[]} */
-  const halves = (Array.isArray(r.halves) ? r.halves : []).filter((/** @type {any} */ h) => h && Number.isInteger(h.id) && pt(h.a) && pt(h.b) && pos(h.thickness) && pos(h.height)).map((/** @type {Half} */ h) => ({ id: h.id, a: /** @type {V2} */ ([h.a[0], h.a[1]]), b: /** @type {V2} */ ([h.b[0], h.b[1]]), thickness: h.thickness, height: h.height }));
+  const halves = (Array.isArray(r.halves) ? r.halves : []).filter((/** @type {any} */ h) => h && Number.isInteger(h.id) && pt(h.a) && pt(h.b) && finite(h.thickness) && h.thickness >= 0 && pos(h.height)).map((/** @type {Half} */ h) => ({ id: h.id, a: /** @type {V2} */ ([h.a[0], h.a[1]]), b: /** @type {V2} */ ([h.b[0], h.b[1]]), thickness: h.thickness, height: h.height }));
   const t = r.top;
   /** @type {Top} */
   const top = t && typeof t === "object" && pos(t.thickness) && finite(t.overhang) && t.overhang >= 0 ? { on: !!t.on, thickness: t.thickness, overhang: t.overhang } : { ...defaults(false).top, ...(t && typeof t === "object" && typeof t.on === "boolean" ? { on: t.on } : {}) };
@@ -97,7 +154,7 @@ export function readRoom(raw) {
   const span = (/** @type {any} */ x) => x && finite(x.from) && finite(x.to) && x.to - x.from > TOL;
   const runs = (Array.isArray(r.runs) ? r.runs : []).filter((/** @type {any} */ x) => span(x) && isKey(x.wall) && typeof x.id === "string" && ["base", "wall", "tall"].includes(x.kind) && pos(x.depth) && pos(x.height) && finite(x.bottom));
   const openings = (Array.isArray(r.openings) ? r.openings : []).filter((/** @type {any} */ x) => span(x) && isRoomWall(x.wall) && Number.isInteger(x.id) && ["door", "window", "walkway"].includes(x.kind) && finite(x.sill) && pos(x.head) && x.head > x.sill);
-  return { v: 1, walls, halves, top, runs: runs.map((/** @type {Run} */ x) => ({ id: x.id, wall: x.wall, from: x.from, to: x.to, kind: x.kind, depth: x.depth, height: x.height, bottom: x.bottom })), openings: openings.map((/** @type {Opening} */ x) => ({ id: x.id, wall: x.wall, from: x.from, to: x.to, kind: x.kind, sill: x.sill, head: x.head })) };
+  return { v: 1, ...(r.sketch === true ? { sketch: /** @type {const} */ (true) } : {}), walls, halves, top, runs: runs.map((/** @type {Run} */ x) => ({ id: x.id, wall: x.wall, from: x.from, to: x.to, kind: x.kind, depth: x.depth, height: x.height, bottom: x.bottom })), openings: openings.map((/** @type {Opening} */ x) => ({ id: x.id, wall: x.wall, from: x.from, to: x.to, kind: x.kind, sill: x.sill, head: x.head })) };
 }
 
 // --- 2D ---------------------------------------------------------------------------------
@@ -122,10 +179,28 @@ export function signedArea(pts) {
   return s;
 }
 
-/** How many walls: one between each pair of points, and one back to the first when closed. @param {Walls} w */
-export function wallCount(w) {
+/** The room's pieces of wall, each with the walls' thickness and height: the first, then any drawn apart from it. @param {Walls} w @returns {Walls[]} */
+export const chainsOf = (w) => [w, ...(w.more ?? []).map((c) => ({ ...c, thickness: w.thickness, height: w.height }))];
+
+/** How many walls one piece has: one between each pair of points, and one back to the first when closed. @param {Walls} w */
+export function ownCount(w) {
   if (w.pts.length < 2) return 0;
   return w.closed ? w.pts.length : w.pts.length - 1;
+}
+
+/** How many walls, in every piece. @param {Walls} w */
+export const wallCount = (w) => chainsOf(w).reduce((n, c) => n + ownCount(c), 0);
+
+/** The piece wall `i` is in, its number in that piece, and which piece. Walls are numbered through the pieces in order. @param {Walls} w @param {number} i */
+export function chainAt(w, i) {
+  let k = i;
+  const all = chainsOf(w);
+  for (let c = 0; c < all.length; c++) {
+    const n = ownCount(all[c]);
+    if (k < n) return { chain: all[c], k, c };
+    k -= n;
+  }
+  return { chain: w, k: i, c: 0 };
 }
 
 /** Which side the room is on: +1 left of the walls' direction, -1 right. A closed room is inside
@@ -138,8 +213,14 @@ export function roomSide(w) {
 
 /** Wall `i`'s inside face. @param {Walls} w @param {number} i @returns {Seg} */
 export function seg(w, i) {
-  const a = w.pts[i];
-  const b = w.pts[(i + 1) % w.pts.length];
+  const { chain, k } = chainAt(w, i);
+  return ownSeg(chain, k, i);
+}
+
+/** Wall `k` of one piece, named `i`. @param {Walls} w @param {number} k @param {number} i @returns {Seg} */
+function ownSeg(w, k, i) {
+  const a = w.pts[k];
+  const b = w.pts[(k + 1) % w.pts.length];
   const d = sub(b, a);
   const len = len2(d);
   const dir = /** @type {V2} */ (len > 0 ? mul(d, 1 / len) : [1, 0]);
@@ -210,7 +291,8 @@ export function nearestWall(room, p, reach, roomOnly = false) {
   for (const g of roomOnly ? segs(room.walls) : faces(room)) {
     const { s, d } = project(g, p);
     if (s < -reach || s > g.len + reach || d < -g.t - reach || d > reach) continue;
-    const off = Math.max(0, -s, s - g.len) + Math.abs(d);
+    // A point is on the face whose room side it is on: a half wall of no thickness has two faces at the same place.
+    const off = Math.max(0, -s, s - g.len) + Math.abs(d) + (d < 0 ? 1e-9 : 0);
     if (off < bestOff) {
       bestOff = off;
       best = { wall: g.i, s: Math.min(Math.max(s, 0), g.len), d };
@@ -227,12 +309,19 @@ function meet(p, r, q, s) {
   return add(p, mul(r, t));
 }
 
-/** The walls' outside corners: each inside point pushed out by the thickness, mitred where two
+/** Each wall's two outside corners, every piece's in order. @param {Walls} w @returns {[V2, V2][]} */
+export const outsideEnds = (w) =>
+  chainsOf(w).flatMap((c) => {
+    const o = outsidePts(c);
+    return Array.from({ length: ownCount(c) }, (_, k) => /** @type {[V2, V2]} */ ([o[k], o[(k + 1) % o.length]]));
+  });
+
+/** One piece's outside corners: each inside point pushed out by the thickness, mitred where two
  * walls meet (square at an open chain's ends). @param {Walls} w @returns {V2[]} */
 export function outsidePts(w) {
   const k = w.pts.length;
   const t = w.thickness;
-  const all = segs(w);
+  const all = Array.from({ length: ownCount(w) }, (_, i) => ownSeg(w, i, i));
   return w.pts.map((p, j) => {
     const before = w.closed ? all[(j - 1 + k) % k] : all[j - 1];
     const after = all[j];
@@ -281,12 +370,10 @@ export function prism(poly, z0, z1) {
 export function wallPieces(room) {
   const w = room.walls;
   const out = [];
-  const outside = outsidePts(w);
-  const k = w.pts.length;
+  const outside = outsideEnds(w);
   for (const g of segs(w)) {
     const i = /** @type {number} */ (g.i);
-    const o0 = outside[i];
-    const o1 = outside[(i + 1) % k];
+    const [o0, o1] = outside[i];
     const t = w.thickness;
     /** A piece of this wall from a to b along it: mitred at the wall's own ends. @param {number} a @param {number} b @returns {V2[]} */
     const piece = (a, b) => [at(g, a), at(g, b), b >= g.len - TOL ? o1 : at(g, b, -t), a <= TOL ? o0 : at(g, a, -t)];
@@ -303,12 +390,31 @@ export function wallPieces(room) {
   return out;
 }
 
-/** Each half wall's floor polygon and height. @param {Room} room */
+/** A peninsula line: a half wall with no thickness. Its two faces are one line; nothing solid is built for it. @param {Half} h */
+export const isLine = (h) => h.thickness <= TOL;
+
+/** The peninsula line a wall key names (either face), or null for a room wall or a half wall with a thickness. @param {Room} room @param {WallKey} key */
+export function lineOf(room, key) {
+  const h = halfOf(room, key);
+  return h && isLine(h.half) ? h.half : null;
+}
+
+/** Each half wall's floor polygon and height (a peninsula line has none to stand in). @param {Room} room */
 export function halfPieces(room) {
-  return room.halves.map((h) => {
+  return room.halves.filter((h) => !isLine(h)).map((h) => {
     const fa = halfFace(h, "a");
     const fb = halfFace(h, "b");
     return { half: h.id, poly: [fa.a, fa.b, fb.b, fb.a], z0: 0, z1: h.height };
+  });
+}
+
+/** A thin floor mark for each peninsula line, so it can be seen: MARK wide, MARK high. @param {Room} room */
+export function halfLines(room) {
+  return room.halves.filter(isLine).map((h) => {
+    const d = sub(h.b, h.a);
+    const l = len2(d) || 1;
+    const n = /** @type {V2} */ ([(-d[1] / l) * (MARK / 2), (d[0] / l) * (MARK / 2)]);
+    return { half: h.id, poly: /** @type {V2[]} */ ([add(h.a, n), add(h.b, n), sub(h.b, n), sub(h.a, n)]), z0: 0, z1: MARK };
   });
 }
 
@@ -369,14 +475,15 @@ export function invert(m) {
 /** @type {Frame} */
 export const IDENTITY = { linear: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [0, 0, 0] };
 
-/** Where a cabinet goes on a run: its left side `t` from the run's left end, its back on the wall,
- * its bottom at `z0`. From its box in its own axes (`min`, `max`: back is max y). @param {Room} room
- * @param {Run} r @param {{ min: V3, max: V3 }} box @param {number} t @param {number} z0 @returns {Frame} */
-export function frameOnRun(room, r, box, t, z0) {
+/** Where a cabinet goes on a run: its left side `t` from the run's left end, its back on the wall
+ * (`back` off it: negative is past it, a deep cabinet on a peninsula line), its bottom at `z0`. From
+ * its box in its own axes (`min`, `max`: back is max y). @param {Room} room
+ * @param {Run} r @param {{ min: V3, max: V3 }} box @param {number} t @param {number} z0 @param {number} [back] @returns {Frame} */
+export function frameOnRun(room, r, box, t, z0, back = 0) {
   const { g, left } = runEnds(room, r);
   const { u, n } = g;
   const { min, max } = box;
-  const o = add(add(left, mul(u, t - min[0])), mul(n, max[1]));
+  const o = add(add(left, mul(u, t - min[0])), mul(n, max[1] + back));
   return { linear: [[u[0], -n[0], 0], [u[1], -n[1], 0], [0, 0, 1]], translation: [o[0], o[1], z0 - min[2]] };
 }
 
@@ -384,6 +491,63 @@ export function frameOnRun(room, r, box, t, z0) {
  * `now` (in the model) to `target`, its parent at `parent`. @param {Frame} parent @param {Frame} now @param {Frame} target */
 export function moveTo(parent, now, target) {
   return compose(compose(invert(parent), compose(target, invert(now))), parent);
+}
+
+// --- A cabinet's true frame, read from its parts ---------------------------------------
+
+/** The eight corners of a box. @param {{ min: V3, max: V3 }} b @returns {V3[]} */
+const cornersOf = (b) => /** @type {V3[]} */ ([0, 1].flatMap((i) => [0, 1].flatMap((j) => [0, 1].map((k) => [(i ? b.max : b.min)[0], (j ? b.max : b.min)[1], (k ? b.max : b.min)[2]]))));
+
+/** A cabinet's own axes read from its parts, which are in the model's axes: x runs across from the
+ * Left side's centre to the Right side's (the horizontal part of it), z is up, y = z x x runs from the
+ * front to the back. The origin is the carcass's left, front, bottom corner (the sides' low corner in
+ * those axes); `min`, `max` are every part's extent in that frame (doors and end panels included).
+ * Null when the sides are one above the other or the same: the caller reads its transform instead.
+ * Exact for a cabinet turned a quarter turn or square to the model; a part turned by another angle
+ * counts by its bounding box in the model, so its box is a little roomy there.
+ * @param {{ min: V3, max: V3 }} left @param {{ min: V3, max: V3 }} right @param {{ min: V3, max: V3 }[]} all
+ * @returns {{ world: Frame, min: V3, max: V3 } | null} */
+export function frameFromParts(left, right, all) {
+  const mid = (/** @type {{ min: V3, max: V3 }} */ b) => [0, 1].map((k) => (b.min[k] + b.max[k]) / 2);
+  const dx = mid(right)[0] - mid(left)[0];
+  const dy = mid(right)[1] - mid(left)[1];
+  const l = Math.hypot(dx, dy);
+  if (!(l > 1e-6) || !all.length) return null;
+  const x = [dx / l, dy / l];
+  const y = [-x[1], x[0]];
+  const q = (/** @type {V3} */ p) => /** @type {V3} */ ([p[0] * x[0] + p[1] * x[1], p[0] * y[0] + p[1] * y[1], p[2]]);
+  const lows = (/** @type {V3[]} */ ps) => [0, 1, 2].map((k) => Math.min(...ps.map((p) => p[k])));
+  const lq = cornersOf(left).map(q);
+  const sides = lows([...lq, ...cornersOf(right).map(q)]);
+  const lo = [lows(lq)[0], sides[1], sides[2]];
+  const all8 = all.flatMap(cornersOf).map(q);
+  const mn = lows(all8);
+  const mx = [0, 1, 2].map((k) => Math.max(...all8.map((p) => p[k])));
+  const o = /** @type {V3} */ ([lo[0] * x[0] + lo[1] * y[0], lo[0] * x[1] + lo[1] * y[1], lo[2]]);
+  return {
+    world: { linear: [[x[0], y[0], 0], [x[1], y[1], 0], [0, 0, 1]], translation: o },
+    min: /** @type {V3} */ ([mn[0] - lo[0], mn[1] - lo[1], mn[2] - lo[2]]),
+    max: /** @type {V3} */ ([mx[0] - lo[0], mx[1] - lo[1], mx[2] - lo[2]]),
+  };
+}
+
+/** Where a cabinet really stands, for the room: its component's box under its transform (as the
+ * generator makes it "apart", then Placed), unless its parts, read in the model, say its front and
+ * across run another way: the generator builds a cabinet beside or round a neighbour already turned,
+ * under an unturned transform, and the parts are the truth. Without a Left side and a Right side (not
+ * the generator's, or an old one) the transform is all there is.
+ * @param {Frame} world its transform @param {{ min: V3, max: V3 }} box its component's box in its own axes
+ * @param {{ left?: { min: V3, max: V3 }, right?: { min: V3, max: V3 }, all: { min: V3, max: V3 }[] } | null} [parts] its parts in the model
+ * @returns {{ world: Frame, min: V3, max: V3 }} */
+export function cabinetFrame(world, box, parts) {
+  const own = { world, min: box.min, max: box.max };
+  if (!parts || !parts.left || !parts.right) return own;
+  // A cabinet tilted by hand is read as it is: the parts' frame stands it up.
+  if (Math.abs(world.linear[2][2] - 1) > 1e-4 || Math.abs(world.linear[0][2]) > 1e-4 || Math.abs(world.linear[1][2]) > 1e-4) return own;
+  const f = frameFromParts(parts.left, parts.right, parts.all);
+  if (!f) return own;
+  const same = [0, 1].every((c) => [0, 1, 2].every((r) => Math.abs(world.linear[r][c] - f.world.linear[r][c]) < 1e-4));
+  return same ? own : f;
 }
 
 // --- Cabinets on runs -------------------------------------------------------------------
@@ -449,37 +613,82 @@ const squareTo = (g, c) => {
   return dot(x, g.u) >= (1 - 1e-6) * len2(x);
 };
 
-/** The run a cabinet stands on, if any: its back within ON_WALL of the run's wall, square to it,
- * along the run's span, at its height. The run it overlaps most when several do. @param {Room} room @param {Cab} c */
-export function runOf(room, c) {
+/** Whether a cabinet stands on a run, and where: its back within ON_WALL of the run's wall (never in
+ * it), square to it, along the run's span, at its height. On a peninsula line (no thickness) a deep
+ * cabinet whose back passes the line stands on the run too when its front is within ON_WALL of `front`,
+ * the run's front line. @param {Room} room @param {Run} r @param {Cab} c @param {number | null} front */
+function standsOn(room, r, c, front) {
+  const a = alongRun(room, r, c);
+  if (!bandTakes(r, a.z0) || !squareTo(face(room, r.wall), c)) return null;
+  const over = Math.min(a.t1, r.to - r.from) - Math.max(a.t0, 0);
+  if (!(over > 0)) return null;
+  const ordinary = a.back >= -TOL && a.back <= ON_WALL;
+  const deep = !ordinary && front != null && a.back < -TOL && Math.abs(a.front - front) <= ON_WALL && !!lineOf(room, r.wall);
+  return ordinary || deep ? { a, over } : null;
+}
+
+/** @param {Room} room @param {Cab} c @param {(r: Run) => number | null} frontOf */
+function pick(room, c, frontOf) {
   /** @type {{ run: Run, t0: number, t1: number } | null} */
   let best = null;
   let most = 0;
   for (const r of room.runs) {
-    const a = alongRun(room, r, c);
-    // Its back on the wall's face or in front of it, never in the wall.
-    if (a.back < -TOL || a.back > ON_WALL || !bandTakes(r, a.z0)) continue;
-    if (!squareTo(face(room, r.wall), c)) continue;
-    const over = Math.min(a.t1, r.to - r.from) - Math.max(a.t0, 0);
-    if (over > most) {
-      most = over;
-      best = { run: r, t0: a.t0, t1: a.t1 };
+    const m = standsOn(room, r, c, frontOf(r));
+    if (m && m.over > most) {
+      most = m.over;
+      best = { run: r, t0: m.a.t0, t1: m.a.t1 };
     }
   }
   return best;
 }
 
+/** The run a cabinet stands on, if any: its back within ON_WALL of the run's wall, square to it,
+ * along the run's span, at its height. The run it overlaps most when several do. On a peninsula line
+ * a deep cabinet counts when its front is in line with the run's front line (`fronts`, by run, as
+ * `membership` finds them; else the run's depth). @param {Room} room @param {Cab} c @param {Map<string, number>} [fronts] */
+export function runOf(room, c, fronts) {
+  return pick(room, c, (r) => fronts?.get(r.id) ?? r.depth);
+}
+
+/** The front line of a run on a peninsula line: the furthest front among the cabinets of `cabs` with
+ * their backs on the line, else the run's depth. @param {Room} room @param {Run} r @param {Cab[]} cabs */
+export function frontLine(room, r, cabs) {
+  let f = -Infinity;
+  for (const c of cabs) {
+    const m = standsOn(room, r, c, null);
+    if (m) f = Math.max(f, m.a.front);
+  }
+  return f > -Infinity ? f : r.depth;
+}
+
 /** Each run's cabinets, left to right, with their labels (A1, A2 ...), and the cabinets on none.
- * @param {Room} room @param {Cab[]} cabs */
+ * Cabinets with their backs on a wall or line first; then, on a peninsula line, deep ones in line
+ * with the fronts of those. @param {Room} room @param {Cab[]} cabs */
 export function membership(room, cabs) {
   /** @type {Map<string, { cab: Cab, t0: number, t1: number, label: string }[]>} */
   const byRun = new Map(room.runs.map((r) => [r.id, []]));
   /** @type {Cab[]} */
-  const loose = [];
+  let loose = [];
   for (const c of cabs) {
-    const m = runOf(room, c);
+    const m = pick(room, c, () => null);
     if (m) byRun.get(m.run.id)?.push({ cab: c, t0: m.t0, t1: m.t1, label: "" });
     else loose.push(c);
+  }
+  /** @type {Map<string, number>} */
+  const fronts = new Map();
+  for (const r of room.runs)
+    if (lineOf(room, r.wall)) {
+      const list = byRun.get(r.id) ?? [];
+      fronts.set(r.id, list.length ? Math.max(...list.map((m) => alongRun(room, r, m.cab).front)) : r.depth);
+    }
+  if (fronts.size && loose.length) {
+    const still = [];
+    for (const c of loose) {
+      const m = pick(room, c, (r) => fronts.get(r.id) ?? null);
+      if (m) byRun.get(m.run.id)?.push({ cab: c, t0: m.t0, t1: m.t1, label: "" });
+      else still.push(c);
+    }
+    loose = still;
   }
   for (const [id, list] of byRun) {
     list.sort((a, b) => a.t0 - b.t0 || a.cab.id - b.cab.id);
@@ -508,6 +717,130 @@ export function pack(length, widths) {
   return { t, left: length - s };
 }
 
+/** The cabinets that are not on a run but stand in the band its own cabinets occupy (its whole
+ * length, from the wall's face to the furthest front of its cabinets: not the drawn strip, which
+ * a door's 23/32 in can fall short of) and share their heights (a wall cabinet does not block a
+ * base run), each with its span along the run from its left end, cut to the run. One that only
+ * touches the band (within TOL) is not one. None for a run with no cabinets.
+ * @param {Room} room @param {Run} r @param {Cab[]} cabs every cabinet @param {Cab[]} mine the run's own
+ * @returns {{ cab: Cab, span: [number, number] }[]} */
+export function obstacleCabs(room, r, cabs, mine) {
+  if (!mine.length) return [];
+  const own = mine.map(footprint);
+  const z0 = Math.min(...own.map((f) => f.z0));
+  const z1 = Math.max(...own.map((f) => f.z1));
+  const depth = Math.max(...mine.map((c) => alongRun(room, r, c).front));
+  const g = face(room, r.wall);
+  const band = [at(g, r.from), at(g, r.to), at(g, r.to, depth), at(g, r.from, depth)];
+  const { left } = runEnds(room, r);
+  const length = r.to - r.from;
+  const ids = new Set(mine.map((c) => c.id));
+  /** @type {{ cab: Cab, span: [number, number] }[]} */
+  const out = [];
+  for (const c of cabs) {
+    if (ids.has(c.id)) continue;
+    const f = footprint(c);
+    if (Math.min(f.z1, z1) - Math.max(f.z0, z0) <= TOL || !overlaps(f.corners, band)) continue;
+    const ts = f.corners.map((p) => dot(sub(p, left), g.u));
+    const a = Math.max(0, Math.min(...ts));
+    const b = Math.min(length, Math.max(...ts));
+    if (b - a > TOL) out.push({ cab: c, span: [a, b] });
+  }
+  return out;
+}
+
+/** What stands in a run's way, as spans along the run from its left end, merged, in order (see
+ * `obstacleCabs`). An obstacle's span is its whole box's extent along the run, so a turned one blocks
+ * more, not less. @param {Room} room @param {Run} r @param {Cab[]} cabs @param {Cab[]} mine
+ * @returns {[number, number][]} */
+export function obstacles(room, r, cabs, mine) {
+  const spans = obstacleCabs(room, r, cabs, mine).map((o) => o.span).sort((x, y) => x[0] - y[0]);
+  /** @type {[number, number][]} */
+  const out = [];
+  for (const [a, b] of spans) {
+    const last = out[out.length - 1];
+    if (last && a <= last[1] + TOL) last[1] = Math.max(last[1], b);
+    else out.push([a, b]);
+  }
+  return out;
+}
+
+/** `pack`, skipping `blocked` (obstacles' spans, in order): a cabinet that would overlap one
+ * starts at its far edge. `end` is where the last one ends; `fits` is false when that is past
+ * the run's length, and then no layout is offered. With nothing blocked it is `pack`.
+ * @param {number} length @param {number[]} widths @param {[number, number][]} blocked */
+export function packAround(length, widths, blocked) {
+  /** @type {number[]} */
+  const t = [];
+  let s = 0;
+  for (const w of widths) {
+    for (const [a, b] of blocked) if (s < b - TOL && s + w > a + TOL) s = b;
+    t.push(s);
+    s += w;
+  }
+  return { t, end: s, left: length - s, fits: s <= length + TOL };
+}
+
+/** The cabinets that must not move in a Pack: those that are an obstacle to another run (a blind
+ * corner base is in the next run's band). Their ids. @param {Room} room @param {Cab[]} cabs
+ * @param {Map<string, { cab: Cab }[]>} byRun from `membership` */
+export function heldIds(room, cabs, byRun) {
+  /** @type {Set<number>} */
+  const held = new Set();
+  for (const r of room.runs) for (const o of obstacleCabs(room, r, cabs, (byRun.get(r.id) ?? []).map((m) => m.cab))) held.add(o.cab.id);
+  return held;
+}
+
+/** Pack a run's cabinets in their order, `held` ones staying where they stand. With none held it
+ * is `packAround` (from the left end). Else the cabinets left of the first held one pack toward
+ * it (against its left side), and those right of a held one pack against its right side; each
+ * group skips `blocked`, and the free space ends up away from the held cabinets. `fits` is false
+ * when a group does not fit its space (`short` by how much); `moves` whether any cabinet moves.
+ * @param {number} length @param {{ w: number, t0: number, held: boolean }[]} items by position
+ * @param {[number, number][]} blocked
+ * @returns {{ t: number[], fits: boolean, short: number, moves: boolean, anyHeld: boolean, left: number }} */
+export function packHeld(length, items, blocked) {
+  const moved = (/** @type {number[]} */ t) => t.some((v, k) => !items[k].held && Math.abs(v - items[k].t0) > TOL);
+  const hs = items.flatMap((it, k) => (it.held ? [k] : []));
+  if (!hs.length) {
+    const p = packAround(length, items.map((i) => i.w), blocked);
+    return { t: p.t, fits: p.fits, short: Math.max(0, p.end - length), moves: moved(p.t), anyHeld: false, left: p.left };
+  }
+  const t = items.map((i) => i.t0);
+  let short = 0;
+  // Before the first held cabinet: against its left side, keeping the order.
+  let e = items[hs[0]].t0;
+  for (let k = hs[0] - 1; k >= 0; k--) {
+    for (let q = blocked.length - 1; q >= 0; q--) if (e > blocked[q][0] + TOL && e - items[k].w < blocked[q][1] - TOL) e = blocked[q][0];
+    t[k] = e - items[k].w;
+    e = t[k];
+  }
+  if (e < -TOL && hs[0] > 0) short += -e;
+  // After each held one: against its right side, up to the next held one or the run's end.
+  hs.forEach((h, n) => {
+    const next = hs[n + 1] ?? items.length;
+    const bound = next < items.length ? items[next].t0 : length;
+    let s = items[h].t0 + items[h].w;
+    for (let k = h + 1; k < next; k++) {
+      for (const [a, b] of blocked) if (s < b - TOL && s + items[k].w > a + TOL) s = b;
+      t[k] = s;
+      s += items[k].w;
+    }
+    if (next > h + 1 && s > bound + TOL) short += s - bound;
+  });
+  return { t, fits: short <= TOL, short, moves: moved(t), anyHeld: true, left: 0 };
+}
+
+/** What Pack does to a run: its cabinets (`list`, as `membership` gives them), the obstacles, and
+ * `packHeld`'s answer. The one function the check and the Pack button both use.
+ * @param {Room} room @param {Run} r @param {Cab[]} cabs @param {Map<string, { cab: Cab, t0: number, t1: number, label: string }[]>} byRun @param {Set<number>} [held] */
+export function packPlan(room, r, cabs, byRun, held = heldIds(room, cabs, byRun)) {
+  const list = byRun.get(r.id) ?? [];
+  const block = obstacles(room, r, cabs, list.map((m) => m.cab));
+  const p = packHeld(r.to - r.from, list.map((m) => ({ w: m.t1 - m.t0, t0: m.t0, held: held.has(m.cab.id) })), block);
+  return { list, block, held, ...p };
+}
+
 /** Where a cabinet `w` wide snaps on a run, for the cursor at `want` (its left side, from the
  * run's left end): against a neighbour's side or the run's ends when within `near`, else on the
  * grid from the run's left end. `taken`: the other cabinets' spans on the run.
@@ -521,6 +854,72 @@ export function snapAlong(want, w, length, taken, grid, near) {
   for (const c of cands) if (Math.abs(c.t - want) <= near && (!best || Math.abs(c.t - want) < Math.abs(best.t - want))) best = c;
   if (best) return best;
   return { t: grid > 0 ? Math.round(want / grid) * grid : want, kind: "grid" };
+}
+
+/** The first space along a run, left to right, that a cabinet `w` wide fits in: the run's `length` less the spans
+ * its cabinets take (`taken`) and what stands in its way (`block`, as `obstacles` gives it). Its distance from the
+ * run's left end, or null when no space is wide enough. @param {number} length @param {[number, number][]} taken
+ * @param {[number, number][]} block @param {number} w @returns {number | null} */
+export function freeAt(length, taken, block, w) {
+  for (const [a, b] of spansLeft(length, [...taken, ...block])) if (b - a >= w - TOL) return a;
+  return null;
+}
+
+/** Whether a run takes a cabinet by kind, as `kindOf` calls it: a wall cabinet on a wall run, a base or tall one on a base or tall run.
+ * `kindOf` calls anything up to 16 in deep a wall cabinet, so a shallow one as high as a base run's cabinets (a 12 in bar-side base)
+ * goes on a base run too.
+ * @param {Run} r @param {Cab} c */
+export const runTakes = (r, c) => (kindOf(c) === "wall" ? r.kind === "wall" || (r.kind === "base" && Math.abs(c.max[2] - c.min[2] - r.height) <= 1 * IN) : r.kind !== "wall");
+
+/** Standing upright and unscaled: its axes unit length, z up. @param {Frame} w */
+export const isPlain = (w) => {
+  const L = w.linear;
+  const unit = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ c) => Math.abs(Math.hypot(a, b, c) - 1) < 1e-4;
+  return unit(L[0][0], L[1][0], L[2][0]) && unit(L[0][1], L[1][1], L[2][1]) && Math.abs(L[2][0]) < 1e-6 && Math.abs(L[2][1]) < 1e-6 && Math.abs(L[2][2] - 1) < 1e-4;
+};
+
+/** Why a cabinet (`moved`, standing where it would go) cannot stand on run `r`: past the run's ends, or in
+ * another cabinet. Empty when it can. @param {Room} room @param {Run} r @param {Cab} moved @param {Cab[]} others */
+export function whyNot(room, r, moved, others) {
+  const a = alongRun(room, r, moved);
+  if (a.t0 < -TOL || a.t1 > r.to - r.from + TOL) return `past run ${r.id}'s end`;
+  const fp = footprint(moved);
+  for (const o of others) {
+    const f = footprint(o);
+    if (Math.min(f.z1, fp.z1) - Math.max(f.z0, fp.z0) > TOL && overlaps(f.corners, fp.corners)) return `in ${o.name}`;
+  }
+  return "";
+}
+
+/** Where "Add to run" puts a cabinet: at the first space on the run that fits it, its back on the wall and
+ * its doors to the room (on a peninsula line, a cabinet deeper than the run has its front in line with the run's
+ * fronts and its back past the line). Null when the run does not take it by kind, it is tilted or scaled, nothing
+ * fits, or it would stand in another cabinet. @param {Room} room @param {Run} r @param {Cab} c @param {Cab[]} cabs every cabinet
+ * @returns {{ t: number, frame: Frame } | null} */
+export function addSpot(room, r, c, cabs) {
+  if (!runTakes(r, c) || !isPlain(c.world)) return null;
+  const others = cabs.filter((x) => x.id !== c.id);
+  const list = membership(room, others).byRun.get(r.id) ?? [];
+  let block = obstacles(room, r, others, list.map((m) => m.cab));
+  if (!list.length) {
+    // An empty run has no band of its own cabinets: what stands in its strip (a deep cabinet from the other face) is in the way.
+    const strip = runRect(room, r);
+    for (const o of others) {
+      const f = footprint(o);
+      if (Math.min(f.z1, r.bottom + r.height) - Math.max(f.z0, r.bottom) <= TOL || !overlaps(f.corners, strip)) continue;
+      const a = alongRun(room, r, o);
+      if (Math.min(a.t1, r.to - r.from) - Math.max(a.t0, 0) > TOL) block = [...block, [Math.max(0, a.t0), Math.min(r.to - r.from, a.t1)]];
+    }
+  }
+  const t = freeAt(r.to - r.from, list.map((m) => /** @type {[number, number]} */ ([m.t0, m.t1])), block, c.max[0] - c.min[0]);
+  if (t == null) return null;
+  // On the floor, or the base frame it stood on (under 12 in); one that hung on a wall comes down.
+  const stood = footprint(c).z0;
+  const z0 = r.kind === "wall" ? r.bottom : stood > 12 * IN ? 0 : Math.max(stood, 0);
+  const total = c.max[1] - c.min[1];
+  const back = lineOf(room, r.wall) && total > r.depth + TOL ? frontLine(room, r, others) - total : 0;
+  const frame = frameOnRun(room, r, c, t, z0, back);
+  return whyNot(room, r, { ...c, world: frame }, others) ? null : { t, frame };
 }
 
 /** Where a run point snaps on its wall (from the wall's first point): the wall's ends, openings'
@@ -594,34 +993,62 @@ export function uppersOver(room, under, sz) {
   return out;
 }
 
-/** The countertops: one over each base run on a room wall (its depth and the overhang), and one
- * over each half wall with base runs on it, across both faces (front to front) and along all of
- * them: a peninsula's one top. Each sits on its runs' cabinets (the highest, on a half wall).
- * @param {Room} room @returns {{ name: string, poly: V2[], z0: number, z1: number }[]} */
-export function tops(room) {
+/** How near a cabinet's front, top or end may be to its run's depth, height or end and still count as reaching it: 2 mm
+ * (a 23 25/32 in box with a 23/32 in door is 23.97 in on a 24 in run). */
+const FILL = 2 * MM;
+/** @param {number} x @param {number} ref */
+const snapTo = (x, ref) => (Math.abs(x - ref) <= FILL ? ref : x);
+
+/** The countertops: one over each base run on a room wall, and one over each half wall with base runs on it, across both
+ * faces (front to front) and along all of them: a peninsula's one top. A top follows what stands on its run: from its first
+ * cabinet's side to its last's, as far out as the cabinets' fronts and the overhang, on the highest cabinet's top. A run with
+ * no cabinet has its drawn size (its depth and the run's height); cabinets that fill the run, or stand within 2 mm of its
+ * ends, depth and height, make the same top as the run. On an invisible wall the top reaches as far past each face as that
+ * face's cabinets and as far as a deep cabinet of the other face's run passes the line (`cabs`, when given).
+ * @param {Room} room @param {Cab[]} [cabs] @returns {{ name: string, poly: V2[], z0: number, z1: number }[]} */
+export function tops(room, cabs = []) {
   if (!room.top.on) return [];
   const { thickness: th, overhang: oh } = room.top;
   const out = [];
   const base = room.runs.filter((r) => r.kind === "base");
+  const byRun = cabs.length ? membership(room, cabs).byRun : null;
+  /** Where a run's top goes: along the wall (`s0` to `s1`), out to `front`, at height `z`: the drawn run, or its cabinets. @param {Run} r */
+  const reach = (r) => {
+    const list = byRun?.get(r.id) ?? [];
+    if (!list.length) return { s0: r.from, s1: r.to, front: r.depth, z: r.bottom + r.height };
+    const [a, b] = sSpan(room, r, Math.min(...list.map((m) => m.t0)), Math.max(...list.map((m) => m.t1)));
+    const as = list.map((m) => alongRun(room, r, m.cab));
+    return { s0: Math.max(r.from, snapTo(a, r.from)), s1: Math.min(r.to, snapTo(b, r.to)), front: snapTo(Math.max(...as.map((x) => x.front)), r.depth), z: snapTo(Math.max(...as.map((x) => x.z1)), r.bottom + r.height) };
+  };
   for (const r of base) {
     if (halfOf(room, r.wall)) continue;
     const g = face(room, r.wall);
-    const z = r.bottom + r.height;
-    out.push({ name: `Top ${r.id}`, poly: [at(g, r.from), at(g, r.to), at(g, r.to, r.depth + oh), at(g, r.from, r.depth + oh)], z0: z, z1: z + th });
+    const x = reach(r);
+    out.push({ name: `Top ${r.id}`, poly: [at(g, x.s0), at(g, x.s1), at(g, x.s1, x.front + oh), at(g, x.s0, x.front + oh)], z0: x.z, z1: x.z + th });
   }
   for (const h of room.halves) {
     const on = base.filter((r) => r.wall === `h${h.id}a` || r.wall === `h${h.id}b`);
     if (!on.length) continue;
-    const s0 = Math.min(...on.map((r) => r.from));
-    const s1 = Math.max(...on.map((r) => r.to));
-    /** How far past a face the top reaches: its deepest run and the overhang, or flush with no run. @param {"a" | "b"} side */
+    const reaches = on.map((r) => ({ r, ...reach(r) }));
+    const s0 = Math.min(...reaches.map((x) => x.s0));
+    const s1 = Math.max(...reaches.map((x) => x.s1));
+    // A deep cabinet on the other face passes the line into this one.
+    const passing = isLine(h) ? byRun : null;
+    /** How far a face's cabinets reach past the line to the other side. @param {"a" | "b"} side */
+    const passed = (side) => {
+      let most = 0;
+      for (const r of on.filter((x) => x.wall === `h${h.id}${side}`)) for (const m of passing?.get(r.id) ?? []) most = Math.max(most, -alongRun(room, r, m.cab).back);
+      return most;
+    };
+    /** How far past a face the top reaches: its deepest run's front (or a deep cabinet from the other face) and the overhang, or flush with none. @param {"a" | "b"} side */
     const out1 = (side) => {
-      const rs = on.filter((r) => r.wall === `h${h.id}${side}`);
-      return rs.length ? Math.max(...rs.map((r) => r.depth)) + oh : 0;
+      const rs = reaches.filter((x) => x.r.wall === `h${h.id}${side}`);
+      const reachOut = Math.max(rs.length ? Math.max(...rs.map((x) => x.front)) : 0, passing ? passed(side === "a" ? "b" : "a") : 0);
+      return reachOut > 0 ? reachOut + oh : 0;
     };
     const fa = halfFace(h, "a");
     const fb = halfFace(h, "b");
-    const z = Math.max(...on.map((r) => r.bottom + r.height));
+    const z = Math.max(...reaches.map((x) => x.z));
     out.push({ name: `Top H${h.id}`, poly: [at(fa, s0, out1("a")), at(fa, s1, out1("a")), at(fb, s1, out1("b")), at(fb, s0, out1("b"))], z0: z, z1: z + th });
   }
   return out;
@@ -629,37 +1056,93 @@ export function tops(room) {
 
 // --- The check --------------------------------------------------------------------------
 
+/** Where free space `a` to `b` on a run is, in a few words: at its right or left end, or between
+ * the two things on either side (a cabinet's label, or "the corner" for another run's cabinet).
+ * @param {number} a @param {number} b @param {number} length @param {{ t0: number, t1: number, label: string }[]} list @param {[number, number][]} block */
+function spaceAt(a, b, length, list, block) {
+  if (b >= length - TOL) return "at its right end";
+  if (a <= TOL) return "at its left end";
+  /** @param {number} x @param {boolean} endsAtX */
+  const beside = (x, endsAtX) => list.find((m) => Math.abs((endsAtX ? m.t1 : m.t0) - x) <= TOL)?.label ?? (block.some(([p, q]) => Math.abs((endsAtX ? q : p) - x) <= TOL) ? "the corner" : null);
+  const l = beside(a, true);
+  const r = beside(b, false);
+  return l && r && !(l === "the corner" && r === "the corner") ? `between ${l} and ${r}` : "between cabinets";
+}
+
+/** A run's span along its wall (from the wall's first point) for `t0` to `t1` from its left end. @param {Room} room @param {Run} r @param {number} t0 @param {number} t1 @returns {[number, number]} */
+const sSpan = (room, r, t0, t1) => (runEnds(room, r).forward ? [r.from + t0, r.from + t1] : [r.to - t1, r.to - t0]);
+
+/** How deep the space is where a run on a peninsula line has `span` (from its left end) free: this
+ * run's depth and the other face's run's, the line having no thickness, where that run covers the
+ * place and none of its cabinets stand in it. Null on a wall or thick half wall, or when the other
+ * face has no run there or a cabinet in the way. @param {Room} room @param {Run} r @param {[number, number]} span
+ * @param {Map<string, { cab: Cab, t0: number, t1: number }[]>} byRun @returns {{ depth: number, run: string } | null} */
+function lineDepth(room, r, span, byRun) {
+  const other = backOf(r.wall);
+  if (!lineOf(room, r.wall) || !other) return null;
+  const [s0, s1] = sSpan(room, r, span[0], span[1]);
+  const meet = (/** @type {number} */ a, /** @type {number} */ b) => Math.min(b, s1) - Math.max(a, s0);
+  /** @type {Run | null} */
+  let best = null;
+  let most = TOL;
+  for (const o of room.runs) if (o.wall === other && o.kind === r.kind && meet(o.from, o.to) > most) [best, most] = [o, meet(o.from, o.to)];
+  if (!best) return null;
+  const o = best;
+  for (const m of byRun.get(o.id) ?? []) {
+    const [a, b] = sSpan(room, o, m.t0, m.t1);
+    if (meet(a, b) > TOL) return null;
+  }
+  return { depth: r.depth + o.depth, run: o.id };
+}
+
 /** One thing the check found. `fix` names a one-click fix the panel offers: `lower` a half wall
- * to `to` high. @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower", run?: string, half?: number, to?: number } }} Finding */
+ * to `to` high. @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops", run?: string, half?: number, to?: number, cab?: number, what?: string } }} Finding */
 
 /** Everything that would not fit, or would not be cut as meant: cabinets past their run's ends,
  * cabinets in each other (in corners too), base and tall cabinets in front of a door or walkway,
  * cabinets over a window, labels out of date, and what is left over on each run.
- * `fmt` writes a length. @param {Room} room @param {Cab[]} cabs @param {(m: number) => string} fmt @returns {Finding[]} */
-export function check(room, cabs, fmt) {
+ * `fmt` writes a length. `project` is what the app keeps (its `heights`, when sensible, add the checks against them).
+ * @param {Room} room @param {Cab[]} cabs @param {(m: number) => string} fmt @param {unknown} [project] @returns {Finding[]} */
+export function check(room, cabs, fmt, project = null) {
   /** @type {Finding[]} */
   const out = [];
+  const heights = readHeights(project);
   const { byRun, loose } = membership(room, cabs);
+  const heldAll = heldIds(room, cabs, byRun);
   for (const r of room.runs) {
     const list = byRun.get(r.id) ?? [];
     const length = r.to - r.from;
     const sum = list.reduce((s, m) => s + (m.t1 - m.t0), 0);
     const past = list.filter((m) => m.t0 < -TOL || m.t1 > length + TOL);
-    const gaps = list.some((m, k) => k > 0 && m.t0 - list[k - 1].t1 > TOL) || (list.length > 0 && list[0].t0 > TOL);
-    if (sum > length + TOL) out.push({ tone: "error", text: `Run ${r.id} is ${fmt(sum - length)} short for its cabinets (${fmt(sum)} of cabinets on ${fmt(length)}): make one narrower or take one off.` });
-    else if (past.length) out.push({ tone: "error", text: `${past.map((m) => m.label).join(", ")} ${past.length === 1 ? "sticks" : "stick"} out past run ${r.id}'s end.`, fix: { kind: "pack", run: r.id } });
-    else if (list.length && length - sum > TOL) out.push({ tone: "info", text: `Run ${r.id}: ${fmt(length - sum)} left over${gaps ? ", between cabinets" : " at its right end"} (a filler, or a wider cabinet).`, ...(gaps ? { fix: { kind: "pack", run: r.id } } : {}) });
+    const { held, block, ...p } = packPlan(room, r, cabs, byRun, heldAll);
+    if (!p.fits) {
+      const taken = block.reduce((s, [a, b]) => s + (b - a), 0);
+      out.push({ tone: "error", text: `Run ${r.id} is ${fmt(p.short)} short for its cabinets (${fmt(sum)} of cabinets on ${fmt(length)}${taken > TOL ? `, ${fmt(taken)} of it taken by other cabinets` : ""}): make one narrower or take one off.` });
+    } else if (past.length) out.push({ tone: "error", text: `${past.map((m) => m.label).join(", ")} ${past.length === 1 ? "sticks" : "stick"} out past run ${r.id}'s end.`, ...(past.some((m) => held.has(m.cab.id)) ? {} : { fix: { kind: /** @type {const} */ ("pack"), run: r.id } }) });
+    else if (list.length) {
+      // What is free: the run less its cabinets and what stands in its way. Pack is offered once, on
+      // the first space that is not at the right end, and only when it would move a cabinet.
+      let offered = false;
+      for (const [a, b] of spansLeft(length, [...list.map((m) => /** @type {[number, number]} */ ([m.t0, m.t1])), ...block])) {
+        const atEnd = b >= length - TOL;
+        const fix = p.moves && !atEnd && !offered ? { fix: { kind: /** @type {const} */ ("pack"), run: r.id } } : {};
+        if (fix.fix) offered = true;
+        const room2 = lineDepth(room, r, [a, b], byRun);
+        out.push({ tone: "info", text: `Run ${r.id}: ${fmt(b - a)} left over ${spaceAt(a, b, length, list, block)}${room2 ? `, up to ${fmt(room2.depth)} deep here, through to run ${room2.run}'s fronts` : ""} (fill it from the Cabinet panel: Rows and base frames).`, ...fix });
+      }
+    }
     for (const m of list) {
       const deep = m.cab.max[1] - m.cab.min[1];
-      if (deep > r.depth + TOL) out.push({ tone: "warning", text: `${m.label} is ${fmt(deep)} deep, deeper than run ${r.id} (${fmt(r.depth)}).` });
+      // A deep cabinet on a peninsula line is meant to pass the line: no warning.
+      if (deep > r.depth + TOL && !(lineOf(room, r.wall) && alongRun(room, r, m.cab).back < -TOL)) out.push({ tone: "warning", text: `${m.label} is ${fmt(deep)} deep, deeper than run ${r.id} (${fmt(r.depth)}).` });
     }
     if (r.kind !== "wall") {
       const doors = room.openings.filter((o) => o.wall === r.wall && o.kind !== "window" && o.from < r.to - TOL && o.to > r.from + TOL);
-      for (const o of doors) out.push({ tone: "error", text: `Run ${r.id} crosses the ${o.kind} on wall ${wallName(r.wall)}.`, fix: { kind: "shorten", run: r.id } });
+      for (const o of doors) out.push({ tone: "error", text: `Run ${r.id} crosses the ${o.kind} on wall ${wallName(r.wall)}.`, fix: { kind: "shorten", run: r.id, what: o.kind } });
     }
   }
   // Runs and openings that do not make sense: past the wall's end, or in each other.
-  for (const r of room.runs) if (r.from < -TOL || r.to > face(room, r.wall).len + TOL) out.push({ tone: "error", text: `Run ${r.id} runs past the end of wall ${wallName(r.wall)}: change it (Change run).` });
+  for (const r of room.runs) if (r.from < -TOL || r.to > face(room, r.wall).len + TOL) out.push({ tone: "error", text: `Run ${r.id} runs past the end of wall ${wallName(r.wall)}: change it (Change run).`, fix: { kind: "change", run: r.id } });
   const cross = (/** @type {{ from: number, to: number }} */ a, /** @type {{ from: number, to: number }} */ b) => a.from < b.to - TOL && b.from < a.to - TOL;
   // Base and tall runs share the floor, wall and tall runs the wall above; a base run under a wall run is as meant.
   const share = (/** @type {Run} */ a, /** @type {Run} */ b) => a.kind === b.kind || a.kind === "tall" || b.kind === "tall";
@@ -675,7 +1158,7 @@ export function check(room, cabs, fmt) {
       const a = alongRun(room, r, c);
       if (a.back < -ON_WALL || a.back > ON_WALL || !bandTakes(r, a.z0) || Math.min(a.t1, r.to - r.from) - Math.max(a.t0, 0) <= TOL) continue;
       if (squareTo(face(room, r.wall), c)) continue;
-      out.push({ tone: "error", text: `${c.name} is not square to run ${r.id}, or faces the wall: Place it again.` });
+      out.push({ tone: "error", text: `${c.name} is not square to run ${r.id}, or faces the wall: Place it again.`, fix: { kind: "place", cab: c.id } });
       break;
     }
   // Cabinets in each other.
@@ -687,7 +1170,7 @@ export function check(room, cabs, fmt) {
       const key = `${f.c.id}|${w.wall}`;
       if (inWall.has(key) || Math.min(f.z1, w.z1) - Math.max(f.z0, w.z0) <= TOL || !overlaps(f.corners, w.poly)) continue;
       inWall.add(key);
-      out.push({ tone: "error", text: `${f.c.name} is in wall ${w.wall + 1}: move it (Place).` });
+      out.push({ tone: "error", text: `${f.c.name} is in wall ${w.wall + 1}: move it (Place).`, fix: { kind: "place", cab: f.c.id } });
     }
   if (wallCount(room.walls) > 0) for (const f of fps) if (f.z1 > room.walls.height + TOL) out.push({ tone: "error", text: `${f.c.name} is ${fmt(f.z1 - room.walls.height)} higher than the walls (${fmt(room.walls.height)}).` });
   for (let i = 0; i < fps.length; i++)
@@ -716,11 +1199,24 @@ export function check(room, cabs, fmt) {
   // Half walls: nothing stands in one, and one under a shared top is no higher than its cabinets.
   for (const h of halfPieces(room)) {
     const name = `half wall H${h.half}`;
-    for (const f of fps) if (f.z0 < h.z1 - TOL && overlaps(f.corners, h.poly)) out.push({ tone: "error", text: `${f.c.name} stands in ${name}: move it (Place).` });
+    for (const f of fps) if (f.z0 < h.z1 - TOL && overlaps(f.corners, h.poly)) out.push({ tone: "error", text: `${f.c.name} stands in ${name}: move it (Place).`, fix: { kind: "place", cab: f.c.id } });
     const under = room.runs.filter((r) => r.kind === "base" && (r.wall === `h${h.half}a` || r.wall === `h${h.half}b`));
     if (!room.top.on || !under.length) continue;
     const z = Math.min(...under.map((r) => r.bottom + r.height));
     if (h.z1 > z + TOL) out.push({ tone: "warning", text: `H${h.half} is ${fmt(h.z1 - z)} higher than its base cabinets (${fmt(z)}): the top over both sides would not sit on them.`, fix: { kind: "lower", half: h.half, to: z } });
+  }
+  // The project's heights: runs off them (one fix), and cabinets against the bounds.
+  if (heights) {
+    const off = runsOff(room, heights);
+    if (off.length) out.push({ tone: "info", text: `${off.length === 1 ? "Run" : "Runs"} ${off.map((r) => r.id).join(", ")} ${off.length === 1 ? "is" : "are"} not at the project's heights.`, fix: { kind: "heights" } });
+    else if (topOff(room, heights)) out.push({ tone: "info", text: `The countertop is ${fmt(room.top.thickness)} thick, the project's ${fmt(heights.counterThickness)}.`, fix: { kind: "heights" } });
+    for (const r of room.runs)
+      for (const m of byRun.get(r.id) ?? []) {
+        const a = alongRun(room, r, m.cab);
+        if (r.kind !== "base" && a.z1 > heights.upperTop + TOL) out.push({ tone: "warning", text: `${m.label} is ${fmt(a.z1 - heights.upperTop)} above the project's upper bound (${fmt(heights.upperTop)}).` });
+        if (r.kind === "wall" && Math.abs(a.z0 - heights.upperBottom) > TOL) out.push({ tone: "warning", text: `${m.label}'s bottom is at ${fmt(a.z0)}, the project's uppers start at ${fmt(heights.upperBottom)}.` });
+        if (r.kind === "base" && Math.abs(a.z1 - heights.cabinetTop) > TOL) out.push({ tone: "warning", text: `${m.label}'s top is at ${fmt(a.z1)}, the project's base cabinets top out at ${fmt(heights.cabinetTop)}.` });
+      }
   }
   // Labels.
   const stale = [];

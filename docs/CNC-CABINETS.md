@@ -20,14 +20,16 @@ The reference behind every setting is in the [User guide](USER-GUIDE.md) (Cut li
 11. [Nest the parts and save the CNC files](#nest-the-parts-and-save-the-cnc-files)
 12. [Set up the CAM job](#set-up-the-cam-job)
 13. [Job sheet and part labels](#job-sheet-and-part-labels)
-14. [Feeds, speeds and your bits](#feeds-speeds-and-your-bits)
-15. [Test cuts: prove the setup before the real sheet](#test-cuts-prove-the-setup-before-the-real-sheet)
-16. [Parts too big for the bed: the track saw](#parts-too-big-for-the-bed-the-track-saw)
-17. [Read the cut list by assembly](#read-the-cut-list-by-assembly)
-18. [Shopping list and pricing](#shopping-list-and-pricing)
-19. [Dialling in: what to change when something is off](#dialling-in-what-to-change-when-something-is-off)
-20. [What is kept with the model](#what-is-kept-with-the-model)
-21. [Limits](#limits)
+14. [Build plans: the install plan and the assembly sheets](#build-plans-the-install-plan-and-the-assembly-sheets)
+15. [Have a chat agent review the kitchen](#have-a-chat-agent-review-the-kitchen)
+16. [Feeds, speeds and your bits](#feeds-speeds-and-your-bits)
+17. [Test cuts: prove the setup before the real sheet](#test-cuts-prove-the-setup-before-the-real-sheet)
+18. [Parts too big for the bed: the track saw](#parts-too-big-for-the-bed-the-track-saw)
+19. [Read the cut list by assembly](#read-the-cut-list-by-assembly)
+20. [Shopping list and pricing](#shopping-list-and-pricing)
+21. [Dialling in: what to change when something is off](#dialling-in-what-to-change-when-something-is-off)
+22. [What is kept with the model](#what-is-kept-with-the-model)
+23. [Limits](#limits)
 
 ## Why this exists
 
@@ -68,9 +70,12 @@ Every dado, groove and rabbet is cut to the thickness you type, not the thicknes
 | Field | Starts at | Used for |
 |---|---|---|
 | **Carcass, doors** (or **Carcass**) | 23/32 in (18 mm) | sides, top, bottom, shelves, stretchers, toe kick, nailers, doors |
+| **Doors** (0: as the box) | the carcass's | the doors and the blind panel, when they are cut from another sheet than the box (laminated doors on a plain birch box) |
 | **Drawer faces** | 23/32 in (18 mm) | drawer fronts. Keep it the same as the doors so a drawer over a door is flush with it. |
 | **Drawer boxes** | 15/32 in (12 mm) | drawer sides, sub-fronts and backs |
 | **Back, bottoms** (or **Back**) | 7/32 in (6 mm) | the back and the drawer bottoms. Must be thinner than the carcass. |
+
+When the doors are another sheet, type its thickness in **Doors**, or pick a project sheet in **Fronts sheet**: the door is cut, bored and placed at its own thickness, and the box stays at the carcass's. The cup limit below then applies to the doors' thickness.
 
 Each must be more than 0 and at most 2 in. These limits are tighter, and a thickness outside them is refused:
 - **Carcass, doors:** at least 16 mm (0.63 in) while **Drill hinge, runner and pull holes** is on: the hinge cups and the system screw holes are 13 mm deep, and 3 mm of wood must stay behind them. The door's limit applies only when there is a door, the carcass's only when runner screws are drilled.
@@ -78,6 +83,8 @@ Each must be more than 0 and at most 2 in. These limits are tighter, and a thick
 - **Drawer faces:** at least 3/8 in (10 mm) in a cabinet with drawers: the drawer box's screws hold the front.
 - **Drawer boxes:** 11.5 to 16.2 mm with Blum Inc.'s runners, 11 to 16.2 mm with Blum Europe's. That takes 15/32, 1/2 and 5/8 in plywood (12, 15 and 16 mm). Boxes of 3/4 in or 18 mm plywood are refused.
 - **Back, bottoms:** at least 3/32 in (2.5 mm). In a cabinet with drawers and hardware holes on, at most 6.8 mm (0.268 in) at the starting joint clearance. Use 1/4 in (6 mm) or thinner: under a thicker bottom, the runner's rear hook hole would break out of the drawer back's bottom edge.
+
+If your sheets differ (laminated and plain birch), your cabinets have no toe kicks, or you face edges with laminate, enter them once in **Project setup**: the carcass sheets (each named, with its caliper thickness), the base (toe kicks or a ladder base) and the laminate facing. The Cabinet panel's **Sheet** select then picks a sheet per cabinet, new cabinets on a ladder base start with no toe kick, and Rows and base frames lists the cabinets that do not match (with a one-click fix for a toe kick or the facing's edges).
 
 ### 2. Tell Nesting which sheets you buy
 
@@ -132,7 +139,7 @@ In the Nesting section, click **CNC setup…**. Pick your machine, router and co
 It sets:
 - the style, the width, height and depth, the number of shelves and the name (the name keeps its number: "Base 3" becomes "Sink base 3");
 - the **Toe kick**: notched into the sides, or none for a wall cabinet;
-- the **Top**: two stretchers for the five base cabinets, a full panel for the wall cabinet, the pantry and the open shelves.
+- the **Top**: two stretchers for the six base cabinets, a full panel for the wall cabinet, the pantry and the open shelves.
 
 It puts these back to a new cabinet's, unless the preset has its own:
 - the number of drawers (3);
@@ -148,6 +155,7 @@ It keeps everything else you have set: the thicknesses and the grain, the joiner
 | Preset | What you get |
 |---|---|
 | Base · door and shelf | 24 x 34 1/2 x 23 1/4 in (600 x 870 x 560 mm), a door, one adjustable shelf, two stretchers for a top, a 4 x 3 in toe kick |
+| Blind corner base · door, blind right | 42 x 34 1/2 x 23 1/4 in (1000 x 870 x 560 mm), one door and a fixed panel, one shelf, stretchers, blind at its right end (see [Blind corner base](#blind-corner-base)) |
 | Drawer base · 3 drawers | Three drawers on Blum runners |
 | Sink base · 2 doors, open top | Two doors, stretchers, no shelf |
 | Base · drawer over 2 doors | A drawer front 6 in (150 mm) tall over a pair of doors |
@@ -406,6 +414,7 @@ A row is cabinets side by side: turned the same way, each against the last one's
    - **Right of …, at its row's end** (the default);
    - **Left of …, at its row's start**;
    - **Around the corner, right of …'s row** or **left of …'s row**: turned a quarter, its back on the next wall. **Corner filler** (3 in, 75 mm) is the gap from the corner cabinet's carcass front to the new cabinet's side, so doors and pulls clear. The new cabinet's own filler or end panel on that side is counted too. After a corner, Place carries on down the new wall.
+   - **Dead corner, right of …'s row** or **left of …'s row**: for two rows that stop at a corner and leave the square between them empty. The new cabinet is turned a quarter and stands beyond the row's end, and a filler strip on each cabinet meets the other at a right angle and closes the corner. **Corner filler** (3 in, 75 mm) is each strip's width, so each row's fronts end that far short of the other's: JLC asks for at least 2 1/2 in of clearance each way, and KraftMaid ships a 3 in filler with its blind base ([sources](research/blind-corner-sources.md)). The row's last cabinet and the new one are rebuilt and made in one undo step. It stops, saying what to clear, if the row's end or the new cabinet's near side already has an end panel, filler or opening, or the row's end is a blind corner base.
    - **Apart, beside the model**.
 4. Pick the next cabinet in **Start from** and click **Generate cabinet**.
 
@@ -429,7 +438,9 @@ Draw the room first, then put every cabinet in it. You see that it all fits befo
 3. **Doors and windows.** Pick Door, Window or Walkway. Click its two edges on a wall (or type its width).
 4. **Make each cabinet** with the Cabinet generator, then **Cabinets › Place a cabinet** and click on a run. It snaps back to the wall, against the cabinet beside it or the run's end (else a 1/2 in grid), and is named by its place: **A1 · Base 1**, **A2 · Drawer base 2**.
 
-The panel's check stops for a run too short for its cabinets, a cabinet past its run's end, cabinets in each other (corners included), a base cabinet in a doorway and a wall cabinet over a window. Where there is a one-click fix (**Pack run A**, **Stop run A at the door**, **Label cabinets**), the button is under the line.
+**Fill what is left over.** When a row stops short of its run's end (or of a cabinet in the way), select a cabinet of the row: **Rows and base frames** says "Run A: 2 3/8 in left over at the right end" and offers what fits, each one undo step: **Filler** and **Scribe filler** (exactly the gap wide; a scribe allowance of 0 is set to 1/2 in or 12 mm, your setting), **Make … wider**, **End panel** (when the gap is the panel stock's thickness) and, from 9 in (229 mm), **New cabinet**, which sets **Place** and the draft width and leaves **Generate cabinet** to you. A change the planner would refuse is not offered.
+
+The panel's check stops for a run too short for its cabinets, a cabinet past its run's end, cabinets in each other (corners included), a base cabinet in a doorway and a wall cabinet over a window. Where there is a one-click fix (**Close gaps in run A**, **Stop run A at the door**, **Label cabinets**), the button is under the line.
 
 **Nesting.** The room is one locked group left out of the cut list, so **Nesting** takes every cabinet in the model and no wall. The labels carry into the Cut list, the job sheets and the part labels, so each part says which cabinet it goes to. To cut part of the kitchen first, hide the other cabinets and tick **Visible only** in the Cut list.
 
@@ -503,6 +514,9 @@ Each side (**Left side**, **Right side**) takes one of these. The row counts its
 | **Finished end panel** | A panel of its own on the side's outer face, its grain up. | The stock's thickness |
 | **Filler** | A strip beside the side, its face flush with the carcass front. | **Filler width** |
 | **Scribe filler** | A filler cut wider by the **Scribe allowance** on its wall side, to scribe to the wall by hand. | **Filler width** (what it ends at once scribed) |
+| **Laminated by hand** | No plywood part: you glue high-pressure laminate to the side's outer face after the cabinet is built. | 0: the laminate is inside the typed width |
+
+**Laminated by hand.** A cabinet's width is its finished width, laminate included, so a 24 in cabinet with 0.9 mm of laminate on a side has a carcass 24 in less 0.9 mm wide, standing that far in from a laminated left face. The planner plans that narrower carcass by its own rules and cuts nothing for the laminate: Cuts and holes has one Hand row per laminated side with the side's depth and height to buy. **Laminate thickness** starts at 0.9 mm (the project's facing when it has one: measure yours) and is limited to 0.1 to 6.35 mm. It is kept only while a side uses it. The row, the fill offers and a base frame see the typed width. The shopping list has no item for the laminate yet: a part's shopping list is counted per copy, and the two sides are one part.
 
 **End panels**
 
@@ -565,6 +579,32 @@ Type the sink's width in **Sink width**, or tick **Farmhouse (apron-front) sink*
 
 A narrower cabinet is warned of. A sink of another width has no rule here, and the panel says so: check your sink's own spec sheet.
 
+### Blind corner base
+
+A wide base cabinet that runs into an inside corner. The next cabinet stands round the corner, turned a quarter, in front of one end of it; the part of the front hidden behind that neighbour has no door. Beside the door is a fixed panel in door plywood, screwed to a stile behind it. Start from **Blind corner base · door, blind right**, or set **Blind corner** in **11 · Ends, fillers and openings**. The sources are in [research/blind-corner-sources.md](research/blind-corner-sources.md).
+
+| Field | Starts at | Notes |
+|---|---|---|
+| Blind corner | None | **Left end in the corner** or **Right end in the corner**. A cabinet left at None goes through none of this. |
+| Blind width | 26 1/4 in (635 mm) | From that end of the carcass to the door's edge line: the next cabinet's depth (23 1/4 in, 560 mm) plus the corner filler (3 in, 75 mm). Sawhorse's starting values, not a standard. The 3 in is KraftMaid's BF3; JLC asks for at least 2 1/2 in each way at a corner, which 3 in clears. The rule, depth plus filler, has no source. |
+| Blind panel width | 8 in (200 mm) | KraftMaid's 2016 Spec Book, page 247: "Blind panel (stile) is 8" wide" (a face-frame stile; medium confidence). 200 mm is Sawhorse's rounding of it. |
+
+The stile behind the panel is 4 in (100 mm), not a setting: Sawhorse's own, with no source. KraftMaid lists a 42 in blind corner base, the preset's width (inches only; 1000 mm is Sawhorse's).
+
+**The parts** (right end in the corner; left is the mirror about the cabinet's middle). W is the width, B the blind width, P the panel, g the gap, t the stock:
+- **Door**: one, from g/2 to W - B - g/2 across the front, so its edge is B from the corner end of the carcass less half a gap. It is hinged on the end away from the corner, whatever **Doors** and **Hinge side** say (the panel hides them), with its pull on the blind edge. The overlay rule for thick sides applies to the hinge edge only.
+- **Blind panel**: door plywood, t thick, the door's height and front face, P wide from W - B + g/2: a gap off the door. Fixed, no holes. It is banded like a door when fronts are banded.
+- **Blind stile**: carcass plywood, 4 in wide, t thick, flush with the carcass front behind the panel's door-side edge, from the top of the bottom to the underside of the top (or the front stretcher). Butted, nothing cut: screw down through the top or stretcher and up through the bottom into its ends, and screw the panel to it from inside. **Hand** rows in **8 · Cuts and holes** say so.
+- **Shelves**, fixed and adjustable, are set back from the front by t + 3 mm, as behind an inset door, to clear the stile. The pin rows do not move.
+
+**The 42 in example** (inches): the door runs 1/16 to 15 11/16 in (15 5/8 in wide), the panel 15 13/16 to 23 13/16 in, the stile 15 13/16 to 19 13/16 in, 23/32 in deep, from 4 23/32 to 33 25/32 in up, and the shelf is set back 23/32 in + 3 mm (0.837 in). In millimetres (1000 wide, 18 mm stock, 3 mm gap): the door 1.5 to 363.5 mm, the panel 366.5 to 566.5 mm, the stile 366.5 to 466.5 mm.
+
+**The hinge.** Makers hinge this door from the blind panel on a blind corner hinge; Sawhorse hinges it on the cabinet's side with ordinary hinges, because Blum's conditions for that hinge were not found. A **Check** row says the door opens away from the corner.
+
+**Refused**, each saying what to change: any layout but Doors and shelves; inset fronts; a blind width not more than 0; a panel narrower than the stile; a panel past the cabinet's end, or a stile in a side; no room left for the door, or a door over 36 in (914 mm) wide.
+
+**How the next cabinet meets it.** Place it with **Around the corner, right of the row** (a right end in the corner; left for a left end). **Corner filler** is how far its side stands in front of the blind cabinet's carcass front. **Add the filler strip**, on by default beside a cabinet that is blind at that end, gives the new cabinet a filler on its near side, **Corner filler** less how far the blind cabinet's door stands out (23/32 in): the side then ends exactly **Corner filler** in front of the carcass front, and the strip meets the blind panel's face. It is refused when that is not more than 0, or when the new cabinet's near side already has an end panel, a filler or an opening. A cabinet standing round a corner in front of another's fronts, where that one is not blind at that end or its blind width is under the neighbour's depth plus its fronts' stand-out, is warned of in **11 · Ends, fillers and openings > Checks** and in **Rows and base frames**: the warning names both cabinets and the blind width it needs. It has no button: set **Blind corner** and **Blind width** on the blind cabinet.
+
 ### Where it shows
 
 - **The model**: end panels, fillers and skins are parts of the cabinet, beside it; an opening is the gap.
@@ -603,11 +643,12 @@ Warnings you may save anyway (**Save the CNC files anyway**):
 You get one DXF for each sheet the router cuts (and for each board, when the model has solid-lumber parts such as a lumber base frame), ready for one CAM job per sheet:
 - millimetres, with the sheet's lower-left corner at 0,0;
 - each part labelled with its tag and name;
-- each file named for its sheet's number, the cabinets and parts on it, its stock and what the router does. The name starts with the model's file name (Untitled until it is saved). The Quick start's Base in a model saved as `Kitchen.shz` gives four files, the second of them `Kitchen 02 sheet 1 of 2 - Base 1 Left side, Right side - 4 x 4 sheet, 3-4 (Cabinet plywood) - profile, pockets, drills CNC.dxf`.
+- each file named for its sheet's number, its material and stock, and its place among that stock's sheets: `02 Cabinet plywood - 4 x 4 sheet, 3-4 - 1 of 2.dxf`. The parts on the sheet and what the router does to it are on the job sheet, not in the name;
+- all in one folder named for the model and the day: the Quick start's Base in a model saved as `Kitchen.shz` gives `Kitchen 2026-12-03/`, its four sheets in `CNC/` and `Job sheets.txt` at the top. Chrome and Edge ask once where to put the folder, and a second save that day is `Kitchen 2026-12-03 (2)`: nothing is overwritten. The desktop app and other browsers save the same folder as one .zip.
 
 A sheet has one number wherever it is named. `02` is its number in the whole nesting: the label inside the file says the same ("2. Sheet 1 of 2 - 4 x 4 sheet, 3/4 - Cabinet plywood"), and so does the PDF. `sheet 1 of 2` is its place among the sheets of its stock and material, as its diagram is titled in the Nesting section. A board's file says `board`. Characters a file system refuses are taken out of the name (the "/" in 3/4 becomes "-"), and a very long name is cut short.
 
-After the DXFs, **CNC files** saves one more file: the **job sheets** for every router sheet, as text, named for the model and the day (`Kitchen job sheets 2026-11-15.txt`). Save it with the DXFs. It names each sheet by its DXF's default name. Cancelling it leaves the DXFs saved, and the status line says so. [Job sheet and part labels](#job-sheet-and-part-labels) says what is on it.
+With the DXFs, **CNC files** saves the **job sheets** for every router sheet as text, `Job sheets.txt` at the top of the job's folder. It names each sheet by its DXF's name. [Job sheet and part labels](#job-sheet-and-part-labels) says what is on it.
 
 The status line then says whether the sheet has a margin, and how far past a part's edge the open dados are drawn, and whether the pocket bit then cuts them square.
 
@@ -619,7 +660,7 @@ The other exports in the Nesting section:
 
 ### Or save Carbide Create files, already set up
 
-**Carbide Create files**, beside **CNC files**, saves each router sheet as a `.c2d` with its toolpaths set from CNC setup, and a short run sheet in place of the job sheets. Open each file, watch the simulation, save it there, cut. What is in the files, what is refused and what was checked: [Skip the setup](CAM-CARBIDE-CREATE.md#skip-the-setup-carbide-create-files).
+**Carbide Create files**, beside **CNC files**, saves each router sheet as a `.c2d` with its toolpaths set from CNC setup, and a short run sheet in place of the job sheets: the same folder, the `.c2d` files in `CNC/` and `Run sheet.txt` at the top. Open each file, watch the simulation, save it there, cut. What is in the files, what is refused and what was checked: [Skip the setup](CAM-CARBIDE-CREATE.md#skip-the-setup-carbide-create-files).
 
 ### Finish on the saw
 
@@ -716,14 +757,14 @@ A DXF holds shapes and layer names. The job sheet is the rest of what goes into 
 ### Where to find it
 
 - **In the Nesting section:** each router sheet's caption has a **Job sheet** link. It opens the sheet's job sheet under its caption, with a box to tick for each cut layer, and is worked out again when the nesting or CNC setup changes. The ticks are for that screen only, and start again when the nesting is worked out again.
-- **After the CNC files:** once every DXF is saved, **CNC files** saves one text file with every router sheet's job sheet, named for the model and the day (`Kitchen job sheets 2026-11-15.txt`). It names each sheet by the default name **CNC files** gives its DXF, and says so: if you saved a DXF under another name, find its sheet by the label inside the file, which the job sheet prints too. Cancelling this file leaves the DXFs as they are, and the status line says which were saved.
+- **With the CNC files:** **CNC files** saves one text file with every router sheet's job sheet, `Job sheets.txt` at the top of the job's folder, beside the `CNC` folder of DXFs. It names each sheet by its DXF's name and by the label inside the file: if you rename a DXF, find its sheet by that label.
 - **In the PDF:** after each router sheet's page, then the part labels at the end. The job sheet and label pages are on the label paper set in **CNC setup > Job sheet** (letter or A4); the rest of the booklet stays letter.
 
 The track saw's sheets are not router sheets: they have no DXF and no job sheet. Each job sheet names them and points to their cut sequence and the hand work list.
 
 ### What is on it
 
-- **The sheet**, named exactly as its DXF's default file name and its label inside the file ("2. Sheet 1 of 2 - 4 x 4 sheet, 3/4 - Cabinet plywood"); its stock and the material its feeds are read for ([below](#material)).
+- **The sheet**, named exactly as its DXF's file name and its label inside the file ("2. Sheet 1 of 2 - 4 x 4 sheet, 3/4 - Cabinet plywood"); its stock and the material its feeds are read for ([below](#material)).
 - **The thickness to type into the CAM job.** Measure the sheet with calipers and type what you measure. The stock's thickness on the sheet is only what was entered in **Stock…**, not a measurement.
 - **XY zero:** the sheet's lower-left corner is 0,0, and the outer `STOCK` rectangle's size in millimetres, to measure after import ([Check the scale](#1-check-the-scale)). **Z zero:** on the top of the sheet ([Set the depths from the top of the sheet](#4-set-the-depths-from-the-top-of-the-sheet)).
 - **The file's own layers, in its order, and no others.** Each cut layer has a box to tick: this is the printed form of the CAM guides' safety rule, every layer except `STOCK` and `LABELS` must have a toolpath. `STOCK` and `LABELS` are listed as reference, with no box. The DXF's layer table also always has layer `0`, empty: the sheet says it needs no toolpath. For each cut layer:
@@ -800,6 +841,49 @@ The first page of the PDF says which pages the labels are on.
 
 **CNC setup > Job sheet** sets the paper (letter or A4), the label size (4 × 2 in, the default; 4 × 3 1/3 in; or 105 × 74 mm) and cut lines round each label for plain paper. The labels are laid out edge to edge in a grid centred on the page: 4 × 2 in labels are 2 across and 5 down on letter. Sawhorse names no label product and has no source for any maker's layout, so print one page on plain paper and hold it against your label sheet before printing on labels. On plain paper, cut along the lines and tape each label to its part.
 
+## Build plans: the install plan and the assembly sheets
+
+Build plans make two PDFs from the kitchen: one to hang the cabinets from, and one to build each cabinet from. Click **Shop > Build plans (PDF)…**. The same export is under **File > Export > Build plans (PDF)…**, and the **Build plans** button at the end of the file buttons in Nesting makes it too.
+
+The PDFs go in the job's folder, under `Plans/`:
+
+- **`Install plan.pdf`**: a page per wall with cabinets on it. Each page has an elevation to scale, as you face the wall, with each cabinet by its label and name, its fillers, end panels and appliance openings named, a blind corner base's blind part hatched, and any space left over marked with its width. Running dimensions run from the wall's left end to every edge, and the heights of the floor, the base tops and the wall cabinets' bottoms and tops are marked. A table lists each cabinet's label, name, width, left edge, bottom, top, depth and notes. Cabinets on no run go on a last page.
+- **`Assembly sheets.pdf`**: a page per cabinet. Each page has a front view to scale, with every part lettered, the doors and drawer fronts dashed over the carcass and each door's hinge side marked. The parts are listed by letter with their cut sizes and material, then the hardware with part numbers, then the planner's own Hand and Check rows. The diagonal both corners should read is given, measured across the back, where a toe kick does not notch the corners.
+
+The plans add nothing beyond the model and the planner. There is no assembly order and no install advice.
+
+## Have a chat agent review the kitchen
+
+A review file lets an AI chat agent check the kitchen: measurements that look off, hinges on the wrong side, and things the app's own fit check does not look at. Click **Shop > Review file (.zip)…**, or use **File > Export > Review file (.zip)…**. It saves `Kitchen review YYYY-MM-DD.zip`, dated the day it is made.
+
+The .zip holds three files:
+
+- `Kitchen review YYYY-MM-DD.json`, the review file: the room, each cabinet's settings and place, the hardware, the stock, the cut list and nesting, and what the app's checks say now.
+- `review-check.mjs`, a checker script.
+- `REVIEW.md`, the guide.
+
+Attach the .zip to a chat agent and say:
+
+> This is a Sawhorse review. Read the review file's `readme`, run `review-check.mjs` on it, then check my kitchen. List errors first, then doubts, then suggestions. Name each cabinet by its label and give numbers.
+
+A chat that cannot open a .zip or run code needs the `.json` alone: unzip the file and attach it. The checker covers:
+
+- `run-fit`: cabinets on a run against its length
+- `overlap`: two cabinets' boxes in each other
+- `row-heights`: tops or bottoms that differ along a run
+- `row-depths`: depths that differ along a run
+- `stock-thickness`: a thickness that no sheet in the stock list has
+- `project-defaults`: one cabinet's setting that its kind does not share
+- `project-settings`: a cabinet against the saved project setup
+- `hinge-side`: a door hinged toward a wall end or a turned neighbour
+- `corner-blocked`: a cabinet standing in front of another's fronts
+- `wall-tight`: a door or drawer hard against a wall with no filler
+- `planner-refused`: a cabinet the planner refused
+- `fit-check`: the app's own room errors, repeated
+- `unplaced`: parts that nesting could not place
+
+The checker lists errors, doubts and notes, and exits 1 on an error. The export changes nothing in the model. For what the file does not hold, the steps for the owner, and what a reviewer should question beyond these checks, see [REVIEW.md](REVIEW.md).
+
 ## Feeds, speeds and your bits
 
 **CNC setup…**, in the Nesting section beside **Stock…**, gives you a place to start: a dial setting, a feed and a depth per pass for your bit in your material. Treat each value as a starting point, never the answer:
@@ -859,7 +943,7 @@ Your bits, each editable. Sawhorse starts you with three:
 
 The compression bit is that one Amana bit. Other compression bits have other up-cut lengths. If yours is not a 46170, type its own: the maker's drawing gives it, or measure from the tip to where the flutes change direction.
 
-Each bit has a name, a type (up-cut, down-cut, compression, end mill or O-flute), a **Maker** (Amana Tool, Onsrud, Freud, or unknown: the chipload is then checked against that maker's own figures), a cutting diameter, flutes, a shank, a cutting length, and for a compression bit its up-cut length and tolerance. A size left empty is unknown, and Sawhorse then says what it cannot check: a collet for an unknown shank, a hole deeper than unknown flutes. A size you type over loses its source label, since it is now yours. **Built-in bits** puts the three back, after asking: bits you added or changed are lost.
+Each bit has a name, a type (up-cut, down-cut, compression, end mill or O-flute), a **Maker** (Amana Tool, Onsrud, Freud, or unknown: the chipload is then checked against that maker's own figures), a cutting diameter, flutes, a shank, a cutting length, and for a compression bit its up-cut length and tolerance. A size left empty is unknown, and Sawhorse then says what it cannot check: a collet for an unknown shank, a hole deeper than unknown flutes. A size you type over loses its source label, since it is now yours. **Reset to built-in bits…** puts the three back, after asking: bits you added or changed are lost.
 
 **Profile bit** is the bit you cut the outlines with. The spacing check before **CNC files** saves reads its diameter ([Save the CNC files](#save-the-cnc-files)). With none chosen, it assumes 1/4 in. Each job sheet gives the outlines this bit, and the other layers the bits set in **Bits > Which bit cuts what** ([Which bit each layer gets](#which-bit-each-layer-gets)).
 
@@ -1115,7 +1199,7 @@ A part on the saw can still have dados, grooves, holes and notches. The Tall pan
 
 The back goes to the saw too, as a plain rectangle with nothing to do by hand.
 
-The Nesting section lists those parts ("3 track saw parts have cuts to do by hand"); hover one for its cuts. **CNC files** also saves `<title> track saw hand work.txt`, one entry per part.
+The Nesting section lists those parts ("3 track saw parts have cuts to do by hand"); hover one for its cuts. **CNC files** also saves `Track saw hand work.txt` at the top of the job's folder, one entry per part.
 
 For example, the Tall pantry's door and left side, with the starting sizes in inches (the hole lists are cut short here):
 

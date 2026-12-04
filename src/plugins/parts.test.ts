@@ -69,6 +69,21 @@ describe("panel fields", () => {
     expect(() => checkBody([{ type: "section", label: "No id" }])).toThrow("starting with a letter");
   });
 
+  it("a note may carry `more` (the folded Why?), checked like text; a note without it is unchanged", () => {
+    const [plain, folded, cut] = checkBody([
+      { type: "note", id: "a", text: "Short." },
+      { type: "note", id: "b", text: "Short.", more: "The reasons.", tone: "warning" },
+      { type: "note", id: "c", text: "t", more: "m".repeat(5000) },
+    ]);
+    expect(plain).toEqual({ type: "note", id: "a", text: "Short.", tone: "info" });
+    expect("more" in plain).toBe(false);
+    expect(folded).toEqual({ type: "note", id: "b", text: "Short.", more: "The reasons.", tone: "warning" });
+    expect((cut as { more: string }).more).toHaveLength(2000);
+    expect(() => checkBody([{ type: "note", text: "t", more: 5 }])).toThrow("body[0].more must be text");
+    const next = patchFields([folded], { fields: { b: { text: "Other." } } });
+    expect(next[0]).toMatchObject({ text: "Other.", more: "The reasons." });
+  });
+
   it.each([
     [[{ type: "script", src: "x" }], "type must be one of"],
     [[{ type: "image", src: "https://tracker.example.com/pixel.png", alt: "" }], "data: URL"],

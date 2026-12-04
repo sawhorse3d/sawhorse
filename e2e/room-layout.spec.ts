@@ -203,3 +203,17 @@ test("a peninsula: a half wall, base runs back to back under one top, and uppers
   await expect(runs).toContainText("Wall");
   await expect(action(page, panel, "addUppers")).toHaveCount(0);
 });
+
+test("under-cabinet lights: the BTF strip to start, the driver to pick, nothing planned without uppers", async ({ page }) => {
+  await start(page);
+  await drawRoom(page);
+  const head = page.locator(`[data-panel="${panel}"] [data-section="lights"]`);
+  await expect(head).toContainText("No uppers placed");
+  await openSection(page, "lights");
+  await expect(page.locator(`[data-panel="${panel}"] [data-field="lightStrip"]`)).toHaveValue("btf-ws2814");
+  await expect(page.locator(`[data-panel="${panel}"] [data-field="driverAt"]`)).toHaveValue("");
+  // Another strip: its numbers typed; a 12 V strip with no watts is refused until they are.
+  await page.locator(`[data-panel="${panel}"] [data-field="lightStrip"]`).selectOption("other");
+  await expect(page.locator(`[data-panel="${panel}"] [data-field="lightVolts"]`)).toHaveValue("24");
+  await expect(page.locator(`[data-panel="${panel}"] [data-field="lightData"]`)).toBeVisible();
+});

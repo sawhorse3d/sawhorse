@@ -1,9 +1,9 @@
 // What a CNC export must say before anything is cut: parts drawn at one thickness and nested
 // on a sheet of another (every dado in the design is cut to the drawn thickness), parts closer
 // together than a bit, no margin at the sheet edge, and cuts that were left out.
-import type { KernelOp, Nesting, Placement, StockLibrary, StockPiece } from "../kernel/types";
+import type { KernelOp, Nesting, StockLibrary, StockPiece } from "../kernel/types";
 import type { BlankFeatures } from "./machine";
-import { diffU, exactU, finePrecision, fineStep, fineSteps, fineU, kindWord, pieceNumber, sizeUnit, type Units } from "./format";
+import { diffU, exactU, finePrecision, fineStep, fineSteps, fineU, pieceNumber, sizeUnit, type Units } from "./format";
 import type { MeasuredNest } from "./measure";
 import { featureLayers, overcutLoop, pocketOvercut, reachesEdge } from "./dxf";
 import { AT_EDGE, GRID, loopRectangles, notchRectangles, type Box, type P2 } from "./rects";
@@ -295,18 +295,6 @@ export function handWorkText(title: string, work: HandWork[], units: Units): str
   return [...head, ...body].join("\n");
 }
 
-/** What a sheet's file asks of the router: the outlines, and pockets, holes and so on when
- * any part on it has them. */
-export function sheetOps(piece: StockPiece, features?: ReadonlyMap<string, BlankFeatures>): string[] {
-  const fs = piece.placements.map((q) => features?.get(q.tag)).filter((f): f is BlankFeatures => !!f);
-  const ops = ["profile"];
-  if (fs.some((f) => f.pockets.length)) ops.push("pockets");
-  if (fs.some((f) => f.drills.length)) ops.push("drills");
-  if (fs.some((f) => f.cutouts.length)) ops.push("cutouts");
-  if (fs.some((f) => f.flip.pockets.length || f.flip.drills.length)) ops.push("flip");
-  return ops;
-}
-
 const utf8 = new TextEncoder();
 const bytes = (s: string) => utf8.encode(s).length;
 
@@ -351,52 +339,27 @@ export function safeName(s: string, max = 200): string {
 }
 
 /**
- * The file for one sheet of a CNC export: its number, the cabinets and parts on it, its stock
- * and what the router does to it, e.g. "Kitchen 08 sheet 1 of 2 - Sink base Left door, Right
- * door - 4 x 4 sheet, 3-4 (Door plywood) - profile, drills CNC.dxf". `ownerOf` names the
- * cabinet a part belongs to (null for a part on its own).
+ * The file for one sheet of a CNC export: its number, its material and stock, and its place
+ * among the sheets of that stock, e.g. "08 Door plywood - 4 x 4 sheet, 3-4 - 1 of 2.dxf". The
+ * material is left out when the piece has none or the stock's name already says it ("Oak" in
+ * "4/4 x 12 x 96 Oak"). A board says so ("03 Oak - 4-4 x 12 x 96 - board 1 of 1.dxf"), so a
+ * sheet and a board of one stock never read alike. The parts on the sheet and what the router
+ * does to it are not in the name: the run sheet and the job sheet list them for the sheet.
  *
  * The number is the sheet's own, the same wherever it is named: "08" is its place in the whole
- * nesting (the label inside the file, the PDF's page and the SVG's name say 8 too), and "sheet
- * 1 of 2" its place among the sheets of its stock, as the Nesting section titles it. A board
- * is a board. The track saw's sheets keep their numbers, so the router's files may skip one.
- * The whole name stays under 255 bytes whatever the title and the parts are called.
+ * nesting (the label inside the file, the PDF's page and the SVG's name say 8 too), and "1 of
+ * 2" its place among the sheets of its stock, as the Nesting section titles it. The track
+ * saw's sheets keep their numbers, so the router's files may skip one. The number comes
+ * first and is one per sheet of a nesting, so no two files of a job share a name. The whole
+ * name stays under 255 bytes whatever the stock and the material are called.
  */
-export function cncFileName(title: string, n: Nesting, index: number, features: ReadonlyMap<string, BlankFeatures> | undefined, ownerOf: (q: Placement) => string | null): string {
+export function cncFileName(n: Nesting, index: number): string {
   const piece = n.pieces[index];
   const width = Math.max(2, String(Math.max(...n.pieces.map((p) => p.index))).length);
-  const num = `${String(piece.index).padStart(width, "0")} ${kindWord(piece).toLowerCase()} ${piece.seq} of ${piece.count}`;
-  const groups = new Map<string, string[]>();
-  for (const q of piece.placements) {
-    const owner = ownerOf(q) ?? "";
-    const names = groups.get(owner) ?? [];
-    if (!names.includes(q.name)) names.push(q.name);
-    groups.set(owner, names);
-  }
-  const MAX = 90;
-  const parts: string[] = [];
-  let shown = 0;
-  let total = 0;
-  for (const [owner, names] of groups) {
-    total += names.length;
-    const kept: string[] = [];
-    for (const name of names) {
-      const next = [...parts, `${owner ? `${owner} ` : ""}${[...kept, name].join(", ")}`].join("; ");
-      if (next.length > MAX && (kept.length || parts.length)) break;
-      kept.push(name);
-    }
-    if (kept.length) {
-      parts.push(`${owner ? `${owner} ` : ""}${kept.join(", ")}`);
-      shown += kept.length;
-    }
-  }
-  const more = total > shown ? ` +${total - shown} more` : "";
-  const stock = safeName(piece.material && !piece.stock.includes(piece.material) ? `${piece.stock} (${piece.material})` : piece.stock, 60);
-  const head = safeName(title, 60);
-  const tail = `${more} - ${stock} - ${sheetOps(piece, features).join(", ")} CNC`;
-  // 240 bytes and ".dxf": what the title, the number, the stock and the cuts leave is the parts'.
-  const room = Math.max(24, 240 - bytes(head) - bytes(num) - bytes(tail) - 4);
-  return `${head} ${num} - ${safeName(parts.join("; "), room)}${tail}.dxf`;
+  const num = String(piece.index).padStart(width, "0");
+  const material = piece.material && !piece.stock.toLowerCase().includes(piece.material.toLowerCase()) ? `${safeName(piece.material, 60)} - ` : "";
+  const place = `${piece.kind === "board" ? "board " : ""}${piece.seq} of ${piece.count}`;
+  return `${safeName(`${num} ${material}${safeName(piece.stock, 60)} - ${place}`, 240)}.dxf`;
 }
 
 export interface NestProblem {

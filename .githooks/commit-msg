@@ -1,0 +1,3 @@
+#!/bin/sh
+# AGENTS.md: the rules are in scripts/gate.mjs. Never skipped with --no-verify.
+exec node scripts/gate.mjs commit-msg "$@"

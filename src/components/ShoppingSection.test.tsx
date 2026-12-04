@@ -69,6 +69,17 @@ describe("Shopping list section", () => {
     expect(screen.getByTestId("shop-assumptions").textContent).toMatch(/5% for banding \(Microvellum's default, not a standard: its edgeband report adds 1 in per banded side \(the Cabinet generator's parts carry that\), then 5%\)/);
   });
 
+  it("says what is short of the hardware on hand, and takes a new count", () => {
+    const spy = vi.fn();
+    const key = itemKey(HINGE);
+    render(<Harness spy={spy} start={{ ...defaultShopPrefs("USD"), onHand: { [key]: 3 } }} />);
+    expect(within(rowOf(key)).getByTestId("shop-short").textContent).toContain("1 short");
+    fireEvent.change(screen.getByLabelText(`On hand: ${HINGE.item}`), { target: { value: "4" } });
+    expect(within(rowOf(key)).getByTestId("shop-enough")).toBeTruthy();
+    expect(spy.mock.lastCall![0].onHand).toEqual({ [key]: 4 });
+    expect(within(rowOf(itemKey(PINS))).queryByTestId("shop-short")).toBeNull();
+  });
+
   it("a price typed is costed with the overage, kept in the prefs, and the total names what it leaves out", () => {
     const spy = vi.fn();
     render(<Harness spy={spy} start={{ ...defaultShopPrefs("USD"), overage: { ...defaultShopPrefs().overage, sheet: 10 } }} />);

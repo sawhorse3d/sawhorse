@@ -10,14 +10,8 @@ import type { C2dStep, SheetC2d } from "./c2dJob";
 import { dims, exactU, fineU, placedSize, sizeUnit, type Units } from "./format";
 import { HAND_DRILL, type JobSheet } from "./jobsheet";
 import { SAW_ORDER_NOTE } from "./sawFinish";
+import { THICKNESS_TOLERANCE } from "./cnc";
 
-export const RUN_SHEET_TYPE = { description: "Run sheet (text)", mime: "text/plain", extensions: [".txt"] };
-
-/** The run sheet's file name: the model's and the day's, "Kitchen run sheet 2026-11-25.txt". */
-export function runSheetFileName(title: string, day: Date): string {
-  const d = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
-  return `${title} run sheet ${d}.txt`;
-}
 
 export interface RunSheet {
   /** The sheet as nested, its job sheet, and its Carbide Create file as saved. */
@@ -134,7 +128,8 @@ export function runSheetText(r: RunSheet, n: Pick<Nesting, "settings">, units: U
   const faceDown = job.parts.some((p) => p.faceUp.startsWith("Back face up"));
   const out = [rule("="), job.number.toUpperCase(), ...wrap(job.stock, "", ""), `File: ${c2d.name}`, rule("=")];
   out.push("", "BEFORE YOU CUT");
-  out.push(...wrap(`Measure the sheet's thickness. The file is set to ${thick}. If yours differs, set the stock's thickness in Sawhorse and save the files again: every through cut is measured from it.`, "      ", "  [ ] "));
+  const tol = `${Number((THICKNESS_TOLERANCE * 1000).toFixed(2))} mm${metric ? "" : ` (${exactU(THICKNESS_TOLERANCE, units)})`}`;
+  out.push(...wrap(`Measure the thickness at four spots; the file is set to ${thick}. A spot over ${tol} off: set the stock's thickness in Sawhorse and save the files again (the joints and through cuts are cut for it).`, "      ", "  [ ] "));
   if (faceDown) out.push(...wrap("Lay the sheet show face DOWN: the hinge cups are cut in the back of the doors.", "      ", "  [ ] "));
   out.push(...wrap("Zero X and Y at the sheet's lower-left corner, Z on the top of the sheet.", "      ", "  [ ] "));
   out.push(...wrap("Open the file in Carbide Create, watch the simulation, and save it there (that makes its G-code).", "      ", "  [ ] "));
@@ -167,6 +162,13 @@ function byCabinet(all: Nesting, ownerOf: (q: Placement) => string | null): stri
   return out;
 }
 
+/** Once, before the first sheet: what to cut first when the plywood or the bit is new (the generator's test cuts). */
+export const FIRST_SHEET = [
+  "BEFORE THE FIRST SHEET",
+  ...wrap("New lot of plywood: cut the joint ladder first and pick the dado that fits (Cabinet panel, 9 · Test cuts).", "      ", "  [ ] "),
+  ...wrap("New or resharpened bit: cut the machine check first; its slot is the bit's real width (9 · Test cuts).", "      ", "  [ ] "),
+];
+
 /** The whole run sheet: a page per router sheet, then the parts by cabinet. */
 export function runSheetsText(sheets: RunSheet[], all: Nesting, units: Units, title: string, ownerOf: (q: Placement) => string | null): string {
   const saws = all.pieces.filter((p) => p.saw);
@@ -175,6 +177,8 @@ export function runSheetsText(sheets: RunSheet[], all: Nesting, units: Units, ti
     "",
     ...wrap("Each sheet's Carbide Create file has its toolpaths set up: open it, review, save, cut. The feeds are CNC setup's starting points, not tested on your machine: watch the first cuts and slow the feed on the controller if the router labours.", ""),
     ...(saws.length ? ["", ...wrap(`${saws.length === 1 ? `Sheet ${saws[0].index} is` : `Sheets ${saws.map((p) => p.index).join(", ")} are`} cut on the track saw: no file. See the PDF and the hand work list.`, "")] : []),
+    "",
+    ...FIRST_SHEET,
     "",
     ...sheets.map((r) => `  ${r.job.number}: ${r.c2d.name}`),
   ];

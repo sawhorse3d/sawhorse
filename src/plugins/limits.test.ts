@@ -300,6 +300,10 @@ describe("panels and tool views", () => {
     // 3,600 cells of 100 characters: within the cells, over the text.
     const wordy = Array.from({ length: 300 }, () => Array.from({ length: 12 }, () => "t".repeat(100)));
     expect(() => checkBody([{ type: "table", columns: Array.from({ length: 12 }, (_, i) => `c${i}`), rows: wordy }])).toThrow(/characters of text in all/);
+    // A note's `more` counts too: 100 notes of 2,000 + 1,000 characters fit under 256 K... but 100 of 2,000 + 2,000 do not.
+    const note = (more: number) => Array.from({ length: 100 }, (_, i) => ({ type: "note", id: `n${i}`, text: "t".repeat(2000), more: "m".repeat(more) }));
+    expect(() => checkBody(note(0))).not.toThrow();
+    expect(() => checkBody(note(2000))).toThrow(/characters of text in all/);
   });
 
   it("images: SVG is refused, and a header bigger than 2048 px a side is refused before the browser decodes it", () => {

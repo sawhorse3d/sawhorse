@@ -1,10 +1,37 @@
-# Sawhorse
+# Sawpeoko
 
-**[sawhorse3d.com](https://sawhorse3d.com)** · **[Try it in your browser](https://sawhorse3d.com/app/)** (nothing to install, nothing uploaded) · [Download the desktop app](https://github.com/sawhorse3d/sawhorse/releases/tag/v0.1.0-alpha.6) (0.1.0-alpha.6, unsigned for now) · [User guide](https://sawhorse3d.com/guide/)
+**Draw a kitchen, cut it on a Shapeoko.** Sawpeoko plans frameless cabinets and writes the Carbide Create files that cut them, with the bits, sheets and hardware one real shop owns.
 
-A free, local-first, open-source push/pull 3D modeler for woodworkers and makers. Draw a rectangle, push it up, type `3/4` and press Enter. Sawhorse keeps the keys your hands already know, works out a cut list and lays your parts out on real sheets and boards as you draw, opens SketchUp files, and exports watertight files for printing and CNC. It runs in a browser tab with nothing to install, or as a desktop app on Windows, macOS and Linux. No account, no subscription, no tracking.
+It is a fork of [Sawhorse](https://github.com/sawhorse3d/sawhorse), a free push/pull 3D modeler for woodworkers, built around a **Shapeoko 5 Pro** with a 4 x 4 bed and a **track saw** for what does not fit on it.
 
-**Status: alpha (0.1.0-alpha).** Everything below is built and tested; the "Not yet" list is honest. Expect rough edges and report them: [issues](https://github.com/sawhorse3d/sawhorse/issues).
+## Why it exists
+
+Sawhorse draws furniture and lays its parts out on sheets. Going from there to a kitchen on a hobby CNC still meant a lot of numbers typed by hand, and each one was a chance to waste a sheet. Bad cuts in this shop came from toolpath settings, plywood that was not its nominal thickness, and hardware that did not match the holes. Sawpeoko takes those numbers off your hands:
+
+- **Nothing is cut from a guess.** A number comes from a maker's sheet, from your calipers, or is labelled a starting value. What cannot be built is refused, with what to change.
+- **The math is checked twice**, by the tests and by a second calculation.
+- **Set it once.** Sheets, base, heights, finishes and hardware are kept, and every new cabinet follows them.
+
+## What this fork adds
+
+- **Cabinets**: bases, uppers, pantries, sinks, drawers, blind corners and waste pull-outs, drilled for Blum hinges and runners.
+- **The room**: walls, half walls and peninsulas, with cabinets placed and checked on their runs.
+- **Project setup**: caliper thicknesses, ladder bases, laminate facing, and ceiling and counter heights.
+- **Cutting**: nesting for 4 x 4 sheets, track saw cuts for the rest, and Carbide Create files with the toolpaths set up.
+- **Paper**: an install plan for each wall, an assembly sheet for each cabinet, and a shopping list that knows what you already have.
+- **Finishes**: cabinet color, countertop and pulls, with prices and links.
+
+**What to buy, with links: [docs/HARDWARE.md](docs/HARDWARE.md).** How to use it: [docs/CNC-CABINETS.md](docs/CNC-CABINETS.md). What is built and what is next: [docs/ROADMAP.md](docs/ROADMAP.md).
+
+> **Check before you cut.** This is one shop's tool. Your machine, bits and sheets are different: run the test cuts first.
+
+## How it is made
+
+Mostly by AI agents, under [strict rules](AGENTS.md): small commits, one branch per feature, and a pull request that has to pass every check.
+
+# The modeler underneath
+
+Everything below is Sawhorse's own, and still here. Its site, downloads and guide are upstream's: [sawhorse3d.com](https://sawhorse3d.com).
 
 ## What it does today
 
@@ -93,17 +120,16 @@ PW_CHANNEL=msedge REQUIRE_KERNEL=1 npx playwright test
 
 ## Contributing
 
-Reports, fixes, larger work and testing on real hardware are all welcome; [`CONTRIBUTING.md`](CONTRIBUTING.md) says how each fits (AI-assisted pull requests included).
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
 ## Credits
 
+- [Sawhorse](https://github.com/sawhorse3d/sawhorse), by its contributors: the modeler, the kernel and the nesting this is built on.
 - SketchUp files are read by [openskp](https://www.npmjs.com/package/openskp) (MIT). Third-party code and licences: [`docs/THIRD-PARTY.md`](docs/THIRD-PARTY.md).
 - The public CI fixtures in `tests/fixtures/skp-ccby/` are furniture models by **Corynth**, from [Corynth's free assets](https://corynth.itch.io/free-assets-sketchup-3d-assets), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), unmodified ([attribution](tests/fixtures/skp-ccby/ATTRIBUTION.md)).
 
 ## License
 
-Dual-licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) at your option. Contributions are accepted under the same terms. Sawhorse does not contain or call the Trimble SketchUp SDK; see `docs/CLEANROOM.md` for the clean-room rule. SketchUp is a trademark of Trimble Inc.; Sawhorse is not affiliated with Trimble.
+[MIT](LICENSE). Sawhorse is offered under MIT or Apache-2.0; this fork takes the MIT option and keeps its copyright line. Some dependencies are under Apache-2.0 ([its text](docs/licenses/Apache-2.0.txt)).
 
-## Identity
-
-Sawhorse is published pseudonymously by its maintainer under the project account. Copyright is held by the Sawhorse contributors under MIT OR Apache-2.0.
+Sawpeoko is not affiliated with Carbide 3D, Blum, Trimble or Sawhorse. Shapeoko and Carbide Create are trademarks of Carbide 3D; SketchUp is a trademark of Trimble Inc. It does not contain or call the Trimble SketchUp SDK ([clean-room rule](docs/CLEANROOM.md)).

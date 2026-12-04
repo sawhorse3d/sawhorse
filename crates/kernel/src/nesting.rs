@@ -71,15 +71,15 @@
 //! the stock's area ([`up_to_stock`]), so a full sheet shows no waste and 100%, never a hair
 //! under none. Anything more than rounding can make is left as it is.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::cutlist::{CutList, CutOptions, CutRow, Grain, Stack, Together};
 use crate::hash::StableHasher;
 use crate::model::Model;
 use crate::nodes::Item;
 use crate::stock::{
-    NestAlgorithm, NestSettings, SHEET_THICKNESS_SLACK, STOCK_EPSILON, SawOverflow, SheetSize,
-    StockDef, StockGrain, StockKind, StockLibrary,
+    NestAlgorithm, NestSettings, SHEET_THICKNESS_SLACK, STOCK_EPSILON, SawOverflow, StockDef,
+    StockGrain, StockKind, StockLibrary,
 };
 
 /// Geometric slack in fits and gaps (1 nm): floating-point noise only.
@@ -718,16 +718,16 @@ fn across(row: &CutRow) -> f64 {
 type Choice = Result<usize, (UnplacedReason, Option<usize>)>;
 
 /// The stock for each row: `Ok(index)` or `Err((reason, the stock meant))`.
-fn choose_stock(
-    list: &CutList,
-    lib: &StockLibrary,
-    trim: f64,
-    joint: f64,
-    kerf: f64,
-    footprint: Option<SheetSize>,
-    overflow: Option<SawOverflow>,
-    min_strip: Option<f64>,
-) -> Vec<Choice> {
+fn choose_stock(list: &CutList, lib: &StockLibrary, settings: &NestSettings) -> Vec<Choice> {
+    let &NestSettings {
+        joint_loss: joint,
+        kerf,
+        sheet_size: footprint,
+        overflow,
+        min_strip,
+        ..
+    } = settings;
+    let trim = effective_trim(settings.trim, kerf);
     let n = list.rows.len();
     let mut out: Vec<Option<Choice>> = vec![None; n];
     // How well a part sits on a stock: fits, fits only across its grain, does not fit.
@@ -1152,8 +1152,111 @@ fn guillotine(items: &[Item2], u: Rect, kerf: f64, by: SortBy, split: Split) -> 
     sheets.into_iter().map(|(_, p)| p).collect()
 }
 
-/// Maximal-rectangles layout, best short side fit, parts and bin grown by the kerf.
-fn maxrects(items: &[Item2], u: Rect, kerf: f64, by: SortBy) -> Vec<Vec<Put>> {
+/// Where maximal-rectangles puts the next part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fit {
+    /// Best short side fit: the free rectangle it fills most snugly. Packs a full sheet well, and
+    /// strings a few parts along the sheet's edges.
+    ShortSide,
+    /// Rows from the corner: the place whose far edge across the sheet is nearest the corner,
+    /// then the nearest along it. A few parts make one block, and the rest of the sheet stays whole.
+    Rows,
+    /// The same, in columns.
+    Columns,
+}
+
+/// Take `o` out of every free rectangle it overlaps, keeping the maximal ones.
+fn subtract(free: &mut Vec<Rect>, o: Rect) {
+    let mut next: Vec<Rect> = Vec::with_capacity(free.len() + 4);
+    for f in free.iter() {
+        let overlaps =
+            f.x < o.x2() - EPS && o.x < f.x2() - EPS && f.y < o.y2() - EPS && o.y < f.y2() - EPS;
+        if !overlaps {
+            next.push(*f);
+            continue;
+        }
+        if o.x > f.x + EPS {
+            next.push(Rect {
+                x: f.x,
+                y: f.y,
+                w: o.x - f.x,
+                h: f.h,
+            });
+        }
+        if f.x2() > o.x2() + EPS {
+            next.push(Rect {
+                x: o.x2(),
+                y: f.y,
+                w: f.x2() - o.x2(),
+                h: f.h,
+            });
+        }
+        if o.y > f.y + EPS {
+            next.push(Rect {
+                x: f.x,
+                y: f.y,
+                w: f.w,
+                h: o.y - f.y,
+            });
+        }
+        if f.y2() > o.y2() + EPS {
+            next.push(Rect {
+                x: f.x,
+                y: o.y2(),
+                w: f.w,
+                h: f.y2() - o.y2(),
+            });
+        }
+    }
+    // Drop rectangles inside another (the first of two equal ones stays).
+    let contains = |a: &Rect, b: &Rect| {
+        b.x >= a.x - EPS && b.y >= a.y - EPS && b.x2() <= a.x2() + EPS && b.y2() <= a.y2() + EPS
+    };
+    let keep: Vec<bool> = (0..next.len())
+        .map(|i| {
+            !(0..next.len()).any(|j| {
+                j != i && contains(&next[j], &next[i]) && (!contains(&next[i], &next[j]) || j < i)
+            })
+        })
+        .collect();
+    *free = next
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(r, k)| k.then_some(r))
+        .collect();
+}
+
+/// The largest clean offcut a sheet's layout leaves: the area of the biggest empty rectangle
+/// inside the usable sheet, a kerf clear of every part.
+fn largest_free(puts: &[Put], u: Rect, kerf: f64) -> f64 {
+    let mut free = vec![Rect {
+        x: u.x,
+        y: u.y,
+        w: u.w + kerf,
+        h: u.h + kerf,
+    }];
+    for p in puts {
+        subtract(
+            &mut free,
+            Rect {
+                x: p.x,
+                y: p.y,
+                w: p.dx + kerf,
+                h: p.dy + kerf,
+            },
+        );
+    }
+    free.iter()
+        .map(|f| {
+            let w = f.x2().min(u.x2()) - f.x;
+            let h = f.y2().min(u.y2()) - f.y;
+            if w > EPS && h > EPS { w * h } else { 0.0 }
+        })
+        .fold(0.0, f64::max)
+}
+
+/// Maximal-rectangles layout, parts and bin grown by the kerf; `fit` chooses each part's place.
+fn maxrects(items: &[Item2], u: Rect, kerf: f64, by: SortBy, fit: Fit) -> Vec<Vec<Put>> {
     let bin = Rect {
         x: u.x,
         y: u.y,
@@ -1173,7 +1276,11 @@ fn maxrects(items: &[Item2], u: Rect, kerf: f64, by: SortBy) -> Vec<Vec<Put>> {
                         continue;
                     }
                     let (lw, lh) = (r.w - pw, r.h - ph);
-                    let score = (lw.min(lh), lw.max(lh));
+                    let score = match fit {
+                        Fit::ShortSide => (lw.min(lh), lw.max(lh)),
+                        Fit::Rows => (r.y + ph, r.x),
+                        Fit::Columns => (r.x + pw, r.y),
+                    };
                     let better = best.is_none_or(|(b, _, _)| {
                         score.0 < b.0 - EPS || (score.0 <= b.0 + EPS && score.1 < b.1 - EPS)
                     });
@@ -1210,84 +1317,35 @@ fn maxrects(items: &[Item2], u: Rect, kerf: f64, by: SortBy) -> Vec<Vec<Put>> {
             dy,
             turned,
         });
-        let o = Rect {
-            x: r.x,
-            y: r.y,
-            w: dx + kerf,
-            h: dy + kerf,
-        };
-        let mut next: Vec<Rect> = Vec::with_capacity(free.len() + 4);
-        for f in free.iter() {
-            let overlaps = f.x < o.x2() - EPS
-                && o.x < f.x2() - EPS
-                && f.y < o.y2() - EPS
-                && o.y < f.y2() - EPS;
-            if !overlaps {
-                next.push(*f);
-                continue;
-            }
-            if o.x > f.x + EPS {
-                next.push(Rect {
-                    x: f.x,
-                    y: f.y,
-                    w: o.x - f.x,
-                    h: f.h,
-                });
-            }
-            if f.x2() > o.x2() + EPS {
-                next.push(Rect {
-                    x: o.x2(),
-                    y: f.y,
-                    w: f.x2() - o.x2(),
-                    h: f.h,
-                });
-            }
-            if o.y > f.y + EPS {
-                next.push(Rect {
-                    x: f.x,
-                    y: f.y,
-                    w: f.w,
-                    h: o.y - f.y,
-                });
-            }
-            if f.y2() > o.y2() + EPS {
-                next.push(Rect {
-                    x: f.x,
-                    y: o.y2(),
-                    w: f.w,
-                    h: f.y2() - o.y2(),
-                });
-            }
-        }
-        // Drop rectangles inside another (the first of two equal ones stays).
-        let contains = |a: &Rect, b: &Rect| {
-            b.x >= a.x - EPS && b.y >= a.y - EPS && b.x2() <= a.x2() + EPS && b.y2() <= a.y2() + EPS
-        };
-        let keep: Vec<bool> = (0..next.len())
-            .map(|i| {
-                !(0..next.len()).any(|j| {
-                    j != i
-                        && contains(&next[j], &next[i])
-                        && (!contains(&next[i], &next[j]) || j < i)
-                })
-            })
-            .collect();
-        *free = next
-            .into_iter()
-            .zip(keep)
-            .filter_map(|(r, k)| k.then_some(r))
-            .collect();
+        subtract(
+            free,
+            Rect {
+                x: r.x,
+                y: r.y,
+                w: dx + kerf,
+                h: dy + kerf,
+            },
+        );
     }
     sheets.into_iter().map(|(_, p)| p).collect()
 }
 
-/// The better of two layouts: fewer stock pieces, then the emptier last piece.
-fn better(a: &[Vec<Put>], b: &[Vec<Put>]) -> bool {
+/// The better of two layouts: fewer stock pieces, then the emptier last piece, then the one
+/// whose last piece keeps the larger clean offcut (parts grouped, not strung along its edges).
+fn better(a: &[Vec<Put>], b: &[Vec<Put>], u: Rect, kerf: f64) -> bool {
     let last = |l: &[Vec<Put>]| {
         l.last()
             .map_or(0.0, |p| p.iter().map(|q| q.dx * q.dy).sum::<f64>())
     };
-    a.len() < b.len() || (a.len() == b.len() && last(a) < last(b) - EPS * EPS)
+    if a.len() != b.len() {
+        return a.len() < b.len();
+    }
+    let (la, lb) = (last(a), last(b));
+    if (la - lb).abs() > EPS * EPS {
+        return la < lb;
+    }
+    let offcut = |l: &[Vec<Put>]| l.last().map_or(0.0, |p| largest_free(p, u, kerf));
+    offcut(a) > offcut(b) + EPS * EPS
 }
 
 fn sheet_layout(items: &[Item2], u: Rect, s: &NestSettings) -> Vec<Vec<Put>> {
@@ -1298,10 +1356,13 @@ fn sheet_layout(items: &[Item2], u: Rect, s: &NestSettings) -> Vec<Vec<Put>> {
                 .into_iter()
                 .map(|sp| guillotine(items, u, s.kerf, by, sp))
                 .collect(),
-            NestAlgorithm::Maxrects => vec![maxrects(items, u, s.kerf, by)],
+            NestAlgorithm::Maxrects => [Fit::ShortSide, Fit::Rows, Fit::Columns]
+                .into_iter()
+                .map(|fit| maxrects(items, u, s.kerf, by, fit))
+                .collect(),
         };
         for t in tries {
-            if best.as_ref().is_none_or(|b| better(&t, b)) {
+            if best.as_ref().is_none_or(|b| better(&t, b, u, s.kerf)) {
                 best = Some(t);
             }
         }
@@ -1817,7 +1878,49 @@ pub fn mix_list(list: &CutList) -> CutList {
 
 /// Nest a cut list on a library's stock (see the module docs). Pure: the model's
 /// [`Model::nest`] calls this with its own cut list and library.
+///
+/// Share sheets ([`NestSettings::share`]): a stock's parts share its sheets whatever their
+/// material, unless that takes more sheets of it than keeping the materials apart does (the
+/// layout is a heuristic, and now and then it does). Such a stock is nested by material, as
+/// with the setting off, so sharing never costs a sheet.
 pub fn nest_list(list: &CutList, lib: &StockLibrary, settings: NestSettings) -> Nesting {
+    let none = BTreeSet::new();
+    if !settings.share || settings.mix {
+        return nest_core(list, lib, settings, &none);
+    }
+    let shared = nest_core(list, lib, settings, &none);
+    let apart = nest_core(
+        list,
+        lib,
+        NestSettings {
+            share: false,
+            ..settings
+        },
+        &none,
+    );
+    let sheets = |n: &Nesting, stock: &str| n.pieces.iter().filter(|p| p.stock == stock).count();
+    let worse: BTreeSet<String> = lib
+        .stocks
+        .iter()
+        .filter(|s| s.kind == StockKind::Sheet)
+        .filter(|s| sheets(&shared, &s.name) > sheets(&apart, &s.name))
+        .map(|s| s.name.clone())
+        .collect();
+    if worse.is_empty() {
+        shared
+    } else {
+        nest_core(list, lib, settings, &worse)
+    }
+}
+
+/// [`nest_list`], with the stocks (by name) whose parts stay apart by material though sheets
+/// are shared.
+fn nest_core(
+    list: &CutList,
+    lib: &StockLibrary,
+    settings: NestSettings,
+    apart: &BTreeSet<String>,
+) -> Nesting {
     // Finish on the saw: every sheet is laid out in straight cuts edge to edge, so the saw
     // frees each part's edge in a cut from one side of the sheet to the other.
     let settings = if settings.finish_saw {
@@ -1837,16 +1940,7 @@ pub fn nest_list(list: &CutList, lib: &StockLibrary, settings: NestSettings) -> 
     };
     let kerf = settings.kerf;
     let trim = effective_trim(settings.trim, kerf);
-    let choice = choose_stock(
-        list,
-        lib,
-        trim,
-        settings.joint_loss,
-        kerf,
-        settings.sheet_size,
-        settings.overflow,
-        settings.min_strip,
-    );
+    let choice = choose_stock(list, lib, &settings);
     // The saw's settings for a stock it cuts: a sheet of the saw's footprint that is not the
     // router's (a 4 × 8 when the router takes 4 × 4).
     let saw_of = |s: &StockDef| -> Option<SawOverflow> {
@@ -1953,8 +2047,10 @@ pub fn nest_list(list: &CutList, lib: &StockLibrary, settings: NestSettings) -> 
                                 .collect()
                         }
                     };
-                    // Scrap and test cuts: a sheet's parts share it whatever their material.
-                    let material = if settings.mix && row.sheet {
+                    // Scrap and test cuts, and shared sheets: a sheet's parts share it
+                    // whatever their material.
+                    let shared = settings.share && !apart.contains(&lib.stocks[*k].name);
+                    let material = if (settings.mix || shared) && row.sheet {
                         None
                     } else {
                         row.material.clone()
@@ -2032,7 +2128,16 @@ pub fn nest_list(list: &CutList, lib: &StockLibrary, settings: NestSettings) -> 
                     });
                 }
                 let head = block.parts[0].0;
-                let gk = (k, list.rows[ms[0].row].material.clone());
+                // Shared sheets: a block goes on its stock's sheets with every other part.
+                let head_row = &list.rows[ms[0].row];
+                let gk = (
+                    k,
+                    if settings.share && head_row.sheet && !apart.contains(&lib.stocks[k].name) {
+                        None
+                    } else {
+                        head_row.material.clone()
+                    },
+                );
                 group_items
                     .entry(gk.clone())
                     .or_insert_with(|| {
@@ -2390,6 +2495,96 @@ mod tests {
             dy,
             turned: false,
         }
+    }
+
+    /// Four drawer-box parts (21 x 4 1/2 in, free to turn) on a 4 x 4 sheet with a 1/2 in margin
+    /// and a 5/16 in gap, as the user nested them: best short side fit strung two along the top
+    /// and two down the left. They are one block in the corner, and the rest of the sheet is one
+    /// offcut the sheet's full width.
+    #[test]
+    fn a_few_parts_are_grouped_in_the_corner_and_the_offcut_stays_whole() {
+        let inch = 0.0254;
+        let (trim, kerf) = (0.5 * inch, 0.3125 * inch);
+        let u = Rect {
+            x: trim,
+            y: trim,
+            w: 47.0 * inch,
+            h: 47.0 * inch,
+        };
+        let (l, w) = (21.0 * inch, 4.5 * inch);
+        let items: Vec<Item2> = (0..4)
+            .map(|need| Item2 {
+                need,
+                orients: vec![(l, w, false), (w, l, true)],
+            })
+            .collect();
+        let s = NestSettings {
+            algorithm: NestAlgorithm::Maxrects,
+            kerf,
+            trim,
+            ..NestSettings::default()
+        };
+        let layout = sheet_layout(&items, u, &s);
+        assert_eq!(layout.len(), 1);
+        let puts = &layout[0];
+        assert_eq!(puts.len(), 4);
+        // No two overlap, a kerf apart, all on the usable sheet.
+        for (i, a) in puts.iter().enumerate() {
+            assert!(a.x >= u.x - EPS && a.y >= u.y - EPS);
+            assert!(a.x + a.dx <= u.x2() + EPS && a.y + a.dy <= u.y2() + EPS);
+            for b in &puts[i + 1..] {
+                let apart = a.x + a.dx + kerf <= b.x + EPS
+                    || b.x + b.dx + kerf <= a.x + EPS
+                    || a.y + a.dy + kerf <= b.y + EPS
+                    || b.y + b.dy + kerf <= a.y + EPS;
+                assert!(
+                    apart,
+                    "parts {} and {} are closer than the kerf",
+                    a.need, b.need
+                );
+            }
+        }
+        // One block: two rows of two, 42 5/16 x 9 5/16 in.
+        let x2 = puts.iter().map(|p| p.x + p.dx).fold(0.0, f64::max) - u.x;
+        let y2 = puts.iter().map(|p| p.y + p.dy).fold(0.0, f64::max) - u.y;
+        let (long, short) = (x2.max(y2), x2.min(y2));
+        assert!((long - (2.0 * l + kerf)).abs() < 1e-9, "{}", long / inch);
+        assert!((short - (2.0 * w + kerf)).abs() < 1e-9, "{}", short / inch);
+        // The offcut: the sheet's full usable width, 47 x 37 3/8 in.
+        let offcut = largest_free(puts, u, kerf);
+        let whole = 47.0 * inch * (47.0 * inch - 2.0 * w - 2.0 * kerf);
+        assert!((offcut - whole).abs() < 1e-9, "{}", offcut / inch / inch);
+        // Best short side fit alone still strings them out: the choice is what changed.
+        let strung = maxrects(&items, u, kerf, SortBy::Area, Fit::ShortSide);
+        assert!(largest_free(&strung[0], u, kerf) < offcut - 1e-6);
+    }
+
+    /// Fewer sheets still comes first: a corner-packed layout that needs another sheet loses.
+    #[test]
+    fn the_offcut_only_breaks_ties() {
+        let u = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 1.0,
+            h: 1.0,
+        };
+        let put = |x: f64, y: f64, dx: f64, dy: f64| Put {
+            need: 0,
+            x,
+            y,
+            dx,
+            dy,
+            turned: false,
+        };
+        let one = vec![vec![put(0.0, 0.0, 0.5, 0.2), put(0.0, 0.5, 0.2, 0.5)]];
+        let two = vec![vec![put(0.0, 0.0, 0.5, 0.2)], vec![put(0.0, 0.0, 0.2, 0.5)]];
+        assert!(better(&one, &two, u, 0.0));
+        assert!(!better(&two, &one, u, 0.0));
+        // The same parts on one sheet: together in the corner beats apart.
+        let together = vec![vec![put(0.0, 0.0, 0.5, 0.2), put(0.5, 0.0, 0.5, 0.2)]];
+        let apart = vec![vec![put(0.0, 0.0, 0.5, 0.2), put(0.0, 0.8, 0.5, 0.2)]];
+        assert!(better(&together, &apart, u, 0.0));
+        assert!(!better(&apart, &together, u, 0.0));
     }
 
     #[test]

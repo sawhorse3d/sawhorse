@@ -2,7 +2,7 @@
   "name": "sawhorse-plugin-api",
   "version": "1.0.0",
   "description": "Types, manifest schema and runtime shim for Sawhorse plugins (plugin API 1).",
-  "license": "MIT OR Apache-2.0",
+  "license": "MIT",
   "author": "Sawhorse contributors",
   "type": "module",
   "types": "index.d.ts",

@@ -1,9 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { savedFiles, type SavedFile } from "./saved-files";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { inflateSync } from "node:zlib";
-import { expect, test, type Download, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 // Carbide Create files (src/nesting/c2dJob.ts), driven as a person would: a Base cabinet from the
 // Cabinet generator, nested on 4 x 4 plywood with CNC spacing and Finish on the saw; a profile
@@ -23,21 +24,8 @@ async function start(page: Page) {
 }
 
 /** Files the page downloads while `click` runs, in order, as bytes. */
-async function downloads(page: Page, count: number, click: () => Promise<void>): Promise<{ name: string; bytes: Buffer }[]> {
-  const got: Download[] = [];
-  const done = new Promise<void>((resolve) => {
-    const on = (d: Download) => {
-      got.push(d);
-      if (got.length === count) {
-        page.off("download", on);
-        resolve();
-      }
-    };
-    page.on("download", on);
-  });
-  await click();
-  await done;
-  return Promise.all(got.map(async (d) => ({ name: d.suggestedFilename(), bytes: readFileSync((await d.path())!) })));
+async function downloads(page: Page, count: number, click: () => Promise<void>): Promise<SavedFile[]> {
+  return savedFiles(page, count, click);
 }
 
 /** A .c2d's toolpaths as real SQLite reads them, in list order, and whether the file is sound. */
@@ -104,8 +92,11 @@ test("Carbide Create files: a .c2d for each router sheet with its toolpaths set 
   });
   const c2ds = files.slice(0, sheets);
   const run = files[sheets];
-  expect(c2ds.every((f) => / CNC\.c2d$/.test(f.name))).toBe(true);
-  expect(run.name).toMatch(/ run sheet \d{4}-\d\d-\d\d\.txt$/);
+  // One folder for the job: the sheets in CNC/, the run sheet at its top.
+  expect(c2ds.every((f) => /^\d+ .+ - \d+ of \d+\.c2d$/.test(f.name))).toBe(true);
+  expect(c2ds.every((f) => /^[^/]+ \d{4}-\d\d-\d\d\/CNC\/[^/]+$/.test(f.path))).toBe(true);
+  expect(run.name).toBe("Run sheet.txt");
+  expect(run.path).toMatch(/^[^/]+ \d{4}-\d\d-\d\d\/Run sheet\.txt$/);
   const text = run.bytes.toString("utf8");
   let cut = 0;
   for (const f of c2ds) {
@@ -130,6 +121,6 @@ test("Carbide Create files: a .c2d for each router sheet with its toolpaths set 
   expect(cut).toBeGreaterThan(sheets);
   expect(text).toContain("STOP: the router is done. Finish on the saw.");
   expect(text).toContain("ASSEMBLY: every part by cabinet");
-  await expect(page.locator("#hint")).toContainText(`Saved ${sheets} Carbide Create files, toolpaths set up`);
-  await expect(page.locator("#hint")).toContainText("Saved the run sheet as");
+  await expect(page.locator("#hint")).toContainText(`${sheets + 1} files`);
+  await expect(page.locator("#hint")).toContainText("Toolpaths are set up");
 });

@@ -63,9 +63,9 @@ export function invert(m) {
 }
 
 /** Turned a quarter right, seen from above (x to -y): a cabinet around a corner at a row's right end. */
-const TURN_RIGHT = [[0, 1, 0], [-1, 0, 0], [0, 0, 1]];
+export const TURN_RIGHT = [[0, 1, 0], [-1, 0, 0], [0, 0, 1]];
 /** Turned a quarter left (x to +y): around a corner at a row's left end. */
-const TURN_LEFT = [[0, -1, 0], [1, 0, 0], [0, 0, 1]];
+export const TURN_LEFT = [[0, -1, 0], [1, 0, 0], [0, 0, 1]];
 
 /** b in a's own axes. @param {Cab} a @param {Cab} b */
 const relative = (a, b) => compose(invert(a.world), b.world);
@@ -216,9 +216,10 @@ export function lineUp(cabs, all = cabs) {
  * @typedef {{
  *   height: number, setback: number, backInset: number, ends: "none" | "left" | "right" | "both",
  *   stock: "plywood" | "saw" | "lumber", thickness: number, joints: "dado" | "butt", dadoDepth: number, fit: number,
- *   spacing: number, maxLength: number, skin: "none" | "carcass" | "doors" | "back",
+ *   spacing: number, maxLength: number, skin: "none" | "carcass" | "doors" | "back" | "facing",
  * }} BaseSizes
- * `skin`: a toe-kick skin on the front rail, in the row's first cabinet's carcass, door or back plywood, or none.
+ * `skin`: a toe-kick skin on the front rail, in the row's first cabinet's carcass, door or back plywood, or none;
+ * or "facing": the project's laminate on the front rails, no part made (planBase's `facing`).
  */
 
 /** @param {boolean} metric @returns {BaseSizes} */
@@ -259,7 +260,7 @@ export function normalizeBase(saved, metric) {
     fit: num("fit"),
     spacing: num("spacing"),
     maxLength: num("maxLength"),
-    skin: s.skin === "carcass" || s.skin === "doors" || s.skin === "back" ? s.skin : "none",
+    skin: s.skin === "carcass" || s.skin === "doors" || s.skin === "back" || s.skin === "facing" ? s.skin : "none",
   };
 }
 
@@ -408,9 +409,13 @@ export function sleepers(a, b, joints, T, spacing) {
  * stops at an opening (an appliance stands there) and at an end panel. A skin (`b.skin`) is a strip
  * in front of each ladder's front rail, as long and as tall, in `skinStock` (the carcass stock when
  * none is given).
+ * With `b.skin` "facing" no skin part is made: the front rails take the project's laminate (`facing`: its
+ * thickness and name, and `say` to write a length, `thick` a thickness; millimetres when not given), a note
+ * says so and each front rail's shopping list has the laminate by the metre.
  * @param {Cab[]} row @param {BaseSizes} b @param {string} [carcassMaterial] @param {{ thickness: number, material: string }} [skinStock]
+ * @param {{ thickness: number, name: string, say?: (m: number) => string, thick?: (m: number) => string } | null} [facing]
  */
-export function planBase(row, b, carcassMaterial = MATERIALS.carcass.name, skinStock) {
+export function planBase(row, b, carcassMaterial = MATERIALS.carcass.name, skinStock, facing = null) {
   const { length, depth, depths, items } = rowLayout(row);
   const error = baseIssue(b, depth);
   /** @type {import("./cabinet.js").Part[]} */
@@ -426,7 +431,8 @@ export function planBase(row, b, carcassMaterial = MATERIALS.carcass.name, skinS
   if (b.ends === "right" || b.ends === "both") runs[runs.length - 1][1] -= b.setback;
   const x0 = runs[0][0];
   const x1 = runs[runs.length - 1][1];
-  const skin = b.skin === "none" ? null : skinStock ?? { thickness: T, material: carcassMaterial };
+  const faced = b.skin === "facing";
+  const skin = b.skin === "none" || faced ? null : skinStock ?? { thickness: T, material: carcassMaterial };
   const yf = b.setback;
   const yb = depth - b.backInset;
   const sleeperLen = yb - yf - 2 * T + 2 * Math.max(0, dd - TONGUE_SHORT);
@@ -434,7 +440,9 @@ export function planBase(row, b, carcassMaterial = MATERIALS.carcass.name, skinS
   const refuse = (why) => ({ error: why, parts, length, depth, depths, at: /** @type {V3} */ ([0, 0, 0]), ladders: 0, sleepers: 0, notes: /** @type {string[][]} */ ([]), layout: /** @type {Layout} */ ({ ladders: [], front: 0, back: 0, thickness: 0, depth }) });
   // A row of thousands of ladders or sleepers is a damaged or hostile document, not a kitchen:
   // planned, it would take the plugin's memory.
-  if (skin && !(b.setback - skin.thickness > 0)) return refuse("The toe setback must be more than the skin's thickness, or the skin stands in front of the cabinets: set the frame back further, or turn the skin off.");
+  if (faced && !facing) return refuse("The project has no laminate facing: set one in Project setup, or turn the skin off.");
+  const skinT = skin ? skin.thickness : faced && facing ? facing.thickness : 0;
+  if ((skin || faced) && !(b.setback - skinT > 0)) return refuse("The toe setback must be more than the skin's thickness, or the skin stands in front of the cabinets: set the frame back further, or turn the skin off.");
   if (!((x1 - x0) / b.maxLength <= MAX_LADDERS && (x1 - x0) / b.spacing <= MAX_SLEEPERS)) return refuse("This row is too long to plan a base frame for: check the cabinets' widths, the longest piece and the sleeper spacing.");
   /** The shortest ladder: a sleeper at each end, each in its dado, apart. */
   const shortest = 2 * T + b.fit + TOUCH;
@@ -464,6 +472,8 @@ export function planBase(row, b, carcassMaterial = MATERIALS.carcass.name, skinS
       if (!part) {
         const prisms = cuts.map(([p, q]) => ({ min: /** @type {V3} */ ([p, inner, 0]), max: /** @type {V3} */ ([q, inner + dd, H]) }));
         part = { name, material, blank: [len, T, H], copies: [], mesh: partMesh(name, [len, T, H], prisms), grain: "none" };
+        // A faced front rail's shopping list: its laminate by the metre (counted once per copy).
+        if (faced && facing && which === "Front") part.bom = [{ item: `Edge banding, ${Math.round((facing.thickness / MM) * 100) / 100} mm, ${facing.name}`, qty: Math.ceil(len * 1000 - 1e-6) / 1000, unit: "m" }];
         rails.set(key, part);
       }
       part.copies.push({ at: [a, y, 0], name: `${which} rail ${tag}` });
@@ -491,6 +501,10 @@ export function planBase(row, b, carcassMaterial = MATERIALS.carcass.name, skinS
   notes.push(["Setting", "Level the frame on the floor with shims under the sleepers, screw it down, then set the cabinets on it and screw down through their bottoms"]);
   if (depths > 1) notes.push(["Depth", "The cabinets differ in depth: the frame follows the shallowest, backs in line"]);
   if (runs.length > 1) notes.push(["Openings", "The frame stops at each appliance opening: each side of one is its own ladder, its end flush with the opening"]);
+  if (faced && facing) {
+    const total = ladders.reduce((n, [a, c]) => n + (c - a), 0);
+    notes.push(["Facing", `Face each front rail with ${/laminate/i.test(facing.name) ? facing.name : `${facing.name} laminate`}, ${facing.thick ? facing.thick(facing.thickness) : `${Math.round((facing.thickness / MM) * 100) / 100} mm`}: ${(facing.say ?? ((m) => `${Math.round(m / MM)} mm`))(total)} x ${(facing.say ?? ((m) => `${Math.round(m / MM)} mm`))(H)}. Glue it to the rail's front face; no plywood part is cut`]);
+  }
   if (skin) notes.push(["Skin", "A strip of the skin stock in front of each front rail, as long and as tall: glue and pin or screw it to the rail from behind. Scribe it to the floor as needed"]);
   return { error: null, parts, length, depth, depths, at: /** @type {V3} */ ([0, row[0].depth - depth, 0]), ladders: ladders.length, sleepers: sleeperCopies.length, notes, layout };
 }

@@ -201,7 +201,7 @@ describe("CNC setup: tools", () => {
     expect(loadShop().profileTool).toBeNull();
     expect(loadShop().tools.map((t) => t.id)).not.toContain("seed-endmill");
     const ask = vi.spyOn(window, "confirm").mockReturnValue(true);
-    fireEvent.click(screen.getByRole("button", { name: "Built-in bits" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset to built-in bits…" }));
     await waitFor(() => expect(loadShop().tools.map((t) => t.id)).toEqual(["seed-compression", "seed-downcut", "seed-endmill"]));
     ask.mockRestore();
   });
@@ -256,18 +256,18 @@ describe("CNC setup: the review's findings", () => {
     expect(document.querySelector('[data-warning="compression-depth-unknown"]')?.textContent).toContain("down-cut");
   });
 
-  it("Built-in bits and Built-in shop ask before they replace your bits", async () => {
+  it("Reset to built-in bits… and Reset to built-in shop… ask before they replace your bits", async () => {
     const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
     render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="tools" />);
     fireEvent.click(screen.getByRole("button", { name: "Delete 1/8 in end mill" }));
-    fireEvent.click(screen.getByRole("button", { name: "Built-in bits" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset to built-in bits…" }));
     await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
     expect(loadShop().tools.map((t) => t.id)).not.toContain("seed-endmill");
-    fireEvent.click(screen.getByRole("button", { name: "Built-in shop" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset to built-in shop…" }));
     await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
     expect(loadShop().tools.map((t) => t.id)).not.toContain("seed-endmill");
     ask.mockReturnValue(true);
-    fireEvent.click(screen.getByRole("button", { name: "Built-in bits" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset to built-in bits…" }));
     await waitFor(() => expect(loadShop().tools.map((t) => t.id)).toContain("seed-endmill"));
     ask.mockRestore();
   });
@@ -281,6 +281,64 @@ describe("CNC setup: the review's findings", () => {
     fireEvent.change(screen.getByLabelText("Shank"), { target: { value: "1/4" } });
     fireEvent.click(screen.getByRole("button", { name: "Save bit" }));
     expect(loadShop().tools[1]).toMatchObject({ maker: "onsrud", shank: 0.25 * 0.0254 });
+  });
+});
+
+describe("CNC setup: controls and the answer first", () => {
+  it("a source chip is only ever inside a folded section, on every tab and in the bit editor", () => {
+    const outside = () => [...document.querySelectorAll(".cam-src")].filter((el) => !el.closest("details.cam-more")).length;
+    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="machine" />);
+    for (const tab of ["Machine", "Bits", "Feeds", "Job sheet"]) {
+      fireEvent.click(screen.getByRole("tab", { name: tab }));
+      expect(outside()).toBe(0);
+    }
+    fireEvent.click(screen.getByRole("tab", { name: "Bits" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Amana 46170, 1/4 in compression" }));
+    expect(document.querySelector(".cam-from .cam-src")).not.toBeNull();
+    expect(outside()).toBe(0);
+  });
+
+  it("a warning keeps what is wrong and what to do in view; its reasoning is folded under Why?, word for word", () => {
+    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="feeds" />);
+    pick("Bit", "seed-endmill");
+    const li = document.querySelector('[data-warning="chipload-low"]')!;
+    const why = li.querySelector("details")!;
+    expect(why.querySelector("summary")!.textContent).toBe("Why?");
+    expect(why.open).toBe(false);
+    expect(why.textContent).toContain("on purpose");
+    const shown = li.textContent!.replace(why.textContent!, "");
+    expect(shown).toContain("is below the lowest bit maker's figure for this bit and material");
+    expect(shown).not.toContain("on purpose");
+    // The warnings are not inside any fold.
+    expect(screen.getByTestId("feeds-warnings").closest("details")).toBeNull();
+    expect(screen.getByTestId("feeds-warnings").getAttribute("role")).toBe("alert");
+  });
+
+  it("a warning's instruction stays in view: the compression bit in a dado says to use a down-cut", () => {
+    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="feeds" />);
+    pick("Cut", "pocket");
+    type("Pocket depth", "1/4");
+    const li = document.querySelector('[data-warning="compression-first-pass"]')!;
+    const inFold = li.querySelector("details")?.textContent ?? "";
+    expect(li.textContent!.replace(inFold, "")).toContain("Use a down-cut bit for pockets and dados this shallow.");
+  });
+
+  it("the feed limit's note is in the document's units: mm/min first in a metric one, IPM in an inch one", () => {
+    const { unmount } = render(<CncSetupDialog units="mm" onClose={vi.fn()} tab="feeds" />);
+    expect(document.body.textContent).toContain("So is the 5,080 mm/min (200 IPM) limit.");
+    unmount();
+    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="feeds" />);
+    expect(document.body.textContent).toContain("So is the 200 IPM limit.");
+  });
+
+  it("a long note keeps its first sentence and folds the rest under Why?", () => {
+    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="feeds" />);
+    const note = screen.getByTestId("low-confidence");
+    expect(note.textContent).toContain("(low confidence): no bit maker and no Carbide 3D page gives them.");
+    expect(note.textContent).not.toContain("starting point");
+    const why = note.nextElementSibling as HTMLDetailsElement;
+    expect(why.tagName).toBe("DETAILS");
+    expect(why.textContent).toContain("Treat every value here as a starting point");
   });
 });
 

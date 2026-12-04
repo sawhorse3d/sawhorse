@@ -1,11 +1,11 @@
 // Project setup: the few questions that used to be answered in four places, asked once at the
 // start of a project, in order. Nothing is changed until Apply; then one Apply sets the stock
 // library and nesting (one undo step), CNC setup and the cabinet panel (src/cam/project.ts).
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import type { Nesting } from "../kernel/types";
-import { ROLES, defaultBits, drawnCheck, setupProblem, stockPlan, type Head, type ProjectSetup, PROJECT_BITS } from "../cam/project";
+import { FACING_NAME, MORE_CARCASS, NAME_MAX, ROLES, defaultBits, drawnCheck, heightsOf, setupProblem, startHeights, stockPlan, type Head, type ProjectHeights, type ProjectSetup, PROJECT_BITS } from "../cam/project";
 import type { Tool } from "../cam/tools";
-import { exactU, type Units } from "../nesting/format";
+import { exactU, len, type Units } from "../nesting/format";
 import type { UnitSystem } from "../lib/units";
 import { LenInput, NumInput } from "./CncSetupDialog";
 
@@ -20,13 +20,22 @@ export interface ProjectSetupDialogProps {
   onClose: () => void;
 }
 
-type Step = "hardware" | "head" | "stock" | "check" | "bits";
+type Step = "hardware" | "head" | "stock" | "cabinets" | "check" | "bits";
 
 const IN = 0.0254;
 const isMetric = (u: UnitSystem) => u === "mm" || u === "cm" || u === "m";
 
 /** A thickness as the calipers read it: 0.752 in, 19.10 mm. */
 const caliper = (m: number, metric: boolean) => (metric ? `${(m * 1000).toFixed(2)} mm` : `${(m / IN).toFixed(3)} in`);
+
+const HEIGHT_FIELDS: { key: Exclude<keyof ProjectHeights, "ladderStock">; label: string; field: string; ladder?: boolean }[] = [
+  { key: "ceiling", label: "Ceiling", field: "h-ceiling" },
+  { key: "ceilingGap", label: "Below the ceiling", field: "h-gap" },
+  { key: "counter", label: "Counter height", field: "h-counter" },
+  { key: "counterThickness", label: "Countertop", field: "h-slab" },
+  { key: "ladder", label: "Ladder height", field: "h-ladder", ladder: true },
+  { key: "upperBottom", label: "Uppers start at", field: "h-uppers" },
+];
 
 export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
   const [s, setS] = useState<ProjectSetup>(p.initial);
@@ -37,14 +46,20 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
     ["hardware", "1 · Hardware"],
     ...(s.cnc ? ([["head", "2 · Router"]] as [Step, string][]) : []),
     ["stock", `${s.cnc ? 3 : 2} · Stock`],
-    ["check", `${s.cnc ? 4 : 3} · Check`],
-    ...(s.cnc ? ([["bits", "5 · Bits"]] as [Step, string][]) : []),
+    ["cabinets", `${s.cnc ? 4 : 3} · Cabinets`],
+    ["check", `${s.cnc ? 5 : 4} · Check`],
+    ...(s.cnc ? ([["bits", "6 · Bits"]] as [Step, string][]) : []),
   ];
   const at = Math.max(0, steps.findIndex(([id]) => id === step));
   const last = at === steps.length - 1;
   const problem = setupProblem(s, p.tools);
   const toolOf = (id: string | null) => p.tools.find((t) => t.id === id) ?? null;
   const plan = useMemo(() => (p.nesting && s.thickness.carcass !== null ? stockPlan(p.nesting.library, s, metric, toolOf(s.profile)?.diameter ?? null) : null), [p.nesting, s, metric]); // eslint-disable-line react-hooks/exhaustive-deps
+  // With more than one carcass sheet, the ones already right are listed too.
+  const unchanged = plan && s.moreCarcass.length ? plan.measured.filter((m) => !plan.lines.some((l) => l.name === m.stock)) : [];
+  // "Base boxes 31 5/16, uppers 39, pantries 89 1/2", from the one place the arithmetic lives.
+  const readout = s.heights ? (() => { const r = heightsOf(s.heights, s.base); return `${s.base === "frame" ? "Base boxes" : "Base cabinets"} ${len(r.baseBox, p.rounding)}${s.base === "frame" ? "" : " with the kick"}, uppers ${len(r.upperHeight, p.rounding)}, pantries ${len(r.tallBox, p.rounding)}`; })() : null;
+  const setHeight = (patch: Partial<ProjectHeights>) => s.heights && set({ heights: { ...s.heights, ...patch } });
   const drawn = useMemo(() => drawnCheck(p.nesting, s), [p.nesting, s]);
 
   const setHead = (head: Head) => {
@@ -54,6 +69,13 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
     set({ head, owned: [...new Set([...s.owned.filter((id) => !other.has(id)), ...d.owned])], profile: pick(s.profile, d.profile), pocket: pick(s.pocket, d.pocket), narrow: pick(s.narrow, d.narrow), hole: pick(s.hole, d.hole) });
   };
   const setThickness = (role: (typeof ROLES)[number]["id"], v: number | null) => set({ thickness: { ...s.thickness, [role]: v } });
+  const setMore = (i: number, patch: Partial<ProjectSetup["moreCarcass"][number]>) => set({ moreCarcass: s.moreCarcass.map((m, j) => (j === i ? { ...m, ...patch } : m)) });
+  const nameField = (label: string, value: string, onChange: (v: string) => void, placeholder: string, field: string) => (
+    <label>
+      <span>Name</span>
+      <input aria-label={label} data-field={field} value={value} placeholder={placeholder} maxLength={NAME_MAX} style={{ width: 150 }} onChange={(e) => onChange(e.currentTarget.value)} />
+    </label>
+  );
   const owned = p.tools.filter((t) => s.owned.includes(t.id) && t.diameter !== null);
   const bitPick = (label: string, key: "profile" | "pocket" | "narrow" | "hole", optional: boolean) => (
     <label>
@@ -137,10 +159,84 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
           <h5>Measured with calipers</h5>
           <div className="cam-form">
             {ROLES.map((r) => (
-              <LenInput key={r.id} label={r.label} value={s.thickness[r.id]} units={p.units} onCommit={(v) => setThickness(r.id, v)} placeholder={r.id === "carcass" ? (metric ? "e.g. 19.1 mm" : "e.g. 0.752") : "not used"} field={`t-${r.id}`} />
+              <Fragment key={r.id}>
+                <LenInput label={r.label} value={s.thickness[r.id]} units={p.units} onCommit={(v) => setThickness(r.id, v)} placeholder={r.id === "carcass" ? (metric ? "e.g. 19.1 mm" : "e.g. 0.752") : "not used"} field={`t-${r.id}`} />
+                {r.id === "carcass" ? nameField("Carcass name", s.carcassName, (v) => set({ carcassName: v }), "optional", "carcass-name") : null}
+              </Fragment>
             ))}
           </div>
+          {s.moreCarcass.map((m, i) => (
+            <div className="cam-form" key={i} data-row={`carcass-${i + 2}`}>
+              <LenInput label={`Carcass ${i + 2}`} value={m.thickness} units={p.units} onCommit={(v) => setMore(i, { thickness: v })} placeholder={metric ? "e.g. 18 mm" : "e.g. 0.709"} field={`t-carcass-${i + 2}`} />
+              {nameField(`Carcass ${i + 2} name`, m.name, (v) => setMore(i, { name: v }), "required", `carcass-name-${i + 2}`)}
+              <button type="button" className="btn" aria-label={`Remove carcass ${i + 2}`} onClick={() => set({ moreCarcass: s.moreCarcass.filter((_, j) => j !== i) })} data-action={`carcass-remove-${i + 2}`}>
+                Remove
+              </button>
+            </div>
+          ))}
+          {s.moreCarcass.length < MORE_CARCASS ? (
+            <div className="btnrow">
+              <button type="button" className="btn" onClick={() => set({ moreCarcass: [...s.moreCarcass, { name: "", thickness: null }] })} data-action="carcass-add">
+                Add a carcass sheet
+              </button>
+            </div>
+          ) : null}
           <p className="note">Dados, grooves and cabinet parts are cut to these numbers. Leave a sheet empty if this project doesn't use it.</p>
+        </div>
+      ) : null}
+
+      {step === "cabinets" ? (
+        <div role="tabpanel" aria-label="Cabinets" className="cam-panel">
+          <h5>Base</h5>
+          <label className="check">
+            <input type="radio" name="base" checked={s.base === "toekick"} onChange={() => set({ base: "toekick" })} data-field="base-toekick" />
+            <span>Toe kick in each cabinet</span>
+          </label>
+          <label className="check">
+            <input type="radio" name="base" checked={s.base === "frame"} onChange={() => set({ base: "frame" })} data-field="base-frame" />
+            <span>Ladder base, no toe kicks</span>
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={!!s.heights} onChange={(e) => set({ heights: e.currentTarget.checked ? (s.heights ?? startHeights(metric)) : null })} data-field="heights-on" />
+            <span>Set the heights</span>
+          </label>
+          {s.heights ? (
+            <>
+              <div className="cam-form">
+                {HEIGHT_FIELDS.filter((f) => !f.ladder || s.base === "frame").map((f) => (
+                  <Fragment key={f.key}>
+                    <LenInput label={f.label} value={s.heights![f.key]} units={p.units} onCommit={(v) => v !== null && setHeight({ [f.key]: v })} field={f.field} />
+                    {f.key === "ladder" ? (
+                      <label>
+                        <span>Ladder stock</span>
+                        <select aria-label="Ladder stock" data-field="h-ladder-stock" value={s.heights!.ladderStock} onChange={(e) => setHeight({ ladderStock: e.currentTarget.value === "plywood" ? "plywood" : "lumber" })}>
+                          <option value="lumber">2x4 lumber</option>
+                          <option value="plywood">Plywood strips</option>
+                        </select>
+                      </label>
+                    ) : null}
+                  </Fragment>
+                ))}
+              </div>
+              <p className="note" data-readout="cabinets">{readout}</p>
+            </>
+          ) : null}
+          <h5>Edges</h5>
+          <label className="check">
+            <input type="radio" name="edges" checked={!s.facing} onChange={() => set({ facing: null })} data-field="facing-none" />
+            <span>As each cabinet says</span>
+          </label>
+          <label className="check">
+            <input type="radio" name="edges" checked={!!s.facing} onChange={() => set({ facing: s.facing ?? { thickness: null, name: FACING_NAME } })} data-field="facing-on" />
+            <span>Laminate facing</span>
+          </label>
+          {s.facing ? (
+            <div className="cam-form">
+              <LenInput label="Facing thickness" value={s.facing.thickness} units={p.units} onCommit={(v) => set({ facing: { ...s.facing!, thickness: v } })} placeholder={metric ? "e.g. 0.9 mm" : "measure it"} field="facing-thickness" />
+              {nameField("Facing name", s.facing.name, (v) => set({ facing: { ...s.facing!, name: v } }), FACING_NAME, "facing-name")}
+            </div>
+          ) : null}
+          <p className="note">Each new cabinet starts from these.</p>
         </div>
       ) : null}
 
@@ -150,21 +246,34 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
             <>
               <h5>Sheets</h5>
               <ul className="project-list" aria-label="Sheet changes">
-                {plan.lines.length ? (
-                  plan.lines.map((l) => (
-                    <li key={l.name}>
-                      {l.name}: {l.from === null ? "added at " : `${caliper(l.from, metric)} → `}
-                      <b>{caliper(l.to, metric)}</b>
-                    </li>
-                  ))
-                ) : (
-                  <li>Already at these thicknesses.</li>
-                )}
+                {plan.lines.map((l) => (
+                  <li key={l.name}>
+                    {l.name}
+                    {l.was ? <small> (was {l.was})</small> : null}: {l.from === null ? "added at " : l.from === l.to ? "" : `${caliper(l.from, metric)} → `}
+                    <b>{caliper(l.to, metric)}</b>
+                  </li>
+                ))}
+                {unchanged.map((m) => (
+                  <li key={m.stock}>
+                    {m.stock}: <b>{caliper(m.thickness, metric)}</b>
+                  </li>
+                ))}
+                {plan.lines.length + unchanged.length === 0 ? <li>Already at these thicknesses.</li> : null}
               </ul>
             </>
           ) : (
             <p className="note">Type the carcass thickness under Stock first.</p>
           )}
+          {readout ? <p className="note" data-readout="check">{readout}</p> : null}
+          {s.base === "frame" || s.facing ? (
+            <>
+              <h5>Cabinets</h5>
+              <ul className="project-list" aria-label="Cabinet defaults">
+                {s.base === "frame" ? <li>Ladder base, no toe kicks</li> : null}
+                {s.facing ? <li>{s.facing.thickness === null ? "Laminate facing: measure it" : `${s.facing.name.trim() || FACING_NAME} facing, ${caliper(s.facing.thickness, metric)}`}</li> : null}
+              </ul>
+            </>
+          ) : null}
           {drawn.length ? (
             <>
               <h5>Parts in the model</h5>

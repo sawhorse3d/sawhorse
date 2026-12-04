@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { KernelOp, Nesting, StockDef, StockLibrary } from "../kernel/types";
-import { applyToShop, cabinetDraft, defaultBits, defaultSetup, drawnCheck, readSetup, setupProblem, starterShop, stockPlan, withProjectBits, type ProjectSetup } from "./project";
+import { applyPreset, bandList, defaults, issue, normalize, plan } from "../../plugins/cabinet-generator/cabinet.js";
+import { shopSetup, applyToShop, cabinetDraft, cabinetProject, defaultBits, defaultSetup, drawnCheck, heightsOf, orderedRunner, readSetup, startHeights, setupProblem, starterShop, stockPlan, withProjectBits, type ProjectSetup } from "./project";
 import { pastUpcut } from "./tools";
 import { COMPACT_ROUTER, SHAPEOKO_5_PRO_4X4 } from "./data";
 import { CUSTOM_ROUTER, defaultShop } from "./store";
@@ -67,7 +68,10 @@ describe("applyToShop", () => {
     expect(shop.profileTool).toBe("sharpro-compression-14");
     expect(shop.jobs.tools).toEqual({ cutout: null, pocket: "sharpro-compression-14", narrow: "sharpro-downcut-18", hole: "sharpro-downcut-18" });
     const owned = shop.tools.filter((t) => t.confirmedOwned).map((t) => t.id);
-    expect(owned).toEqual(["sharpro-compression-14", "sharpro-downcut-18"]);
+    expect([...owned].sort()).toEqual(["c3d-201-endmill-14", "sharpro-compression-14", "sharpro-downcut-18"]);
+    // The #201 is in hand and on no job: an up-cut bit is chosen, never assumed.
+    expect(Object.values(shop.jobs.tools)).not.toContain("c3d-201-endmill-14");
+    expect(shop.tools.find((t) => t.id === "c3d-201-endmill-14")).toMatchObject({ type: "upcut", flutes: 3, shank: IN / 4, cuttingLength: 0.75 * IN });
     // The spindle bits are in the library, not in hand.
     expect(shop.tools.some((t) => t.id === "c3d-214-compression-8" && !t.confirmedOwned)).toBe(true);
   });
@@ -161,7 +165,7 @@ describe("starterShop: a device with no CNC setup kept", () => {
     expect(s.router).toBe(COMPACT_ROUTER.id);
     expect(s.profileTool).toBe("sharpro-compression-14");
     expect(s.jobs.tools).toEqual({ cutout: null, pocket: "sharpro-compression-14", narrow: "sharpro-downcut-18", hole: "sharpro-downcut-18" });
-    expect(s.tools.filter((t) => t.confirmedOwned).map((t) => t.id).sort()).toEqual(["sharpro-compression-14", "sharpro-downcut-18"]);
+    expect(s.tools.filter((t) => t.confirmedOwned).map((t) => t.id).sort()).toEqual(["c3d-201-endmill-14", "sharpro-compression-14", "sharpro-downcut-18"]);
     expect(s.collets).toEqual([IN / 8, IN / 4]);
     expect(s.jobs.scoreWithProfile).toBe(true);
   });
@@ -170,5 +174,234 @@ describe("starterShop: a device with no CNC setup kept", () => {
     const sp = applyToShop(defaultShop(), measured({ head: "spindle", spindleRpm: 18000, ...defaultBits("spindle") }));
     expect(sp.collets!.map((c) => Number((c * 1000).toFixed(3)))).toEqual([3.175, 6.35, 9.525, 8]);
     expect(sp.jobs.scoreWithProfile).toBe(false);
+  });
+});
+
+describe("more than one carcass sheet", () => {
+  const MM = 0.001;
+  const two = (name: string, t: number, main = "") => measured({ thickness: { carcass: 19.8 * MM, box: null, back: null }, carcassName: main, moreCarcass: [{ name, thickness: t }] });
+  const defines = (ops: KernelOp[]) => ops.filter((o): o is Extract<KernelOp, { op: "define_stock" }> => o.op === "define_stock");
+  const empty = (stocks: StockDef[] = []): StockLibrary => ({ stocks, defaults: {}, settings: { kerf: IN / 8, trim: 0, algorithm: "guillotine" } });
+
+  it("one sheet and nothing named: the output is today's, byte for byte", () => {
+    const plan = stockPlan(lib(), measured({ thickness: { carcass: 0.752 * IN, box: 0.5 * IN, back: null } }), false, IN / 4);
+    const stock = lib().stocks[0];
+    expect(JSON.stringify(plan.lines)).toBe(JSON.stringify([{ name: "4 x 4 sheet, 3/4", from: stock.thickness, to: 0.752 * IN }, { name: "4 x 4 sheet, 1/2", from: null, to: 0.5 * IN }]));
+    expect(JSON.stringify(defines(opsOf(plan.op))[0])).toBe(JSON.stringify({ op: "define_stock", stock: { ...stock, thickness: 0.752 * IN }, replace: "4 x 4 sheet, 3/4" }));
+    expect(plan.measured).toEqual([{ stock: "4 x 4 sheet, 3/4", thickness: 0.752 * IN }, { stock: "4 x 4 sheet, 1/2", thickness: 0.5 * IN }]);
+  });
+
+  it("two 3/4 sheets, 18.0 and 19.8 mm, are two sheets named by their kind", () => {
+    const s = measured({ thickness: { carcass: 19.8 * MM, box: null, back: null }, carcassName: "Laminated birch", moreCarcass: [{ name: "Baltic birch", thickness: 18 * MM }] });
+    const plan = stockPlan(empty(), s, false, IN / 4);
+    expect(defines(opsOf(plan.op)).map((o) => [o.stock.name, o.stock.thickness, o.stock.nominal, o.replace])).toEqual([
+      ["4 x 4 sheet, 3/4 (Laminated birch)", 19.8 * MM, "3/4", null],
+      ["4 x 4 sheet, 3/4 (Baltic birch)", 18 * MM, "3/4", null],
+    ]);
+    expect(plan.measured.map((m) => m.stock)).toEqual(["4 x 4 sheet, 3/4 (Laminated birch)", "4 x 4 sheet, 3/4 (Baltic birch)"]);
+  });
+
+  it("metric names: footprint, nominal, name", () => {
+    const plan = stockPlan(empty(), { ...two("Baltic birch", 18 * MM), sheet: { width: 1.22, length: 1.22 } }, true, 0.00635);
+    expect(plan.measured.map((m) => m.stock)).toEqual(["1220 x 1220 sheet, 18 mm", "1220 x 1220 sheet, 18 mm (Baltic birch)"]);
+  });
+
+  it("with the track saw each footprint gets both sheets, and only the router's are checked", () => {
+    const plan = stockPlan(empty(), { ...two("Baltic birch", 18 * MM), trackSaw: true }, false, IN / 4);
+    expect(defines(opsOf(plan.op)).map((o) => o.stock.name)).toEqual(["4 x 4 sheet, 3/4", "4 x 4 sheet, 3/4 (Baltic birch)", "4 x 8 sheet, 3/4", "4 x 8 sheet, 3/4 (Baltic birch)"]);
+    expect(plan.measured).toHaveLength(2);
+  });
+
+  it("two sheets 0.3 mm apart each keep their own, and never claim the same one", () => {
+    const a = sheet("A", 48, 48, 18 * MM, "3/4");
+    const b = sheet("B", 48, 48, 18.3 * MM, "3/4");
+    // Main 18.3, extra 18.0: each takes the sheet nearest it, whatever the library's order.
+    const s = measured({ thickness: { carcass: 18.3 * MM, box: null, back: null }, carcassName: "Laminated", moreCarcass: [{ name: "Plain", thickness: 18 * MM }] });
+    const both = defines(opsOf(stockPlan(empty([a, b]), s, false, IN / 4).op));
+    expect(both.map((o) => [o.replace, o.stock.name, o.stock.thickness])).toEqual([
+      ["B", "4 x 4 sheet, 3/4 (Laminated)", 18.3 * MM],
+      ["A", "4 x 4 sheet, 3/4 (Plain)", 18 * MM],
+    ]);
+    // One sheet in the library: the nearer claims it, the other is added.
+    const one = defines(opsOf(stockPlan(empty([a]), s, false, IN / 4).op));
+    expect(one.map((o) => [o.replace, o.stock.name])).toEqual([[null, "4 x 4 sheet, 3/4 (Laminated)"], ["A", "4 x 4 sheet, 3/4 (Plain)"]]);
+  });
+
+  it("applying the same setup again emits no sheet ops", () => {
+    const s = two("Baltic birch", 18 * MM, "Laminated birch");
+    const first = stockPlan(empty(), s, false, IN / 4);
+    const stocks = defines(opsOf(first.op)).map((o) => o.stock);
+    const again = stockPlan(empty(stocks), s, false, IN / 4);
+    expect(defines(opsOf(again.op))).toEqual([]);
+    expect(again.lines).toEqual([]);
+    expect(again.measured).toEqual(first.measured);
+  });
+
+  it("a named sheet renames the unnamed one it was, and says so; a sheet already of the name is retuned, not duplicated", () => {
+    const s = measured({ carcassName: "Laminated birch" });
+    const plan = stockPlan(lib(), s, false, IN / 4);
+    expect(plan.lines).toEqual([{ name: "4 x 4 sheet, 3/4 (Laminated birch)", from: (23 / 32) * IN, to: 0.752 * IN, was: "4 x 4 sheet, 3/4" }]);
+    const named = sheet("4 x 4 sheet, 3/4 (Laminated birch)", 48, 48, 0.7 * IN, "3/4");
+    const retuned = defines(opsOf(stockPlan(empty([named]), s, false, IN / 4).op));
+    expect(retuned.map((o) => [o.replace, o.stock.name, o.stock.thickness])).toEqual([["4 x 4 sheet, 3/4 (Laminated birch)", "4 x 4 sheet, 3/4 (Laminated birch)", 0.752 * IN]]);
+  });
+
+  it("the caliper check and the drawn-parts check count every carcass sheet", () => {
+    const s = two("Baltic birch", 18 * MM);
+    const place = (name: string, t: number) => ({ name, size: [t, 0.3, 0.5] });
+    const n = { pieces: [{ kind: "sheet", placements: [place("Side", 18 * MM), place("Door", 19.8 * MM)] }], unplaced: [] } as unknown as Nesting;
+    expect(drawnCheck(n, s).map((d) => [d.parts, d.status])).toEqual([[["Door"], "ok"], [["Side"], "ok"]]);
+  });
+});
+
+describe("project answers: reading and refusing", () => {
+  const MM = 0.001;
+  const ok = (p: Partial<ProjectSetup>) => measured(p);
+  const tools = withProjectBits([]);
+
+  it("stored answers from before still load, with the new fields at their defaults", () => {
+    const old = JSON.parse(JSON.stringify(measured()));
+    for (const k of ["carcassName", "moreCarcass", "base", "facing"]) delete old[k];
+    const r = readSetup(old);
+    expect([r.carcassName, r.moreCarcass, r.base, r.facing]).toEqual(["", [], "toekick", null]);
+    expect(r.thickness.carcass).toBe(0.752 * IN);
+  });
+
+  it("wrong shapes fall back; the sheets are cut to three and names are bounded", () => {
+    const r = readSetup({ version: 1, carcassName: 5, moreCarcass: "x", base: "ladder", facing: 3 });
+    expect([r.carcassName, r.moreCarcass, r.base, r.facing]).toEqual(["", [], "toekick", null]);
+    const many = readSetup({ version: 1, carcassName: "x".repeat(31), moreCarcass: [1, null, { name: " A ", thickness: 0.018 }, { name: "B", thickness: -1 }, { name: "C" }, { name: "D", thickness: 0.01 }, { name: "E", thickness: 0.01 }] });
+    expect(many.carcassName).toBe("");
+    expect(many.moreCarcass).toEqual([{ name: "A", thickness: 0.018 }, { name: "B", thickness: null }, { name: "C", thickness: null }]);
+    expect(readSetup({ version: 1, facing: { thickness: 0.0009, name: "  " } }).facing).toEqual({ thickness: 0.0009, name: "Laminate" });
+    expect(readSetup({ version: 1, facing: { thickness: 0.0001 - 1e-6, name: "x" } }).facing).toEqual({ thickness: null, name: "x" });
+    expect(readSetup({ version: 1, facing: { thickness: 0.007 } }).facing?.thickness).toBeNull();
+  });
+
+  it("refuses a second sheet with no name or no thickness, the same name twice, and a facing outside its limits", () => {
+    expect(setupProblem(ok({ moreCarcass: [{ name: "", thickness: 18 * MM }] }), tools)).toMatch(/Name/);
+    expect(setupProblem(ok({ moreCarcass: [{ name: "Baltic", thickness: null }] }), tools)).toMatch(/Baltic/);
+    expect(setupProblem(ok({ moreCarcass: [{ name: "Baltic", thickness: 18 * MM }, { name: " baltic ", thickness: 17 * MM }] }), tools)).toMatch(/same name/);
+    expect(setupProblem(ok({ carcassName: "Baltic", moreCarcass: [{ name: "BALTIC", thickness: 18 * MM }] }), tools)).toMatch(/same name/);
+    expect(setupProblem(ok({ moreCarcass: [{ name: "Baltic", thickness: 18 * MM }] }), tools)).toBeNull();
+    for (const thickness of [null, 0.05 * MM, 7 * MM]) expect(setupProblem(ok({ facing: { thickness, name: "Laminate" } }), tools)).toMatch(/Facing/);
+    for (const thickness of [0.1 * MM, 0.9 * MM, 6.35 * MM]) expect(setupProblem(ok({ facing: { thickness, name: "Laminate" } }), tools)).toBeNull();
+  });
+});
+
+describe("cabinetProject", () => {
+  const MM = 0.001;
+  it("is empty of sheets until the carcass is typed, and carries what the plugin reads", () => {
+    expect(cabinetProject(defaultSetup())).toEqual({ v: 1, stocks: [], base: "toekick", facing: null, box: null, back: null, heights: null });
+    const s = measured({ thickness: { carcass: 19.8 * MM, box: 12 * MM, back: 6 * MM }, carcassName: "Laminated birch", moreCarcass: [{ name: "Baltic birch", thickness: 18 * MM }], base: "frame", facing: { thickness: 0.9 * MM, name: "Laminate" } });
+    expect(cabinetProject(s)).toEqual({ v: 1, stocks: [{ name: "Laminated birch", thickness: 19.8 * MM }, { name: "Baltic birch", thickness: 18 * MM }], base: "frame", facing: { thickness: 0.9 * MM, name: "Laminate" }, box: 12 * MM, back: 6 * MM, heights: null });
+    expect(JSON.parse(JSON.stringify(cabinetProject(s)))).toEqual(cabinetProject(s));
+  });
+  it("leaves out a facing not yet measured and a sheet with no name or thickness; an unnamed main sheet has name \"\"", () => {
+    const s = measured({ facing: { thickness: null, name: "Laminate" }, moreCarcass: [{ name: "", thickness: 18 * MM }, { name: "Plain", thickness: null }] });
+    expect(cabinetProject(s)).toMatchObject({ stocks: [{ name: "", thickness: 0.752 * IN }], facing: null });
+  });
+});
+
+describe("cabinetDraft with a laminate facing, through the plugin's own normalize", () => {
+  const MM = 0.001;
+  const facing = { thickness: 0.9 * MM, name: "White laminate" };
+  for (const metric of [false, true]) {
+    it(`${metric ? "metric" : "inch"}: banding is on at exactly that thickness`, () => {
+      const draft = cabinetDraft(measured({ facing }), withProjectBits([]));
+      const n = normalize({ ...defaults(metric), ...draft }, metric);
+      expect(n.band).toBe(true);
+      expect(n.bandCount).toBe(1);
+      expect(n.band1Size).toBe("custom");
+      expect(n.band1Thick).toBe(0.9 * MM);
+      expect(n.band1Name).toBe("White laminate");
+      expect([n.bandFronts, n.bandCarcass, n.bandShelves]).toEqual(["1", "1", "1"]);
+      expect(bandList(n, metric)[0].thickness).toBe(0.9 * MM);
+      expect(issue(n, metric)).toBe(issue(normalize({ ...defaults(metric) }, metric), metric));
+    });
+  }
+  it("replaces a band kept from before and picks band 1 for every kind of part", () => {
+    const draft = cabinetDraft(measured({ facing }), withProjectBits([]));
+    const n = normalize({ ...defaults(false), band: false, bandCount: 3, band1Size: "2", bandCarcass: "none", bandFronts: "3", ...draft }, false);
+    expect([n.band, n.bandCount, n.band1Size, n.bandCarcass, n.bandFronts]).toEqual([true, 1, "custom", "1", "1"]);
+  });
+  it("does not touch banding without a facing or before it is measured", () => {
+    for (const f of [null, { thickness: null, name: "Laminate" }]) {
+      const d = cabinetDraft(measured({ facing: f }), withProjectBits([]));
+      expect(Object.keys(d).filter((k) => k.startsWith("band") && k !== "backThickness")).toEqual([]);
+    }
+  });
+});
+
+describe("the fork's own starting answers", () => {
+  it("are the plain start with the track saw on: a Shapeoko 5 Pro on 4 x 4 sheets, the saw for what does not fit", () => {
+    expect(shopSetup()).toEqual({ ...defaultSetup(), trackSaw: true });
+    expect(shopSetup().cnc).toBe(true);
+    expect(shopSetup().sheet).toEqual({ width: 48 * 0.0254, length: 48 * 0.0254 });
+  });
+});
+
+describe("project heights", () => {
+  const MM = 0.001;
+  const tools = withProjectBits([]);
+  const h = startHeights(false);
+  const withH = (patch: Partial<typeof h>, base: "toekick" | "frame" = "frame") => measured({ base, heights: { ...h, ...patch } });
+  it("starts at 96 in, 3 in, 36 in, 30 mm, 3 1/2 in lumber, 54 in; metric 2440, 75, 915, 30, 89, 1370 mm", () => {
+    expect(h).toEqual({ ceiling: 96 * IN, ceilingGap: 3 * IN, counter: 36 * IN, counterThickness: 30 * MM, ladder: 3.5 * IN, ladderStock: "lumber", upperBottom: 54 * IN });
+    expect(startHeights(true)).toEqual({ ceiling: 2.44, ceilingGap: 0.075, counter: 0.915, counterThickness: 0.03, ladder: 0.089, ladderStock: "lumber", upperBottom: 1.37 });
+  });
+  it("heightsOf: the worked numbers, on a ladder and with toe kicks", () => {
+    const f = heightsOf(h, "frame");
+    expect(f.cabinetTop / IN).toBeCloseTo(34.8189, 4);
+    expect(f.baseBox / IN).toBeCloseTo(31.3189, 4);
+    expect(f.upperTop / IN).toBeCloseTo(93, 9);
+    expect(f.upperHeight / IN).toBeCloseTo(39, 9);
+    expect(f.tallBox / IN).toBeCloseTo(89.5, 9);
+    const k = heightsOf(h, "toekick");
+    expect([k.baseBox, k.tallBox]).toEqual([k.cabinetTop, k.upperTop]);
+    const m = heightsOf(startHeights(true), "frame");
+    expect([m.cabinetTop, m.baseBox, m.upperTop, m.upperHeight, m.tallBox].map((x) => Math.round(x * 1e6))).toEqual([885000, 796000, 2365000, 995000, 2276000]);
+  });
+  it("readSetup: old answers load with heights null, bad shapes are null, good ones are kept", () => {
+    expect(readSetup({ version: 1 }).heights).toBeNull();
+    expect(readSetup({ ...defaultSetup(), heights: undefined }).heights).toBeNull();
+    for (const bad of ["x", 5, [], { ...h, ceiling: -1 }, { ...h, ladderStock: "steel" }, { ...h, counter: "36" }, { ...h, upperBottom: undefined }, { ...h, ceiling: 99 }])
+      expect(readSetup({ ...defaultSetup(), heights: bad }).heights).toBeNull();
+    expect(readSetup(JSON.parse(JSON.stringify({ ...defaultSetup(), heights: h }))).heights).toEqual(h);
+  });
+  it("setupProblem: each refusal, and the worked numbers pass", () => {
+    expect(setupProblem(withH({}), tools)).toBeNull();
+    expect(setupProblem(measured(), tools)).toBeNull();
+    expect(setupProblem(withH({ ladder: 0 }), tools)).toMatch(/more than 0/);
+    expect(setupProblem(withH({ ceilingGap: 96 * IN }), tools)).toMatch(/Below the ceiling/);
+    expect(setupProblem(withH({ upperBottom: 36 * IN }), tools)).toMatch(/above the counter/);
+    expect(setupProblem(withH({ upperBottom: 94 * IN }), tools)).toMatch(/below the cabinet tops/);
+    expect(setupProblem(withH({ counter: 15 * IN }), tools)).toMatch(/12 in/);
+    expect(setupProblem(withH({ counterThickness: 4.1 * IN }), tools)).toMatch(/Countertop/);
+    // With toe kicks the ladder does not count against the base box.
+    expect(setupProblem(withH({ counter: 16 * IN }, "toekick"), tools)).toBeNull();
+    expect(setupProblem(withH({ counter: 16 * IN }, "frame"), tools)).toMatch(/12 in/);
+  });
+  it("cabinetProject carries the heights or null, as plain JSON", () => {
+    expect(cabinetProject(measured()).heights).toBeNull();
+    const p = cabinetProject(withH({}));
+    expect(p.heights).toEqual(h);
+    expect(JSON.parse(JSON.stringify(p))).toEqual(p);
+  });
+});
+
+describe("orderedRunner", () => {
+  const made = (id: string, over = {}) => plan(normalize({ ...applyPreset(defaults(false), id, false), ...over }, false), false);
+  it("cuts nothing differently where the 21 in runner fits: every preset is what Automatic plans", () => {
+    for (const id of ["base", "drawers", "sink", "mixed", "trash", "trash-kit", "wall", "tall", "open", "blind"]) expect(made(id, orderedRunner(null, false)), id).toEqual(made(id));
+  });
+  it("refuses a drawer cabinet too shallow for it, where Automatic takes a shorter one", () => {
+    const depth = 20 * IN;
+    expect(made("drawers", { depth }).runner!.part).toBe("563H4570B");
+    expect(made("drawers", { depth, ...orderedRunner(null, false) }).error).toMatch(/533 mm .* runner needs 557 mm.*Make the cabinet deeper/);
+  });
+  it("leaves a metric document, and a runner chosen in the panel, alone", () => {
+    expect(orderedRunner(null, true)).toEqual({});
+    for (const k of [{ catalog: "eu" }, { slides: "movento" }, { runner: 457 }]) expect(orderedRunner(k, false)).toEqual({});
   });
 });

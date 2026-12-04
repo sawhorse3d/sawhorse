@@ -62,9 +62,10 @@ async function helpEntry(page: Page, name: string) {
 test("the browser build: every title in the bar opens a menu with an entry, and Help holds its four", async ({ page }) => {
   await ready(page);
   const { titles, menus } = await everyMenu(page);
-  expect(titles).toEqual(["File", "Edit", "View", "Tools", "Plugins", "Help"]);
+  expect(titles).toEqual(["File", "Edit", "View", "Tools", "Plugins", "Shop", "Help"]);
   for (const t of titles) expect(menus[t].length, t).toBeGreaterThan(0);
   expect(menus.Help).toEqual(["User Guide", "What's New", "Download the Desktop App", "Source on GitHub"]);
+  expect(menus.Shop).toEqual(["Project setup…", "CNC setup…", "Finishes…", "Build plans (PDF)…", "Review file (.zip)…"]);
 });
 
 test("the browser build: each Help entry opens its page in a new tab and the app stays where it is", async ({ page }) => {
@@ -89,7 +90,7 @@ for (const platform of ["Win32", "MacIntel"]) {
     await desktopBridge(page, platform);
     await ready(page);
     const { titles, menus } = await everyMenu(page);
-    expect(titles).toEqual(["File", "Edit", "View", "Tools", "Plugins", "Help"]);
+    expect(titles).toEqual(["File", "Edit", "View", "Tools", "Plugins", "Shop", "Help"]);
     for (const t of titles) expect(menus[t].length, t).toBeGreaterThan(0);
     expect(menus.Help).toEqual(["User Guide", "What's New", "Source on GitHub"]);
   });

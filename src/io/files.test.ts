@@ -1,7 +1,8 @@
 // Lane 16 (C6): a file is measured before it is read. A dropped or chosen file over its
 // limit is refused by its size, without its bytes ever being read.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { askYesNo, checkSize, FileTooLarge, MAX_READ_BYTES, readBrowserFile, readLimit } from "./files";
+import { unzipSync } from "fflate";
+import { askYesNo, checkSize, FileTooLarge, MAX_READ_BYTES, readBrowserFile, readLimit, zipFiles } from "./files";
 
 const dialog = vi.hoisted(() => ({ confirm: vi.fn<(message: string, options?: object) => Promise<boolean>>() }));
 vi.mock("@tauri-apps/plugin-dialog", () => dialog);
@@ -78,5 +79,14 @@ describe("asking before discarding", () => {
     await expect(asked).resolves.toBe(false);
     expect(confirm).not.toHaveBeenCalled();
     confirm.mockRestore();
+  });
+});
+
+describe("a set of files as one .zip", () => {
+  it("zipFiles keeps every file under its own name, in order, and a second of one name beside the first", () => {
+    const enc = (t: string) => new TextEncoder().encode(t);
+    const zip = unzipSync(zipFiles([{ name: "a.c2d", bytes: enc("one") }, { name: "b.txt", bytes: enc("two") }, { name: "a.c2d", bytes: enc("three") }]));
+    expect(Object.keys(zip)).toEqual(["a.c2d", "b.txt", "a (2).c2d"]);
+    expect(new TextDecoder().decode(zip["a (2).c2d"])).toBe("three");
   });
 });

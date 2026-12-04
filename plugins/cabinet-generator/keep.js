@@ -31,6 +31,11 @@ export function pack(s, metric) {
   /** @type {Record<string, unknown>} */
   const d = {};
   for (const [k, v] of Object.entries(s)) if (base[k] !== v && !(!(k in base) && filled[k] === v)) d[k] = v;
+  // The blind corner's widths mean nothing while the cabinet is not blind: kept only when it is.
+  if (s.blind === "none") {
+    delete d.blindWidth;
+    delete d.blindPanel;
+  }
   return metric ? { d, m: /** @type {const} */ (1) } : { d };
 }
 

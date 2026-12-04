@@ -33,6 +33,7 @@ export interface PickedFile {
 
 /** Largest file read whole (lane 16): a .shz (the kernel reads at most 1 GB from inside
  * one), an import (the kernel's readers take 256 MB), a plugin package (.zip). */
+import { zipSync } from "fflate";
 export const MAX_READ_BYTES = { shz: 512 * 1024 * 1024, import: 256 * 1024 * 1024, zip: 64 * 1024 * 1024 };
 
 /** A file over the size Sawhorse reads. */
@@ -135,14 +136,18 @@ interface FsaWindow {
   showSaveFilePicker(o: { suggestedName?: string; types?: { description: string; accept: Record<string, string[]> }[] }): Promise<FsaFileHandle>;
 }
 
+/** `?io=basic` on the URL: the input-and-download path, whatever the browser has. */
+export function ioBasic(): boolean {
+  try {
+    return typeof window !== "undefined" && new URLSearchParams(window.location.search).get("io") === "basic";
+  } catch {
+    return false; // no URL: fine
+  }
+}
+
 /** The File System Access API, unless `?io=basic` asks for the input-and-download path. */
 function fsa(): FsaWindow | null {
-  if (typeof window === "undefined") return null;
-  try {
-    if (new URLSearchParams(window.location.search).get("io") === "basic") return null;
-  } catch {
-    /* no URL: fine */
-  }
+  if (typeof window === "undefined" || ioBasic()) return null;
   const w = window as unknown as Partial<FsaWindow>;
   return typeof w.showOpenFilePicker === "function" && typeof w.showSaveFilePicker === "function" ? (w as FsaWindow) : null;
 }
@@ -326,17 +331,42 @@ export async function saveFile(name: string, bytes: Uint8Array, type: FileType, 
   return { name };
 }
 
+/** Downloads go one after another, a moment apart: a browser handed several at once keeps one
+ * (Safari the last) or blocks the rest. */
+let downloads: Promise<void> = Promise.resolve();
+const DOWNLOAD_GAP_MS = 400;
+
 /** Hand the browser a file to save (its downloads folder, or its own Save dialog). */
 export function download(name: string, bytes: Uint8Array, mime: string): void {
+  // Made now, so a browser that cannot make it says so to the caller, as it always did.
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.style.display = "none";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  downloads = downloads
+    .catch(() => undefined)
+    .then(
+      () =>
+        new Promise<void>((next) => {
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = name;
+          a.style.display = "none";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 30_000);
+          setTimeout(next, DOWNLOAD_GAP_MS);
+        }),
+    );
+}
+
+/** Files as one .zip, each under its own name (a second of the same name gets " (2)"). */
+export function zipFiles(files: readonly { name: string; bytes: Uint8Array }[]): Uint8Array {
+  const entries: Record<string, Uint8Array> = {};
+  for (const f of files) {
+    let name = f.name;
+    for (let k = 2; name in entries; k++) name = f.name.replace(/(\.[^.]*)?$/, ` (${k})$1`);
+    entries[name] = f.bytes;
+  }
+  return zipSync(entries, { level: 6 });
 }
 
 // ---- drag and drop in Tauri -------------------------------------------------------------

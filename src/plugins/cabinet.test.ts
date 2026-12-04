@@ -912,8 +912,12 @@ describe("hardware review fixes", () => {
             const p = ok({ ...applyPreset(defaults(metric), preset.id, metric), slides, catalog }, metric);
             // The outline list's Check rows (a toe-kick or dado notch, a finger notch) are the list of
             // parts that are not rectangles, not faults: only the others must be absent.
-            const faults = p.rows.filter((r) => r[4] === "Check" && !OUTLINE_ROW.test(r[1]));
+            // (A blind corner base's Check row says which way its door opens.)
+            // (The blind corner base is the one starting point with a shelf over 36 in between its sides: its Check row advises, it is not a fault.)
+            const wide = (r: string[]) => /^Shelf spans /.test(r[1]);
+            const faults = p.rows.filter((r) => r[4] === "Check" && !OUTLINE_ROW.test(r[1]) && !/^Hinged on the \w+ end, away from the corner/.test(r[1]) && !wide(r));
             expect(faults, `${preset.id} ${metric} ${slides} ${catalog}`).toEqual([]);
+            expect(p.rows.some(wide), `${preset.id} ${metric} wide shelf`).toBe(preset.id === "blind");
           }
         }
       }

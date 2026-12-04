@@ -1,0 +1,61 @@
+# From an empty kitchen to parts on the bench
+
+Each step: where to click, what you get, and the section of the long guide that covers it. The long guide is [CNC-CABINETS.md](CNC-CABINETS.md).
+
+1. **Project setup.** Click **Shop > Project setup…** (or the machine chip at the top right). Answer the hardware questions (the machine, the router or spindle). Under **Stock**, name each carcass sheet and type its caliper thickness. Under **Cabinets**, pick **Base**: toe kicks, or **Ladder base, no toe kicks**. Under **Edges**, set **Laminate facing** if you face edges with laminate. Click **Apply**.
+   You get: the sheets, CNC setup and the new-cabinet thicknesses set once, as one undo step.
+   Guide: [Set up your shop once](CNC-CABINETS.md#set-up-your-shop-once).
+
+2. **Draw the room.** Turn on **Room layout** in the Plugins pane once. In the **Room layout** panel, open **Room**: click **Sketch the room**, then click the room's inside corners (**Draw walls** does the same with the walls raised at once). Type a length and press Enter for an exact wall. The plan under the status line shows every length and says whether the walls close; **Change wall** corrects a length; **Raise the walls** when they agree. Open **Runs**: click **Draw a run**, then a wall where it starts and where it ends, or pick a wall under **Along** and click **Run along it**. For a half wall, use **Draw a half wall**; for cabinets back to back with no wall, **Draw an invisible wall**. Open **Doors and windows**: pick **Door**, **Window** or **Walkway**, then click its two edges on a wall.
+   You get: walls, runs lettered A, B, C, and openings, all on the room's tags.
+   Guide: [Lay out the whole kitchen](CNC-CABINETS.md#lay-out-the-whole-kitchen).
+
+3. **Make cabinets.** In the **Cabinet** section of the **Cabinet generator** panel, pick **Start from**, for example **Base · door and shelf**. Under **4 · Materials**, pick **Sheet**. Click **Generate cabinet**. For a row, pick **Place** > **Right of** or **Left of** the last cabinet. Around a corner, pick **Around the corner, right of the row** (or left). For a dead corner, pick **Dead corner, right of X's row** or **left**. For a blind end, pick **Blind corner base · door, blind right** under **Start from**, or set **11 · Ends, fillers and openings > Blind corner**.
+   You get: a cabinet, selected. Each later change rebuilds it in place.
+   Guide: [Make and edit a cabinet](CNC-CABINETS.md#make-and-edit-a-cabinet), [Build a row of cabinets](CNC-CABINETS.md#build-a-row-of-cabinets), [Blind corner base](CNC-CABINETS.md#blind-corner-base).
+
+4. **Put them on runs.** Select the cabinet. In the **Room layout** panel, open **Cabinets** and click **Place a cabinet** (or the **Place** tool). Click the cabinet, then move it over the run and click to drop it. Or, for a cabinet on no run, press **Add Base 3 to run A**: it goes to the first free space that fits. Read the check at the top of the room panel. For space left over at a run's end, open **Rows and base frames** and press **Filler**, **Scribe filler**, **Make X wider**, **End panel** or **New cabinet**.
+   You get: each cabinet on its run, labelled (for example **A1 · Base 1**). Red lines in the check are things that do not fit.
+   Guide: [Lay out the whole kitchen](CNC-CABINETS.md#lay-out-the-whole-kitchen), [End panels, fillers and appliance openings](CNC-CABINETS.md#end-panels-fillers-and-appliance-openings).
+
+5. **Check rows and base frames.** Select a cabinet of the row and open **Rows and base frames**. Read **Not the project's** at its top. Press the button under the line that matches: **Remove its toe kick**, **Use the laminate facing**, or choose its sheet in **4 · Materials**. For a base frame under the row, press **Put the row on a base frame** after reading its cut list.
+   You get: the row named with its length and depth. Each fix is one undo step.
+   Guide: [Put a row on a base frame](CNC-CABINETS.md#put-a-row-on-a-base-frame).
+
+6. **Nest.** In the **Nesting** section, your sheets are the ones Project setup made (**Stock…** shows and edits them). Turn on **Share sheets** to let parts of the same plywood share a sheet (it is off to start). For parts longer than the bed, turn on **Track saw what won't fit**.
+   You get: the parts placed on sheets, with the count of sheets and loads.
+   Guide: [Nest the parts and save the CNC files](CNC-CABINETS.md#nest-the-parts-and-save-the-cnc-files). Share sheets has no section yet.
+
+7. **Save the job's files.** In the **Nesting** section, click **CNC files**, or **Carbide Create files** for `.c2d` files with the toolpaths already set. Chrome and Edge ask once for a folder. Other browsers save one .zip.
+   You get: a job folder, for example `Kitchen 2026-12-03/`, with `Run sheet.txt` (or `Job sheets.txt`) at its top and the sheets in `CNC/`. A second save that day is `Kitchen 2026-12-03 (2)/`.
+   Guide: [Nest the parts and save the CNC files](CNC-CABINETS.md#nest-the-parts-and-save-the-cnc-files), [Or save Carbide Create files, already set up](CNC-CABINETS.md#or-save-carbide-create-files-already-set-up).
+
+8. **Build the plans.** Click **Shop > Build plans (PDF)…** (also **Build plans** beside the file buttons in Nesting).
+   You get: `Plans/Install plan.pdf`, a page per wall, and `Plans/Assembly sheets.pdf`, a page per cabinet, both in the job folder.
+   Guide: [Build plans: the install plan and the assembly sheets](CNC-CABINETS.md#build-plans-the-install-plan-and-the-assembly-sheets).
+
+9. **Have it reviewed.** Click **Shop > Review file (.zip)…**. It saves `Kitchen review 2026-12-03.zip`. Attach the .zip to a chat agent and say: "This is a Sawhorse review. Read the review file's `readme`, run `review-check.mjs` on it, then check my kitchen. List errors first, then doubts, then suggestions. Name each cabinet by its label and give numbers." A chat that cannot open a .zip takes the `.json` alone. Optional, with Node 18 or newer: `node review-check.mjs "Kitchen review 2026-12-03.json"`.
+   You get: the .zip with the review file (`.json`), `review-check.mjs` and `REVIEW.md`.
+   Guide: [Have a chat agent review the kitchen](CNC-CABINETS.md#have-a-chat-agent-review-the-kitchen), and [REVIEW.md, for the owner](REVIEW.md#for-the-owner).
+
+10. **At the machine.** Open each `.c2d` in `CNC/` in Carbide Create, watch the simulation, save it there, and cut. Open `Run sheet.txt` for the order, the bits, the dial and feeds, where to stop, and each part's label.
+    You get: one sheet per `.c2d`, cut in the order the run sheet gives.
+    Guide: [Set up the CAM job](CNC-CABINETS.md#set-up-the-cam-job), [Test cuts](CNC-CABINETS.md#test-cuts-prove-the-setup-before-the-real-sheet), and for the `.c2d` files, [Skip the setup](CAM-CARBIDE-CREATE.md#skip-the-setup-carbide-create-files).
+
+## When something is wrong
+
+| What you see | What to press |
+|---|---|
+| Room check: a cabinet past its run's end, or gaps between cabinets | **Close gaps in run A** |
+| Room check: a run shorter than its cabinets | **Change run**, or make a cabinet narrower |
+| Room check: a base run crosses a door | **Stop run A at the door** |
+| Room check: two cabinets in each other | Place one again |
+| Room check: labels out of date | **Label cabinets** |
+| Room check: cabinets on no run | **Add Base 3 to run A**, or **Place a cabinet** and click the run |
+| Rows and base frames: "has a toe kick" under a ladder base | **Remove its toe kick** |
+| Rows and base frames: "edges are not the facing" | **Use the laminate facing** |
+| Rows and base frames: a thickness is not a project sheet | Choose its sheet in **4 · Materials** |
+| Blind corner warning: a cabinet stands round a corner in front of another's fronts | **Make Base 1 blind right** |
+| A cabinet's label is gone after a rebuild | **Label cabinets** in the room check |
+| Carbide Create files or CNC files refused | Read the reason in the Nesting section and fix that item; nothing is saved until it passes |
+| The save gives one .zip, not a folder | Use Chrome or Edge, which ask for a folder once |

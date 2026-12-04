@@ -235,7 +235,7 @@ export function SidePanel({ credits, renderOn = true, capture, focusRender = 0, 
         <h3>
           Outliner <small>groups and components</small>
         </h3>
-        <Outliner {...outliner} />
+        <Outliner {...outliner} goPane={setPane} />
         <p className="note">Double-click in the model to edit in place (Esc leaves). Double-click a name to rename. Right-click for Make Group, Make Component, Make Unique, Explode, Lock.</p>
       </section>
 

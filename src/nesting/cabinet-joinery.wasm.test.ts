@@ -75,7 +75,7 @@ async function cut(s: Sizes, metric: boolean) {
   expect(measured.flipped).toEqual([]);
   const shop = defaultShop();
   shop.profileTool = "seed-compression";
-  const sheets = n.pieces.map((_, i) => jobSheet({ n, index: i, measured, shop, units: metric ? "half_mm" : "sixteenth", file: cncFileName("Kitchen", n, i, measured.features, () => s.name), ownerOf: () => s.name, all }));
+  const sheets = n.pieces.map((_, i) => jobSheet({ n, index: i, measured, shop, units: metric ? "half_mm" : "sixteenth", file: cncFileName(n, i), ownerOf: () => s.name, all }));
   const files = n.pieces.map((_, i) => nestingDxf(n, "lwpolyline", measured.features, { piece: i, overcut: true, small: new Set(sheets[i].small) }));
   /** Each named part's drilled holes, as measured. */
   const drills = (name: string) => n.pieces.flatMap((piece) => piece.placements.filter((q) => q.name === name).flatMap((q) => measured.features.get(q.tag)?.drills ?? []));

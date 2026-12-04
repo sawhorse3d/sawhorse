@@ -19,7 +19,8 @@ export type PanelField =
   | { type: "section"; id: string; label: string; summary?: string; value: boolean; disabled?: boolean }
   | { type: "button"; id: string; label: string; primary?: boolean; disabled?: boolean }
   | { type: "table"; id?: string; columns: string[]; rows: string[][]; align?: ("left" | "right")[] }
-  | { type: "note"; id?: string; text: string; tone: "info" | "warning" | "error" }
+  /** `more` is longer text shown only when the person opens "Why?" under the note. */
+  | { type: "note"; id?: string; text: string; more?: string; tone: "info" | "warning" | "error" }
   | { type: "image"; id?: string; src: string; alt: string; width?: number };
 
 export const PANEL_LIMITS = { fields: 100, text: 2000, rows: 500, columns: 12, options: 200, image: 256 * 1024 };
@@ -123,7 +124,7 @@ export function checkField(raw: unknown, where: string): PanelField {
     case "note": {
       const tone = raw.tone ?? "info";
       if (!["info", "warning", "error"].includes(tone as string)) throw new TypeError(`${where}.tone must be "info", "warning" or "error"`);
-      return drop({ type: "note", id: fieldId(raw.id, where, false), text: str(raw.text, `${where}.text`), tone: tone as "info" });
+      return drop({ type: "note", id: fieldId(raw.id, where, false), text: str(raw.text, `${where}.text`), more: raw.more === undefined ? undefined : str(raw.more, `${where}.more`), tone: tone as "info" });
     }
     case "image": {
       if (typeof raw.src !== "string") throw new TypeError(`${where}.src must be text`);

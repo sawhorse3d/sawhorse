@@ -82,7 +82,7 @@ run("a sheet's job sheet, through the real kernel", () => {
         const { all, n, measured } = await preset(id, metric);
         const units = metric ? "half_mm" : "sixteenth";
         n.pieces.forEach((_, i) => {
-          const file = cncFileName("Kitchen", n, i, measured.features, () => "Base 1");
+          const file = cncFileName(n, i);
           const js = jobSheet({ n, index: i, measured, shop, units, file, ownerOf: () => "Base 1", all });
           const dxf = nestingDxf(n, "lwpolyline", measured.features, { piece: i, overcut: true, small: new Set(js.small) });
           expect(js.layers.map((l) => l.name), `${id} ${metric ? "metric" : "inch"} sheet ${i}`).toEqual(layerNames(dxf));

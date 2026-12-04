@@ -85,7 +85,9 @@ export function matchFronts(parts, s) {
   }
   const t = fronts[0].part.blank[1];
   if (fronts.some((f) => Math.abs(f.part.blank[1] - t) > SAME)) {
-    throw new Error(`Grain-matched fronts are cut from one panel, so the doors and the drawer faces must be one thickness: they are ${both(s.thickness)} and ${both(s.frontThickness)} (Materials).`);
+    // The doors' own thickness (Door, then a front's blank thickness: banding never changes it).
+    const doorT = s.doorThickness > 0 ? s.doorThickness : s.thickness;
+    throw new Error(`Grain-matched fronts are cut from one panel, so the doors and the drawer faces must be one thickness: they are ${both(doorT)} and ${both(s.frontThickness)} (Materials).`);
   }
   const stack = runs.has("vertical") ? "along" : "across";
   const door = fronts.find((f) => /door$/i.test(f.part.name));

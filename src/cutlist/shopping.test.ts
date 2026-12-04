@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { BomItem, CutList, Nesting } from "../kernel/types";
 import { bookshelf, row } from "./fixture";
 import { smallNesting } from "../nesting/fixture";
+import { applyPreset, defaults, normalize, plan } from "../../plugins/cabinet-generator/cabinet.js";
 import { cutListCsv, field, parseCsv, textCell } from "./csv";
-import { amountText, bought, checkText, currencyForLocale, DEFAULT_OVERAGE, defaultShopPrefs, itemKey, knownUnit, moneyText, priceList, roundUp, SHEET_OVERAGE_NOTE, shoppingCsv, shoppingList, UNKNOWN_UNIT_NOTE, validCurrency, type ShopPrefs, type ShopRow } from "./shopping";
+import { amountText, bought, checkText, currencyForLocale, DEFAULT_OVERAGE, defaultShopPrefs, itemKey, knownUnit, moneyText, ORDERED, priceList, roundUp, SHEET_OVERAGE_NOTE, shoppingCsv, shoppingList, shortOf, UNKNOWN_UNIT_NOTE, validCurrency, type ShopPrefs, type ShopRow } from "./shopping";
 import { loadShopPrefs, readShopPrefs, saveShopPrefs, SHOP_PREFS_KEY } from "./shop-store";
 
 const HINGE: BomItem = { item: "Blum CLIP top 110° hinge, full overlay, straight arm", qty: 2, unit: "each" };
@@ -376,5 +377,28 @@ describe("review fixes", () => {
     const shop = shoppingList(cabinet(), null);
     shop.rows[0] = { ...shop.rows[0], name: "@evil" };
     expect(parseCsv(shoppingCsv(priceList(shop, prefs()), prefs())).some((r) => r[1] === "'@evil")).toBe(true);
+  });
+});
+
+describe("what is on hand", () => {
+  it("starts at what was ordered, by the keys the planner's own hardware has", () => {
+    const keys = new Set<string>();
+    for (const id of ["base", "drawers", "trash-kit"]) for (const p of plan(normalize({ ...applyPreset(defaults(false), id, false) }, false), false).parts) for (const b of p.bom ?? []) keys.add(itemKey(b));
+    for (const k of Object.keys(ORDERED)) expect([...keys], k).toContain(k);
+  });
+  it("says how many are short, none when there are enough, and nothing for what is not on hand", () => {
+    const list = cabinet();
+    const runners = (qty: number) => {
+      list.rows[1] = { ...list.rows[1], qty };
+      return shoppingList(list, null).rows.find((r) => r.sku === "563H5330B")!;
+    };
+    expect(shortOf(runners(18), defaultShopPrefs())).toBe(0);
+    expect(shortOf(runners(20), defaultShopPrefs())).toBe(2);
+    expect(shortOf(runners(20), { onHand: {} })).toBeNull();
+  });
+  it("is kept, and an older store starts at what was ordered", () => {
+    expect(readShopPrefs({}, null).onHand).toEqual(ORDERED);
+    expect({ ...readShopPrefs({ onHand: { "sku|71B3550|each": 84, bad: -1 } }, null).onHand }).toEqual({ "sku|71B3550|each": 84 });
+    expect({ ...readShopPrefs({ onHand: {} }, null).onHand }).toEqual({});
   });
 });

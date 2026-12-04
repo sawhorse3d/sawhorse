@@ -32,8 +32,6 @@ import { layerFeeds, type JobLayer, type JobSheet } from "./jobsheet";
 import { finishOn } from "./sawFinish";
 import { toolpathMinutes } from "./cutTime";
 
-export const C2D_TYPE = { description: "Carbide Create project", mime: "application/octet-stream", extensions: [".c2d"] };
-
 /** One toolpath of the file, in cut order: what the run sheet prints and the person ticks off. */
 export interface C2dStep {
   /** Its number in the cut order, from 1. */

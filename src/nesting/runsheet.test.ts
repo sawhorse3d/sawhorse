@@ -5,11 +5,12 @@ import { describe, expect, it } from "vitest";
 import { defaultShop } from "../cam/store";
 import type { Nesting, Placement, StockPiece } from "../kernel/types";
 import { sheetC2d } from "./c2dJob";
+import { THICKNESS_TOLERANCE } from "./cnc";
 import { nestingDxf } from "./dxf";
 import { jobSheets } from "./jobsheet";
 import type { BlankFeatures } from "./machine";
 import type { MeasuredNest } from "./measure";
-import { runSheetFileName, runSheetsText, runSheetText, sheetMap, type RunSheet } from "./runsheet";
+import { runSheetsText, runSheetText, sheetMap, type RunSheet } from "./runsheet";
 import { cncDxfOptions } from "./tool-layers";
 
 /** A tick box line as the run sheet prints it: the count and the minutes at the right edge. */
@@ -60,7 +61,7 @@ describe("a sheet's page, finished on the saw", () => {
   });
 
   it("says what to check first: the thickness the file is set to, the zero, the simulation", () => {
-    expect(text).toContain("  [ ] Measure the sheet's thickness. The file is set to 18 mm. If yours differs,");
+    expect(text).toContain("  [ ] Measure the thickness at four spots; the file is set to 18 mm. A spot over");
     expect(text).toContain("  [ ] Zero X and Y at the sheet's lower-left corner, Z on the top of the sheet.");
     expect(text).toContain("  [ ] Open the file in Carbide Create, watch the simulation, and save it there");
     expect(text).not.toContain("show face DOWN");
@@ -97,6 +98,77 @@ describe("a sheet's page, finished on the saw", () => {
 
   it("keeps every line but the file's name to 80 columns", () => {
     expect(lines.filter((l) => l.length > 80 && !l.startsWith("File: "))).toEqual([]);
+  });
+});
+
+describe("the thickness line and the first-sheet reminders", () => {
+  const { all, run } = made(true);
+  const tolMm = `${Number((THICKNESS_TOLERANCE * 1000).toFixed(2))} mm`;
+  const flat = (lines: string[]) => lines.map((l) => l.trim()).join(" ").replace(/\[ \] /g, "");
+
+  it("measures at four spots, with the file's thickness and the tolerance from the constant, in mm and in inches", () => {
+    for (const [units, thick, tol] of [["half_mm", "18 mm", `${tolMm}`], [{ r: "sixteenth", style: "decimal" }, "18 mm (0.709 in)", `${tolMm} (0.004 in)`]] as const) {
+      const lines = runSheetText(run, all, units);
+      const at = lines.findIndex((l) => l.startsWith("  [ ] Measure the thickness at four spots;"));
+      const item = lines.slice(at, lines.findIndex((l, i) => i > at && l.startsWith("  [ ] ")));
+      expect(flat(item)).toBe(`Measure the thickness at four spots; the file is set to ${thick}. A spot over ${tol} off: set the stock's thickness in Sawhorse and save the files again (the joints and through cuts are cut for it).`);
+      // Three wrapped rows at most, in millimetres and with the inches added.
+      expect(item.length).toBeLessThanOrEqual(3);
+    }
+    expect(tolMm).toBe("0.1 mm");
+  });
+
+  it("puts BEFORE THE FIRST SHEET once, before the list of sheets and the first page, whatever the number of sheets", () => {
+    const first = [
+      "BEFORE THE FIRST SHEET",
+      "  [ ] New lot of plywood: cut the joint ladder first and pick the dado that fits",
+      "      (Cabinet panel, 9 · Test cuts).",
+      "  [ ] New or resharpened bit: cut the machine check first; its slot is the bit's",
+      "      real width (9 · Test cuts).",
+    ];
+    for (const count of [1, 2]) {
+      const sheets = Array.from({ length: count }, () => run);
+      const text = runSheetsText(sheets, all, "half_mm", "Kitchen", owner);
+      expect(text.split("BEFORE THE FIRST SHEET").length).toBe(2);
+      const pages = text.split("\n\f\n");
+      const head = pages[0].split("\n");
+      const at = head.indexOf(first[0]);
+      expect(head.slice(at, at + first.length)).toEqual(first);
+      expect(at).toBeLessThan(head.findIndex((l) => l.startsWith("  1. Sheet 1 of 1: ")));
+      expect(at).toBeGreaterThan(head.findIndex((l) => l.startsWith("Sheet 2 is cut on the track saw")));
+      expect(pages.slice(1).join("\n")).not.toContain("BEFORE THE FIRST SHEET");
+      expect(first.every((l) => l.length <= 80)).toBe(true);
+    }
+  });
+
+  it("changes nothing else in the text: the intro, the list of sheets and every page after the thickness line are as before", () => {
+    const text = runSheetsText([run, run], all, "half_mm", "Kitchen", owner);
+    const [head, ...pages] = text.split("\n\f\n");
+    const lines = head.split("\n");
+    const at = lines.indexOf("BEFORE THE FIRST SHEET");
+    expect(lines.slice(0, at)).toEqual([
+      "Kitchen: run sheet for 2 router sheets", "",
+      "Each sheet's Carbide Create file has its toolpaths set up: open it, review,",
+      "save, cut. The feeds are CNC setup's starting points, not tested on your",
+      "machine: watch the first cuts and slow the feed on the controller if the router",
+      "labours.", "",
+      "Sheet 2 is cut on the track saw: no file. See the PDF and the hand work list.", "",
+    ]);
+    expect(lines.slice(at + 5)).toEqual(["", `  1. Sheet 1 of 1: ${run.c2d.name}`, `  1. Sheet 1 of 1: ${run.c2d.name}`]);
+    // Each page is the sheet's own text, and its checklist below the thickness line is as before.
+    expect(pages[0].split("\n")).toEqual(runSheetText(run, all, "half_mm"));
+    expect(pages[1].split("\n")).toEqual(runSheetText(run, all, "half_mm"));
+    const page = pages[0].split("\n");
+    const t = page.findIndex((l) => l.startsWith("  [ ] Measure the thickness"));
+    const z = page.findIndex((l) => l.startsWith("  [ ] Zero X and Y"));
+    expect(page.slice(0, t)).toEqual([...page.slice(0, 5), "", "BEFORE YOU CUT"]);
+    expect(page.slice(z, z + 4)).toEqual([
+      "  [ ] Zero X and Y at the sheet's lower-left corner, Z on the top of the sheet.",
+      "  [ ] Open the file in Carbide Create, watch the simulation, and save it there",
+      "      (that makes its G-code).",
+      "  [ ] Screws and clamps only where the map below shows no part.",
+    ]);
+    expect(pages[2].split("\n").slice(0, 3)).toEqual(["=".repeat(80), "ASSEMBLY: every part by cabinet", "=".repeat(80)]);
   });
 });
 
@@ -143,9 +215,5 @@ describe("the whole run sheet", () => {
     expect(text).toContain(tick("  [ ] 3. Outlines - outside, through 18.5 mm", "3 parts", run.c2d.steps[2]));
     expect(text).not.toContain("STOP: the router is done");
     expect(text).toContain("Narrow parts, hold them down most: 2.");
-  });
-
-  it("is named for the model and the day", () => {
-    expect(runSheetFileName("Kitchen", new Date(2026, 10, 25))).toBe("Kitchen run sheet 2026-11-25.txt");
   });
 });

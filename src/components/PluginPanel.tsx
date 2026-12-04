@@ -252,9 +252,21 @@ function PluginPanelView({ panelKey, fields, units, onChange, onAction }: Plugin
         return;
       case "note":
         out.push(
-          <p className={`pf-note ${f.tone}`} key={k} data-note={f.id}>
-            {f.text}
-          </p>,
+          f.more ? (
+            <div className="pf-notebox" key={k}>
+              <p className={`pf-note ${f.tone}`} data-note={f.id}>
+                {f.text}
+              </p>
+              <details className="pf-why">
+                <summary>Why?</summary>
+                <p className={`pf-note ${f.tone}`}>{f.more}</p>
+              </details>
+            </div>
+          ) : (
+            <p className={`pf-note ${f.tone}`} key={k} data-note={f.id}>
+              {f.text}
+            </p>
+          ),
         );
         return;
       case "image":

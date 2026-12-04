@@ -39,6 +39,8 @@ export interface RowItem {
 export type Place = "right" | "left" | "cornerRight" | "cornerLeft";
 export const TOUCH: number;
 export const IDENTITY: Frame;
+export const TURN_RIGHT: number[][];
+export const TURN_LEFT: number[][];
 export function compose(a: Frame, b: Frame): Frame;
 export function apply(m: Frame, p: V3): V3;
 export function applyVector(m: Frame, v: V3): V3;
@@ -65,8 +67,8 @@ export interface BaseSizes {
   fit: number;
   spacing: number;
   maxLength: number;
-  /** A toe-kick skin in front of the front rail, in the row's first cabinet's carcass, door or back plywood, or none. */
-  skin: "none" | "carcass" | "doors" | "back";
+  /** A toe-kick skin in front of the front rail, in the row's first cabinet's carcass, door or back plywood, or none; "facing": the project's laminate on the front rails (no part). */
+  skin: "none" | "carcass" | "doors" | "back" | "facing";
 }
 export function baseDefaults(metric: boolean): BaseSizes;
 export function lumberDefaults(metric: boolean): { thickness: number; maxLength: number; joints: "butt" };
@@ -92,6 +94,7 @@ export function planBase(
   b: BaseSizes,
   carcassMaterial?: string,
   skinStock?: { thickness: number; material: string },
+  facing?: { thickness: number; name: string; say?: (m: number) => string; thick?: (m: number) => string } | null,
 ): { error: string | null; parts: Part[]; length: number; depth: number; depths: number; at: V3; ladders: number; sleepers: number; notes: string[][]; layout: Layout };
 export function sawStripDefaults(metric: boolean): { maxLength: number; joints: "butt" };
 export function cncLength(metric: boolean): number;

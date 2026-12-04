@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
 
@@ -178,6 +178,8 @@ jobs:
         run: npm run boolean:diff
       - name: build (tsc + vite)
         run: npm run build
+      - name: download budget
+        run: npm run check:budget
       - name: vitest
         run: npx vitest run
       - name: Carbide Create diagnostic regressions

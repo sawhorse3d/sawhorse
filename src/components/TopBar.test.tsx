@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TopBar, type MenuItem } from "./TopBar";
+import type { ProjectSetup } from "../cam/project";
 
 afterEach(cleanup);
 
@@ -128,5 +129,30 @@ describe("TopBar titles", () => {
     expect(titles()).toEqual([]);
     expect(screen.getByRole("navigation", { name: "Menu" })).not.toBeNull();
     expect(screen.getByRole("button", { name: /Credits/ })).not.toBeNull();
+  });
+});
+
+describe("TopBar machine chip", () => {
+  const base = { version: 1, cnc: true, tableSaw: false, trackSaw: false, head: "router", sheet: { width: 1.2192, length: 1.2192 } } as unknown as ProjectSetup;
+  const chip = (setup: ProjectSetup | null, onSetup = vi.fn(), metric = false) => {
+    render(<TopBar view={null} onView={() => {}} credits={null} setup={setup} metric={metric} onSetup={onSetup} />);
+    return screen.getByRole("button", { name: /Shapeoko|Set up the project|saw/ });
+  };
+
+  it("with no setup saved, asks to set up and opens Project setup on a click", () => {
+    const onSetup = vi.fn();
+    const c = chip(null, onSetup);
+    expect(c.textContent).toBe("Set up the project");
+    expect(c.getAttribute("title")).toBe("Project setup: your machine, sheets and bits");
+    fireEvent.click(c);
+    expect(onSetup).toHaveBeenCalledTimes(1);
+  });
+
+  it("CNC with the track saw: the machine, the sheet in feet, the saw", () => {
+    expect(chip({ ...base, trackSaw: true }).textContent).toBe("Shapeoko 5 Pro · 4 x 4 · track saw");
+  });
+
+  it("the spindle head, and the sheet in millimetres in a metric document", () => {
+    expect(chip({ ...base, head: "spindle", tableSaw: true }, vi.fn(), true).textContent).toBe("Shapeoko 5 Pro · 1219 x 1219 · spindle · table saw");
   });
 });

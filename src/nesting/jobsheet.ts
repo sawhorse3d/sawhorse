@@ -1062,14 +1062,6 @@ export function jobSheetText(js: JobSheet, title: string): string {
   return out.join("\n");
 }
 
-/** The job sheets' file: plain text, one for every router sheet, saved after the DXFs. */
-export const JOB_SHEETS_TYPE = { description: "Job sheets (text)", mime: "text/plain", extensions: [".txt"] };
-
-/** The job sheets file's name: the model's and the day's, "Kitchen job sheets 2026-11-15.txt". */
-export function jobSheetsFileName(title: string, day: Date): string {
-  const d = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
-  return `${title} job sheets ${d}.txt`;
-}
 
 /** Every router sheet's job sheet in one text file, each named by the name CNC files gives
  * its DXF, which the file says it assumes. */
@@ -1087,8 +1079,10 @@ export function jobSheetsText(sheets: JobSheet[], title: string): string {
 }
 
 /** Every router sheet's job sheet, each named for the DXF that CNC files writes for it.
- * `all` is the whole nesting; `measured`, its router share's cuts (null: not measured). */
-export function jobSheets(all: Nesting, measured: MeasuredNest | null, shop: Shop, units: Units, title: string, ownerOf: (q: Placement) => string | null, banding?: (q: Placement) => string | null): JobSheet[] {
+ * `all` is the whole nesting; `measured`, its router share's cuts (null: not measured). The
+ * title is no longer part of a file's name (the job's folder carries it): `_title` stays so
+ * the callers do not change. */
+export function jobSheets(all: Nesting, measured: MeasuredNest | null, shop: Shop, units: Units, _title: string, ownerOf: (q: Placement) => string | null, banding?: (q: Placement) => string | null): JobSheet[] {
   const n = routerShare(all);
-  return n.pieces.map((_, i) => labelJobSheet(jobSheet({ n, index: i, measured, shop, units, file: cncFileName(title, n, i, measured?.features, ownerOf), ownerOf, all, banding }), shop));
+  return n.pieces.map((_, i) => labelJobSheet(jobSheet({ n, index: i, measured, shop, units, file: cncFileName(n, i), ownerOf, all, banding }), shop));
 }

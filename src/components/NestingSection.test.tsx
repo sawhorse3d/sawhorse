@@ -1457,3 +1457,29 @@ describe("Finish on the saw", () => {
     expect(p.onSettings).toHaveBeenLastCalledWith(expect.anything(), { finishSaw: undefined, scoreDepth: undefined });
   });
 });
+
+describe("Nesting section: share sheets", () => {
+  it("ticking it stores share, and on it says so in one line", () => {
+    const p = props();
+    const { unmount } = render(<NestingSection {...p} />);
+    expect(screen.queryByTestId("nest-share")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Share sheets"));
+    expect(p.onSettings).toHaveBeenLastCalledWith(expect.objectContaining({ share: true }), { share: true });
+    unmount();
+    const n = smallNesting();
+    render(<NestingSection {...props({ nesting: { ...n, settings: { ...n.settings, share: true } } })} />);
+    expect((screen.getByLabelText("Share sheets") as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByTestId("nest-share").textContent).toBe("Sheets shared across materials. Grain kept.");
+  });
+  it("Carbide Create files is the one primary file button, and Build plans ends the row", () => {
+    const onPlans = vi.fn();
+    render(<NestingSection {...props({ onC2d: vi.fn(), onPlans })} />);
+    const row = screen.getByRole("button", { name: "DXF R12" }).parentElement!;
+    const primary = [...row.querySelectorAll("button.primary")];
+    expect(primary.map((b) => b.textContent)).toEqual(["Carbide Create files"]);
+    const last = row.lastElementChild as HTMLButtonElement;
+    expect(last.textContent).toBe("Build plans");
+    fireEvent.click(last);
+    expect(onPlans).toHaveBeenCalledTimes(1);
+  });
+});

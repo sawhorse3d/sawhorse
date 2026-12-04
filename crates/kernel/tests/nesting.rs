@@ -919,6 +919,7 @@ fn settings() -> impl Strategy<Value = NestSettings> {
             }),
             min_strip,
             mix: false,
+            share: false,
             finish_saw: false,
             score_depth: None,
         },
@@ -1037,6 +1038,7 @@ fn oak(parts: &[(f64, f64, f64, usize)], joint_loss: f64) -> Nesting {
         overflow: None,
         min_strip: None,
         mix: false,
+        share: false,
         finish_saw: false,
         score_depth: None,
     };
@@ -1323,6 +1325,7 @@ fn on_six_inch_boards(size: [f64; 3], joint: f64, kerf: f64) -> (CutList, Nestin
         overflow: None,
         min_strip: None,
         mix: false,
+        share: false,
         finish_saw: false,
         score_depth: None,
     };
@@ -1518,6 +1521,7 @@ fn a_board_too_short_for_the_part_is_passed_over_for_one_long_enough() {
             overflow: None,
             min_strip: None,
             mix: false,
+            share: false,
             finish_saw: false,
             score_depth: None,
         };
@@ -1575,6 +1579,7 @@ fn a_part_too_long_for_the_shared_board_goes_to_one_long_enough() {
             overflow: None,
             min_strip: None,
             mix: false,
+            share: false,
             finish_saw: false,
             score_depth: None,
         };
@@ -1714,6 +1719,7 @@ fn equal_strips_narrower_than_the_kerf_are_refused() {
             overflow: None,
             min_strip: None,
             mix: false,
+            share: false,
             finish_saw: false,
             score_depth: None,
         };
@@ -3203,6 +3209,7 @@ fn the_cuts_free_every_part_of_a_shrunk_guillotine_layout() {
         overflow: None,
         min_strip: None,
         mix: false,
+        share: false,
         finish_saw: false,
         score_depth: None,
     };

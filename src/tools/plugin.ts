@@ -25,6 +25,8 @@ export class PluginTool extends Tool {
   private nextMove: ToolEvent | null = null;
   private chain: Promise<unknown> = Promise.resolve();
   private active = false;
+  /** Clicks and typed values the plugin has not finished with: Esc belongs to what they start. */
+  private waiting = 0;
   private off: () => void;
 
   constructor(host: ToolHost, manager: PluginManager, id: PluginToolId) {
@@ -62,6 +64,15 @@ export class PluginTool extends Tool {
     return this.chain;
   }
 
+  /** A click or a typed value: what it left the tool doing is known as soon as it is done. */
+  private sendStep(fn: "tool.event" | "tool.value", arg: Data): void {
+    this.waiting++;
+    void this.send(fn, arg).then(() => {
+      this.waiting--;
+      if (this.active) this.view_ = { ...this.view_, busy: this.manager.toolView(this.id).busy };
+    });
+  }
+
   activate(): void {
     this.active = true;
     this.view_ = this.manager.toolView(this.id);
@@ -84,7 +95,7 @@ export class PluginTool extends Tool {
   }
 
   cancel(): boolean {
-    if (!this.busy()) return false;
+    if (!this.busy() && this.waiting === 0) return false;
     this.view_ = { ...this.view_, busy: false };
     void this.send("tool.cancel");
     this.host.changed();
@@ -135,11 +146,13 @@ export class PluginTool extends Tool {
       return;
     }
     this.nextMove = null;
-    void this.send("tool.event", this.payload(e));
+    const p = this.payload(e);
+    if (e.type === "leave") void this.send("tool.event", p);
+    else this.sendStep("tool.event", p);
   }
 
   onValue(text: string): void {
-    void this.send("tool.value", text);
+    this.sendStep("tool.value", text);
   }
 
   view(): ToolView {

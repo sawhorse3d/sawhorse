@@ -4,6 +4,216 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (2026-12-04)
+
+- **Esc right after a click ends what the click started.** A quick Esc was lost in a plugin's tool, and a wall just drawn with it.
+- **Walls stay.** Draw a wall, press Esc, add an invisible wall, then another wall elsewhere: all of it is kept, with its runs, doors and windows. A wall that starts on an open end joins it. One wall can be removed.
+- **File > Import takes a .shz**, and opens it as **Open** does. It was grayed out.
+- **The app no longer breaks or reloads while an agent works in another worktree.** Each checkout has its own cache, and the dev server ignores the others.
+
+### Added (Room layout: under-cabinet lights, 2026-12-03)
+
+- **6 · Under-cabinet lights** plans an LED strip under the uppers: each lit length, its feeds, wire size, Class 2 drivers and what to buy. Planning only: an electrician and the local code have the final say. Sources: `docs/research/led-lighting-sources.md`.
+
+### Added (Room layout: sketch the room before the walls are drawn, 2026-12-03)
+
+- **Sketch the room.** The same room with its walls not raised: flat marks on the floor, a wall a solid line (broken at a door or walkway), a half wall dotted, an invisible wall dashed. **Sketch the room** (or the **Sketch** tool) draws it; **Raise the walls** makes them solid; **Back to the sketch** takes them down, keeping the runs and openings. Half walls, invisible walls and runs can be drawn before any wall.
+- **Nothing changes for a room that was drawn before.** It has no sketch flag, is read as raised and builds the same solids; a test compares them one by one. Countertops are solid in a sketch.
+
+- **Does it close, do the walls agree.** A sketch says whether its walls close, and when not how far the last corner is from the first, with **Close the room** (refused when runs would end up on the other side of the walls). A closed four-wall room with square corners flags opposite walls that differ ("Walls 1 and 3 should match but are 144 in and 143 1/2 in"). **Room > Change wall** types a wall's length: the points after it move with it, so the other walls keep their lengths and the gap shows. A wall list gives every length.
+
+- **Countertops follow the cabinets.** A top over a base run goes from its first cabinet to its last, as far out as their fronts and the overhang, on the highest cabinet's top. A run with no cabinets, or cabinets that fill it (within 2 mm), keeps today's top exactly; a test says so. When cabinets are placed or moved after the room was built, the check offers **Fit the countertops to the cabinets**.
+- **Countertop area.** A new group, **5 · Countertops**, gives a rough area for an estimate: a line per top and a total in square feet (square metres in a metric document), a corner where two tops overlap counted once (the union, never the sum). Sink and cooktop cut-outs are not deducted. The top's settings moved there from Runs.
+
+- **Run along a wall.** **Runs > Along** picks any wall, or either face of a half or invisible wall, and **Run along it** lays a run of the panel's kind and sizes along all of it. It stops at what it would cross: a door or walkway (a window too, for uppers), a run already on that face, and another run's strip at a corner (it starts 24 in from a corner where a 24 in run already stands). What is left in pieces of 9 in or more becomes runs; a wall with nothing free says so. Drawing a run by two clicks works as before.
+
+- **The plan in the panel.** Under the status line, whenever anything is drawn and with no tool active: the room from above as a picture, walls solid (broken at a door or walkway), windows thin, half walls dotted, invisible walls dashed, every wall numbered with its length ("1: 12 ft"), runs filled and lettered with their lengths, and a red dashed line where the walls do not close.
+
+  How: `plugins/room-layout/sketch.js` (the marks), `closure.js` (closing, disagreeing walls, a typed length), `countertops.js` (area, union, out-of-date tops), `runalong.js` (a run along a wall), `plan.js` and `planimage.js` (the panel's plan), `items.js` (what a room is built from, now pure), the room's stored `sketch: true`. Verified in a browser (`e2e/room-sketch.spec.ts`: sketch, an invisible wall, three runs, the area, raise and back).
+
+### Changed (Room layout: the peninsula line is an invisible wall, 2026-12-03)
+
+- **Invisible wall.** What the panel, the tool, its status and notifications, the object names in the model and the README called a peninsula line is now an invisible wall: a wall with no thickness that cabinets line up on. Nothing about it changed: documents and objects already named "Peninsula line H1" keep working (the next rebuild names them "Invisible wall H1"), and its stored shape and the tool's id are the same.
+
+### Added (Finishes: the cabinets' color, the countertop and the pulls, 2026-12-03)
+
+- **Shop > Finishes…** The cabinets' blue, a white marbled quartz and a list of champagne bronze pulls with prices and links, counted for the model. Each pick is kept on this device.
+- **On the model.** New doors and drawer fronts are drawn in the cabinet color; **Color this model** gives it, and the marbled countertop, to what is already drawn. Cuts and files do not read a color.
+- **In the room.** A new countertop is drawn in the quartz you picked, and its area shows what it would cost.
+- **Drilled for the pull.** Picking a pull whose listing gives its holes in millimetres sets the hole spacing of new cabinets. Sources: `docs/research/finishes-sources.md`.
+
+### Added (Cabinet generator: the waste pull-out that was ordered, and a wine cooler opening, 2026-12-03)
+
+- **Trash pull-out · Rev-A-Shelf 50 qt kit.** **Pull-out** is built here, as before, or the bought 4VLWCSC-1550DM-1: a plain box with one full-height front, no drawer box or runners. A box too small inside is refused with the width it needs. The front is cut from the sheet the cabinet names.
+- **The ordered runner.** Project setup's **Apply** starts new inch cabinets on the 21 in 563H5330B: the same cuts where it fits, and a drawer cabinet too shallow for it is refused, where Automatic took a shorter runner.
+- **On hand.** The shopping list starts at the hardware ordered (70 hinges, 70 plates, 18 runner pairs, 18 locking devices each hand, one waste unit) and says how many the model is short. Each count can be typed.
+- **Fixed: the counter at the project's height.** The room's countertops are as thick as the project's slab; they stayed 1 1/2 in, so a 36 in counter was drawn at 36 5/16. **Set runs to the project's heights** fixes a room already drawn.
+- **Wine cooler opening** for TCL's TRW052S3AS, 24 in to start.
+
+### Added (Cabinet generator: a blind corner base, 2026-12-03)
+
+- **Blind corner base.** A wide base that runs into an inside corner: one door, hinged on the cabinet's side away from the corner, a fixed **Blind panel** in door plywood beside it, and a **Blind stile** of carcass plywood behind the panel to screw it to. **Start from** has *Blind corner base · door, blind right* (42 in, 1000 mm), and **11 · Ends, fillers and openings** has **Blind corner** (none, left or right end), **Blind width** (the corner end to the door's edge: the next cabinet's depth plus the corner filler, 26 1/4 in to start) and **Blind panel width** (8 in, 200 mm to start). Shelves are set back behind the stile. Refused, saying what to change: any layout but doors and shelves, inset fronts, a panel narrower than the stile or past the cabinet's end, a door with no room or over 36 in.
+- **The corner filler strip is a part.** Placing a cabinet around the corner has **Add the filler strip** (on when the corner cabinet is blind there): the new cabinet's near side gets a filler that runs from its side to the blind panel's face, in the cut list.
+- **A warning** when a cabinet stands round a corner in front of another's fronts and that one is not blind there, or not blind enough, with the blind width it needs. Under it, one button: **Make Base 1 blind right** rebuilds that cabinet blind at that end with that width, one undo step; a cabinet the planner will not make blind (a drawer base) says why and is left as it is.
+- **Makers hinge this door from the blind panel** on a blind corner hinge (KraftMaid, Decor). That is not built: Blum's conditions for the hinge were not found, and Cuts and holes says which way the door opens.
+
+  How: `plugins/cabinet-generator/blind.js` (layout, refusals, rows), `blindrow.js` (strip, warning), `cabinet.js` `build()`. Sources and what has none: `docs/research/blind-corner-sources.md`. A cabinet with Blind corner at None is planned as before: every other preset's plan is byte-for-byte the one before this change. Tests: `src/plugins/cabinet-blind.test.ts`, 16 blind cases in `cabinet-assembly-verify.test.ts`. In the browser: `e2e/corners.spec.ts`.
+
+### Added (Project heights: the ceiling, the counter, the ladder, where the uppers start and stop, 2026-12-03)
+
+- **Project setup > Cabinets > Set the heights** (off to start): **Ceiling** (96 in), **Below the ceiling** (3 in), **Counter height** (36 in), **Countertop** (30 mm, a 3 cm slab), **Ladder height** (3 1/2 in, a 2x4 on edge), **Ladder stock**, **Uppers start at** (54 in). It reads out what follows as you type: "Base boxes 31 5/16, uppers 39, pantries 89 1/2". The slab and the 18 in over the counter are starting values, to be confirmed against what is bought.
+- **Starting cabinets follow it.** A base cabinet starts at the counter less the countertop less the ladder; a wall cabinet from where the uppers start to the upper bound; a pantry from the ladder to the upper bound. A new base frame starts at the ladder's height in 2x4 lumber, its front faced with the laminate.
+- **The room follows it.** A new room's walls are the ceiling's height; new base runs top out under the countertop, wall runs start where the uppers start and stop at the upper bound, tall runs stop there too. The check lists runs that are not at the project's heights with **Set runs to the project's heights**, and cabinets above the upper bound or off the counter.
+- **Not the project's** lists a cabinet whose height is not the project's, with **Make it 31 5/16 tall**.
+- **The start card says what the project specifies**: the sheets with their caliper thicknesses, the base, the edges, the heights, and that width and height are finished sizes while depth is the box.
+
+  How: `ProjectHeights`, `heightsOf` (`src/cam/project.ts`); `plugins/cabinet-generator/project.js` (`heightsOf`, `heightKind`, `ladderStart`), `differ.js`; `plugins/room-layout/room.js` (`withProject`, `snapRuns`). With no heights set, cabinets, frames, runs and the check are what they were. Tests: `src/cam/project.test.ts`, `src/plugins/cabinet-heights.test.ts`, `src/plugins/room-heights.test.ts`. Not yet driven in a browser: the presets under heights, the snap button, the height fix.
+- **AGENTS.md**: work on a feature branch, commit atomically, the checks, and the rules every change keeps.
+
+### Changed (Finished sizes on the plans and in the review file; the last decimal warnings, 2026-12-03)
+
+- **Build plans say the finished depth.** An assembly sheet's sub-line reads "24 × 34 1/2 × 23 1/4 (width × height × depth), 23 31/32 deep with the doors" (drawer fronts for a drawer cabinet; nothing added for inset fronts or open shelves), and a side laminated by hand is stated in the width. The install plan's Depth column stays the box; its Notes lead with the finished depth.
+- **The review file carries each cabinet's finished size** (`finished`: the typed width, the box depth, the depth with the fronts, the laminate on each side), and its checker has two more doubts: `front-plane` (base cabinets on one run whose fronts are more than 0.5 mm out of one plane; a cabinet deeper than its run on a peninsula is left out) and `door-sheet` (a door thickness that is none of the project's sheets).
+- **The row checks write the cabinet's own lengths as the document does** (an opening's width, a dishwasher's height under the top, a scribe allowance, a toe kick, a sink's base): "The right opening is 23 1/4 in wide: GE asks for at least 24 in." A maker's or a standard's figure stays as printed. Cuts and holes' Check rows and the review file keep their decimal text.
+- **The room panel's half wall note** is one sentence with the rest under Why?.
+- **Removed:** file-name helpers the job folder left unused (`jobSheetsFileName`, `runSheetFileName`, `sheetOps`, three file type constants).
+
+  How: `src/plans/finish.ts`, `src/review/packet.ts`, `scripts/review-check.mjs`, `rowChecks` and `trimChecks` (`plugins/cabinet-generator/trim.js`, an optional writer; with none every message is byte-for-byte what it was, compared over 19 cases). Tests: `src/plans/finish.test.ts`, `src/review/finished.test.ts`, `src/plugins/trim.test.ts`, `src/plugins/room-panel-words.test.ts`.
+
+### Changed (Run sheet: measure at four spots, and what to cut first, 2026-12-03)
+
+- **Each sheet's thickness is measured at four spots**, with the limit said: a spot more than 0.1 mm (0.004 in) from the file's thickness means set the stock's thickness and save again (the number the files are already refused at).
+- **Before the first sheet**, once at the top: a new lot of plywood, cut the joint ladder first and pick the dado that fits; a new or resharpened bit, cut the machine check first, its slot is the bit's real width (both in the Cabinet panel's 9 · Test cuts).
+- Reminders only: nothing new can stop a job. From what people cutting cabinets on a Shapeoko report (`docs/research/cnc-frameless-complaints.md`: four sources read, so a short list): joint fit off from the bit's real width, and thickness varying across a sheet.
+
+  How: `src/nesting/runsheet.ts`. Tests: `src/nesting/runsheet.test.ts` (the rest of the run sheet is asserted unchanged).
+
+### Added (Room layout: a peninsula back to back, a deep cabinet past its line, and Add to run, 2026-12-03)
+
+- **A peninsula line.** **Draw a peninsula line** draws a half wall with no thickness: nothing is built for it but a thin mark on the floor, and a run goes on each face with its own depth (24 in on one, 12 in on the other), back to back, under one top. **Change half wall** takes thickness 0 too, and back.
+- **A cabinet deeper than its run, on a line.** Place puts its front in line with the fronts of that run's cabinets and lets its box pass the line: a 34 1/2 in deep cabinet on a 12 in run stands with its doors in the same plane as the 12 in cabinets' and its back 22 17/32 in past the line, filling the corner from the bar side. It is on the run, labelled in order, with no "deeper than its run" or "in a wall" finding; overlapping the other face's cabinets is still an error, and it stands in the other run's way, so that run's cabinets start past it.
+- **How deep the space is.** Space left on a run on a line says so where the other face has a run and nothing standing: "Run B: 27 left over at its left end, up to 36 deep here, through to run A's fronts".
+- **Add a cabinet to a run.** In **4 · Cabinets**, a cabinet on no run gets a button per run that can take it, **Add Base 2 to run A**: the first free space that fits, past what stands in the way, back on the wall, doors to the room, labelled, one undo step. When no run has room: "No run has 24 free for Base 3." A base as shallow as a wall cabinet but as high as the run's bases (the 12 in bar cabinets) goes on a base run.
+- **Buttons on the findings.** **Place it** on a cabinet the check says to place again; **Change run A** on a run past its wall's end; **Pack run A** is now **Close gaps in run A**; "Stop run A at the door" says walkway when it is one.
+- **Laminate on a side comes out of the width** (Cabinet generator, **11 · Ends, fillers and openings > Laminated by hand**, **Laminate thickness**, 0.9 mm to start): a cabinet's typed width is its finished width, so the box is planned narrower by the laminate and stands in from that face, and the next cabinet starts exactly at the typed width. **1 · Size** reads out the finished size: "Finished: 24 wide, 34 1/2 tall, 23 31/32 deep with the doors". The laminate is not in the shopping list; Cuts and holes has the row. The room reads a cabinet from its solid parts, so on a run it sees the box, the laminate's thickness short.
+
+  How: `plugins/room-layout/room.js` (`frontLine`, `membership`'s second pass, `freeAt`, `addSpot`, `halfLines`), `plugins/cabinet-generator/trim.js` (`laminateOf`, `planCabinet`, `finishedLine`). Tests: `src/plugins/room-peninsula.test.ts`, `room-add.test.ts`, `room-fixes.test.ts`, `cabinet-laminate.test.ts`; in the browser, `e2e/peninsula.spec.ts` (the owner's layout: two drawer bases, two 12 in bases, the deep cabinet) and `e2e/room-generated.spec.ts`. The laminate was re-derived independently for 126 cabinets: each is the plain cabinet typed that much narrower, moved over. The new finding buttons' clicks are not yet driven in a browser.
+
+### Added (Cabinet generator: doors and fronts from another sheet than the box, 2026-12-03)
+
+- **4 · Materials has Doors**, a thickness of its own (0: the box's), and with project sheets **Fronts sheet**: picking one sets the doors' and drawer fronts' thickness and names their plywood for that sheet (`Door plywood · Laminated birch`). A plain birch box takes laminated doors.
+- **What follows the door's thickness:** the door's and the blind panel's blank, where the door stands (an overlay door's back face on the carcass front, an inset door's front on it), the hinge cup bored in its back face 13 mm deep with 3 mm left, the pull's holes and screw length, the door's weight for the hinge count, how far the fronts stand out (so an end panel flush with the door faces, the corner filler strip and the space left on a run follow it), the shelves' start behind an inset door, and the widest front for a band.
+- **What stays the box's:** how much of the side an overlay door covers, the hinge plates on the side, the blind stile, every carcass part and joint.
+- **Refused:** end panels and fillers in door plywood when the doors are not as thick as the box (set End stock to Carcass plywood): the row's widths rest on the box's thickness.
+- **The lengths in corner warnings are written as the document writes them** ("26 1/4 in", not "26.25 in"), the space left on a run carries its unit, and the Cabinet panel's status names one next step (Shop > Project setup, Room layout > Place a cabinet, or Cut list > Nesting).
+
+  How: `doorThickness`, `doorStock`, `doorThick(s)` (`plugins/cabinet-generator/cabinet.js`), `frontProud` (`trim.js`). With Doors empty every cabinet is byte-for-byte the cabinet of the last commit (144 plans compared). With it set, 55 cabinets (inch and metric, six starting points, overlay and inset, doors thicker and thinner) were re-derived independently: only the doors, the blind panel and, behind an inset door, the shelves differ, each by exactly the door's thickness. Tests: `src/plugins/cabinet-doorstock.test.ts`, eight cases in `cabinet-assembly-verify.test.ts`. In the browser: `e2e/door-stock.spec.ts` (typed, set back to 0, and a fronts sheet with where its parts nest), `e2e/shop-shell.spec.ts` (the chip, the Shop menu, Build plans in Nesting, the start card).
+
+### Changed (This fork is one shop's own tool, 2026-12-03)
+
+- **The fork is for a Shapeoko 5 Pro on 4 x 4 sheets with a track saw for what does not fit the bed.** The README says so at its top, with what the fork adds; `docs/ROADMAP.md` is what is built and what is next; `docs/SHOP-WORKFLOW.md` is the one page from an empty kitchen to parts on the bench.
+- **A Shop menu**, before Help: Project setup…, CNC setup…, Build plans (PDF)…, Review file (.zip)…. The two exports stay under File > Export too.
+- **The machine, in the top bar.** A chip reads the kept project setup, `Shapeoko 5 Pro · 4 x 4 · track saw`, or `Set up the project` when there is none; a click opens Project setup.
+- **In Nesting, Carbide Create files is the primary button**, and **Build plans** stands at the end of the file buttons.
+- **CNC setup**: a Stop or Check warning keeps what is wrong and what to do in view and folds its reasoning under **Why?**; the two buttons that replace your data say so (**Reset to built-in shop…**, **Reset to built-in bits…**; both still ask first); the 200 IPM limit reads in mm/min first in a metric document. The dialog was already answer-first: the words on each tab are about what they were.
+- **A start card on an empty model.** Under the Outliner's own empty text, **Kitchen on the Shapeoko**: five numbered steps as buttons (Project setup, Draw the room, Make cabinets, Nest and save files, Plans and review), a tick and the machine line once a setup is kept, **Hide** to put it away on this device. It goes as soon as the model holds anything.
+- **The chrome, restyled.** The viewport is the brightest surface in both schemes: the top bar and side panel a shade back, the tool rail, tab strip and status bar a shade further. Tools and buttons have a quiet hover and a pressed state that does not read as disabled; chips read as instrument readouts; the selected tab, the selected row and an open plugin section carry the accent as a rule; warnings and errors have a left rule and their own ink, at AA contrast (the old amber text on the light panel was about 3:1). No size, grid or order changed, and no colour the viewport draws the model with.
+- **Project setup starts with the track saw on** when nothing is kept on the device (`shopSetup()`, `src/cam/project.ts`). `defaultSetup()` is unchanged, and answers already kept on a device are used as they are.
+
+### Changed (Cabinet generator: one short line, the reasons under Why?, 2026-12-03)
+
+- **A note in a plugin's panel can fold its reasons.** A note takes `more`: longer text under a closed **Why?** (a native disclosure, no state in the plugin). A note without it is drawn exactly as before.
+- **The cabinet panel says one short sentence per help line** and keeps the sources, standards and part numbers under Why?. With everything on, 10 · Edge banding shows 242 characters of help where it showed 1,986; 11 · Ends, fillers and openings 360 where it showed 1,864; 5 · Construction 273 where it showed 888. Nothing a help line said is gone: it is folded.
+- **A closed group's summary** shows at most three items, then "…".
+
+  How: `more` on `note` (`src/plugins/panel.ts`, `PluginPanel.tsx`, `packages/plugin-api/index.d.ts`, `docs/PLUGINS.md`); `help(short, why)` in `plugins/cabinet-generator/main.js`. No setting, default, refusal or number changed. Tests: `src/plugins/cabinet-panel-words.test.ts` pins the short lines and that the sources stay in `more`.
+
+### Added (Project defaults: the sheets, the base and the edges, set once, 2026-12-03)
+
+- **More than one carcass sheet.** Project setup's Stock step takes a name beside the carcass thickness and **Add a carcass sheet** (up to three more, each a name and a caliper thickness): laminated and plain 3/4 in do not measure the same. Each is its own sheet in the stock library, `4 x 4 sheet, 3/4 (Baltic birch)`; a main sheet with no name keeps its old name. The nesting puts each part on the sheet closest to its thickness, as before.
+- **A cabinet's sheet, by name.** With project sheets, **4 · Materials** has **Sheet**: picking one sets the cabinet's thickness and names its carcass, door and drawer front plywood for it (`Cabinet plywood · Baltic birch`), so the cut list keeps the two apart. A cabinet with no sheet picked has the names it always had.
+- **Ladder base, no toe kicks.** Project setup's new **Cabinets** step has **Base**: with **Ladder base, no toe kicks**, every starting cabinet comes without its toe kick, its box the kick shorter (the same change **Put the row on a base frame** makes).
+- **Laminate facing.** **Edges > Laminate facing** takes the laminate's measured thickness and a name: new cabinets band their edges with one measured band of that thickness, so each banded blank is cut short by it. The base frame's **Toe-kick skin** gains **Laminate facing**: no plywood strip, the laminate counted by the metre in the shopping list.
+- **Not the project's.** Rows and base frames lists the cabinets that differ from the project: a toe kick under a ladder-base project (**Remove its toe kick**), edges that are not the facing (**Use the laminate facing**), a thickness that is none of the project's sheets (choose its sheet). Each button rebuilds that one cabinet, one undo step; a rebuild the planner refuses changes nothing.
+- **A wide shelf is a Check.** A shelf spanning more than 36 in between the sides says so in Cuts and holes: trade opinion puts 3/4 in plywood at 32 to 36 in before it sags, and no standard could be read (`docs/research/shelf-span-sources.md`). Nothing is refused. Of the starting cabinets only the blind corner base has one.
+- **The review file** carries the document's project, and its checker has `project-settings`: each cabinet against it.
+
+  How: `src/cam/project.ts` (`cabinetProject`, stored as `project` in the cabinet plugin's document and app stores: `docs/PROJECT-DEFAULTS.md`), `plugins/cabinet-generator/project.js`, `differ.js`, `stockMaterial` in `cabinet.js`. A project that uses none of it plans its sheets as before (960 setups compared old against new), and every cabinet with no sheet picked is byte-for-byte the cabinet before. No cut dimension changes anywhere in this entry. In the browser: `e2e/project-defaults.spec.ts` (two sheets and where their parts nest, the ladder base, the facing's cut sizes, both fixes with their undo, and the project coming back with a saved file).
+
+### Added (Build plans: an install plan and assembly sheets, 2026-12-03)
+
+- **File > Export > Build plans (PDF)…** saves two PDFs in the job's folder under `Plans/`.
+- **`Install plan.pdf`**, a page per wall with cabinets on it: an elevation to scale as you face the wall, each cabinet by its label and name, fillers, end panels and appliance openings named, a blind corner base's blind part hatched, space left over marked with its width; running dimensions from the wall's left end to every edge; the heights of the floor, the base cabinets' tops and the wall cabinets' bottoms and tops; and a table (label, name, width, left edge, bottom, top, depth, notes). Cabinets on no run are listed on a last page, not dropped.
+- **`Assembly sheets.pdf`**, a page per cabinet: a front view to scale with every part lettered, doors and drawer fronts dashed over the carcass and each door's hinge side marked; the parts by letter with their cut sizes and material; the hardware with part numbers; the planner's own Hand and Check rows; and the diagonal both corners should read, measured across the back where a toe kick does not notch the corners.
+- **Only what the model and the planner say.** No assembly order or install advice is added: no source was read for one.
+
+  How: `src/plans/` (`planFiles`), from the same input as the review file. Tests: `src/plans/*.test.ts` (69). Rendered and read page by page for a six-cabinet L-shaped kitchen. In the browser: `e2e/plans-export.spec.ts`.
+
+### Added (Cabinet generator: a dead corner, and filling what is left on a run, 2026-12-03)
+
+- **Dead corner.** Place has **Dead corner, right of X's row** and **left**: both rows stop at the corner and the square between them stays empty. The anchor gets a filler **Corner filler** wide (3 in, 75 mm to start) on that end, the new cabinet stands wholly beyond it, turned a quarter, with a filler on its near side one stock thickness wider, and the two strips meet at a right angle with no gap and no overlap. One undo step rebuilds the anchor and makes the new cabinet. Refused, saying what to clear: a corner filler no wider than the fronts stand out, an end that already has a panel, filler or opening, a blind end.
+- **Fill what is left on a run.** With a row on one of the Room's runs, **Rows and base frames** says what is left at each end ("Run A: 2 3/8 in left over at the right end") and offers what fits, one undo step each: **Filler**, **Scribe filler** (an allowance of 0 becomes 1/2 in, 12 mm: your setting), **Make X wider**, **End panel** (only when the gap is the stock's thickness), **New cabinet** (from 9 in, 229 mm: it sets the draft and waits for Generate). An offer the planner refuses is not shown. The gap is measured to the run's end or to a cabinet standing in the way, its doors and drawer fronts counted, so a strip that butts a blind corner base's panel has nothing left to fill.
+
+  How: `plugins/cabinet-generator/deadcorner.js`, `runfill.js` (the run strip is read from the Room group's `Run A` solids), `filloffers.js`. Tests: `src/plugins/cabinet-deadcorner.test.ts`, `cabinet-runfill.test.ts`, `cabinet-runfill-corner.test.ts`; in the browser, `e2e/corners.spec.ts` (the dead corner and its one undo step) and `e2e/run-fill.spec.ts` (both ends of a run). A row without either is placed as before.
+
+### Fixed (Room layout: a cabinet made beside a placed one was read facing the wrong way, 2026-12-03)
+
+- **Place one cabinet on a run, generate the next "Right of" it:** the room said "Base 2 is not square to run A, or faces the wall: Place it again", gave it no label and counted it on no run. Pressing Place, as told, turned its doors to the wall. The generator builds such a cabinet's parts already turned, under an unturned component, and the room read the component alone.
+- **The room now reads a cabinet's facing from its parts:** across from its Left side to its Right side, up, and so front to back; its box is its parts' extent in that frame. A cabinet with no Left and Right side, and one whose parts and component agree, are read as before. Place moves it from where it truly stands, so its back goes on the wall and its doors face the room whichever way it was built.
+- **The review file and the install plan** read such a cabinet from the generator's own kept frame: it is on its run, with its label.
+
+  How: `frameFromParts`, `cabinetFrame` (`plugins/room-layout/room.js`), `cabinets()` in its `main.js`; `roomCabsOf` (`src/review/cabinets.ts`). Tests: `src/plugins/room-parts.test.ts` (quarter turns on each of the four walls, before and after Place), `e2e/room-generated.spec.ts` (which fails, with the old message, when the fix is taken out). Found by the new browser tests.
+
+### Fixed (Cabinet generator: a narrow cabinet broke Rows and base frames, 2026-12-03)
+
+- **A cabinet or row under about 13 3/4 in wide** drew its base frame picture taller than a panel image may be (2,048 pixels a side), and the panel refused it: "Can't do that. Cabinet generator: body[19].src is 1280 x 2314 pixels". The picture is now drawn at a scale that fits. Found by the new browser tests with a 12 in cabinet; `e2e/run-fill.spec.ts` keeps a 12 in and a 9 in case.
+
+### Fixed (Room layout: Pack run at a corner, 2026-12-03)
+
+- **Pack run no longer packs into a corner cabinet.** Where two runs meet, the second run's corner square was reported as space left over, and **Pack run B** packed its cabinets from the run's start, into the first run's corner cabinet. A cabinet of another run that stands where this run's cabinets go is now in its way: Pack starts past it, the space it takes is not left over, and a run whose cabinets no longer fit around it is short by what is missing.
+- **A corner cabinet stays in its corner.** A cabinet that stands in another run's way is held: Pack never moves it, and the run's other cabinets pack toward it, so the space ends up at the run's free end.
+- **Left over space says where:** "at its right end", "between B1 and B2", "between the corner and B1", one line per space. Pack is offered only when it would move a cabinet and the result fits.
+- **Measured against the cabinets, not the strip.** What is in the way is tested against the depth the run's own cabinets take, so a cabinet round the corner that butts a 23 1/4 in base's door face (0.79 mm inside a 24 in strip) is not in it.
+
+  How: `plugins/room-layout/room.js` (`obstacles`, `heldIds`, `packHeld`, `packPlan`: the check and the button share it). Tests: `src/plugins/room-corner.test.ts`. A run with no corner behaves as before. In the browser: `e2e/pack-corner.spec.ts`.
+
+### Added (A review file for a chat agent, 2026-12-03)
+
+- **File > Export > Review file (.zip)…** saves `Kitchen review 2026-12-03.zip` to hand to an AI chat agent: the review file (the room, every cabinet's settings and place, its doors with their hinge sides, the hardware, the stock, the cut list and nesting, and what the app's own checks say now), a checker script, and the guide. It reads the model and changes nothing. About 60 KB for six cabinets.
+- **`review-check.mjs`** recomputes the basics from the file's raw numbers, sharing no code with the app: cabinets against their runs, overlaps, heights and depths along a run, thicknesses against the stock list, the odd cabinet out on a project setting, hinge sides against walls and corner neighbours, a cabinet standing in front of another's fronts without a blind corner, doors hard against a wall, planner refusals, unplaced parts. Errors, then doubts, then notes; exit 1 on an error.
+- **`docs/REVIEW.md`**: how to hand it over, the file field by field, what the two checks cover, and what a reviewer should question beyond them.
+
+  How: `src/review/` (`reviewPacket`, `reviewFiles`), `scripts/review-check.mjs`. Tests: `src/review/*.test.ts` (90), with an inside corner run end to end through both checks (`corner.test.ts`). In the browser: `e2e/review-export.spec.ts` (the .zip's three files, the checker run on the file as saved, and a blocked corner reported).
+
+### Changed (A job's files: one folder, short names, 2026-12-03)
+
+- **Short names.** A sheet's file is `04 Back plywood - 4 x 4 sheet, 1-4 - 1 of 1.c2d`: its number, its material and stock, its place among that stock's sheets. The parts on it and what the router does are on the run sheet and the job sheet, as before, and no longer in the name.
+- **One folder.** CNC files and Carbide Create files save `Kitchen 2026-12-03/`: `Run sheet.txt`, `Job sheets.txt` or `Track saw hand work.txt` at its top, the sheets in `CNC/`. Chrome and Edge ask once where to put it and never overwrite (a second save that day is `Kitchen 2026-12-03 (2)`). The desktop app and every other browser save the same layout as one .zip; the desktop app needs `fs:allow-mkdir` for a real folder, which is not granted yet.
+- **Nothing inside a file changed**, and every check still runs before the first write. A write that fails part way says which file, what was already written, and the notes on the sheets that were.
+
+  How: `src/io/jobFolder.ts` (`jobPath` is the one place that knows the layout), `cncFileName` (`src/nesting/cnc.ts`). `fileSet` is gone. The Playwright specs for both exports pass with the new names and layout.
+
+### Added (Nesting: Share sheets, 2026-11-30)
+
+- **Parts of the same plywood share its sheets.** A sheet was kept to one material name, so a cabinet's door (Door plywood) and drawer front (Drawer front plywood) each took a 4 x 4 of their own, and a file and a load of their own, though both fit one. Nesting > **Share sheets** groups sheets by stock alone: every part on "4 x 4 sheet, 3/4" shares its sheets, whatever its material. Off to start, since a material may be a different sheet (laminated doors, plain carcass): give that one a stock of its own (Stock…) and it keeps its own sheets with this on.
+- **Nothing else is given up.** Grain is kept as set, matched fronts stay together, the kerf and the edge margin are the ones set, and a part never goes on a sheet of another thickness. A stock that would take more sheets shared than apart is nested by material as before, so it never costs a sheet. The Base with a drawer over a door, CNC spacing, 4 x 4 plywood: six sheets become five (the door, the shelf and the drawer front on one).
+- **Scrap mode** is as it was: it also turns parts against their grain.
+
+  How: `NestSettings::share` (`crates/kernel/src/stock.rs`), `nest_list` and `nest_core` (`crates/kernel/src/nesting.rs`). Absent from the file and the hash until set. Tests: `crates/kernel/tests/together.rs` (`shared_sheets_*`, 200,000 random lists once by hand), `src/nesting/sharesheets.wasm.test.ts` (the Base through the kernel).
+
+### Fixed (Carbide Create files and CNC files in a browser with no save dialog, 2026-11-29)
+
+- **Only the run sheet arrived.** Where a save is a download (Safari, Firefox), the files went one after another in the same instant and the browser kept the last. A set of sheet files and its run sheet or job sheets is now one .zip (`Kitchen Carbide Create files.zip`, `Kitchen CNC files.zip`), and the status line says so. Downloads anywhere else go a moment apart. With a save dialog (Chrome, Edge, the desktop app) each file still gets its own.
+- **The Carbide 3D #201 is one of the bits** (3 flutes, 1/4 in shank, 3/4 in of flute, from Carbide Create's library): in hand, on no job until chosen.
+
+  How: `src/io/files.ts` (`fileSet`, `zipFiles`, `download`'s queue). The specs read a .zip as its files (`e2e/saved-files.ts`).
+
+### Changed (Nesting groups a few parts in the corner, 2026-11-29)
+
+- **A sheet that is not full keeps its offcut whole.** A router layout (CNC spacing) put each part where it fit an edge most snugly, which strung a few parts along the sheet's edges: four drawer-box parts on a 4 x 4 sheet lay two along the top and two down the left. The layout is now also tried in rows and in columns from the corner, and among layouts on the same number of sheets, the one whose last sheet keeps the largest clean rectangle wins. Those four parts are one block, 42 5/16 x 9 5/16 in, and the rest is one offcut the sheet's full width (47 x 37 3/8 in). Fewer sheets still comes first, grain is kept as set, and a full sheet nests as before unless a tie is broken.
+
+  How: `crates/kernel/src/nesting.rs` (`Fit`, `largest_free`, `better`). The nesting golden and the default CNC files' snapshot are those of the new layouts.
+
 ### Fixed (My bits through the kernel, 2026-11-29)
 
 - **A through hole the bit cannot reach no longer stops the sheet.** A 3/16 in pull hole through a 3/4 in door, with a 1/8 in bit whose flutes are 15 mm long, left the whole sheet with no Carbide Create file. It is now bored 1 mm short of the flutes (14 mm), on a layer named for that depth (`DRILL_D4.76MM_14MM`), and the job sheet and the run sheet say **Drill through by hand**, how many and from which face.

@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0-alpha.6",
   "description": "Free, local-first push/pull 3D modeler for woodworkers and makers.",
-  "license": "MIT OR Apache-2.0",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -15,6 +15,9 @@
     "golden:wasm": "node scripts/golden-wasm.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -b",
+    "feature": "bash scripts/feature.sh",
+    "hooks": "git config core.hooksPath .githooks",
+    "check:budget": "node scripts/check-budget.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",

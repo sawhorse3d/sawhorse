@@ -28,4 +28,4 @@ Plugins are plain ES modules. Put `// @ts-check` at the top of each file and inc
 
 In this repository, `npm run plugin:check` does that for every plugin under `plugins/` and validates their manifests; `npm run plugin:check -- path/to/plugin` does the same for a folder anywhere (its `// @ts-check` files). Note that a plugin's sandbox has fewer globals than TypeScript's `WebWorker` library declares (no `fetch` without `net`, no `FontFace`, no storage of its own): the list is in `docs/PLUGINS.md`, "What a plugin's global object has".
 
-The package is not on npm yet (`"private": true`); copy `index.d.ts` and `manifest.schema.json`, or point at this folder. Licence: MIT OR Apache-2.0, like Sawhorse.
+The package is not on npm yet (`"private": true`); copy `index.d.ts` and `manifest.schema.json`, or point at this folder. Licence: MIT.

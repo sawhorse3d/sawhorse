@@ -589,7 +589,8 @@ describe("the browser's file paths (lane 17, F2)", () => {
       // The app's own saves (no confirmDownload) download as before.
       expect(await saveFile("b.md", new Uint8Array(3), type)).toEqual({ name: "b.md" });
       expect(created.length).toBe(2);
-      expect(click).toHaveBeenCalledTimes(2);
+      // Downloads go a moment apart (a row of them is dropped by a real browser).
+      await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(2));
     } finally {
       click.mockRestore();
       url.createObjectURL = was.create;
@@ -692,6 +693,28 @@ describe("consent, attribution and grants (lane 17, F4 to F9)", () => {
     await req(c, "ui.toolView", { id: "t", view: { status: null } });
     await new Promise((r) => setTimeout(r, 40));
     expect(host.statuses.at(-1)?.text).toBeNull();
+    tool.dispose();
+  });
+
+  it("Esc right after a click reaches the plugin, after the click", async () => {
+    const { m, c, req } = await running({ permissions: ["ui"], contributes: { tools: [{ id: "t", title: "Tool" }] } });
+    await req(c, "ui.registerTool", { id: "t" });
+    const tool = new PluginTool(fakeHost(), m, "plugin:org.example.test/t");
+    const answer = async () => {
+      await flush();
+      const call = c.posted.filter((p) => p.t === "call").pop() as Extract<HostMessage, { t: "call" }>;
+      c.fromPlugin({ t: "done", id: call.id, ok: true, value: null });
+      await flush();
+      return call.fn;
+    };
+    tool.activate();
+    expect(await answer()).toBe("tool.activate");
+    expect(tool.cancel()).toBe(false);
+    tool.onEvent({ type: "click", x: 1, y: 2, shift: false, ctrl: false, alt: false, ray: { origin: [0, 0, 1], dir: [0, 0, -1] }, snap: null, picked: null } as never);
+    expect(tool.cancel()).toBe(true);
+    expect(await answer()).toBe("tool.event");
+    expect(await answer()).toBe("tool.cancel");
+    expect(tool.cancel()).toBe(false);
     tool.dispose();
   });
 

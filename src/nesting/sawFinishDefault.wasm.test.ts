@@ -29,7 +29,7 @@ run("finish on the saw, off", () => {
         const key = `${id}-${metric ? "mm" : "in"}`;
         got[`${key}-nesting`] = all.hash;
         n.pieces.forEach((_, i) => {
-          const name = cncFileName("Kitchen", n, i, measured.features, () => "Base 1");
+          const name = cncFileName(n, i);
           got[`${key}-${i}-dxf`] = sha(nestingDxf(n, "lwpolyline", measured.features, { piece: i, overcut: true }));
           got[`${key}-${i}-r12`] = sha(nestingDxf(n, "r12", measured.features, { piece: i, overcut: true }));
           got[`${key}-${i}-job`] = sha(jobSheetText(jobSheet({ n, index: i, measured, shop, units: metric ? "half_mm" : "sixteenth", file: name, ownerOf: () => "Base 1", all }), "Kitchen"));

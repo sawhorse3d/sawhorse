@@ -6,7 +6,7 @@
 // pane is 360 px wide to begin with.
 import { useEffect, useMemo, useState } from "react";
 import type { CutList, Nesting } from "../kernel/types";
-import { amountText, BANDING_OVERAGE_NOTE, BANDING_PLACEHOLDER, boughtText, checkText, DEFAULT_OVERAGE, knownUnit, MAX_OVERAGE, moneyText, priceList, ROUNDING_NOTE, SHEET_OVERAGE_NOTE, SHOP_CATEGORIES, shoppingList, UNKNOWN_UNIT_NOTE, validCurrency, type PricedRow, type ShopCategory, type ShopPrefs } from "../cutlist/shopping";
+import { amountText, BANDING_OVERAGE_NOTE, BANDING_PLACEHOLDER, boughtText, checkText, DEFAULT_OVERAGE, knownUnit, MAX_OVERAGE, moneyText, priceList, ROUNDING_NOTE, SHEET_OVERAGE_NOTE, SHOP_CATEGORIES, shoppingList, shortOf, UNKNOWN_UNIT_NOTE, validCurrency, type PricedRow, type ShopCategory, type ShopPrefs } from "../cutlist/shopping";
 import { MAX_PRICE } from "../cutlist/shop-store";
 
 export interface ShoppingSectionProps {
@@ -159,6 +159,12 @@ export function ShoppingSection(p: ShoppingSectionProps) {
     else packs[key] = v;
     set({ packs });
   };
+  const setHave = (key: string, v: number | null) => {
+    const onHand = { ...prefs.onHand };
+    if (v === null || v === 0) delete onHand[key];
+    else onHand[key] = v;
+    set({ onHand });
+  };
   const [currency, setCurrency] = useState(prefs.currency ?? "");
   useEffect(() => setCurrency(prefs.currency ?? ""), [prefs.currency]);
   const currencyOk = currency.trim() === "" || validCurrency(currency.trim().toUpperCase()) !== null;
@@ -168,6 +174,7 @@ export function ShoppingSection(p: ShoppingSectionProps) {
   const row = (r: PricedRow) => {
     const packable = r.unit !== "sheet" && r.unit !== "board" && knownUnit(r.unit);
     const over = r.buyOver.count !== r.buy.count || r.buyOver.amount !== r.buy.amount;
+    const short = shortOf(r, prefs);
     return (
       <li key={r.key} data-shop-row={r.key} data-unpriced={r.cost === null ? "true" : undefined} data-stale={stale && (r.category === "sheet" || r.category === "lumber") ? "true" : undefined}>
         <div className="shop-name">
@@ -181,6 +188,7 @@ export function ShoppingSection(p: ShoppingSectionProps) {
           Needs {amountText(r.need, r.unit)}
           {r.unit === "board" ? ` (${(r.need * (r.boardFeet ?? 0)).toFixed(1)} bd ft)` : ""} · buy <b>{boughtText(r, r.buyOver)}</b>
           {over ? ` (${r.overage}% over; ${boughtText(r, r.buy)} without)` : ""}
+          {short === null ? null : short > 0 ? <b className="warn" data-testid="shop-short"> · {amountText(short, r.unit)} short</b> : <span data-testid="shop-enough"> · enough on hand</span>}
         </div>
         <div className="shop-price">
           <AmountField locale={p.locale} label={`Price per ${r.per}: ${r.name}`} value={r.price} max={MAX_PRICE} onCommit={(v) => setPrice(r.key, v)} />
@@ -189,6 +197,12 @@ export function ShoppingSection(p: ShoppingSectionProps) {
             <label className="pack" title={r.unit === "m" ? "Metres in a roll (empty: priced by the metre)" : `${r.unit === "pair" ? "Pairs" : "Pieces"} in a pack (empty: sold singly)`}>
               <span>{r.unit === "m" ? "roll" : "pack"}</span>
               <AmountField locale={p.locale} label={`${r.unit === "m" ? "Roll length (m)" : "Pack size"}: ${r.name}`} value={r.pack} max={MAX_PRICE} whole={r.unit !== "m"} size={4} onCommit={(v) => setPack(r.key, v)} />
+            </label>
+          ) : null}
+          {r.category === "hardware" && packable ? (
+            <label className="pack" title="Already bought (empty: none)">
+              <span>have</span>
+              <AmountField locale={p.locale} label={`On hand: ${r.name}`} value={prefs.onHand[r.key] ?? null} max={MAX_PRICE} whole size={4} onCommit={(v) => setHave(r.key, v)} />
             </label>
           ) : null}
           <b className="cost" data-testid="shop-cost">

@@ -1,0 +1,50 @@
+// @ts-check
+import { heightKind, projectHeight } from "./project.js";
+// What a cabinet's settings do that the project does not (docs/PROJECT-DEFAULTS.md): a thickness
+// that is not one of its sheets, a toe kick under a ladder base, edges that are not its laminate
+// facing. Pure: settings and project in, one line each out, with the fix when it is unambiguous.
+// A thickness has no fix (the line says where to choose its sheet).
+
+/** @typedef {import("./cabinet.js").Sizes} Sizes */
+/** @typedef {import("./project.js").Project} Project */
+/** One difference: its text (no cabinet name) and the fix that settles it: "kick" (remove its toe
+ * kick), "facing" (use the laminate facing), "height" (make it the project's height, the button's words in `label`), or null (none: the owner chooses). @typedef {{ text: string, fix: "kick" | "facing" | "height" | null, label?: string }} Difference */
+
+/** Whether two lengths are the same stock: within a tenth of a millimetre. @param {number} a @param {number} b */
+const same = (a, b) => Math.abs(a - b) < 1e-4;
+
+/**
+ * The lines for one cabinet, in the order: toe kick, sheets, edges. Nothing when there is no project.
+ * @param {Sizes} s @param {Project | null} project @param {(m: number) => string} say a thickness as text
+ * @param {(m: number) => string} [len] a height as text (the panel's length writer); `say` when none
+ * @returns {Difference[]}
+ */
+export function differences(s, project, say, len = say) {
+  /** @type {Difference[]} */
+  const out = [];
+  if (!project) return out;
+  if (project.base === "frame" && s.base === "toekick") out.push({ text: "has a toe kick", fix: "kick" });
+  if (project.stocks.length) {
+    const isSheet = (/** @type {number} */ t) => project.stocks.some((x) => same(x.thickness, t));
+    const choose = "choose its sheet in 4 · Materials";
+    if (!isSheet(s.thickness)) out.push({ text: `${say(s.thickness)} is not a project sheet: ${choose}`, fix: null });
+    else if (s.stock && !project.stocks.some((x) => x.name === s.stock && same(x.thickness, s.thickness))) out.push({ text: `sheet "${s.stock}" is not a project sheet: ${choose}`, fix: null });
+    const drawers = s.layout === "drawers" || s.layout === "mixed" || s.layout === "trash";
+    const doors = s.layout === "doors" || s.layout === "mixed";
+    if (doors && s.doorThickness > 0 && !isSheet(s.doorThickness)) out.push({ text: `doors ${say(s.doorThickness)} are not a project sheet: ${choose}`, fix: null });
+    if (drawers && !same(s.frontThickness, s.thickness) && !isSheet(s.frontThickness)) out.push({ text: `drawer faces ${say(s.frontThickness)} are not a project sheet: ${choose}`, fix: null });
+  }
+  // Heights: a cabinet that is not the project's height for its kind (one with a toe kick under a ladder base is left to its toe-kick line).
+  const kind = heightKind(s);
+  const want = project.base === "frame" && s.base === "toekick" ? null : projectHeight(project, kind);
+  if (want !== null && Math.abs(s.height - want) > 0.0005) {
+    const name = kind === "wall" ? "wall cabinets are" : kind === "tall" ? "tall boxes are" : "base boxes are";
+    out.push({ text: `${len(s.height)} tall, the project's ${name} ${len(want)}`, fix: "height", label: `Make it ${len(want)} tall` });
+  }
+  const f = project.facing;
+  if (f) {
+    const faced = s.band && s.band1Size === "custom" && same(s.band1Thick, f.thickness) && s.band1Name === f.name && s.bandFronts === "1" && s.bandCarcass === "1" && s.bandShelves === "1";
+    if (!faced) out.push({ text: "edges are not the laminate facing", fix: "facing" });
+  }
+  return out;
+}

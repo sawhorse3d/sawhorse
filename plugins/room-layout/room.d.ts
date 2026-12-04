@@ -14,6 +14,8 @@ export interface Walls {
   flip: boolean;
   thickness: number;
   height: number;
+  /** Walls drawn apart from the first piece; left out when there are none. */
+  more?: { pts: V2[]; closed: boolean; flip: boolean }[];
 }
 export type WallKey = number | string;
 export interface Half {
@@ -49,6 +51,8 @@ export interface Opening {
 }
 export interface Room {
   v: 1;
+  /** True while the walls are not raised: flat marks on the floor only. */
+  sketch?: true;
   walls: Walls;
   halves: Half[];
   top: Top;
@@ -75,7 +79,7 @@ export interface Cab {
 export interface Finding {
   tone: "error" | "warning" | "info";
   text: string;
-  fix?: { kind: "pack" | "shorten" | "relabel" | "lower"; run?: string; half?: number; to?: number };
+  fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops"; run?: string; half?: number; to?: number; cab?: number; what?: string };
 }
 type Sizes = { depth: number; height: number; bottom: number };
 type Hole = { width: number; sill: number; head: number };
@@ -92,6 +96,10 @@ export function emptyRoom(metric?: boolean): Room;
 export function readRoom(raw: unknown): Room | null;
 export function signedArea(pts: V2[]): number;
 export function wallCount(w: Walls): number;
+export function chainsOf(w: Walls): Walls[];
+export function ownCount(w: Walls): number;
+export function chainAt(w: Walls, i: number): { chain: Walls; k: number; c: number };
+export function outsideEnds(w: Walls): [V2, V2][];
 export function roomSide(w: Walls): 1 | -1;
 export function seg(w: Walls, i: number): Seg;
 export function segs(w: Walls): Seg[];
@@ -108,6 +116,15 @@ export function outsidePts(w: Walls): V2[];
 export function spansLeft(len: number, cut: [number, number][]): [number, number][];
 export function prism(poly: V2[], z0: number, z1: number): { positions: V3[]; faces: number[][][] };
 export function wallPieces(room: Room): { wall: number; poly: V2[]; z0: number; z1: number }[];
+export function isLine(h: Half): boolean;
+export function lineOf(room: Room, key: WallKey): Half | null;
+export function halfLines(room: Room): { half: number; poly: V2[]; z0: number; z1: number }[];
+export function freeAt(length: number, taken: [number, number][], block: [number, number][], w: number): number | null;
+export function runTakes(r: Run, c: Cab): boolean;
+export function isPlain(w: Frame): boolean;
+export function whyNot(room: Room, r: Run, moved: Cab, others: Cab[]): string;
+export function addSpot(room: Room, r: Run, c: Cab, cabs: Cab[]): { t: number; frame: Frame } | null;
+export function frontLine(room: Room, r: Run, cabs: Cab[]): number;
 export function halfPieces(room: Room): { half: number; poly: V2[]; z0: number; z1: number }[];
 export function runRect(room: Room, r: Run): V2[];
 export function runMark(room: Room, r: Run): { poly: V2[]; z0: number; z1: number };
@@ -115,21 +132,47 @@ export function runEnds(room: Room, r: Run): { g: Seg; left: V2; length: number;
 export function apply(m: Frame, p: V3): V3;
 export function compose(a: Frame, b: Frame): Frame;
 export function invert(m: Frame): Frame;
-export function frameOnRun(room: Room, r: Run, box: { min: V3; max: V3 }, t: number, z0: number): Frame;
+export function frameOnRun(room: Room, r: Run, box: { min: V3; max: V3 }, t: number, z0: number, back?: number): Frame;
 export function moveTo(parent: Frame, now: Frame, target: Frame): Frame;
+export function frameFromParts(left: { min: V3; max: V3 }, right: { min: V3; max: V3 }, all: { min: V3; max: V3 }[]): { world: Frame; min: V3; max: V3 } | null;
+export function cabinetFrame(world: Frame, box: { min: V3; max: V3 }, parts?: { left?: { min: V3; max: V3 }; right?: { min: V3; max: V3 }; all: { min: V3; max: V3 }[] } | null): { world: Frame; min: V3; max: V3 };
 export function footprint(c: Cab): { corners: V2[]; z0: number; z1: number };
 export function overlaps(p: V2[], q: V2[], tol?: number): boolean;
 export function kindOf(c: Cab): RunKind;
 export function alongRun(room: Room, r: Run, c: Cab): { t0: number; t1: number; back: number; front: number; z0: number; z1: number };
-export function runOf(room: Room, c: Cab): { run: Run; t0: number; t1: number } | null;
+export function runOf(room: Room, c: Cab, fronts?: Map<string, number>): { run: Run; t0: number; t1: number } | null;
 export function membership<C extends Cab>(room: Room, cabs: C[]): { byRun: Map<string, { cab: C; t0: number; t1: number; label: string }[]>; loose: C[] };
 export function bareName(name: string): string;
 export function labelled(label: string, name: string): string;
 export function pack(length: number, widths: number[]): { t: number[]; left: number };
+export function obstacleCabs(room: Room, r: Run, cabs: Cab[], mine: Cab[]): { cab: Cab; span: [number, number] }[];
+export function obstacles(room: Room, r: Run, cabs: Cab[], mine: Cab[]): [number, number][];
+export function heldIds(room: Room, cabs: Cab[], byRun: Map<string, { cab: Cab }[]>): Set<number>;
+export function packHeld(length: number, items: { w: number; t0: number; held: boolean }[], blocked: [number, number][]): { t: number[]; fits: boolean; short: number; moves: boolean; anyHeld: boolean; left: number };
+export function packPlan(room: Room, r: Run, cabs: Cab[], byRun: Map<string, { cab: Cab; t0: number; t1: number; label: string }[]>, held?: Set<number>): { list: { cab: Cab; t0: number; t1: number; label: string }[]; block: [number, number][]; held: Set<number>; t: number[]; fits: boolean; short: number; moves: boolean; anyHeld: boolean; left: number };
+export function packAround(length: number, widths: number[], blocked: [number, number][]): { t: number[]; end: number; left: number; fits: boolean };
 export function snapAlong(want: number, w: number, length: number, taken: [number, number][], grid: number, near: number): { t: number; kind: "end" | "neighbour" | "grid" };
 export function snapOnWall(room: Room, wall: WallKey, s: number, grid: number, near: number, kind?: string): { s: number; snapped: boolean };
 export function nextRunId(runs: Run[]): string;
 export function clearOfDoors(room: Room, r: Run, keep: number): Run | null;
 export function uppersOver(room: Room, under: Run[], sz: Sizes): Run[];
-export function tops(room: Room): { name: string; poly: V2[]; z0: number; z1: number }[];
-export function check(room: Room, cabs: Cab[], fmt: (m: number) => string): Finding[];
+export function tops(room: Room, cabs?: Cab[]): { name: string; poly: V2[]; z0: number; z1: number }[];
+export function check(room: Room, cabs: Cab[], fmt: (m: number) => string, project?: unknown): Finding[];
+export interface Heights {
+  ceiling: number;
+  ceilingGap: number;
+  counter: number;
+  counterThickness: number;
+  ladder: number;
+  ladderStock: "plywood" | "lumber";
+  upperBottom: number;
+  cabinetTop: number;
+  upperTop: number;
+  upperHeight: number;
+}
+export function readHeights(raw: unknown): Heights | null;
+export function withProject<D extends ReturnType<typeof defaults>>(d: D, project: unknown): D;
+export function runWants(r: Run, h: Heights): { height?: number; bottom?: number };
+export function runsOff(room: Room, h: Heights | null): Run[];
+export function topOff(room: Room, h: Heights | null): boolean;
+export function snapRuns(room: Room, h: Heights): Room;

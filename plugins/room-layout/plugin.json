@@ -4,7 +4,7 @@
   "name": "Room layout",
   "version": "1.0.0",
   "api": 1,
-  "description": "Draw a kitchen on the floor: its walls, its cabinet runs (base, uppers, tall), its doors, windows and walkways, and half walls for a peninsula with one top over cabinets back to back. Then place cabinets on the runs: each snaps back to the wall, against its neighbour or on the grid, and is named by its place (A1, A2 ...). A check stops for a cabinet past its run, in another, in a doorway or over a window. The room is left out of the cut list, so Nesting cuts the whole kitchen at once.",
+  "description": "Sketch a kitchen before its walls are up (solid, dotted and dashed lines on the floor), then raise them. Add cabinet runs (base, uppers, tall), doors, windows, walkways and half walls for a peninsula under one top. Then place cabinets on the runs: each snaps to the wall or its neighbour and is named by its place (A1, A2 ...). A check stops for a cabinet past its run, in another, in a doorway or over a window. The room is left out of the cut list.",
   "author": "Sawhorse",
   "license": "MIT",
   "permissions": ["model.read", "model.write", "ui", "storage"],
@@ -17,6 +17,13 @@
         "hint": "Click the room's inside corners on the floor; type a length for an exact wall. Click the first corner to close the room, double-click to stop at an open end.",
         "vcb": "Length",
         "icon": "M3 3h18v18H3z M6 6h12v12H6z"
+      },
+      {
+        "id": "sketch",
+        "title": "Sketch",
+        "hint": "Click the room's inside corners on the floor (type a length for an exact wall). Flat marks: walls solid, half walls dotted, invisible walls dashed. Raise the walls from the panel.",
+        "vcb": "Length",
+        "icon": "M3 20h18 M3 20V4 M3 4h6 M13 4h8 M21 8v1 M21 12v1 M21 16v1"
       },
       {
         "id": "run",
@@ -38,6 +45,13 @@
         "hint": "Click where a half wall starts, then where it ends (or type its length). Base runs on both faces make a peninsula under one top.",
         "vcb": "Length",
         "icon": "M3 20h18 M10 20V10h4v10 M4 9h16"
+      },
+      {
+        "id": "line",
+        "title": "Invisible wall",
+        "hint": "Click where an invisible wall starts, then where it ends (or type its length). It has no thickness: base runs back to back on its two faces share it.",
+        "vcb": "Length",
+        "icon": "M3 20h18 M3 12h18 M7 8h10 M7 16h10"
       },
       {
         "id": "place",

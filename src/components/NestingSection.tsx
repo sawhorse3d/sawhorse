@@ -41,6 +41,8 @@ export interface NestingSectionProps {
   onCncSetup?: () => void;
   /** Open Project setup: machines, router or spindle, measured sheets and bits, asked once. */
   onProjectSetup?: () => void;
+  /** Build plans (PDF): the same save as File > Export > Build plans (PDF)…. */
+  onPlans?: () => void;
   /** The profile bit chosen in CNC setup (null: none). Without this prop there is no spacing line. */
   bit?: { diameter: number; name: string } | null;
   /** Space the parts for that bit: Kerf and Trim, one undo step. */
@@ -551,6 +553,10 @@ export function NestingSection(p: NestingSectionProps) {
               <span>Track saw what won't fit</span>
             </label>
           ) : null}
+          <label className="check" title="Doors, fronts and carcass cut from the same plywood: parts on one stock share its sheets, whatever their material. Grain and matched fronts are kept. Leave off when a material is a different sheet with no stock of its own.">
+            <input type="checkbox" checked={!!settings.share} onChange={(e) => set({ share: e.currentTarget.checked })} data-field="share" />
+            <span>Share sheets</span>
+          </label>
           <label className="check" title="For scrap and test cuts. Parts of the same thickness share sheets, whatever their material or grain, and matched fronts are not kept together. Thickness still matches, so parts build to the same size. Turn off for finished parts.">
             <input type="checkbox" checked={!!settings.mix} onChange={(e) => set({ mix: e.currentTarget.checked })} data-field="mix" />
             <span>Scrap mode</span>
@@ -639,6 +645,11 @@ export function NestingSection(p: NestingSectionProps) {
           {settings?.finishSaw ? (
             <p className="note" data-testid="nest-finish-saw">
               Finish on the saw: sheets are in straight cuts. The router scores each part, then stop and cut the lines on the saw.
+            </p>
+          ) : null}
+          {settings?.share && !settings.mix ? (
+            <p className="note" data-testid="nest-share">
+              Sheets shared across materials. Grain kept.
             </p>
           ) : null}
           {settings?.mix ? (
@@ -840,7 +851,7 @@ export function NestingSection(p: NestingSectionProps) {
           {p.onC2d ? (
             <button
               type="button"
-              className="btn"
+              className="btn primary"
               disabled={off || !n || !n.pieces.length}
               onClick={() => p.onC2d?.()}
               data-action="c2d-files"
@@ -852,6 +863,11 @@ export function NestingSection(p: NestingSectionProps) {
           <button type="button" className="btn" disabled={off || !n} onClick={() => p.onPdf?.()} title={why("Save a PDF booklet: what to buy, then a page per sheet or board with its diagram and cut sequence")}>
             PDF
           </button>
+          {p.onPlans ? (
+            <button type="button" className="btn" onClick={p.onPlans} data-action="build-plans" title="An install plan, a page per wall, and an assembly sheet per cabinet, in the job's folder under Plans">
+              Build plans
+            </button>
+          ) : null}
         </div>
       ) : null}
       <C2dCheck />

@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { expect, test, type Download, type Page } from "@playwright/test";
+import { savedFiles } from "./saved-files";
+import { expect, test, type Page } from "@playwright/test";
 
 // A sheet's job sheet (src/nesting/jobsheet.ts), driven as a person would: a Base cabinet from
 // the Cabinet generator, nested on 4 x 4 plywood with CNC spacing; the Nesting section's Job
@@ -29,20 +29,7 @@ async function enableCabinet(page: Page) {
 
 /** Files the page downloads while `click` runs (io=basic saves are downloads), in order. */
 async function downloads(page: Page, count: number, click: () => Promise<void>): Promise<{ name: string; text: string }[]> {
-  const got: Download[] = [];
-  const done = new Promise<void>((resolve) => {
-    const on = (d: Download) => {
-      got.push(d);
-      if (got.length === count) {
-        page.off("download", on);
-        resolve();
-      }
-    };
-    page.on("download", on);
-  });
-  await click();
-  await done;
-  return Promise.all(got.map(async (d) => ({ name: d.suggestedFilename(), text: readFileSync((await d.path())!, "utf8") })));
+  return (await savedFiles(page, count, click)).map((f) => ({ name: f.name, text: f.bytes.toString("utf8") }));
 }
 
 /** The layer table of a DXF, but layer 0. */
@@ -85,7 +72,7 @@ test("a router sheet's job sheet in the Nesting section, and one file of job she
   await sides.getByRole("button", { name: "Job sheet" }).click();
   const js = sides.getByTestId("job-sheet");
   await expect(js).toBeVisible();
-  await expect(js.getByTestId("job-file")).toContainText(" CNC.dxf");
+  await expect(js.getByTestId("job-file")).toContainText(/^\d+ .+ - \d+ of \d+\.dxf$/);
   for (const layer of ["STOCK", "LABELS", "PROFILE_THRU", "POCKET_6.35MM", "POCKET_7.94MM_SMALL"]) await expect(js.locator(`li[data-layer="${layer}"]`)).toBeVisible();
   // The back's 0.227 in groove is too narrow for the 1/4 in down-cut: on its own layer, cut with the
   // end mill, while the dados keep the down-cut.
@@ -120,8 +107,8 @@ test("a router sheet's job sheet in the Nesting section, and one file of job she
   const dxfs = files.slice(0, sheets);
   const jobs = files[sheets];
   expect(dxfs.some((f) => f.text.includes("__POCKET_WITH_1_8_IN_END_MILL_D3P175MM_OWNERSHIP_UNCONFIRMED"))).toBe(true);
-  expect(dxfs.every((f) => / CNC\.dxf$/.test(f.name))).toBe(true);
-  expect(jobs.name).toMatch(/ job sheets \d{4}-\d\d-\d\d\.txt$/);
+  expect(dxfs.every((f) => /^\d+ .+ - \d+ of \d+\.dxf$/.test(f.name))).toBe(true);
+  expect(jobs.name).toBe("Job sheets.txt");
   expect(jobs.text).toMatch(/default\s+name/);
   // One job sheet per DXF, in order, each naming its DXF and with a box for each cut layer.
   const each = jobs.text.split("\n\f\n").slice(1);
