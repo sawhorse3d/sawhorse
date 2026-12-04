@@ -123,6 +123,27 @@ export function sectionLayout(s, kick, floor, ceiling) {
   return { zones, dividers, bands };
 }
 
+/** Room for one tray or drawer, to start: 8 in, a starting value. */
+const ROOM = 8 * IN;
+/** The sections shared out evenly over the cabinet's height, with no more in each than fit, when they do not fit
+ * as they are (another style, or a section more): unchanged when they do. @param {Sizes} s @returns {Sizes} */
+export function fitSections(s) {
+  const kick = s.base === "toekick" ? s.toeKick : 0;
+  const inside = s.height - kick - 2 * s.thickness;
+  const all = sectionsOf(s);
+  const n = all.length;
+  const used = all.slice(0, -1).reduce((z, x) => z + x.high + s.thickness, 0);
+  if (n < 2 || inside - used >= ROOM) return s;
+  const high = Math.floor((inside - (n - 1) * s.thickness) / n / (5 * MM)) * 5 * MM;
+  /** @type {Record<string, number>} */
+  const out = {};
+  all.forEach((x, i) => {
+    if (i < n - 1) out[`sec${i + 1}High`] = high;
+    out[`sec${i + 1}Count`] = Math.min(x.count, Math.max(x.inside === "shelves" ? 0 : 1, Math.floor(high / ROOM) - (x.inside === "shelves" ? 1 : 0)));
+  });
+  return { ...s, ...out };
+}
+
 const WORDS = { trays: ["pull-out tray", "pull-out trays"], shelves: ["shelf", "shelves"], drawers: ["drawer", "drawers"] };
 /** "4 pull-out trays, then 2 shelves", bottom to top. @param {Sizes} s */
 export const sectionsText = (s) => sectionsOf(s).map((x) => (x.count ? `${x.count} ${WORDS[x.inside][x.count === 1 ? 0 : 1]}` : "open space")).join(", then ");

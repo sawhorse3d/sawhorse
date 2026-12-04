@@ -48,4 +48,5 @@ export function takesShelves(s: Sizes): boolean;
 export function hasShelves(s: Sizes): boolean;
 export function sectionsIssue(s: Sizes): string | null;
 export function sectionLayout(s: Sizes, kick: number, floor: number, ceiling: number): string | { zones: { z0: number; z1: number; inside: string; count: number; door: boolean }[]; dividers: number[]; bands: Band[] };
+export function fitSections(s: Sizes): Sizes;
 export function sectionsText(s: Sizes): string;

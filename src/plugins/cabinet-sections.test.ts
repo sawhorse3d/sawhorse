@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyPreset, defaults, normalize, plan, type Part, type Sizes } from "../../plugins/cabinet-generator/cabinet.js";
+import { fitSections } from "../../plugins/cabinet-generator/sections.js";
 import { pack, unpack } from "../../plugins/cabinet-generator/keep.js";
 
 const IN = 0.0254;
@@ -99,6 +100,15 @@ describe("a cabinet in sections", () => {
     expect(why({ sections: 1 })).toMatch(/2 to 4/);
     expect(why({ width: 9 * IN })).toMatch(/wider/);
     expect(why({ depth: 10 * IN })).toMatch(/shallow|deeper/i);
+  });
+
+  it("any base cabinet can be put in sections: they share its height", () => {
+    for (const metric of [false, true])
+      for (const sections of [2, 3]) {
+        const s = fitSections(normalize({ ...applyPreset(defaults(metric), "base", metric), layout: "sections", sections }, metric));
+        expect(plan(s, metric).error, `${metric} ${sections}`).toBeNull();
+      }
+    expect(fitSections(make())).toEqual(make());
   });
 
   it("is kept and read back, and every other cabinet stores nothing for it", () => {
