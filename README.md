@@ -1,5 +1,7 @@
 # Sawhorse
 
+> **This fork** is one shop's own build of Sawhorse: frameless cabinets cut on a **Shapeoko 5 Pro** (4 x 4 sheets) with a **track saw** for what does not fit the bed. Everything upstream is still here; on top of it the fork has measured stock and bits for that machine, Carbide Create files with toolpaths set up, a room planner with corners and peninsulas, project-wide defaults (the sheets, ladder bases, laminate facing), build plans, and a review file for a chat agent. It is not sent upstream. What is built and what is next: [docs/ROADMAP.md](docs/ROADMAP.md). The guide: [docs/CNC-CABINETS.md](docs/CNC-CABINETS.md).
+
 **[sawhorse3d.com](https://sawhorse3d.com)** · **[Try it in your browser](https://sawhorse3d.com/app/)** (nothing to install, nothing uploaded) · [Download the desktop app](https://github.com/sawhorse3d/sawhorse/releases/tag/v0.1.0-alpha.6) (0.1.0-alpha.6, unsigned for now) · [User guide](https://sawhorse3d.com/guide/)
 
 A free, local-first, open-source push/pull 3D modeler for woodworkers and makers. Draw a rectangle, push it up, type `3/4` and press Enter. Sawhorse keeps the keys your hands already know, works out a cut list and lays your parts out on real sheets and boards as you draw, opens SketchUp files, and exports watertight files for printing and CNC. It runs in a browser tab with nothing to install, or as a desktop app on Windows, macOS and Linux. No account, no subscription, no tracking.
