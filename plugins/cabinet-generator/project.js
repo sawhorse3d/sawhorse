@@ -107,6 +107,18 @@ export function withoutKick(s) {
   return s.base === "toekick" ? { ...s, base: "none", height: s.height - s.toeKick } : s;
 }
 
+/**
+ * Materials in the owner's finish (the app's `finishes`): the door and drawer front plywoods in its
+ * colour, every other as it is. Only what is seen; names, cuts and nesting do not read a colour.
+ * @template {{ name: string, color: [number, number, number, number] }} M
+ * @param {M[]} list @param {unknown} finishes @returns {M[]}
+ */
+export function inFinish(list, finishes) {
+  const c = finishes && typeof finishes === "object" ? /** @type {{ fronts?: unknown }} */ (finishes).fronts : null;
+  if (!Array.isArray(c) || c.length !== 4 || !c.every((v) => Number.isInteger(v) && v >= 0 && v <= 255)) return list;
+  return list.map((m) => (/^(Door|Drawer front) plywood( · |$)/.test(m.name) ? { ...m, color: /** @type {[number, number, number, number]} */ ([...c]) } : m));
+}
+
 /** The edge-banding settings that make a cabinet's edges the project's laminate facing: the
  * same keys and values the app sets in a new cabinet's draft (docs/PROJECT-DEFAULTS.md).
  * @param {{ thickness: number, name: string }} facing */

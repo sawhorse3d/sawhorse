@@ -31,6 +31,7 @@ export const NAME_MAX: number;
 export const MAX_STOCKS: number;
 export function cleanName(v: unknown): string | null;
 export function readProject(raw: unknown): Project | null;
+export function inFinish<M extends { name: string; color: [number, number, number, number] }>(list: M[], finishes: unknown): M[];
 export function withoutKick<S extends { base: string; height: number; toeKick: number }>(s: S): S;
 export function facingPatch(facing: ProjectFacing): { band: true; bandCount: 1; band1Size: "custom"; band1Thick: number; band1Name: string; bandFronts: "1"; bandCarcass: "1"; bandShelves: "1" };
 export function heightsOf(h: Heights, base: "toekick" | "frame"): { cabinetTop: number; baseBox: number; upperTop: number; upperHeight: number; tallBox: number };

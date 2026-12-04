@@ -4,6 +4,12 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Finishes: the cabinets' color, the countertop and the pulls, 2026-12-03)
+
+- **Shop > Finishes…** The cabinets' blue, a white marbled quartz and a list of champagne bronze pulls with prices and links, counted for the model. Each pick is kept on this device.
+- **On the model.** New doors and drawer fronts are drawn in the cabinet color; **Color this model** gives it, and the marbled countertop, to what is already drawn. Cuts and files do not read a color.
+- **Drilled for the pull.** Picking a pull whose listing gives its holes in millimetres sets the hole spacing of new cabinets. Sources: `docs/research/finishes-sources.md`.
+
 ### Added (Cabinet generator: the waste pull-out that was ordered, and a wine cooler opening, 2026-12-03)
 
 - **Trash pull-out · Rev-A-Shelf 50 qt kit.** **Pull-out** is built here, as before, or the bought 4VLWCSC-1550DM-1: a plain box with one full-height front, no drawer box or runners. A box too small inside is refused with the width it needs. The front is cut from the sheet the cabinet names.
