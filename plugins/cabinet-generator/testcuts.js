@@ -22,6 +22,7 @@
 // millimetres, or millimetres, whatever the document's display precision.
 import { BLUM, CUP, MATERIALS, PIN, PLATE_HOLE, WEB, backInsetOf, holeClear, plan, runnerLine, stockMaterial, validate } from "./cabinet.js";
 import { partMesh } from "./mesh.js";
+import { apronOn } from "./sinkbase.js";
 
 const IN = 0.0254;
 const MM = 0.001;
@@ -438,6 +439,7 @@ export function miniDoor(s, metric) {
 export function testCut(kind, s, metric, steps) {
   // The tests prove the machine and the joints, not a corner: a blind corner base's own are a plain base's.
   if (s.blind !== "none") s = { ...s, blind: "none" };
+  if (apronOn(s)) s = { ...s, apron: "none" };
   const L = (/** @type {number} */ m) => measureText(m, metric);
   /** @type {TestCut} */
   const out = { error: null, kind, name: `${TEST_TAG} · ${TEST_TITLES[kind]}`, parts: [], area: 0, size: null, proves: "", stock: "", rows: [], holes: [], columns: [], steps: [], coupons: [], skipped: [], sizes: null };
