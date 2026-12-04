@@ -11,6 +11,8 @@ export interface ProjectAnswers {
   more?: { name: string; thickness: string }[];
   base?: "toekick" | "frame";
   facing?: { thickness: string; name?: string };
+  /** Set the heights, at their starting values. */
+  heights?: boolean;
 }
 
 /** Open Project setup from the Cut list's Nesting section. */
@@ -54,6 +56,7 @@ export async function applyProject(page: Page, a: ProjectAnswers) {
   }
   await dlg.getByRole("tab", { name: /Cabinets/ }).click();
   if (a.base === "frame") await dlg.locator('[data-field="base-frame"]').check();
+  if (a.heights) await dlg.locator('[data-field="heights-on"]').check();
   if (a.facing) {
     await dlg.locator('[data-field="facing-on"]').check();
     await typeIn("facing-thickness", a.facing.thickness);

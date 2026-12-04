@@ -110,9 +110,13 @@ export function runWants(r, h) {
 /** The runs not at the project's heights. @param {Room} room @param {Heights | null} h */
 export const runsOff = (room, h) => (h ? room.runs.filter((r) => Object.keys(runWants(r, h)).length) : []);
 
-/** The runs with the off ones set to the project's heights (runs only, nothing else).
+/** Whether the countertops drawn are not as thick as the project's slab (its counter would be at
+ * another height). @param {Room} room @param {Heights | null} h */
+export const topOff = (room, h) => !!h && room.top.on && room.runs.some((r) => r.kind === "base") && Math.abs(room.top.thickness - h.counterThickness) > TOL;
+
+/** The runs with the off ones set to the project's heights, and the countertops as thick as its slab.
  * @param {Room} room @param {Heights} h @returns {Room} */
-export const snapRuns = (room, h) => ({ ...room, runs: room.runs.map((r) => ({ ...r, ...runWants(r, h) })) });
+export const snapRuns = (room, h) => ({ ...room, top: { ...room.top, thickness: h.counterThickness }, runs: room.runs.map((r) => ({ ...r, ...runWants(r, h) })) });
 
 /** @returns {Room} */
 export function emptyRoom(metric = false) {
@@ -1154,6 +1158,7 @@ export function check(room, cabs, fmt, project = null) {
   if (heights) {
     const off = runsOff(room, heights);
     if (off.length) out.push({ tone: "info", text: `${off.length === 1 ? "Run" : "Runs"} ${off.map((r) => r.id).join(", ")} ${off.length === 1 ? "is" : "are"} not at the project's heights.`, fix: { kind: "heights" } });
+    else if (topOff(room, heights)) out.push({ tone: "info", text: `The countertop is ${fmt(room.top.thickness)} thick, the project's ${fmt(heights.counterThickness)}.`, fix: { kind: "heights" } });
     for (const r of room.runs)
       for (const m of byRun.get(r.id) ?? []) {
         const a = alongRun(room, r, m.cab);

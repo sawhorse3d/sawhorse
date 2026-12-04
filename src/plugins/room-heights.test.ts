@@ -92,16 +92,25 @@ describe("snapping runs to the project", () => {
     const f = check(rm, [], fmt, project).find((x) => x.fix?.kind === "heights");
     expect(f).toMatchObject({ tone: "info", text: "Runs A, C are not at the project's heights." });
   });
-  it("snapRuns sets heights and bottoms of the off runs only, and nothing else", () => {
+  it("snapRuns sets heights and bottoms of the off runs and the slab, and nothing else", () => {
     const rm = room();
     rm.runs = [run("A", 0, 0, 40), run("B", 0, 0, 40, "wall"), run("C", 0, 50, 80, "tall")];
     const next = snapRuns(rm, h);
     expect(next.runs.map((r) => [r.height, r.bottom])).toEqual([[h.cabinetTop, 0], [h.upperHeight, h.upperBottom], [h.upperTop, 0]]);
     expect(next.runs.map(({ height, bottom, ...r }) => r)).toEqual(rm.runs.map(({ height, bottom, ...r }) => r));
-    expect({ ...next, runs: [] }).toEqual({ ...rm, runs: [] });
+    expect({ ...next, runs: [] }).toEqual({ ...rm, top: { ...rm.top, thickness: h.counterThickness }, runs: [] });
+    expect(next.runs[0].height + next.top.thickness).toBeCloseTo(h.counter, 9);
     expect(next.runs.every((r) => r.bottom + r.height <= h.upperTop + 1e-9)).toBe(true);
     expect(runsOff(next, h)).toEqual([]);
     expect(check(next, [], fmt, project).some((x) => x.fix?.kind === "heights")).toBe(false);
+  });
+  it("says when only the countertop is off, and the same button settles it", () => {
+    const rm = room();
+    rm.runs = [run("A", 0, 0, 40, "base", { height: h.cabinetTop })];
+    rm.top = { ...rm.top, thickness: 1.5 * IN };
+    const f = check(rm, [], fmt, project).find((x) => x.fix?.kind === "heights");
+    expect(f?.text).toMatch(/^The countertop is 1 1\/2 thick/);
+    expect(check(snapRuns(rm, h), [], fmt, project).some((x) => x.fix?.kind === "heights")).toBe(false);
   });
 });
 
@@ -131,6 +140,7 @@ describe("cabinets against the bounds", () => {
   });
   it("nothing when they are at the project's heights", () => {
     const rm = room();
+    rm.top = { ...rm.top, thickness: h.counterThickness };
     const a = run("A", 0, 0, 40, "base", { height: h.cabinetTop });
     const w = run("B", 0, 0, 40, "wall", { bottom: h.upperBottom, height: h.upperHeight });
     rm.runs = [a, w];

@@ -9,6 +9,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 - **Trash pull-out · Rev-A-Shelf 50 qt kit.** **Pull-out** is built here, as before, or the bought 4VLWCSC-1550DM-1: a plain box with one full-height front, no drawer box or runners. A box too small inside is refused with the width it needs. The front is cut from the sheet the cabinet names.
 - **The ordered runner.** Project setup's **Apply** starts new inch cabinets on the 21 in 563H5330B: the same cuts where it fits, and a drawer cabinet too shallow for it is refused, where Automatic took a shorter runner.
 - **On hand.** The shopping list starts at the hardware ordered (70 hinges, 70 plates, 18 runner pairs, 18 locking devices each hand, one waste unit) and says how many the model is short. Each count can be typed.
+- **Fixed: the counter at the project's height.** The room's countertops are as thick as the project's slab; they stayed 1 1/2 in, so a 36 in counter was drawn at 36 5/16. **Set runs to the project's heights** fixes a room already drawn.
 - **Wine cooler opening** for TCL's TRW052S3AS, 24 in to start.
 
 ### Added (Cabinet generator: a blind corner base, 2026-12-03)

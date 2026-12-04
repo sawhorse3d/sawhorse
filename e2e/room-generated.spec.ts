@@ -18,7 +18,7 @@ async function label(page: Page) {
 }
 /** Every solid's bounds to a ten-thousandth, sorted: ids change when a cabinet is rebuilt. */
 async function shape(page: Page) {
-  return (await solidsNow(page)).map((s) => [...s.min, ...s.max].map((v) => Math.round(v * 1e3) / 1e3).join(",")).sort();
+  return (await solidsNow(page)).map((s) => [...s.min, ...s.max].map((v) => Math.round(v * 1e3 + 1e-4) / 1e3).join(",")).sort(); // 1e-4: a sixteenth (12.0625) is a tie, and float noise tips it
 }
 
 test("a cabinet made Right of one on a wall is read by its parts: on its run, labelled, square; Place keeps its doors to the room; one round a corner is on the next run", async ({ page }) => {

@@ -96,8 +96,11 @@ await syncProject();
 
 // --- The room, kept by its group ---------------------------------------------------------
 
+/** A room not drawn yet: its countertops as thick as the project's slab, when it has heights. @returns {Room} */
+const noRoom = () => ({ ...emptyRoom(metric()), top: { ...withProject(defaults(metric()), proj).top } });
+
 /** @type {Room} */
-let room = emptyRoom(metric());
+let room = noRoom();
 /** @type {number | null} */
 let groupId = null;
 
@@ -116,7 +119,7 @@ async function load() {
     room = r;
     groupId = g.id;
   } else {
-    room = emptyRoom(metric());
+    room = noRoom();
     room.walls.thickness = settings.thickness;
     room.walls.height = settings.wallHeight;
     room.top.thickness = withProject(defaults(metric()), proj).top.thickness;

@@ -166,4 +166,5 @@ export function readHeights(raw: unknown): Heights | null;
 export function withProject<D extends ReturnType<typeof defaults>>(d: D, project: unknown): D;
 export function runWants(r: Run, h: Heights): { height?: number; bottom?: number };
 export function runsOff(room: Room, h: Heights | null): Run[];
+export function topOff(room: Room, h: Heights | null): boolean;
 export function snapRuns(room: Room, h: Heights): Room;
