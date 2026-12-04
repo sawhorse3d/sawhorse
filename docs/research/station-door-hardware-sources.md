@@ -151,3 +151,26 @@ Status: partial. Read as of about 19:00. Several PDFs were binary and unreadable
 - p. 664 (KA-150 template, part 65.5300*): "Template for drilling the fixing positions for mounting plates (Ø 2.5 mm)". Conf: High. No dimensions.
 - Pages 652 (overview of templates) and 654 (overview of assembly possibilities) are referred to by 662 and were not read.
 - Blum's AVENTOS HF, HL, HS planning pages were not located. Still NOT FOUND for all three.
+
+### 1l. Blum catalogue 2022/2023, p. 60 (AVENTOS HK-XS stay lift, Standard | TIP-ON) (publications.blum.com/2022/catalogue/en/60/)
+Read 2026-12-03 via WebFetch. Page label confirmed by the page text. This is the best source so far for HK-XS.
+- "Cabinet height KH 240–600 mm" (TIP-ON section). Conf: High (maker catalogue, as extracted).
+- "Internal cabinet depth LT min. 125 mm" and "Cabinets with an internal depth LT of 100 mm are possible thanks to a special drilling position". Conf: High. The 100 mm figure needs the special drilling position, so it is not a free minimum.
+- Hinge count, as extracted: "starting at cabinet width KB 900 mm" and "with cabinet width KB 1200 mm". Conf: High for the words; the count at each step was not clear in the flattened text, so the number of lifts per width is NOT FOUND.
+- Power factor header, as extracted: "Cabinet height KH (mm) x front weight FG incl. double handle weight (kg)". Conf: High for the header.
+- Table rows as printed (the flattened text does not clearly assign the values to columns, so these are quoted as printed, Medium):
+  - Standard lift, symmetrical, 105° opening: "200–1000 1 105° 20K1101"; "500–1500 1 20K1301"; "800–1800 1 20K1501".
+  - TIP-ON lift, symmetrical, 105° opening: "180–800 1 105° 20K1101T"; "500–1200 1 20K1301T"; "800–1600 1 20K1501T".
+  - Note: "The power factor LF is doubled when used on two sides". Conf: High.
+- Drilling: "Standard mounting plates, spacing depends on the top gap F"; the only spacing value shown is "0" (part 175H3100). Conf: High. No boring distances from the top and front were given on this page.
+- Ranges read as "lift (min–max)": the first number is probably the power factor range, the second the lift size. Because the column layout is unclear, the owner should check it against the printed page.
+
+### 1m. Blum catalogue 2022/2023, pages 58, 59 (overview, AVENTOS HK-XS product names only). No dimensions.
+
+### 1n. Summary of AVENTOS HK-XS (stay lift) status
+- Height: 240–600 mm (p. 60, High; EU page, Medium). Min. 200 mm with visible wall bracket (p. 62, High, a different case).
+- Depth: 125 mm min. (p. 60), or 100 mm with special drilling (p. 60, p. 62 says "Internal cabinet depth 100 mm"). The two catalogue quotes conflict; both are kept.
+- Width: starting at 900 mm and 1200 mm for extra lifts (p. 60, High, words only). Full width range NOT FOUND.
+- Power factor: KH x FG incl. handle (p. 60, High). Row ranges quoted above.
+- Boring: H = 137 + MD + K + SOB (p. 62, High). The distances from the top and front are not in the extracted text.
+- HK, HK-S, HF, HL, HS: product names found on p. 662 only. Their cabinet dimension tables were not located.

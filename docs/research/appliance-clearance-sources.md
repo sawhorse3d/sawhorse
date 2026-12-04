@@ -145,3 +145,15 @@ No cabinet-maker appliance-garage standard was read. NEC notes from trade or for
 - **Ninja AF140UK (not AF161):** 15 cm above and on all sides (High, quote 34). Ninja AF161 itself still unconfirmed.
 - **GE toaster oven:** 4 in all sides and above, do not operate under wall cabinets (High, quote 28).
 - **Panasonic toaster oven:** cabinet install allowed with sufficient airflow; NB-G110 family 4 in side, 6 in top, 4 in rear (High, quote 29).
+
+## Last reads
+
+| # | Source | Result | Conf. |
+|---|---|---|---|
+| 37 | https://www.manualslib.com/manual/1716384/Instant-Vortex.html (Instant VORTEX User Manual, HTML) | Read. Page 5: "Leave at least 5" / 13 cm of free space above and around all sides of the appliance." Page 3: "Leave at least 5" / 13 cm of free space around the appliance and do not operate near combustible materials." Page 3 (cut off): "Leave at least 5" / 13 cm of free space on the back, sides, and" and "When cooking, do not place the appliance against a wall or against other" (cut off). Page 3: "Do not cover cooling vents during operation." Page 5: "Do not place anything on top of the oven and do not block the air vents." Page 4 spec line is garbled: "6 Quart Plus 6 1.4 cm x 37.9 cm x 32.6 cm 5.65 kg"; the leading dimension is missing. The exact model in this manual is not confirmed (the page is titled Instant VORTEX; the spec line says 6 Quart Plus). No cabinet-specific warning in the text read. | High for the quotes (maker's manual text as extracted); Medium for the model match |
+| 38 | https://www.manualslib.com/manual/1929974/Keurig-K-Elite.html?page=3 | Read, page 3 of the Keurig K-Elite Use & Care Guide. No dimensions, reservoir height or clearance. Only "High Altitude mode ... (5,000 feet)". Other pages not in the excerpt. | High for what was read; nothing on clearance |
+| 39 | https://www.usa.philips.com/c-p/HD9641_96/airfryer-xxl-connected | Product page title only; no clearance text. Not read. | Not read |
+| 40 | https://cosori.com/cdn/shop/files/01.06_M1_CS358-AF_2020-09-29_WEB_US_en.pdf | Raw compressed PDF; no text. Not read. | Not read |
+
+| 41 | Web search, Ninja AF161 manualslib | No AF161 safeguards text found. Ninja AF161C owner's guide (Canada) listed on support.ninjakitchen.ca; only the contents were indexed. | Not read |
+| 42 | Web search, Cosori CS158-AF / Smart 5.8 QT | Search summaries from manuals.plus and a manualmachine copy: 5 in (13 cm) behind and above, and room to remove baskets. Same figure as row 17. Not read from a Cosori PDF. | Medium (search summary only) |
