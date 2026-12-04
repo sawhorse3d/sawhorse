@@ -4,6 +4,9 @@ export interface Top {
   poly: V2[];
   z0: number;
   z1: number;
+  /** Its outline with a farmhouse sink's gap, and its solid's name: only a top with a sink. */
+  shape?: V2[];
+  solid?: string;
 }
 export const SQ_FT: number;
 export function unionArea(polys: V2[][]): number;

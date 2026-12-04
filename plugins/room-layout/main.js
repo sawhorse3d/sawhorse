@@ -271,8 +271,9 @@ async function cabinets() {
     const mine = every.filter((x) => x.name !== "Farmhouse sink");
     const named = (/** @type {string} */ nm) => mine.filter((x) => x.name === nm);
     const hull = (/** @type {import("sawhorse").Solid[]} */ list) => (list.length ? { min: /** @type {V3} */ ([0, 1, 2].map((k) => Math.min(...list.map((x) => x.min[k])))), max: /** @type {V3} */ ([0, 1, 2].map((k) => Math.max(...list.map((x) => x.max[k])))) } : undefined);
+    const sink = hull(every.filter((x) => x.name === "Farmhouse sink"));
     const f = cabinetFrame(n.transform, d, { left: hull(named("Left side")), right: hull(named("Right side")), all: mine, shown: mine.length < every.length });
-    out.push({ id: n.id, name: n.name ?? n.label, min: f.min, max: f.max, world: f.world, node: n });
+    out.push({ id: n.id, name: n.name ?? n.label, min: f.min, max: f.max, world: f.world, node: n, ...(sink ? { sink } : {}) });
   }
   return out;
 }

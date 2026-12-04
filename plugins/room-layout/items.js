@@ -21,7 +21,7 @@ export function roomItems(room, cabs = []) {
       ];
   return [
     ...walls,
-    ...tops(room, cabs).map((t) => ({ name: t.name, tag: /** @type {const} */ ("tops"), mat: /** @type {const} */ ("top"), ...prism(t.poly, t.z0, t.z1) })),
+    ...tops(room, cabs).map((t) => ({ name: t.solid ?? t.name, tag: /** @type {const} */ ("tops"), mat: /** @type {const} */ ("top"), ...prism(t.shape ?? t.poly, t.z0, t.z1) })),
     ...room.runs.map((r) => {
       const m = runMark(room, r);
       return { name: `Run ${r.id}`, tag: /** @type {const} */ ("runs"), mat: r.kind === "wall" ? /** @type {const} */ ("wall_run") : r.kind, ...prism(m.poly, m.z0, m.z1) };

@@ -4,7 +4,7 @@
 // built in the model are the ones the cabinets call for. Pure.
 
 /** @typedef {import("./room.js").V2} V2 */
-/** @typedef {{ name: string, poly: V2[], z0: number, z1: number }} Top */
+/** @typedef {{ name: string, poly: V2[], z0: number, z1: number, shape?: V2[], solid?: string }} Top */
 
 /** One square foot in square metres. */
 export const SQ_FT = 0.09290304;
@@ -74,7 +74,7 @@ export function topsStale(want, solids) {
     const xs = t.poly.map((p) => p[0]);
     const ys = t.poly.map((p) => p[1]);
     const box = [Math.min(...xs), Math.min(...ys), t.z0, Math.max(...xs), Math.max(...ys), t.z1];
-    const k = left.findIndex((s) => s.name === t.name && [...s.min, ...s.max].every((v, i) => Math.abs(v - box[i]) <= 0.001));
+    const k = left.findIndex((s) => s.name === (t.solid ?? t.name) && [...s.min, ...s.max].every((v, i) => Math.abs(v - box[i]) <= 0.001));
     if (k < 0) return true;
     left.splice(k, 1);
   }
