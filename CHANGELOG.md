@@ -6,6 +6,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ### Fixed (2026-12-04)
 
+- **Esc right after a click ends what the click started.** A quick Esc was lost in a plugin's tool, and a wall just drawn with it.
 - **File > Import takes a .shz**, and opens it as **Open** does. It was grayed out.
 - **The app no longer breaks or reloads while an agent works in another worktree.** Each checkout has its own cache, and the dev server ignores the others.
 

@@ -3343,17 +3343,20 @@ export function App() {
           void afterPointer(() => selectTool(isNavTool(back) || !toolFor(back) ? "select" : back));
           return;
         }
-        if (activeRef.current?.cancel()) return;
-        if (live.current.selection.length) {
-          live.current.selection = [];
-          setSelection([]);
-          return;
-        }
-        if ((live.current.scene?.state.graph?.context ?? null) !== null) {
-          void apply({ op: "leave_context" }, (r) => `Closed it. Editing ${contextTrail(r.scene.state.graph)}.`);
-          return;
-        }
-        setTarget(null);
+        // Esc ends what the clicks before it started: wait for those clicks.
+        void afterPointer(() => {
+          if (activeRef.current?.cancel()) return;
+          if (live.current.selection.length) {
+            live.current.selection = [];
+            setSelection([]);
+            return;
+          }
+          if ((live.current.scene?.state.graph?.context ?? null) !== null) {
+            void apply({ op: "leave_context" }, (r) => `Closed it. Editing ${contextTrail(r.scene.state.graph)}.`);
+            return;
+          }
+          setTarget(null);
+        });
         return;
       }
       if (e.key === "Delete" || e.key === "Backspace") {

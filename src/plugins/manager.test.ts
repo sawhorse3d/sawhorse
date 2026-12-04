@@ -696,6 +696,28 @@ describe("consent, attribution and grants (lane 17, F4 to F9)", () => {
     tool.dispose();
   });
 
+  it("Esc right after a click reaches the plugin, after the click", async () => {
+    const { m, c, req } = await running({ permissions: ["ui"], contributes: { tools: [{ id: "t", title: "Tool" }] } });
+    await req(c, "ui.registerTool", { id: "t" });
+    const tool = new PluginTool(fakeHost(), m, "plugin:org.example.test/t");
+    const answer = async () => {
+      await flush();
+      const call = c.posted.filter((p) => p.t === "call").pop() as Extract<HostMessage, { t: "call" }>;
+      c.fromPlugin({ t: "done", id: call.id, ok: true, value: null });
+      await flush();
+      return call.fn;
+    };
+    tool.activate();
+    expect(await answer()).toBe("tool.activate");
+    expect(tool.cancel()).toBe(false);
+    tool.onEvent({ type: "click", x: 1, y: 2, shift: false, ctrl: false, alt: false, ray: { origin: [0, 0, 1], dir: [0, 0, -1] }, snap: null, picked: null } as never);
+    expect(tool.cancel()).toBe(true);
+    expect(await answer()).toBe("tool.event");
+    expect(await answer()).toBe("tool.cancel");
+    expect(tool.cancel()).toBe(false);
+    tool.dispose();
+  });
+
   it("F8: a grant shrinks to what the files ask for, so a permission dropped and asked for again needs the person again", async () => {
     const t = setup();
     const e = t.m.add(files({ permissions: ["model.read", "ui", "net"], net: ["api.example.com"] }), "bundled");
