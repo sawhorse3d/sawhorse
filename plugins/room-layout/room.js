@@ -960,45 +960,62 @@ export function uppersOver(room, under, sz) {
   return out;
 }
 
-/** The countertops: one over each base run on a room wall (its depth and the overhang), and one
- * over each half wall with base runs on it, across both faces (front to front) and along all of
- * them: a peninsula's one top. Each sits on its runs' cabinets (the highest, on a half wall). On a
- * peninsula line the top reaches as far past each face as that face's deepest run and as far as a
- * deep cabinet of the other face's run passes the line (`cabs`, when given).
+/** How near a cabinet's front, top or end may be to its run's depth, height or end and still count as reaching it: 2 mm
+ * (a 23 25/32 in box with a 23/32 in door is 23.97 in on a 24 in run). */
+const FILL = 2 * MM;
+/** @param {number} x @param {number} ref */
+const snapTo = (x, ref) => (Math.abs(x - ref) <= FILL ? ref : x);
+
+/** The countertops: one over each base run on a room wall, and one over each half wall with base runs on it, across both
+ * faces (front to front) and along all of them: a peninsula's one top. A top follows what stands on its run: from its first
+ * cabinet's side to its last's, as far out as the cabinets' fronts and the overhang, on the highest cabinet's top. A run with
+ * no cabinet has its drawn size (its depth and the run's height); cabinets that fill the run, or stand within 2 mm of its
+ * ends, depth and height, make the same top as the run. On an invisible wall the top reaches as far past each face as that
+ * face's cabinets and as far as a deep cabinet of the other face's run passes the line (`cabs`, when given).
  * @param {Room} room @param {Cab[]} [cabs] @returns {{ name: string, poly: V2[], z0: number, z1: number }[]} */
 export function tops(room, cabs = []) {
   if (!room.top.on) return [];
   const { thickness: th, overhang: oh } = room.top;
   const out = [];
   const base = room.runs.filter((r) => r.kind === "base");
+  const byRun = cabs.length ? membership(room, cabs).byRun : null;
+  /** Where a run's top goes: along the wall (`s0` to `s1`), out to `front`, at height `z`: the drawn run, or its cabinets. @param {Run} r */
+  const reach = (r) => {
+    const list = byRun?.get(r.id) ?? [];
+    if (!list.length) return { s0: r.from, s1: r.to, front: r.depth, z: r.bottom + r.height };
+    const [a, b] = sSpan(room, r, Math.min(...list.map((m) => m.t0)), Math.max(...list.map((m) => m.t1)));
+    const as = list.map((m) => alongRun(room, r, m.cab));
+    return { s0: Math.max(r.from, snapTo(a, r.from)), s1: Math.min(r.to, snapTo(b, r.to)), front: snapTo(Math.max(...as.map((x) => x.front)), r.depth), z: snapTo(Math.max(...as.map((x) => x.z1)), r.bottom + r.height) };
+  };
   for (const r of base) {
     if (halfOf(room, r.wall)) continue;
     const g = face(room, r.wall);
-    const z = r.bottom + r.height;
-    out.push({ name: `Top ${r.id}`, poly: [at(g, r.from), at(g, r.to), at(g, r.to, r.depth + oh), at(g, r.from, r.depth + oh)], z0: z, z1: z + th });
+    const x = reach(r);
+    out.push({ name: `Top ${r.id}`, poly: [at(g, x.s0), at(g, x.s1), at(g, x.s1, x.front + oh), at(g, x.s0, x.front + oh)], z0: x.z, z1: x.z + th });
   }
   for (const h of room.halves) {
     const on = base.filter((r) => r.wall === `h${h.id}a` || r.wall === `h${h.id}b`);
     if (!on.length) continue;
-    const s0 = Math.min(...on.map((r) => r.from));
-    const s1 = Math.max(...on.map((r) => r.to));
+    const reaches = on.map((r) => ({ r, ...reach(r) }));
+    const s0 = Math.min(...reaches.map((x) => x.s0));
+    const s1 = Math.max(...reaches.map((x) => x.s1));
     // A deep cabinet on the other face passes the line into this one.
-    const byRun = isLine(h) && cabs.length ? membership(room, cabs).byRun : null;
+    const passing = isLine(h) ? byRun : null;
     /** How far a face's cabinets reach past the line to the other side. @param {"a" | "b"} side */
     const passed = (side) => {
       let most = 0;
-      for (const r of on.filter((x) => x.wall === `h${h.id}${side}`)) for (const m of byRun?.get(r.id) ?? []) most = Math.max(most, -alongRun(room, r, m.cab).back);
+      for (const r of on.filter((x) => x.wall === `h${h.id}${side}`)) for (const m of passing?.get(r.id) ?? []) most = Math.max(most, -alongRun(room, r, m.cab).back);
       return most;
     };
-    /** How far past a face the top reaches: its deepest run (or a deep cabinet from the other face) and the overhang, or flush with none. @param {"a" | "b"} side */
+    /** How far past a face the top reaches: its deepest run's front (or a deep cabinet from the other face) and the overhang, or flush with none. @param {"a" | "b"} side */
     const out1 = (side) => {
-      const rs = on.filter((r) => r.wall === `h${h.id}${side}`);
-      const reach = Math.max(rs.length ? Math.max(...rs.map((r) => r.depth)) : 0, byRun ? passed(side === "a" ? "b" : "a") : 0);
-      return reach > 0 ? reach + oh : 0;
+      const rs = reaches.filter((x) => x.r.wall === `h${h.id}${side}`);
+      const reachOut = Math.max(rs.length ? Math.max(...rs.map((x) => x.front)) : 0, passing ? passed(side === "a" ? "b" : "a") : 0);
+      return reachOut > 0 ? reachOut + oh : 0;
     };
     const fa = halfFace(h, "a");
     const fb = halfFace(h, "b");
-    const z = Math.max(...on.map((r) => r.bottom + r.height));
+    const z = Math.max(...reaches.map((x) => x.z));
     out.push({ name: `Top H${h.id}`, poly: [at(fa, s0, out1("a")), at(fa, s1, out1("a")), at(fb, s1, out1("b")), at(fb, s0, out1("b"))], z0: z, z1: z + th });
   }
   return out;
@@ -1046,7 +1063,7 @@ function lineDepth(room, r, span, byRun) {
 }
 
 /** One thing the check found. `fix` names a one-click fix the panel offers: `lower` a half wall
- * to `to` high. @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close", run?: string, half?: number, to?: number, cab?: number, what?: string } }} Finding */
+ * to `to` high. @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops", run?: string, half?: number, to?: number, cab?: number, what?: string } }} Finding */
 
 /** Everything that would not fit, or would not be cut as meant: cabinets past their run's ends,
  * cabinets in each other (in corners too), base and tall cabinets in front of a door or walkway,

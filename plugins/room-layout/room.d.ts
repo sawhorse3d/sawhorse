@@ -77,7 +77,7 @@ export interface Cab {
 export interface Finding {
   tone: "error" | "warning" | "info";
   text: string;
-  fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close"; run?: string; half?: number; to?: number; cab?: number; what?: string };
+  fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops"; run?: string; half?: number; to?: number; cab?: number; what?: string };
 }
 type Sizes = { depth: number; height: number; bottom: number };
 type Hole = { width: number; sill: number; head: number };

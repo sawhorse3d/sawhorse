@@ -18,9 +18,10 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
 import { roomItems } from "./items.js";
 import { closeGap, setWallLength, sketchFindings } from "./closure.js";
+import { sayArea, topAreas, topsStale } from "./countertops.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").Run} Run */
@@ -151,7 +152,7 @@ async function build(next, title, more) {
   }
   const b = model.batch(title);
   const tagOf = { walls: WALLS_TAG, runs: RUNS_TAG, tops: TOPS_TAG };
-  const items = roomItems(next, next.halves.some(isLine) ? await cabinets() : []).map(({ tag, mat, ...solid }) => ({ ...solid, group: ROOM, tag: tagOf[tag], material: MATERIALS[mat].name }));
+  const items = roomItems(next, await cabinets()).map(({ tag, mat, ...solid }) => ({ ...solid, group: ROOM, tag: tagOf[tag], material: MATERIALS[mat].name }));
   /** @type {import("sawhorse").Ref | null} */
   let made = null;
   if (items.length) {
@@ -324,7 +325,7 @@ async function shortenRun(id) {
 // --- The panel ---------------------------------------------------------------------------
 
 /** Which group of the panel is open. */
-let open = /** @type {"room" | "runs" | "openings" | "cabinets" | null} */ ("room");
+let open = /** @type {"room" | "runs" | "openings" | "cabinets" | "tops" | null} */ ("room");
 let editRun = "";
 /** Whether the walls' tag is shown, as this panel last set it. */
 let wallsShown = true;
@@ -374,7 +375,7 @@ function body() {
   out.push({ type: "note", id: "status", text: !hasPlan() ? "Start with Sketch the room: click the room's inside corners on the floor." : errors ? `${errors} problem${errors === 1 ? "" : "s"} to fix before cutting.` : `Fits. ${lastCabs.length - loose.length} cabinet${lastCabs.length - loose.length === 1 ? "" : "s"} on ${room.runs.length} run${room.runs.length === 1 ? "" : "s"}.`, tone: errors ? "error" : "info" });
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
-    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs to the project's heights" : f.fix.kind === "close" ? "Close the room" : "Label cabinets", primary: f.tone === "error" });
+    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : "Label cabinets", primary: f.tone === "error" });
   });
 
   out.push(section("room", "1 · Room", roomSummary(), open === "room"));
@@ -421,8 +422,6 @@ function body() {
     out.push({ type: "button", id: "drawRun", label: "Draw a run", primary: hasPlan() && !room.runs.length, disabled: !hasPlan() });
     const free = uppersOver(room, room.runs, settings.wall);
     if (free.length) out.push({ type: "button", id: "addUppers", label: `Add uppers over the base runs (${free.map((r) => fmt(r.to - r.from)).join(", ")})` });
-    out.push({ type: "checkbox", id: "topOn", label: "Countertops on base runs", value: room.top.on });
-    if (room.top.on) out.push(length("topThickness", "Top thickness", room.top.thickness), length("topOverhang", "Overhang past the fronts", room.top.overhang));
     if (room.runs.length) {
       out.push({ type: "table", id: "runTable", columns: ["Run", "Kind", "Wall", "Length", "Cabs", "Left"], rows: runRows, align: ["left", "left", "right", "right", "right", "right"] });
       out.push({ type: "select", id: "editRun", label: "Change run", value: editRun, options: [{ value: "", label: "—" }, ...room.runs.map((r) => ({ value: r.id, label: `Run ${r.id}` }))] });
@@ -471,6 +470,18 @@ function body() {
     if (placed.length) out.push({ type: "button", id: "relabel", label: "Label cabinets by run" });
     out.push({ type: "note", id: "nestNote", text: "The room is left out of the cut list: Nesting cuts every cabinet here at once.", tone: "info" });
   }
+
+  const slabs = topAreas(tops(room, lastCabs));
+  const say = (/** @type {number} */ m2) => sayArea(m2, metric());
+  out.push(section("tops", "5 · Countertops", slabs.lines.length ? say(slabs.total) : room.top.on ? "No base runs yet" : "Off", open === "tops"));
+  if (open === "tops") {
+    out.push({ type: "checkbox", id: "topOn", label: "Countertops on base runs", value: room.top.on });
+    if (room.top.on) out.push(length("topThickness", "Top thickness", room.top.thickness), length("topOverhang", "Overhang past the fronts", room.top.overhang));
+    if (slabs.lines.length) {
+      out.push({ type: "table", id: "topTable", columns: ["Top", "Area"], rows: [...slabs.lines.map((l) => [l.name.replace(/^Top /, ""), say(l.area)]), ["Total", say(slabs.total)]], align: ["left", "right"] });
+      out.push(help("A rough area for an estimate: cut-outs for a sink or cooktop are not taken off.", slabs.sum - slabs.total > 1e-6 ? `Where two tops overlap at a corner it counts once: the lines add to ${say(slabs.sum)}, the total is ${say(slabs.total)}.` : undefined, "areaNote"));
+    }
+  }
   return out;
 }
 
@@ -485,9 +496,12 @@ function refresh() {
       await load();
       lastCabs = await cabinets();
       // As the model has it (an undo or the Tags pane may have changed it).
-      const walls = (await model.solids()).filter((x) => x.tag === WALLS_TAG);
+      const solids = await model.solids();
+      const walls = solids.filter((x) => x.tag === WALLS_TAG);
       wallsShown = !walls.length || walls.some((x) => x.visible);
       findings = [...sketchFindings(room, fmt), ...check(room, lastCabs, fmt, proj)];
+      // The tops in the model are as the cabinets stand when the room was last built: say so when they have moved since.
+      if (groupId != null && topsStale(tops(room, lastCabs), solids.filter((x) => x.tag === TOPS_TAG))) findings.push({ tone: "info", text: "The countertops do not match the cabinets as they stand now.", fix: { kind: "tops" } });
       const loose = membership(room, lastCabs).loose.filter((c) => isPlain(c.node.transform));
       adds = { offers: [], none: [] };
       for (const c of await addCandidates(loose)) {
@@ -513,7 +527,7 @@ panel = await ui.registerPanel({
   body: body(),
   async onChange(id, values) {
     const v = values[id];
-    if (id === "room" || id === "runs" || id === "openings" || id === "cabinets") {
+    if (id === "room" || id === "runs" || id === "openings" || id === "cabinets" || id === "tops") {
       open = v ? id : null;
       return panel?.setBody(body());
     }
@@ -605,6 +619,7 @@ panel = await ui.registerPanel({
         open = "runs";
         editRun = f.run;
       }
+      else if (f?.kind === "tops") await build(room, "Fit the countertops to the cabinets");
       else if (f?.kind === "close") {
         const c = closeGap(room);
         if ("error" in c) await ui.notify(c.error, { kind: "error" });
