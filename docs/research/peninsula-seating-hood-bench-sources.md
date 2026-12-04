@@ -114,3 +114,7 @@ Status: started 18:57. Updated after the second round of fetches. Fetched 2026-1
 5. Rev-A-Shelf 448 tray divider or filler spec sheet (product page or install sheet).
 6. Gas hood height: the Broan 24 in is a minimum, but Elisa, Miele and Monogram print higher values. Use the chosen hood's own manual.
 
+
+---
+
+Retry log, 19:07: NKBA PDF still HTTP 403; Wayfair stool guide still HTTP 429; Caesarstone guide PDF still HTTP 404. These stay "not read".
