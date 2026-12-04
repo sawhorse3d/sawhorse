@@ -1,0 +1,95 @@
+# Project defaults
+
+What Project setup (`src/cam/project.ts`, the dialog in `src/components/ProjectSetupDialog.tsx`)
+holds for the cabinet plugin, where it is stored, and who reads it. Nothing is assumed: a
+thickness nobody typed stays empty and nothing is cut from it.
+
+## What the project holds
+
+- **Carcass sheets**: the main one (`carcassName`, thickness `thickness.carcass`) and up to 3 more
+  (`moreCarcass`: a required, unique name and a caliper thickness each). Laminated and plain
+  3/4 in do not measure the same, so each is its own sheet in the stock library, named
+  `<footprint> sheet, <nominal> (<name>)`, for example `4 x 4 sheet, 3/4 (Baltic birch)`. A main
+  sheet with no name keeps its old name, `4 x 4 sheet, 3/4`.
+- **Base**: `"toekick"` (each cabinet says) or `"frame"` (no toe kicks, every row on a ladder base).
+- **Facing**: laminate on the plywood edges instead of edge banding: its measured thickness
+  (0.1 mm to 6.35 mm, the plugin's limits for a measured band) and a name (default "Laminate").
+  `null` when each cabinet says how its edges are done. A facing not yet measured is `null` here.
+- **Drawer box and back** thicknesses (`null`: the project has none).
+- **Heights** (`heights`, `null`: not used; Cabinets step, "Set the heights"). Metres, from the
+  floor: `ceiling`, `ceilingGap` (uppers and tall cabinets stop this far below the ceiling),
+  `counter` (the finished top), `counterThickness` (the slab), `ladder` (the ladder base's height,
+  the default for every row), `ladderStock` (`"lumber"` or `"plywood"`), `upperBottom` (the
+  uppers' bottoms). Starting values: 96 in, 3 in, 36 in, 30 mm, 3 1/2 in (a 2x4 on edge), lumber,
+  54 in; metric 2440, 75, 915, 30, 89, 1370 mm. The 3 cm slab and the 18 in above the counter are
+  starting values, to be confirmed against the slab bought.
+
+### The arithmetic
+
+`heightsOf(h, base)` (src/cam/project.ts) is the one place on the app side. Worked numbers
+(ceiling 96 in, gap 3 in, counter 36 in, slab 30 mm, ladder 3.5 in, uppers from 54 in, ladder base):
+
+| | Rule | Worked |
+|---|---|---|
+| `cabinetTop` | `counter - counterThickness` | 34.8189 in |
+| `baseBox` | `cabinetTop - ladder` on a ladder base, else `cabinetTop` (a toe-kick cabinet's height includes its kick) | 31.3189 in |
+| `upperTop` | `ceiling - ceilingGap` | 93 in |
+| `upperHeight` | `upperTop - upperBottom` | 39 in |
+| `tallBox` | `upperTop - ladder` on a ladder base, else `upperTop` | 89.5 in |
+
+Apply is refused when: a value is not more than 0; `ceilingGap` is not less than `ceiling`;
+`upperBottom` is not above `counter`; `upperHeight` is not more than 0; `baseBox` is under 12 in
+(305 mm); `counterThickness` is over 4 in. `readSetup` makes anything else `null`.
+
+## Where it is stored
+
+`cabinetProject(setup)` (src/cam/project.ts) is plain JSON, in metres:
+
+```ts
+interface CabinetProject {
+  v: 1;
+  stocks: { name: string; thickness: number }[]; // main sheet first; name "" = unnamed main sheet
+  base: "toekick" | "frame";
+  facing: { thickness: number; name: string } | null;
+  box: number | null;
+  back: number | null;
+  heights: ProjectHeights | null; // as above; null when not used
+}
+```
+
+`stocks` is `[]` when the main carcass thickness is not typed. Every entry has a thickness and
+every extra sheet a name. Project setup's **Apply** writes the same object, key `project`, in two
+places for the cabinet plugin (`com.sawhorse3d.cabinet-generator`) and the same two for the room
+plugin (`com.sawhorse3d.room-layout`, so `heights` reaches both; each is reloaded if enabled):
+
+| Store | How the plugin reads it | Used for |
+|---|---|---|
+| App store (localStorage) | `storage.app.get("project")` | A new document starts from it. |
+| Document store (in the .shz, `plugin-data.json`) | `storage.document.get("project")` | The project this document was built under. Saved and opened with the file; New clears it. |
+
+Absent (`null`) when Apply has never run: the plugin behaves as before. The document store is
+written from the app, not by the plugin, so a plugin must read it and never assume it is
+current: Apply in one document does not update other open documents, and a plugin may write its
+own copy back.
+
+**Marked changed?** Nothing marks a plugin's document store as changed (`DocStore.set` has no
+hook, and the unsaved-changes mark follows the kernel's log length). Apply always sends a stock
+batch to the kernel (it ends with `set_nest_settings`), so the document is unsaved after Apply;
+the store is written in the same step, before any save can read it.
+
+## What each consumer does
+
+- **Stock library and nesting** (`stockPlan`): one sheet per carcass sheet at the CNC's footprint
+  (and 4 x 8 with the track saw), set to its caliper thickness. An existing sheet within 1.5 mm is
+  renamed and retuned, not duplicated; two carcass sheets never claim the same one.
+- **Cabinet panel, new cabinets** (`cabinetDraft`, app store key `sizes`): as before
+  (`thickness`, `frontThickness`, `drawerThickness`, `backThickness`, `bit`). With a facing it also
+  sets edge banding to a measured band: `band: true`, `bandCount: 1`, `band1Size: "custom"`,
+  `band1Thick: <facing thickness>`, `band1Name: <facing name>`, and `bandFronts`, `bandCarcass`,
+  `bandShelves` all `"1"` (the edges the plugin bands by default). Without a facing it sets no
+  banding key. `band1Width` is left as the plugin has it.
+- **The plugin (to build)**: reads `project` to choose among `stocks` for a cabinet, to put new
+  rows on a ladder base when `base` is `"frame"`, and to tell which cabinets do not match the
+  project (a thickness not among `stocks`, a toe kick under a frame base, banding that is not the
+  facing).
+- **Review file** (`src/review`): reads the saved setup, not this object.
