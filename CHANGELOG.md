@@ -13,6 +13,17 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
   How: `plugins/cabinet-generator/blind.js` (layout, refusals, rows), `blindrow.js` (strip, warning), `cabinet.js` `build()`. Sources and what has none: `docs/research/blind-corner-sources.md`. A cabinet with Blind corner at None is planned as before: every other preset's plan is byte-for-byte the one before this change. Tests: `src/plugins/cabinet-blind.test.ts`, 16 blind cases in `cabinet-assembly-verify.test.ts`. In the browser: `e2e/corners.spec.ts`.
 
+### Added (Project heights: the ceiling, the counter, the ladder, where the uppers start and stop, 2026-12-03)
+
+- **Project setup > Cabinets > Set the heights** (off to start): **Ceiling** (96 in), **Below the ceiling** (3 in), **Counter height** (36 in), **Countertop** (30 mm, a 3 cm slab), **Ladder height** (3 1/2 in, a 2x4 on edge), **Ladder stock**, **Uppers start at** (54 in). It reads out what follows as you type: "Base boxes 31 5/16, uppers 39, pantries 89 1/2". The slab and the 18 in over the counter are starting values, to be confirmed against what is bought.
+- **Starting cabinets follow it.** A base cabinet starts at the counter less the countertop less the ladder; a wall cabinet from where the uppers start to the upper bound; a pantry from the ladder to the upper bound. A new base frame starts at the ladder's height in 2x4 lumber, its front faced with the laminate.
+- **The room follows it.** A new room's walls are the ceiling's height; new base runs top out under the countertop, wall runs start where the uppers start and stop at the upper bound, tall runs stop there too. The check lists runs that are not at the project's heights with **Set runs to the project's heights**, and cabinets above the upper bound or off the counter.
+- **Not the project's** lists a cabinet whose height is not the project's, with **Make it 31 5/16 tall**.
+- **The start card says what the project specifies**: the sheets with their caliper thicknesses, the base, the edges, the heights, and that width and height are finished sizes while depth is the box.
+
+  How: `ProjectHeights`, `heightsOf` (`src/cam/project.ts`); `plugins/cabinet-generator/project.js` (`heightsOf`, `heightKind`, `ladderStart`), `differ.js`; `plugins/room-layout/room.js` (`withProject`, `snapRuns`). With no heights set, cabinets, frames, runs and the check are what they were. Tests: `src/cam/project.test.ts`, `src/plugins/cabinet-heights.test.ts`, `src/plugins/room-heights.test.ts`. Not yet driven in a browser: the presets under heights, the snap button, the height fix.
+- **AGENTS.md**: work on a feature branch, commit atomically, the checks, and the rules every change keeps.
+
 ### Changed (Finished sizes on the plans and in the review file; the last decimal warnings, 2026-12-03)
 
 - **Build plans say the finished depth.** An assembly sheet's sub-line reads "24 × 34 1/2 × 23 1/4 (width × height × depth), 23 31/32 deep with the doors" (drawer fronts for a drawer cabinet; nothing added for inset fronts or open shelves), and a side laminated by hand is stated in the width. The install plan's Depth column stays the box; its Notes lead with the finished depth.

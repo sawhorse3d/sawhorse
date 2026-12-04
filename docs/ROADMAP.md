@@ -36,6 +36,27 @@ The shop now buys 3/4 in sheets laminated on both sides and plain 3/4 in Baltic 
 | Laminate on an outside face | **Laminated by hand** on a side: the typed width is the finished width, so the box is narrower by the laminate. Not in the shopping list yet. | Built |
 | Stock per part | One face of a cabinet (a side, a shelf) from a sheet of another thickness. Changes every joint that part touches. | Last |
 
+## 2a. Heights, set once
+
+| Step | What you get | Status |
+|---|---|---|
+| Project heights | The ceiling, the gap below it, the counter, the countertop, the ladder and where the uppers start, in Project setup; base boxes, uppers and pantries start at what follows. | Built; not yet driven in a browser |
+| The room at those heights | New runs start at them; **Set runs to the project's heights**; cabinets above the upper bound are listed. | Built; not yet driven in a browser |
+| Sources for the starting values | The 3 cm slab, the 2x4's 3 1/2 in, 18 in over the counter, the gap to the ceiling: `docs/research/kitchen-heights-sources.md`. | Researching |
+| A real folder in the desktop app | The owner agreed to the `fs:allow-mkdir` permission; it needs a desktop build to confirm. | Next |
+
+## 2c. The corner suite and the feature pieces
+
+Nothing here is built until its numbers are quoted from a maker's own sheet. What was read and what the owner needs to look up is in `docs/research/corner-suite-sources.md`, `blum-blind-corner-hinge.md`, `lazy-susan-sources.md`, `floating-shelf-sources.md`, `bottle-and-stemware-sources.md` and `feature-pieces-sources.md`.
+
+| Piece | Waiting on |
+|---|---|
+| Blind corner door hinged from the blind panel | Blum's blind corner hinge: the panel's least width, the overlay, the plate (catalogue pages 96 and 144) |
+| Corner base with a lazy susan | Rev-A-Shelf's own minimum cabinet for each shelf size; Blum's bi-fold hinge sheet |
+| Diagonal corner, corner drawers, blind corner pull-outs | Each maker's planning sheet |
+| Wine cubbies, a tall liquor cabinet, a stemware rack | Bottle and glass sizes from makers; a rack maker's cell and rail spacing |
+| Floating shelves | A bracket maker's rod, hole, least shelf thickness and load |
+
 ## 2b. The hardware on hand
 
 Ordered in December 2026: 70 Blum 71B3550 hinges and 70 173L8100 plates, 18 pairs of TANDEM 563H5330B 21 in runners, 18 T51.1901 locking devices each hand, and one Rev-A-Shelf 4VLWCSC-1550DM-1 waste pull-out.
