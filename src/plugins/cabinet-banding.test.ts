@@ -20,8 +20,8 @@ function* matrix(): Generator<{ label: string; s: Sizes; metric: boolean }> {
     for (const p of PRESETS) {
       for (const front of ["overlay", "inset"] as const) {
         for (const catalog of ["us", "eu"] as const) {
-          // A blind corner base and a farmhouse sink's are overlay only (they refuse inset fronts).
-          if ((p.id === "blind" || p.id === "farmhouse") && front === "inset") continue;
+          // A blind corner base, a farmhouse sink's and a cabinet in sections are overlay only (they refuse inset fronts).
+          if (["blind", "farmhouse", "pantry"].includes(p.id) && front === "inset") continue;
           const s: Sizes = { ...applyPreset(defaults(metric), p.id, metric), front, catalog, cupDistance: 6 * MM };
           yield { label: `${p.id} ${metric ? "mm" : "in"} ${front} ${catalog}`, s, metric };
         }
@@ -42,8 +42,8 @@ function copies(parts: Part[]) {
  * stretcher and every shelf at the front; nothing else (the rear stretcher, the back, the toe
  * kick, nailers, drawer boxes, the bin frame). */
 function expectedEdges(name: string): (keyof typeof EDGE_AXES)[] {
-  if (/door$/i.test(name) || name === "Blind panel" || /^Drawer \d+ front$/.test(name)) return ["left", "right", "bottom", "top"];
-  if (["Left side", "Right side", "Top", "Bottom", "Front stretcher"].includes(name) || /^Shelf \d+$/.test(name)) return ["front"];
+  if (/door( \d)?$/i.test(name) || name === "Blind panel" || /^Drawer \d+ front$/.test(name)) return ["left", "right", "bottom", "top"];
+  if (["Left side", "Right side", "Top", "Bottom", "Front stretcher"].includes(name) || /^(Shelf|Divider) \d+$/.test(name)) return ["front"];
   return [];
 }
 

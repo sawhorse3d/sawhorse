@@ -89,8 +89,8 @@ const boxSpan = (r: V3[]) => {
  * planner. Doors and drawer fronts all round; the sides, the top, the bottom, the front stretcher
  * and every shelf at the front; nothing else. */
 function expectedEdges(name: string): (keyof typeof EDGE_AXES)[] {
-  if (/door$/i.test(name) || name === "Blind panel" || /^Drawer \d+ front$/.test(name)) return ["left", "right", "bottom", "top"];
-  if (["Left side", "Right side", "Top", "Bottom", "Front stretcher"].includes(name) || /^Shelf \d+$/.test(name)) return ["front"];
+  if (/door( \d)?$/i.test(name) || name === "Blind panel" || /^Drawer \d+ front$/.test(name)) return ["left", "right", "bottom", "top"];
+  if (["Left side", "Right side", "Top", "Bottom", "Front stretcher"].includes(name) || /^(Shelf|Divider) \d+$/.test(name)) return ["front"];
   return [];
 }
 
@@ -149,8 +149,8 @@ run("edge banding through the kernel", () => {
         let compared = 0;
         let cuts = 0;
         let holes = 0;
-        // A blind corner base and a farmhouse sink's are overlay only (they refuse inset fronts).
-        const fronts = p.id === "blind" || p.id === "farmhouse" ? (["overlay"] as const) : (["overlay", "inset"] as const);
+        // A blind corner base, a farmhouse sink's and a cabinet in sections are overlay only (they refuse inset fronts).
+        const fronts = ["blind", "farmhouse", "pantry"].includes(p.id) ? (["overlay"] as const) : (["overlay", "inset"] as const);
         const cabinets = fronts.length * 2;
         for (const front of fronts) {
           for (const catalog of ["us", "eu"] as const) {

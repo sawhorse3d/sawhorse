@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Cabinets: sections, and a pull-out pantry, 2026-12-04)
+
+- **Sections.** Mix one cabinet bottom to top: pull-out trays with no faces, shelves, or drawers, each section with its own door, a shared one or none. **Pull-out pantry** is one to start from. Every other cabinet is cut as before.
+
 ### Added (Cabinets: a farmhouse sink base, 2026-12-04)
 
 - **Farmhouse sink base.** Pick a Kohler Whitehaven sink, or type another's five sizes. The apron shows over the doors, and rails on posts carry the sink. Every other cabinet is cut as before.
