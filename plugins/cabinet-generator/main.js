@@ -19,7 +19,7 @@
 // Sizes are metres inside; the panel shows and reads them in the document's units.
 import { events, model, storage, ui, units } from "sawhorse";
 import { fitSections, hasBoxes, hasDoors as doorsIn, hasFaces, hasShelves as shelvesIn, MOST_SECTIONS, sectionsOf, sectionsText, takesShelves } from "./sections.js";
-import { apronOn, apronPull, APRONS } from "./sinkbase.js";
+import { apronOn, apronPull, APRONS, SINK, sinkShown } from "./sinkbase.js";
 import { applyPreset, BAND, bandList, END_NOTCH, BINS, TRASH_KITS, binRoom, CONFIRMAT, CONFIRMAT_LAYOUT, doorThick, exactThickness, flatImportOp, isMetric, issue, materialsFor, MATERIALS, phrase, plan, normalize, PRESETS, runnerLine, stockMaterial, summary } from "./cabinet.js";
 import { BUDGET, describes, keep, keptFor, keptMetric, liveKeysOf, migrateDraft, pack, prune, stampOf, strangers, unpack, validFrame } from "./keep.js";
 import { clearanceText, areaText, fitFromPicks, ladderRecord, liveLadders, partArea, pickOptions, testCut, TEST_TAG, TEST_TITLES, validLadderRecord } from "./testcuts.js";
@@ -1428,6 +1428,9 @@ async function materialsToAdd() {
   };
 }
 
+/** The materials a cabinet's parts are in, with its sink's. @param {import("./cabinet.js").Sizes} s */
+const sheetsOf = (s) => [...materialsFor(s.stock, s.doorStock), ...(sinkShown(s).length ? [SINK] : [])];
+
 /** Add parts to a batch at `frame`, each part's grain and hardware (its `bom`, for the shopping
  * list) set through its first copy; returns the copies, to wrap into a component. Set on the
  * part's component, the hardware is counted once per copy: a copied cabinet doubles it, a
@@ -1446,6 +1449,7 @@ function addParts(batch, parts, frame, materials) {
     // "length" is every part's grain until said otherwise.
     if (part.grain !== "length") batch.op({ op: "set_grain", part: { node: first }, grain: part.grain });
     if (part.bom?.length) batch.op({ op: "set_bom", part: { node: first }, bom: part.bom });
+    if (part.bought) batch.op({ op: "set_include", part: { node: first }, include: false });
     if (part.together) batch.op({ op: "set_together", part: { node: first }, together: part.together });
   }
   return items;
@@ -1738,7 +1742,7 @@ async function generateNow(mode, s, target = null, force = false, extra = null) 
     }
   }
   const need = await materialsToAdd();
-  const items = addParts(batch, planned.parts, frame, need(materialsFor(made.stock, made.doorStock)));
+  const items = addParts(batch, [...planned.parts, ...sinkShown(made)], frame, need(sheetsOf(made)));
   // The old parts or the old cabinet go last: deleted first, their ids would be free for the
   // new parts, and the batch would number them differently from the same ops one by one.
   /** @type {import("sawhorse").Ref | null} */
@@ -1763,7 +1767,7 @@ async function generateNow(mode, s, target = null, force = false, extra = null) 
   /** @type {import("sawhorse").Ref | null} */
   let anchorRef = null;
   if (rebuild) {
-    const parts = addParts(batch, rebuild.planned.parts, rebuild.frame, need(materialsFor(rebuild.sizes.stock, rebuild.sizes.doorStock)));
+    const parts = addParts(batch, [...rebuild.planned.parts, ...sinkShown(rebuild.sizes)], rebuild.frame, need(sheetsOf(rebuild.sizes)));
     anchorRef = batch.makeComponent(parts, rebuild.label);
     batch.rename({ node: anchorRef.node }, rebuild.sizes.name);
     carryOver(batch, anchorRef, rebuild.own);
@@ -2647,7 +2651,7 @@ async function buildBaseNow(job) {
       if (planned.error) return refuse(`${c.name} without its toe kick: ${planned.error}`);
       // Its origin goes from the floor to the frame's top: the box stays put when the frame is its kick tall.
       const frame = compose(invert(ctx), compose(translation(up), c.world));
-      const items = addParts(batch, planned.parts, frame, add(materialsFor(s.stock, s.doorStock)));
+      const items = addParts(batch, [...planned.parts, ...sinkShown(s)], frame, add(sheetsOf(s)));
       const ref = batch.makeComponent(items, `${s.name} ${f(s.width)} x ${f(s.height)} x ${f(s.depth)}`);
       batch.rename({ node: ref.node }, c.name);
       carryOver(batch, ref, c.node);

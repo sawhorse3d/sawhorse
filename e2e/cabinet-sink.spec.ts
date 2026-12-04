@@ -16,6 +16,9 @@ test("a farmhouse sink base: the apron's place is open over the doors, and rails
   await expect.poll(async () => (await solids(page)).length, { timeout: 30_000 }).toBeGreaterThan(10);
   const top = Math.max(...(await solids(page)).map((x) => x.max[2]));
   expect(top).toBeCloseTo(34.5, 3);
+  // The sink is shown, and is nothing to cut.
+  await page.getByRole("tab", { name: "Cut list" }).click();
+  await expect(page.locator("tr", { hasText: "Farmhouse sink" }).first()).toBeVisible();
   if (process.env.SKETCH_SHOTS) {
     await page.keyboard.press("Shift+Z");
     await page.waitForTimeout(1500);

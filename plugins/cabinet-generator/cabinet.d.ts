@@ -200,6 +200,8 @@ export interface Part {
   copies: { at: V3; name?: string }[];
   mesh: Mesh;
   grain: Grain;
+  /** Bought whole and only shown (a sink): left out of the cut list. */
+  bought?: boolean;
   /** What is bought for each copy (hinges on a door, runners on a drawer front, pins on a shelf, banding by the metre). */
   bom?: BomItem[];
   /** A banded part: its finished size (blank plus bands; `blank` is then the cut size), how far the

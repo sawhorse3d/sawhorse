@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyPreset, defaults, normalize, plan, type Sizes } from "../../plugins/cabinet-generator/cabinet.js";
-import { APRONS, apronPull } from "../../plugins/cabinet-generator/sinkbase.js";
+import { APRONS, apronPull, sinkShown } from "../../plugins/cabinet-generator/sinkbase.js";
 import { pack, unpack } from "../../plugins/cabinet-generator/keep.js";
 
 const IN = 0.0254;
@@ -54,6 +54,23 @@ describe("a farmhouse sink's base", () => {
   it("no two parts share wood but at their joints", () => {
     const all = boxes(make({ dados: false, fastener: "none" }));
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) if (![all[i].name, all[j].name].includes("Back")) expect(meet(all[i], all[j]), `${all[i].name} and ${all[j].name}`).toBeLessThanOrEqual(1e-9);
+  });
+
+  it("the sink is drawn where it stands, its apron over the doors, and is no part to cut", () => {
+    for (const apron of ["k6489", "k6488", "k6487"] as const) {
+      const s = make({ apron, width: APRONS[apron].base * IN, doorPullEnd: apronPull({ apron }) * IN });
+      const [sink] = sinkShown(s);
+      const at = sink.copies[0].at;
+      expect(at[1] + sink.blank[1]).toBeCloseTo(19.3125 * IN, 6);
+      expect(at[2] + sink.blank[2]).toBeLessThanOrEqual(s.height);
+      expect(at[0]).toBeGreaterThan(0);
+      // Every corner of the apron is above the doors.
+      const apronLow = Math.min(...sink.mesh.positions.filter((p) => p[1] < 1e-9).map((p) => p[2])) + at[2];
+      for (const d of boxes(s).filter((b) => /door$/.test(b.name))) expect(apronLow - d.b[2]).toBeGreaterThan(1e-3);
+      expect(plan(s, false).parts.some((p) => p.bought)).toBe(false);
+    }
+    expect(sinkShown(make({ apron: "none" }))).toEqual([]);
+    expect(sinkShown(make({ apron: "other" }))).toEqual([]);
   });
 
   it("what cannot be built says what to change", () => {
