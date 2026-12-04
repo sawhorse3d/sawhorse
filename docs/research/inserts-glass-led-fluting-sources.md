@@ -134,3 +134,13 @@ Search summary only: Whiteside catalogue PDFs (https://cdn.shopify.com/s/files/1
 - Outwater: only a satin stainless flat clip for 1/4 to 3/8 in material (https://www.outwater.com/SSF-618FADJ-SC, snippet). No rabbet spec found.
 - Peg hole spacing: NOT FOUND for 4DPS. Rockler shelf-pin jig lists 32 mm centres and 5 mm bits (https://www.rockler.com/rockler-shelf-pin-drilling-jig, snippet; not the 4DPS). System 32 hole pattern: 5 mm holes at 32 mm, per a reference (wiki.krisyotam.com; not a maker's source).
 - Peg diameter 4DPS: still unverified. A retailer lists 4DPS-PEG-4 as 6-1/2 in long, no hole diameter.
+
+## Fourth round (19:02 to 19:04)
+
+- Häfele Loox 1191 (11 mm depth), https://www.hwt-pro.com/en/lighting/led-rails/475/haefele-installation-profile-loox-depth-11-mm-aluminum-diffuser-frosted (read 19:03, WebFetch extraction): "Installation: for flush mounting"; "Height: 14 mm"; "Width: 18 mm"; "Depth: 11 mm"; "Frosted diffuser - protruding - for pressing in". These are profile dimensions, not the routed groove. Routing width and depth: NOT FOUND (the drawing is an image). A DK Hardware snippet gives "Recess mounted groove, 11.3 (7/16") deep" (retailer, not read). Confidence for profile dimensions: Medium.
+- CNC Cabinetry drawer peg PDF, https://www.cnccabinetry.com/uploads/documents/brochures/CNC-Cabinetry-Drawer-Peg-System.pdf: NOT READ. Compressed PDF; no text returned. Saved as binary; no figures.
+- Amana cutting-height search (snippets only, not read): Amana 45440 (3/4 in cutting diameter, 1-1/4 in length, 1/2 in shank) and 54175 ogee (3/8 in cutting height, for 7/8 in doors). Neither is a flute bit for 3/4 in stock. Fluting spacing and depth: NOT FOUND.
+
+## Stopped at 19:04
+
+Further searches returned the same sources. Open items are in the "Still missing" section above.

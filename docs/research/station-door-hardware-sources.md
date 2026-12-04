@@ -142,3 +142,12 @@ Status: partial. Read as of about 19:00. Several PDFs were binary and unreadable
 - p. 64 (label inferred, "Lift systems > AVENTOS HK-XS – stay lift > TIP-ON"): "For stay lifts up to a height of 600 mm." Conf: High. Setting range "+4/–1 mm" and output path "approx. 17 mm". Conf: High.
 - p. 704 (KA-150 wooden fronts): front weight reference table, chipboard, FD 19 mm, density 680 kg/m3, columns Front height FH and Front width FB. First row quoted: "300 1.6 1.7 1.9 2.1 2.3 2.7 3.1 3.5 3.9 4.7 5.8 7.0" (kg). Note: "The handle weight must be taken into account for lift mechanism selection!" Conf: High. MDF FD 19 mm, density 760 kg/m3, first row "300 1.7 1.9 2.2 2.4 2.6 3.0 3.5 3.9 4.3 5.2 6.5 7.8". Conf: High. Column header values beyond row 1 not returned.
 - So the power factor is confirmed as a front-weight-based selection, but the lift-selection table itself is not yet read.
+
+### 1k. Blum catalogue 2022/2023, pages 65, 66, 68, 662, 664 (labels inferred from navigation)
+- p. 65 (AVENTOS HK-XS accessories): "Fixing with chipboard screws Ø 3.5 or Ø 4 mm"; "3 mm offset installation"; "TIP-ON must be ordered separately." Conf: High. No dimension limits.
+- p. 66 (lift accessories): centre bit "Drilling diameter Ø 2.7 mm" (part M01.ZZ03.01); counter sunk screw pre-drill "Ø 5 mm", "drilling depth up to 8 mm". Not tied to an AVENTOS model. Conf: High for text, Low for attribution.
+- p. 68 (CLIP top BLUMOTION): not AVENTOS. Not relevant.
+- p. 662 (KA-150 drilling template for SERVO-DRIVE switch): lists "AVENTOS HF | AVENTOS HS | AVENTOS HL | AVENTOS HK" as models for that switch template. Conf: High. No dimensions.
+- p. 664 (KA-150 template, part 65.5300*): "Template for drilling the fixing positions for mounting plates (Ø 2.5 mm)". Conf: High. No dimensions.
+- Pages 652 (overview of templates) and 654 (overview of assembly possibilities) are referred to by 662 and were not read.
+- Blum's AVENTOS HF, HL, HS planning pages were not located. Still NOT FOUND for all three.
