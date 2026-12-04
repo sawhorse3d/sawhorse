@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyRoom, frameOnRun, tops, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
+import { apply, emptyRoom, frameOnRun, tops, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
 import { sayArea, SQ_FT, topAreas, topsStale, unionArea } from "../../plugins/room-layout/countertops.js";
 
 const IN = 0.0254;
@@ -106,6 +106,47 @@ describe("tops follow the cabinets", () => {
     // A's cabinet reaches 24 into face b's side (x 72 to 96), plus the overhang; B's drawn 12 into face a's (x 60 to 72), plus the overhang.
     expect(b.x[1]).toBeCloseTo(72 + 24 + 1, 9);
     expect(b.x[0]).toBeCloseTo(72 - 13, 9);
+  });
+});
+
+describe("a top over a farmhouse sink", () => {
+  /** A sink 36 base at `t` on the run, its sink (35 1/2 wide, from 2 1/4 in in front of the box to 4 in off its back) in the model. */
+  const sinkCab = (rm: Room, r: Run, id: number, t: number): Cab => {
+    const c = cab(rm, r, id, box(36, 23.25), t);
+    const ends = [[0.25, -2.25, 25], [35.75, 19.25, 34.4]].map((p) => apply(c.world, p.map((n) => n * IN) as [number, number, number]));
+    const pick = (f: typeof Math.min) => [0, 1, 2].map((k) => f(ends[0][k], ends[1][k])) as [number, number, number];
+    return { ...c, sink: { min: pick(Math.min), max: pick(Math.max) } };
+  };
+  const area = (p: [number, number][]) => unionArea([p]) / (IN * IN);
+
+  it.each([0, 1, 2])("is open at the front, and its area for an estimate is whole (run %i)", (k) => {
+    const rm = lKitchen();
+    const r = rm.runs[k];
+    const plain = tops(rm, [cab(rm, r, 1, box(36, 23.25), 12)])[k];
+    const t = tops(rm, [sinkCab(rm, r, 1, 12)])[k];
+    expect(t.poly).toEqual(plain.poly);
+    expect(plain.shape).toBeUndefined();
+    // 35 1/2 less 2 1/2 at each end is 30 1/2 wide. Back to front: the sink's back is 4 in off the wall, the top is 1 3/4 over it; the top ends at 25: 19 1/4.
+    expect(area(t.poly) - area(t.shape!)).toBeCloseTo(30.5 * 19.25, 4);
+  });
+
+  it("leaves both faces' gaps in a peninsula's one top", () => {
+    const rm = lKitchen();
+    rm.halves = [{ id: 1, a: P(40, 60), b: P(40, 120), height: 36 * IN, thickness: 0 } as Room["halves"][number]];
+    rm.runs = [base("A", "h1a", 0, 60), base("B", "h1b", 0, 60)];
+    const [t] = tops(rm, [sinkCab(rm, rm.runs[0], 1, 12), sinkCab(rm, rm.runs[1], 2, 12)]);
+    expect(area(t.poly) - area(t.shape!)).toBeCloseTo(2 * 30.5 * 19.25, 4);
+  });
+
+  it("is made again when the sink moves or goes", () => {
+    const rm = lKitchen();
+    rm.runs = [rm.runs[0]];
+    const ends = [cab(rm, rm.runs[0], 2, box(12, 23.25), 0), cab(rm, rm.runs[0], 3, box(12, 23.25), 132)];
+    const solid = (t: ReturnType<typeof tops>[number]) => ({ name: t.solid ?? t.name, min: [...bounds(t.poly).x.slice(0, 1), bounds(t.poly).y[0]].map((n) => n * IN).concat(t.z0), max: [bounds(t.poly).x[1], bounds(t.poly).y[1]].map((n) => n * IN).concat(t.z1) });
+    const now = tops(rm, [...ends, sinkCab(rm, rm.runs[0], 1, 12)]);
+    expect(topsStale(now, now.map(solid))).toBe(false);
+    expect(topsStale(tops(rm, [...ends, sinkCab(rm, rm.runs[0], 1, 60)]), now.map(solid))).toBe(true);
+    expect(topsStale(tops(rm, ends), now.map(solid))).toBe(true);
   });
 });
 

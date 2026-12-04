@@ -10,6 +10,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ### Added (Cabinets: a farmhouse sink base, 2026-12-04)
 
+- **The countertop is open over a farmhouse sink**, and says when it needs fitting to one. The area for an estimate is unchanged.
 - **Farmhouse sink base.** Pick a Kohler Whitehaven sink, or type another's five sizes. The sink is drawn in place, its apron over the doors, and is never cut. Rails on posts carry it. Every other cabinet is cut as before.
 
 ### Fixed (2026-12-04)

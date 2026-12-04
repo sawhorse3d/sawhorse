@@ -33,7 +33,7 @@
  * wall behind it. `u` is along it left to right as you face it from the room (the way a
  * cabinet's width runs). @typedef {{ i: WallKey, a: V2, b: V2, dir: V2, n: V2, u: V2, len: number, t: number }} Seg */
 /** A cabinet as the room sees it: its box in its own axes, where it stands, its name.
- * @typedef {{ id: number, name: string, min: V3, max: V3, world: Frame }} Cab */
+ * @typedef {{ id: number, name: string, min: V3, max: V3, world: Frame, sink?: { min: V3, max: V3 } }} Cab `sink`: a farmhouse sink drawn in it, in the model */
 
 const IN = 0.0254;
 const MM = 0.001;
@@ -1010,13 +1010,40 @@ const FILL = 2 * MM;
 /** @param {number} x @param {number} ref */
 const snapTo = (x, ref) => (Math.abs(x - ref) <= FILL ? ref : x);
 
+/** How far a countertop lies over a farmhouse sink at its ends and at its back, as drawn: for the eye, never cut from. */
+const SINK_END = 2.5 * IN;
+const SINK_BACK = 1.75 * IN;
+
+/** The places along a top's front edge (`s0` to `s1`, `front` out from the face) left open for farmhouse sinks. A sink on a
+ * wall that is not square to the model has no exact box there, so its top is drawn whole. @param {Seg} g @param {Cab[]} cabs
+ * @param {number} s0 @param {number} s1 @param {number} front @returns {{ a: number, b: number, back: number }[]} */
+function sinkGaps(g, cabs, s0, s1, front) {
+  if (Math.abs(g.dir[0] * g.dir[1]) > 1e-9) return [];
+  return cabs
+    .flatMap((c) => {
+      if (!c.sink) return [];
+      const [p, q] = [c.sink.min, c.sink.max].map((v) => project(g, [v[0], v[1]]));
+      return [{ a: Math.min(p.s, q.s) + SINK_END, b: Math.max(p.s, q.s) - SINK_END, back: Math.min(p.d, q.d) + SINK_BACK }];
+    })
+    .filter((x) => x.a > s0 + TOL && x.b < s1 - TOL && x.b > x.a && x.back > TOL && x.back < front - TOL)
+    .sort((m, n) => m.a - n.a);
+}
+
+/** The corners those gaps add to a front edge, walked the way `s` runs. @param {Seg} g @param {{ a: number, b: number, back: number }[]} gaps @param {number} front */
+const gapCorners = (g, gaps, front) => gaps.flatMap((x) => [at(g, x.a, front), at(g, x.a, x.back), at(g, x.b, x.back), at(g, x.b, front)]);
+
+/** What a top with sinks is built as: its outline with the gaps, and a name that says where they are, so a sink that moves is
+ * noticed. Nothing for a top without one. @param {string} name @param {V2[]} shape @param {{ a: number, b: number }[]} gaps */
+const opened = (name, shape, gaps) => (gaps.length ? { shape, solid: `${name} · sink at ${gaps.map((x) => Math.round(((x.a + x.b) / 2 / IN) * 8) / 8).join(", ")} in` } : {});
+
 /** The countertops: one over each base run on a room wall, and one over each half wall with base runs on it, across both
  * faces (front to front) and along all of them: a peninsula's one top. A top follows what stands on its run: from its first
  * cabinet's side to its last's, as far out as the cabinets' fronts and the overhang, on the highest cabinet's top. A run with
  * no cabinet has its drawn size (its depth and the run's height); cabinets that fill the run, or stand within 2 mm of its
  * ends, depth and height, make the same top as the run. On an invisible wall the top reaches as far past each face as that
  * face's cabinets and as far as a deep cabinet of the other face's run passes the line (`cabs`, when given).
- * @param {Room} room @param {Cab[]} [cabs] @returns {{ name: string, poly: V2[], z0: number, z1: number }[]} */
+ * A farmhouse sink leaves its top open at the front (`shape`); `poly` stays the whole top, which the area is worked out from.
+ * @param {Room} room @param {Cab[]} [cabs] @returns {{ name: string, poly: V2[], z0: number, z1: number, shape?: V2[], solid?: string }[]} */
 export function tops(room, cabs = []) {
   if (!room.top.on) return [];
   const { thickness: th, overhang: oh } = room.top;
@@ -1035,7 +1062,11 @@ export function tops(room, cabs = []) {
     if (halfOf(room, r.wall)) continue;
     const g = face(room, r.wall);
     const x = reach(r);
-    out.push({ name: `Top ${r.id}`, poly: [at(g, x.s0), at(g, x.s1), at(g, x.s1, x.front + oh), at(g, x.s0, x.front + oh)], z0: x.z, z1: x.z + th });
+    const name = `Top ${r.id}`;
+    const front = x.front + oh;
+    const poly = [at(g, x.s0), at(g, x.s1), at(g, x.s1, front), at(g, x.s0, front)];
+    const gaps = sinkGaps(g, (byRun?.get(r.id) ?? []).map((m) => m.cab), x.s0, x.s1, front);
+    out.push({ name, poly, z0: x.z, z1: x.z + th, ...opened(name, [...poly.slice(0, 3), ...gapCorners(g, gaps, front).reverse(), poly[3]], gaps) });
   }
   for (const h of room.halves) {
     const on = base.filter((r) => r.wall === `h${h.id}a` || r.wall === `h${h.id}b`);
@@ -1060,7 +1091,13 @@ export function tops(room, cabs = []) {
     const fa = halfFace(h, "a");
     const fb = halfFace(h, "b");
     const z = Math.max(...reaches.map((x) => x.z));
-    out.push({ name: `Top H${h.id}`, poly: [at(fa, s0, out1("a")), at(fa, s1, out1("a")), at(fb, s1, out1("b")), at(fb, s0, out1("b"))], z0: z, z1: z + th });
+    const name = `Top H${h.id}`;
+    const poly = [at(fa, s0, out1("a")), at(fa, s1, out1("a")), at(fb, s1, out1("b")), at(fb, s0, out1("b"))];
+    /** @param {"a" | "b"} side */
+    const gapsOn = (side) => sinkGaps(side === "a" ? fa : fb, on.filter((r) => r.wall === `h${h.id}${side}`).flatMap((r) => (byRun?.get(r.id) ?? []).map((m) => m.cab)), s0, s1, out1(side));
+    const [ga, gb] = [gapsOn("a"), gapsOn("b")];
+    const shape = [poly[0], ...gapCorners(fa, ga, out1("a")), poly[1], poly[2], ...gapCorners(fb, gb, out1("b")).reverse(), poly[3]];
+    out.push({ name, poly, z0: z, z1: z + th, ...opened(name, shape, [...ga, ...gb]) });
   }
   return out;
 }

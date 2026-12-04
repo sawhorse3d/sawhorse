@@ -75,6 +75,8 @@ export interface Cab {
   min: V3;
   max: V3;
   world: Frame;
+  /** A farmhouse sink drawn in it, in the model. */
+  sink?: { min: V3; max: V3 };
 }
 export interface Finding {
   tone: "error" | "warning" | "info";
@@ -156,7 +158,7 @@ export function snapOnWall(room: Room, wall: WallKey, s: number, grid: number, n
 export function nextRunId(runs: Run[]): string;
 export function clearOfDoors(room: Room, r: Run, keep: number): Run | null;
 export function uppersOver(room: Room, under: Run[], sz: Sizes): Run[];
-export function tops(room: Room, cabs?: Cab[]): { name: string; poly: V2[]; z0: number; z1: number }[];
+export function tops(room: Room, cabs?: Cab[]): { name: string; poly: V2[]; z0: number; z1: number; shape?: V2[]; solid?: string }[];
 export function check(room: Room, cabs: Cab[], fmt: (m: number) => string, project?: unknown): Finding[];
 export interface Heights {
   ceiling: number;
