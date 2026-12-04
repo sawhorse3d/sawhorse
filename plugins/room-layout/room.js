@@ -27,7 +27,8 @@
  * @typedef {{ id: string, wall: WallKey, from: number, to: number, kind: RunKind, depth: number, height: number, bottom: number }} Run */
 /** A door, window or walkway on a wall: `sill` the bottom of the hole (0 for a door), `head` its top.
  * @typedef {{ id: number, wall: number, from: number, to: number, kind: OpeningKind, sill: number, head: number }} Opening */
-/** @typedef {{ v: 1, walls: Walls, halves: Half[], top: Top, runs: Run[], openings: Opening[] }} Room */
+/** `sketch: true` while the walls are not raised: only flat marks on the floor (sketch.js). Absent in a room saved before
+ * the sketch existed, and in a raised room: those build solid walls. @typedef {{ v: 1, sketch?: true, walls: Walls, halves: Half[], top: Top, runs: Run[], openings: Opening[] }} Room */
 /** A wall's inside face: from `a` to `b`, `dir` along it, `n` into the room, `len` long, `t` of
  * wall behind it. `u` is along it left to right as you face it from the room (the way a
  * cabinet's width runs). @typedef {{ i: WallKey, a: V2, b: V2, dir: V2, n: V2, u: V2, len: number, t: number }} Seg */
@@ -149,7 +150,7 @@ export function readRoom(raw) {
   const span = (/** @type {any} */ x) => x && finite(x.from) && finite(x.to) && x.to - x.from > TOL;
   const runs = (Array.isArray(r.runs) ? r.runs : []).filter((/** @type {any} */ x) => span(x) && isKey(x.wall) && typeof x.id === "string" && ["base", "wall", "tall"].includes(x.kind) && pos(x.depth) && pos(x.height) && finite(x.bottom));
   const openings = (Array.isArray(r.openings) ? r.openings : []).filter((/** @type {any} */ x) => span(x) && isRoomWall(x.wall) && Number.isInteger(x.id) && ["door", "window", "walkway"].includes(x.kind) && finite(x.sill) && pos(x.head) && x.head > x.sill);
-  return { v: 1, walls, halves, top, runs: runs.map((/** @type {Run} */ x) => ({ id: x.id, wall: x.wall, from: x.from, to: x.to, kind: x.kind, depth: x.depth, height: x.height, bottom: x.bottom })), openings: openings.map((/** @type {Opening} */ x) => ({ id: x.id, wall: x.wall, from: x.from, to: x.to, kind: x.kind, sill: x.sill, head: x.head })) };
+  return { v: 1, ...(r.sketch === true ? { sketch: /** @type {const} */ (true) } : {}), walls, halves, top, runs: runs.map((/** @type {Run} */ x) => ({ id: x.id, wall: x.wall, from: x.from, to: x.to, kind: x.kind, depth: x.depth, height: x.height, bottom: x.bottom })), openings: openings.map((/** @type {Opening} */ x) => ({ id: x.id, wall: x.wall, from: x.from, to: x.to, kind: x.kind, sill: x.sill, head: x.head })) };
 }
 
 // --- 2D ---------------------------------------------------------------------------------

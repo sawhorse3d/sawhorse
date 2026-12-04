@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: sketch the room before the walls are drawn, 2026-12-03)
+
+- **Sketch the room.** The same room with its walls not raised: flat marks on the floor, a wall a solid line (broken at a door or walkway), a half wall dotted, an invisible wall dashed. **Sketch the room** (or the **Sketch** tool) draws it; **Raise the walls** makes them solid; **Back to the sketch** takes them down, keeping the runs and openings. Half walls, invisible walls and runs can be drawn before any wall.
+- **Nothing changes for a room that was drawn before.** It has no sketch flag, is read as raised and builds the same solids; a test compares them one by one. Countertops are solid in a sketch.
+
+  How: `plugins/room-layout/sketch.js` (the marks), `items.js` (what a room is built from, now pure), the room's stored `sketch: true`. Not verified in a browser yet.
+
 ### Changed (Room layout: the peninsula line is an invisible wall, 2026-12-03)
 
 - **Invisible wall.** What the panel, the tool, its status and notifications, the object names in the model and the README called a peninsula line is now an invisible wall: a wall with no thickness that cabinets line up on. Nothing about it changed: documents and objects already named "Peninsula line H1" keep working (the next rebuild names them "Invisible wall H1"), and its stored shape and the tool's id are the same.

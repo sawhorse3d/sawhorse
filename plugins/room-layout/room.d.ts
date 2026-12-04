@@ -49,6 +49,8 @@ export interface Opening {
 }
 export interface Room {
   v: 1;
+  /** True while the walls are not raised: flat marks on the floor only. */
+  sketch?: true;
   walls: Walls;
   halves: Half[];
   top: Top;

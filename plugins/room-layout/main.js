@@ -2,6 +2,9 @@
 // Room layout: draw a kitchen's walls on the floor, mark its cabinet runs, doors, windows and
 // walkways, then place the cabinet generator's cabinets on the runs, snapped and labelled.
 //
+// 0. Sketch (optional, first): the same drawing with the walls not raised: flat marks on the floor,
+//    a wall solid, a half wall dotted, an invisible wall dashed, the lengths in the panel's plan.
+//    Runs go on the sketch's lines too; "Raise the walls" makes them solid, "Back to the sketch" undoes that.
 // 1. Walls: click the room's inside corners on the floor (type a length for an exact wall);
 //    click the first corner to close the room, or double-click to stop at an open end. Half
 //    walls stand anywhere on the floor (a peninsula's spine), with runs on either face.
@@ -15,7 +18,8 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, check, clearOfDoors, defaults, emptyRoom, face, footprint, frameOnRun, frontLine, halfLines, halfOf, halfPieces, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, prism, project, readHeights, readRoom, runEnds, runMark, runRect, seg, snapAlong, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, wallPieces, whyNot, withProject, isPlain } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, snapAlong, snapOnWall, snapRuns, spansLeft, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
+import { roomItems } from "./items.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").Run} Run */
@@ -47,6 +51,8 @@ const KIND_LABEL = { base: "Base", wall: "Wall", tall: "Tall", door: "Door", win
 const metric = () => ["mm", "cm", "m"].includes(units.system());
 /** A length as the document writes it, without the "~" of a rounded one. @param {number} m */
 const fmt = (m) => units.format(m).replace(/^~\s*/, "");
+/** Whether anything is drawn to put runs on: walls, or half and invisible walls (a sketch may start with those). @param {Room} [r] */
+const hasPlan = (r = room) => wallCount(r.walls) > 0 || r.halves.length > 0;
 
 // --- Settings: what a new run or opening gets --------------------------------------------
 
@@ -143,17 +149,8 @@ async function build(next, title, more) {
     return false;
   }
   const b = model.batch(title);
-  const pieces = wallPieces(next);
-  const items = [
-    ...pieces.map((p) => ({ name: `Wall ${p.wall + 1}`, group: ROOM, tag: WALLS_TAG, material: MATERIALS.wall.name, ...prism(p.poly, p.z0, p.z1) })),
-    ...halfPieces(next).map((p) => ({ name: `Half wall H${p.half}`, group: ROOM, tag: WALLS_TAG, material: MATERIALS.wall.name, ...prism(p.poly, p.z0, p.z1) })),
-    ...halfLines(next).map((l) => ({ name: `Invisible wall H${l.half}`, group: ROOM, tag: WALLS_TAG, material: MATERIALS.wall_run.name, ...prism(l.poly, l.z0, l.z1) })),
-    ...tops(next, next.halves.some(isLine) ? await cabinets() : []).map((t) => ({ name: t.name, group: ROOM, tag: TOPS_TAG, material: MATERIALS.top.name, ...prism(t.poly, t.z0, t.z1) })),
-    ...next.runs.map((r) => {
-      const m = runMark(next, r);
-      return { name: `Run ${r.id}`, group: ROOM, tag: RUNS_TAG, material: (r.kind === "wall" ? MATERIALS.wall_run : MATERIALS[r.kind]).name, ...prism(m.poly, m.z0, m.z1) };
-    }),
-  ];
+  const tagOf = { walls: WALLS_TAG, runs: RUNS_TAG, tops: TOPS_TAG };
+  const items = roomItems(next, next.halves.some(isLine) ? await cabinets() : []).map(({ tag, mat, ...solid }) => ({ ...solid, group: ROOM, tag: tagOf[tag], material: MATERIALS[mat].name }));
   /** @type {import("sawhorse").Ref | null} */
   let made = null;
   if (items.length) {
@@ -359,11 +356,12 @@ const length = (id, label, value) => ({ type: /** @type {const} */ ("number"), i
 
 function roomSummary() {
   const n = wallCount(room.walls);
-  if (!n) return "No walls yet";
+  const tag = room.sketch ? "Sketch · " : "";
+  if (!n) return room.halves.length ? `${tag}${room.halves.length} half or invisible wall${room.halves.length === 1 ? "" : "s"}` : "Nothing drawn yet";
   const pts = room.walls.pts;
   const xs = pts.map((p) => p[0]);
   const ys = pts.map((p) => p[1]);
-  return `${n} wall${n === 1 ? "" : "s"}${room.walls.closed ? "" : ", open"} · ${fmt(Math.max(...xs) - Math.min(...xs))} × ${fmt(Math.max(...ys) - Math.min(...ys))} · ${fmt(room.walls.height)} high`;
+  return `${tag}${n} wall${n === 1 ? "" : "s"}${room.walls.closed ? "" : ", open"} · ${fmt(Math.max(...xs) - Math.min(...xs))} × ${fmt(Math.max(...ys) - Math.min(...ys))} · ${fmt(room.walls.height)} high`;
 }
 
 function body() {
@@ -371,7 +369,7 @@ function body() {
   /** @type {any[]} */
   const out = [];
   const errors = findings.filter((f) => f.tone === "error").length;
-  out.push({ type: "note", id: "status", text: !wallCount(room.walls) ? "Start with Draw walls: click the room's inside corners on the floor." : errors ? `${errors} problem${errors === 1 ? "" : "s"} to fix before cutting.` : `Fits. ${lastCabs.length - loose.length} cabinet${lastCabs.length - loose.length === 1 ? "" : "s"} on ${room.runs.length} run${room.runs.length === 1 ? "" : "s"}.`, tone: errors ? "error" : "info" });
+  out.push({ type: "note", id: "status", text: !hasPlan() ? "Start with Sketch the room: click the room's inside corners on the floor." : errors ? `${errors} problem${errors === 1 ? "" : "s"} to fix before cutting.` : `Fits. ${lastCabs.length - loose.length} cabinet${lastCabs.length - loose.length === 1 ? "" : "s"} on ${room.runs.length} run${room.runs.length === 1 ? "" : "s"}.`, tone: errors ? "error" : "info" });
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
     if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs to the project's heights" : "Label cabinets", primary: f.tone === "error" });
@@ -380,13 +378,16 @@ function body() {
   out.push(section("room", "1 · Room", roomSummary(), open === "room"));
   if (open === "room") {
     out.push(length("wallHeight", "Wall height", room.walls.height), length("thickness", "Wall thickness", room.walls.thickness));
-    out.push({ type: "button", id: "drawWalls", label: wallCount(room.walls) ? "Draw the walls again" : "Draw walls", primary: !wallCount(room.walls) });
-    if (wallCount(room.walls) && !room.walls.closed) out.push({ type: "button", id: "flip", label: "Walls on the other side" });
-    if (wallCount(room.walls)) out.push({ type: "button", id: "toggleWalls", label: wallsShown ? "Hide walls" : "Show walls" }, { type: "button", id: "clearRoom", label: "Remove the room" });
+    const walled = wallCount(room.walls) > 0;
+    if (room.sketch) out.push({ type: "button", id: "sketchWalls", label: walled ? "Sketch the walls again" : "Sketch the walls" }, { type: "button", id: "raise", label: "Raise the walls", primary: hasPlan() });
+    else if (hasPlan()) out.push({ type: "button", id: "drawWalls", label: walled ? "Draw the walls again" : "Draw walls" }, { type: "button", id: "unraise", label: "Back to the sketch" });
+    else out.push({ type: "button", id: "sketchWalls", label: "Sketch the room", primary: true }, { type: "button", id: "drawWalls", label: "Draw walls" });
+    if (walled && !room.walls.closed) out.push({ type: "button", id: "flip", label: "Walls on the other side" });
+    if (hasPlan()) out.push({ type: "button", id: "toggleWalls", label: wallsShown ? "Hide walls" : "Show walls" }, { type: "button", id: "clearRoom", label: "Remove the room" });
     out.push(help("Half wall: a peninsula's spine. Put base runs on both faces.", "One top covers them. An invisible wall has no thickness: the runs' backs meet on it.", "halfNote"));
     out.push(length("halfHeight", "Half wall height", settings.half.height), length("halfThickness", "Half wall thickness", settings.half.thickness));
-    out.push({ type: "button", id: "drawHalf", label: "Draw a half wall", disabled: !wallCount(room.walls) });
-    out.push({ type: "button", id: "drawLine", label: "Draw an invisible wall", disabled: !wallCount(room.walls) });
+    out.push({ type: "button", id: "drawHalf", label: "Draw a half wall" });
+    out.push({ type: "button", id: "drawLine", label: "Draw an invisible wall" });
     if (room.halves.length) {
       out.push({ type: "select", id: "editHalf", label: "Change half wall", value: editHalf, options: [{ value: "", label: "—" }, ...room.halves.map((h) => ({ value: `${h.id}`, label: `H${h.id} · ${fmt(Math.hypot(h.b[0] - h.a[0], h.b[1] - h.a[1]))}${isLine(h) ? " · invisible" : ""}` }))] });
       const h = room.halves.find((x) => `${x.id}` === editHalf);
@@ -408,7 +409,7 @@ function body() {
     out.push({ type: "select", id: "runKind", label: "New run", value: k, options: [{ value: "base", label: "Base" }, { value: "wall", label: "Uppers (wall cabinets)" }, { value: "tall", label: "Tall" }] });
     out.push(length("runDepth", "Depth", settings[k].depth), length("runHeight", "Cabinet height", settings[k].height));
     if (k === "wall") out.push(length("runBottom", "Bottom above floor", settings[k].bottom));
-    out.push({ type: "button", id: "drawRun", label: "Draw a run", primary: wallCount(room.walls) > 0 && !room.runs.length, disabled: !wallCount(room.walls) });
+    out.push({ type: "button", id: "drawRun", label: "Draw a run", primary: hasPlan() && !room.runs.length, disabled: !hasPlan() });
     const free = uppersOver(room, room.runs, settings.wall);
     if (free.length) out.push({ type: "button", id: "addUppers", label: `Add uppers over the base runs (${free.map((r) => fmt(r.to - r.from)).join(", ")})` });
     out.push({ type: "checkbox", id: "topOn", label: "Countertops on base runs", value: room.top.on });
@@ -600,6 +601,12 @@ panel = await ui.registerPanel({
       return refresh();
     }
     if (id === "drawWalls") return ui.activateTool("walls");
+    if (id === "sketchWalls") return ui.activateTool("sketch");
+    if (id === "raise" || id === "unraise") {
+      const { sketch: _, ...rest } = room;
+      await rebuild(id === "raise" ? rest : { ...rest, sketch: true }, id === "raise" ? "Raise the walls" : "Back to the sketch");
+      return;
+    }
     if (id === "drawRun") return ui.activateTool("run");
     if (id === "drawOpening") return ui.activateTool("opening");
     if (id === "drawHalf") return ui.activateTool("half");
@@ -730,6 +737,9 @@ async function showWalls(tool) {
   });
 }
 
+/** Whether the walls being drawn are a sketch (the Sketch tool): a room already a sketch stays one. */
+let drawingSketch = false;
+
 /** Finish the walls: the room drawn again with them. Runs and openings go: their walls are new.
  * @param {boolean} closed @param {import("sawhorse").Tool} tool */
 async function finishWalls(closed, tool) {
@@ -738,14 +748,18 @@ async function finishWalls(closed, tool) {
   cursor = null;
   if (pts.length < 2) return showWalls(tool);
   if ((room.runs.length || room.openings.length) && !(await ui.confirm({ title: "Draw the walls again?", text: "The runs, doors and windows on the old walls go with them.", ok: "Draw again" }))) return showWalls(tool);
-  const next = { ...room, walls: { ...room.walls, pts, closed: closed && pts.length >= 3, flip: false, thickness: settings.thickness, height: settings.wallHeight }, runs: [], openings: [] };
-  if (await rebuild(next, closed ? "Draw the room" : "Draw walls")) await ui.notify(`${wallCount(next.walls)} walls drawn. Next: Run, along a wall.`);
+  const { sketch: _, ...kept } = room;
+  const sketchy = drawingSketch || !!room.sketch;
+  const next = { ...kept, ...(sketchy ? { sketch: /** @type {const} */ (true) } : {}), walls: { ...room.walls, pts, closed: closed && pts.length >= 3, flip: false, thickness: settings.thickness, height: settings.wallHeight }, runs: [], openings: [] };
+  if (await rebuild(next, sketchy ? "Sketch the walls" : closed ? "Draw the room" : "Draw walls")) await ui.notify(sketchy ? `${wallCount(next.walls)} walls sketched. Check the lengths in the plan, add runs, then Raise the walls.` : `${wallCount(next.walls)} walls drawn. Next: Run, along a wall.`);
   await showWalls(tool);
 }
 
-await ui.registerTool(guarded({
-  id: "walls",
+/** The walls tool and the sketch tool: the same drawing, the sketch one leaving the walls flat. @param {"walls" | "sketch"} id @returns {import("sawhorse").ToolSpec} */
+const wallsTool = (id) => ({
+  id,
   onActivate: (tool) => {
+    drawingSketch = id === "sketch";
     chain = [];
     cursor = null;
     return showWalls(tool);
@@ -784,7 +798,9 @@ await ui.registerTool(guarded({
     chain = [];
     return showWalls(tool);
   },
-}));
+});
+await ui.registerTool(guarded(wallsTool("walls")));
+await ui.registerTool(guarded(wallsTool("sketch")));
 
 // --- Tools: Run and Opening (two clicks along a wall) ------------------------------------
 
@@ -803,7 +819,7 @@ function span() {
  * @param {import("sawhorse").ToolEvent} e @param {string} [kind] the run's kind, none for an opening */
 function onWall(e, kind) {
   const p = floorPoint(e);
-  if (!p || !wallCount(room.walls)) return null;
+  if (!p || !faces(room).length || (!kind && !wallCount(room.walls))) return null;
   const hit = nearestWall(room, p, reach(), !kind);
   if (!hit) return null;
   const wall = first ? first.wall : hit.wall;
@@ -851,7 +867,7 @@ async function showSpan(tool, which) {
   await tool.setView({
     ...pic,
     busy: !!first,
-    status: !wallCount(room.walls) ? "Draw the walls first (Room layout › Draw walls)." : !first ? `Click on a wall where the ${kindName} starts.` : `Click where the ${kindName} ends, or type its length. Esc starts over.`,
+    status: !faces(room).length || (which === "opening" && !wallCount(room.walls)) ? "Sketch a wall first (Room layout › Sketch the room)." : !first ? `Click on a wall where the ${kindName} starts.` : `Click where the ${kindName} ends, or type its length. Esc starts over.`,
     value: sp ? fmt(sp[1] - sp[0]) : "",
     inference: { plane: FLOOR, grid: true },
   });
@@ -967,7 +983,7 @@ async function showHalf(tool, line) {
   await tool.setView({
     ...pic,
     busy: !!halfStart,
-    status: !wallCount(room.walls) ? "Draw the walls first (Room layout › Draw walls)." : !halfStart ? `Click where the ${line ? "invisible wall" : "half wall"} starts (on a wall's face, or anywhere on the floor).` : "Click where it ends, or type its length. Esc starts over.",
+    status: !halfStart ? `Click where the ${line ? "invisible wall" : "half wall"} starts (on a wall's face, or anywhere on the floor).` : "Click where it ends, or type its length. Esc starts over.",
     value: halfStart && halfCursor ? fmt(Math.hypot(halfCursor[0] - halfStart[0], halfCursor[1] - halfStart[1])) : "",
     inference: { start: halfStart ? v3(halfStart) : null, plane: FLOOR, grid: true },
   });
@@ -979,7 +995,8 @@ async function addHalf(a, b, line) {
   if (l <= TOL) return;
   const id = room.halves.reduce((m, h) => Math.max(m, h.id), 0) + 1;
   const h = { id, a, b, thickness: drawn(line), height: settings.half.height };
-  if (await rebuild({ ...room, halves: [...room.halves, h] }, `${line ? "Invisible wall" : "Half wall"} H${id}`)) await ui.notify(`${line ? "Invisible wall" : "Half wall"} H${id}: ${fmt(l)}. Draw a base run on each face for a peninsula; one top covers both.`);
+  // The first thing drawn in a new room is a sketch: there are no walls yet to raise.
+  if (await rebuild({ ...room, ...(hasPlan() ? {} : { sketch: /** @type {const} */ (true) }), halves: [...room.halves, h] }, `${line ? "Invisible wall" : "Half wall"} H${id}`)) await ui.notify(`${line ? "Invisible wall" : "Half wall"} H${id}: ${fmt(l)}. Draw a base run on each face for a peninsula; one top covers both.`);
 }
 
 /** The half wall tool, and the invisible wall tool (the same drawing, no thickness). */
@@ -1003,7 +1020,7 @@ const halfTool = (id) => {
       return showHalf(tool, line);
     }
     const p = floorPoint(e);
-    if (!p || !wallCount(room.walls)) return showHalf(tool, line);
+    if (!p) return showHalf(tool, line);
     halfCursor = toWallFace(p);
     if (e.type === "click") {
       if (!halfStart) halfStart = halfCursor;

@@ -65,7 +65,7 @@ describe("room panel words", () => {
   it("the status line and the check's findings are untouched", async () => {
     const { group } = await drive();
     await group("room");
-    expect(seen.body.find((f) => f.id === "status")).toMatchObject({ text: "Start with Draw walls: click the room's inside corners on the floor.", tone: "info" });
+    expect(seen.body.find((f) => f.id === "status")).toMatchObject({ text: "Start with Sketch the room: click the room's inside corners on the floor.", tone: "info" });
     // The check (pure): its findings are read verbatim.
     const IN = 0.0254;
     const fmt = (m: number) => `${Math.round((m / IN) * 1000) / 1000}`;

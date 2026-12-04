@@ -1,0 +1,30 @@
+// @ts-check
+// What a room is built from, as plain data: each solid's name, which tag and material it takes (by
+// key; main.js has the names) and its polygon soup. A raised room (no `sketch` flag: every room
+// saved before the sketch existed) builds what it always did; a sketch builds flat marks for its
+// walls instead. Pure: no app calls.
+import { halfLines, halfPieces, prism, runMark, tops, wallPieces } from "./room.js";
+import { sketchMarks } from "./sketch.js";
+
+/** @typedef {import("./room.js").Room} Room */
+/** @typedef {{ name: string, tag: "walls" | "runs" | "tops", mat: "wall" | "wall_run" | "top" | "base" | "tall", positions: import("./room.js").V3[], faces: number[][][] }} Item */
+
+/** @param {Room} room @param {import("./room.js").Cab[]} [cabs] the cabinets the tops follow @returns {Item[]} */
+export function roomItems(room, cabs = []) {
+  /** @type {Item[]} */
+  const walls = room.sketch
+    ? sketchMarks(room).map((m) => ({ name: m.name, tag: "walls", mat: m.style === "invisible" ? "wall_run" : "wall", ...prism(m.poly, m.z0, m.z1) }))
+    : [
+        ...wallPieces(room).map((p) => ({ name: `Wall ${p.wall + 1}`, tag: /** @type {const} */ ("walls"), mat: /** @type {const} */ ("wall"), ...prism(p.poly, p.z0, p.z1) })),
+        ...halfPieces(room).map((p) => ({ name: `Half wall H${p.half}`, tag: /** @type {const} */ ("walls"), mat: /** @type {const} */ ("wall"), ...prism(p.poly, p.z0, p.z1) })),
+        ...halfLines(room).map((l) => ({ name: `Invisible wall H${l.half}`, tag: /** @type {const} */ ("walls"), mat: /** @type {const} */ ("wall_run"), ...prism(l.poly, l.z0, l.z1) })),
+      ];
+  return [
+    ...walls,
+    ...tops(room, cabs).map((t) => ({ name: t.name, tag: /** @type {const} */ ("tops"), mat: /** @type {const} */ ("top"), ...prism(t.poly, t.z0, t.z1) })),
+    ...room.runs.map((r) => {
+      const m = runMark(room, r);
+      return { name: `Run ${r.id}`, tag: /** @type {const} */ ("runs"), mat: r.kind === "wall" ? /** @type {const} */ ("wall_run") : r.kind, ...prism(m.poly, m.z0, m.z1) };
+    }),
+  ];
+}
