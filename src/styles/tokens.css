@@ -2,7 +2,7 @@
    Light by default, dark via prefers-color-scheme unless data-theme="light", forced dark via data-theme="dark".
    Inference colours are OURS: endpoint lime, midpoint teal, on-edge amber, on-face violet. */
 :root{
-  --bg:#edeeea; --panel:#f7f8f5; --rail:#e3e5df; --fg:#1d211f; --muted:#5f6660; --line:#c9cdc5;
+  --bg:#f8f9f6; --panel:#ebede8; --rail:#e0e3dd; --fg:#181c1a; --muted:#5f6660; --line:#bcc2b9;
   --accent:#2a63a8; --accent-ink:#ffffff; --sel:#2a63a8;
   --inf-end:#7bc043; --inf-mid:#17a2a0; --inf-edge:#e08a1e; --inf-face:#8a5cd6;
   /* Lane 3 inference extensions (ours): intersection raspberry, centre sky, parallel/perpendicular indigo,
@@ -13,19 +13,27 @@
   --ok:#2e8b57; --warn:#c77d12; --bad:#b8432f;
   /* Lane 7 (ours): grain arrows, walnut brown; across-the-width grain a warmer copper. */
   --grain:#8a5a2b; --grain-across:#c0602a;
+  /* Chrome roles (ours, not read by the viewport): hover and pressed washes, hairlines, text-safe
+     warning and error inks (the --warn and --bad colours are for rules and the 3D view), popup shadow. */
+  --line-soft:#d0d4cc; --hover:#f4f5f1; --press:#cfd4cb; --chrome-hi:#ffffffb0; --rule-info:#2a63a8;
+  --warn-ink:#8a5200; --bad-ink:#a3321f; --ok-ink:#1f6b42; --shadow-pop:0 8px 22px #10141255, 0 1px 3px #10141233;
   --display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
   --body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
   --mono:"IBM Plex Mono","Cascadia Mono",Consolas,monospace;
 }
 @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
-  --bg:#1a1d1b; --panel:#222623; --rail:#1f2320; --fg:#e8eae5; --muted:#9aa39b; --line:#3a403b;
+  --bg:#131614; --panel:#1b1e1c; --rail:#151816; --fg:#e8eae5; --muted:#9aa39b; --line:#343a36;
+  --line-soft:#272c29; --hover:#242825; --press:#0f1110; --chrome-hi:#ffffff0d; --rule-info:#6ea3e4;
+  --warn-ink:#e3a94a; --bad-ink:#ee8d78; --ok-ink:#5ec98a; --shadow-pop:0 8px 22px #000a, 0 1px 3px #0008;
   --accent:#6ea3e4; --accent-ink:#0f1a28; --sel:#6ea3e4;
   --vp:#20242a; --vp-grid:#2f353c; --vp-axis:#5a636c; --face:#8a8470; --face-top:#a39c86; --face-side:#6f6a59; --edge:#e6e2d4;
   --inf-from:#a3aaa4; --inf-guide:#c9b48a; --inf-grid:#6d7a70; --inf-par:#7f8bf0; --inf-int:#e0659e; --inf-ctr:#6fb0ee;
   --grain:#d9a066; --grain-across:#f08a4b;
   --ok:#5ec98a; --warn:#e3a94a; --bad:#ee8d78; color-scheme:dark } }
 :root[data-theme="dark"]{
-  --bg:#1a1d1b; --panel:#222623; --rail:#1f2320; --fg:#e8eae5; --muted:#9aa39b; --line:#3a403b;
+  --bg:#131614; --panel:#1b1e1c; --rail:#151816; --fg:#e8eae5; --muted:#9aa39b; --line:#343a36;
+  --line-soft:#272c29; --hover:#242825; --press:#0f1110; --chrome-hi:#ffffff0d; --rule-info:#6ea3e4;
+  --warn-ink:#e3a94a; --bad-ink:#ee8d78; --ok-ink:#5ec98a; --shadow-pop:0 8px 22px #000a, 0 1px 3px #0008;
   --accent:#6ea3e4; --accent-ink:#0f1a28; --sel:#6ea3e4;
   --vp:#20242a; --vp-grid:#2f353c; --vp-axis:#5a636c; --face:#8a8470; --face-top:#a39c86; --face-side:#6f6a59; --edge:#e6e2d4;
   --inf-from:#a3aaa4; --inf-guide:#c9b48a; --inf-grid:#6d7a70; --inf-par:#7f8bf0; --inf-int:#e0659e; --inf-ctr:#6fb0ee;

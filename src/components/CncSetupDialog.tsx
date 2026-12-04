@@ -177,6 +177,48 @@ function More({ label, children, testid }: { label: string; children: React.Reac
   );
 }
 
+/** A text as its first sentence and the rest (empty when it is one sentence). A sentence ends
+ * at . ! or ? and a space before a capital letter or a quote, so 0.2756 in and 1/4 in do not split it. */
+function firstSentence(text: string): [string, string] {
+  const at = text.search(/[.!?]["')]?\s+(?=["A-Z])/);
+  if (at < 0) return [text, ""];
+  const end = text.indexOf(" ", at);
+  return [text.slice(0, end), text.slice(end + 1)];
+}
+
+/** A sentence that tells you what to do, which a warning keeps in view. */
+const DO_FIRST = /^(Use|Take|Turn|Type|Pick|Make|Slow|Look|Check|Ask|Measure|Cut|Bore|Raise|Add)\b/;
+const WORDS_FOLDED = 120;
+
+/** A warning: what is wrong and what to do stay in view; the reasoning after them is folded. */
+function warningParts(text: string): [string, string] {
+  let [shown, rest] = firstSentence(text);
+  while (rest && DO_FIRST.test(rest)) {
+    const [next, after] = firstSentence(rest);
+    shown = `${shown} ${next}`;
+    rest = after;
+  }
+  return [shown, rest];
+}
+
+/** A note: its first sentence, the rest of a long one folded under Why? (word for word). */
+function Note({ text, testid, className = "note" }: { text: string; testid?: string; className?: string }) {
+  const [first, rest] = text.length > WORDS_FOLDED ? firstSentence(text) : [text, ""];
+  return (
+    <>
+      <p className={className} data-testid={testid}>
+        {first}
+      </p>
+      {rest ? (
+        <details>
+          <summary>Why?</summary>
+          <p className="note">{rest}</p>
+        </details>
+      ) : null}
+    </>
+  );
+}
+
 // ---------------------------------------------------------------------------------------
 // Machine
 
@@ -527,9 +569,11 @@ function BitEditor({ shop, set, units, editing, onDone }: { shop: Shop; set: (s:
         </label>
       </div>
       {seeded.length ? (
-        <small className="cam-from">
-          Built-in sizes from {seeded.map((id) => <Src key={id} id={id} />)}
-        </small>
+        <More label="Sources of the built-in sizes">
+          <small className="cam-from">
+            Built-in sizes from {seeded.map((id) => <Src key={id} id={id} />)}
+          </small>
+        </More>
       ) : null}
       {err ? (
         <p className="note err" role="alert">
@@ -630,7 +674,7 @@ function ToolsTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; un
               set({ ...shop, tools, profileTool: null, feeds: { ...shop.feeds, tool: tools[0].id } });
             }}
           >
-            Built-in bits
+            Reset to built-in bits…
           </button>
         </div>
       )}
@@ -820,11 +864,20 @@ function FeedsTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; un
         <>
           {res.warnings.length ? (
             <ul className="cam-warnings" role="alert" data-testid="feeds-warnings">
-              {res.warnings.map((w, i) => (
-                <li key={`${w.id}-${i}`} data-warning={w.id} data-level={w.level}>
-                  <b>{w.level === "stop" ? "Stop" : "Check"}</b> {w.text}
-                </li>
-              ))}
+              {res.warnings.map((w, i) => {
+                const [shown, why] = warningParts(w.text);
+                return (
+                  <li key={`${w.id}-${i}`} data-warning={w.id} data-level={w.level}>
+                    <b>{w.level === "stop" ? "Stop" : "Check"}</b> {shown}
+                    {why ? (
+                      <details>
+                        <summary>Why?</summary>
+                        {why}
+                      </details>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
           ) : null}
           <details className="cam-more">
@@ -966,9 +1019,7 @@ function FeedsTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; un
               </>
             ) : null}
           </dl>
-          <p className="note cam-low" data-testid="low-confidence">
-            The Shapeoko figures for depth per pass, stepover and ramp are community advice (low confidence): no bit maker and no Carbide 3D page gives them. So is the 200 IPM limit. Treat every value here as a starting point, and find the real one with the scrap test.
-          </p>
+          <Note className="note cam-low" testid="low-confidence" text={`The Shapeoko figures for depth per pass, stepover and ramp are community advice (low confidence): no bit maker and no Carbide 3D page gives them. So is the ${metric ? ipm(SHAPEOKO_5_PRO_4X4.feedWarn.value) : short(SHAPEOKO_5_PRO_4X4.feedWarn.value)} limit. Treat every value here as a starting point, and find the real one with the scrap test.`} />
           {res.notes.length ? (
             <ul className="cam-notes">
               {res.notes.map((n) => (
@@ -1138,7 +1189,7 @@ export function CncSetupDialog(p: CncSetupDialogProps) {
             if (await askYesNo("Go back to the built-in machine, router and three bits? Your bits and settings here are lost.")) set(defaultShop());
           }}
         >
-          Built-in shop
+          Reset to built-in shop…
         </button>
         <small className="note cam-saved">Saved on this device</small>
       </div>

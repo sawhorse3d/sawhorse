@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { BrandMark } from "./glyphs";
 import { BAR_VIEWS, type ViewId } from "../viewport/camera";
+import type { ProjectSetup } from "../cam/project";
+import { feet, millimetres } from "../nesting/sheetset";
 
 // "Plugins" (lane 11) sits after Tools: commands from enabled plugins, and managing them.
+// "Shop" is the owner's own tools in one place: project and CNC setup, plans, the review file.
 // Lane 67 (#97): a title is in the bar only while its menu has an entry, so no title does
 // nothing on a click. Draw and Window have none in any build, so they are not shown.
-const MENUS = ["File", "Edit", "View", "Draw", "Tools", "Plugins", "Window", "Help"];
+const MENUS = ["File", "Edit", "View", "Draw", "Tools", "Plugins", "Window", "Shop", "Help"];
 
 /** One entry in a drop-down menu ("-" is a separator; `items` opens a submenu). */
 export type MenuItem =
@@ -37,6 +40,23 @@ export interface TopBarProps {
   onCredits?: () => void;
   /** Drop-down contents by menu name; a menu without an entry is not in the bar (lane 67). */
   menus?: Partial<Record<string, MenuItem[]>>;
+  /** The saved project setup (null: none); the machine chip says what it holds. */
+  setup?: ProjectSetup | null;
+  /** The chip's sheet size in millimetres, not feet. */
+  metric?: boolean;
+  /** Click on the machine chip (opens Project setup). */
+  onSetup?: () => void;
+}
+
+/** The machine chip's one line: "Shapeoko 5 Pro · 4 x 4 · track saw", or a prompt with no setup. */
+export function machineLine(s: ProjectSetup | null | undefined, metric = false): string {
+  if (!s) return "Set up the project";
+  const parts: string[] = [];
+  if (s.cnc) parts.push("Shapeoko 5 Pro", metric ? millimetres(s.sheet.width, s.sheet.length) : feet(s.sheet.width, s.sheet.length));
+  if (s.cnc && s.head === "spindle") parts.push("spindle");
+  if (s.trackSaw) parts.push("track saw");
+  if (s.tableSaw) parts.push("table saw");
+  return parts.join(" · ") || "No machine";
 }
 
 function Entry({ item: it, sub, setSub, close }: { item: MenuItem; sub: string | null; setSub: (s: string | null) => void; close: () => void }) {
@@ -85,7 +105,7 @@ function Entry({ item: it, sub, setSub, close }: { item: MenuItem; sub: string |
   );
 }
 
-export function TopBar({ view, onView, credits, showCredits = true, creditsState, creditsTitle, onCredits, menus }: TopBarProps) {
+export function TopBar({ view, onView, credits, showCredits = true, creditsState, creditsTitle, onCredits, menus, setup, metric, onSetup }: TopBarProps) {
   const [open, setOpen] = useState<string | null>(null);
   const [sub, setSub] = useState<string | null>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -140,6 +160,11 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
         })}
       </nav>
       <div className="spacer"></div>
+      {onSetup ? (
+        <button type="button" className="chip machine" title="Project setup: your machine, sheets and bits" onClick={onSetup}>
+          {machineLine(setup, metric)}
+        </button>
+      ) : null}
       <div className="views" role="group" aria-label="Views">
         {BAR_VIEWS.map((v) => (
           <button key={v.id} type="button" title={v.title} aria-pressed={view === v.id} onClick={() => onView(v.id)}>

@@ -14,24 +14,28 @@ import { ShoppingSection } from "./components/ShoppingSection";
 import { StockDialog } from "./components/StockDialog";
 import { CncSetupDialog } from "./components/CncSetupDialog";
 import { nestingPdf } from "./nesting/booklet";
-import { JOB_SHEETS_TYPE, jobSheets, jobSheetsFileName, jobSheetsText, type JobSheet } from "./nesting/jobsheet";
+import { jobSheets, jobSheetsText, type JobSheet } from "./nesting/jobsheet";
 import { DXF_TYPE, nestingDxf, type DxfFlavour } from "./nesting/dxf";
 import { builtInStockText, exactU, fineU, lenU, pieceNumber, pieceTitle, reasonText, sizeUnit } from "./nesting/format";
 import { scoreDepthOf } from "./nesting/sawFinish";
 import { measureNest, type MeasuredNest } from "./nesting/measure";
-import { asDrawnOps, cncNotes, cutProblems, HAND_WORK_TYPE, handWork, handWorkText, isBlocking, nestProblems, routerShare, routerSheetProblems, safeName, sawShare, type HandWork, type NestProblem } from "./nesting/cnc";
+import { asDrawnOps, cncNotes, cutProblems, handWork, handWorkText, isBlocking, nestProblems, routerShare, routerSheetProblems, sawShare, type HandWork, type NestProblem } from "./nesting/cnc";
 import { caliperKey, caliperProblems, rememberSheets } from "./nesting/caliper";
-import { CABINET_PLUGIN, applyToShop, cabinetDraft, defaultSetup, loadSetup, saveSetup, stockPlan, withProjectBits, type ProjectSetup } from "./cam/project";
+import { CABINET_PLUGIN, ROOM_PLUGIN, applyToShop, cabinetDraft, cabinetProject, loadSetup, saveSetup, shopSetup, stockPlan, withProjectBits, type ProjectSetup } from "./cam/project";
 import { ProjectSetupDialog } from "./components/ProjectSetupDialog";
 import { AppStore } from "./plugins/store";
 import { renestPatch } from "./nesting/spacingFix";
 import { leadProblems, lastCheck } from "./nesting/sheetGate";
 import { loadShop, onShop, profileBit, saveShop, toolById as shopToolById, type Shop } from "./cam/shop";
-import { cncSaveMessage, exportBlock, guardedSave, handWorkNote, NEST_REPLACED, sameStamp, savedCount, shopExportBlock, stampOf, type NestStamp } from "./nesting/exportGuard";
+import { cncSaveMessage, exportBlock, guardedSave, handWorkNote, NEST_REPLACED, sameStamp, shopExportBlock, stampOf, type NestStamp } from "./nesting/exportGuard";
 import { cncToolProblems } from "./nesting/tool-preflight";
 import { cncDxfOptions } from "./nesting/tool-layers";
-import { C2D_TYPE, sheetC2d, sheetTime, type SheetTime } from "./nesting/c2dJob";
-import { RUN_SHEET_TYPE, runSheetFileName, runSheetsText, type RunSheet } from "./nesting/runsheet";
+import { sheetC2d, sheetTime, type SheetTime } from "./nesting/c2dJob";
+import { runSheetsText, type RunSheet } from "./nesting/runsheet";
+import { jobSaySaved, saveJob, ZIP_TYPE, type JobFile } from "./io/jobFolder";
+import { reviewFiles } from "./review/exportReview";
+import { planFiles } from "./plans/planFiles";
+import pkg from "../package.json";
 import { loadOptions } from "./c2d/options-store";
 import { assemblyIndex } from "./lib/assembly";
 import { applyFromLibrary, ownStockMaterials, patchSettings, type NestSettingsPatch } from "./nesting/settingsQueue";
@@ -83,7 +87,7 @@ import { InferenceMemory, kernelResolver, ToolDriver } from "./tools/driver";
 import { friendlyError, setNameSource } from "./lib/names";
 import { explodeOps } from "./lib/curves";
 import { adoptOffered, autosaveEnabled, clearAutosave, clearOffered, describeAutosave, droppedNote, loadOffered, logIsWorth, MAX_AUTOSAVE_BYTES, olderNote, saveAutosave, setAside, takeAutosaves, type Offer } from "./lib/autosave";
-import { ALL_EXTENSIONS, askYesNo, extensionOf, fileSet, IMPORT_TYPES, isTauri, onTauriDrop, pickFile, readBrowserFile, saveFile, SHZ, stem, takeTauriPaths, type FileHandle, type PickedFile } from "./io/files";
+import { ALL_EXTENSIONS, askYesNo, extensionOf, IMPORT_TYPES, isTauri, onTauriDrop, pickFile, readBrowserFile, saveFile, SHZ, stem, takeTauriPaths, zipFiles, type FileHandle, type PickedFile } from "./io/files";
 import { closeHandler, desktopShell, discardQuestion } from "./io/closing";
 import { notOpenedNote, openLabel, startupOrder, takeStartupFile, waitingNote } from "./io/startup";
 import { showTitle } from "./io/title";
@@ -356,7 +360,7 @@ const STOCK_STEP: KernelOp = { op: "batch", ops: [] };
 
 /** The status line after the nesting settings change. */
 function nestSettingsText(s: NestSettings, u: Parameters<typeof fineU>[1]): string {
-  return `Nesting: kerf ${fineU(s.kerf, u)}, trim ${s.trim > 0 ? `${fineU(s.trim, u)} per edge` : "none"}${s.jointLoss !== undefined ? `, joint loss ${fineU(s.jointLoss, u)}` : ""}${s.minStrip !== undefined ? `, minimum strip ${fineU(s.minStrip, u)}` : ""}${s.sheetSize ? `, sheets ${lenU(Math.min(s.sheetSize.width, s.sheetSize.length), u)} × ${lenU(Math.max(s.sheetSize.width, s.sheetSize.length), u)}` : ""}, ${s.algorithm === "guillotine" || s.finishSaw ? "table saw (straight cuts edge to edge)" : "tightest layout"}${s.finishSaw ? `, finish on the saw (score ${fineU(scoreDepthOf(s, sizeUnit(u) === "mm"), u)} deep)` : ""}${s.mix ? ", scrap mode (grain and material ignored)" : ""}.`;
+  return `Nesting: kerf ${fineU(s.kerf, u)}, trim ${s.trim > 0 ? `${fineU(s.trim, u)} per edge` : "none"}${s.jointLoss !== undefined ? `, joint loss ${fineU(s.jointLoss, u)}` : ""}${s.minStrip !== undefined ? `, minimum strip ${fineU(s.minStrip, u)}` : ""}${s.sheetSize ? `, sheets ${lenU(Math.min(s.sheetSize.width, s.sheetSize.length), u)} × ${lenU(Math.max(s.sheetSize.width, s.sheetSize.length), u)}` : ""}, ${s.algorithm === "guillotine" || s.finishSaw ? "table saw (straight cuts edge to edge)" : "tightest layout"}${s.finishSaw ? `, finish on the saw (score ${fineU(scoreDepthOf(s, sizeUnit(u) === "mm"), u)} deep)` : ""}${s.mix ? ", scrap mode (grain and material ignored)" : ""}${s.share && !s.mix ? ", sheets shared across materials (grain kept)" : ""}.`;
 }
 
 /** Lane 43 (#7): a selection and Push/Pull target to keep through an undo or a redo. */
@@ -511,6 +515,8 @@ export function App() {
   // CNC setup: shop data kept on this device (src/cam/store.ts), never the model's.
   const [cncSetupOpen, setCncSetupOpen] = useState(false);
   const [projectOpen, setProjectOpen] = useState(false);
+  // The saved project setup, for the top bar's machine chip (read again when it is applied).
+  const [savedSetup, setSavedSetup] = useState<ProjectSetup | null>(() => loadSetup());
   const [dragging, setDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Camera: the requested standard view (re-applied when viewSeq changes), the projection,
@@ -1784,6 +1790,60 @@ export function App() {
   }, []);
 
   /** Every sheet as one PDF, or printed (lane 12; the Sheet pane writes one sheet). */
+  /** What the review file and the build plans are made from: the model's tree, the two plugins'
+   * kept settings, the cut list, the nesting and the stock (src/review/packet.ts). Read only. */
+  const gatherReview = useCallback(async () => {
+    const k = kernelRef.current;
+    const graph = live.current.scene?.state.graph;
+    if (!k || !graph) return null;
+    const doc = pluginsRef.current?.manager.doc;
+    const [cutList, nesting, library] = await Promise.all([
+      k.cutList({ rounding: cutRounding, visible_only: false }).catch(() => null),
+      k.nest({ visible_only: false }).catch(() => null),
+      k.stockLibrary().catch(() => null),
+    ]);
+    return {
+      title: docName ? stem(docName) : "Untitled",
+      units,
+      appVersion: pkg.version,
+      now: new Date(),
+      nodes: graph.nodes,
+      definitions: graph.definitions,
+      cabinetStore: doc?.get(CABINET_PLUGIN, "cabinets") ?? null,
+      roomStore: doc?.get(ROOM_PLUGIN, "rooms") ?? null,
+      projectStore: doc?.get(CABINET_PLUGIN, "project") ?? null,
+      cutList,
+      nesting,
+      library: library ?? nesting?.library ?? null,
+      setup: loadSetup(),
+      shop: loadShop(),
+    };
+  }, [docName, units, cutRounding]);
+  /** Export > Review file: the kitchen as one .zip for a chat agent to check (src/review). */
+  const exportReview = useCallback(async () => {
+    try {
+      const input = await gatherReview();
+      if (!input) return;
+      const made = reviewFiles({ ...input, format: (m) => formatLength(m, units).replace(/^~\s*/, "") });
+      const res = await saveFile(made.zip, zipFiles(made.files), ZIP_TYPE);
+      if (!res) return setMessage({ text: "Nothing saved: cancelled.", error: false });
+      setMessage({ text: `Saved ${res.name}: ${made.cabinets} ${made.cabinets === 1 ? "cabinet" : "cabinets"}, the checker and the guide. Hand it to a chat agent.`, error: false });
+    } catch (e) {
+      setMessage({ text: `Could not save the review file: ${e instanceof Error ? e.message : String(e)}`, error: true });
+    }
+  }, [gatherReview, units]);
+  /** Export > Build plans: the install plan (a page per wall) and the assembly sheets (a page per
+   * cabinet) as PDFs, in the job's folder under Plans/ (src/plans). */
+  const exportPlans = useCallback(async () => {
+    try {
+      const input = await gatherReview();
+      if (!input) return;
+      const job = await saveJob(input.title, input.now, planFiles(input));
+      setMessage({ text: job.ok ? `${jobSaySaved(job)} The install plan and the assembly sheets are in Plans.` : jobSaySaved(job), error: !job.ok && !job.cancelled });
+    } catch (e) {
+      setMessage({ text: `Could not save the build plans: ${e instanceof Error ? e.message : String(e)}`, error: true });
+    }
+  }, [gatherReview]);
   const exportSheets = useCallback(
     (kind: SheetExportKind) => {
       const k = kernelRef.current;
@@ -2501,11 +2561,13 @@ export function App() {
     );
   }, [applyFromStock, units, nestUnits]);
   /** Project setup's Apply: the stock and nesting (one undo step), CNC setup, the caliper
-   * check, and the cabinet panel's thicknesses and bit for new cabinets (src/cam/project.ts). */
+   * check, and the cabinet panel's thicknesses, bit and banding for new cabinets and the project
+   * itself for the cabinet plugin (src/cam/project.ts, docs/PROJECT-DEFAULTS.md). */
   const applyProject = useCallback(
     (setup: ProjectSetup) => {
       setProjectOpen(false);
       saveSetup(setup);
+      setSavedSetup(loadSetup() ?? setup);
       const shop = applyToShop(loadShop(), setup);
       saveShop(shop);
       const metric = units === "mm" || units === "cm" || units === "m";
@@ -2520,18 +2582,42 @@ export function App() {
         },
         () => `Project set up: ${changed ? `${changed} ${changed === 1 ? "sheet" : "sheets"} set to your caliper thickness, ` : ""}nesting, CNC setup and new cabinets follow your answers.`,
       );
+      // The project's sheets, base and facing for the cabinet plugin (docs/PROJECT-DEFAULTS.md): in
+      // the document's own store, so the .shz carries them (nothing marks a document store
+      // changed: the batch above is what makes the document unsaved), and in the app store,
+      // where a new document starts from them.
+      const project = cabinetProject(setup);
+      try {
+        pluginsRef.current?.manager.doc.set(CABINET_PLUGIN, "project", project);
+      } catch {
+        /* over the document store's quota: the plugin reads the app store's copy */
+      }
       // The cabinet panel remembers its settings for the next cabinet; it reads them as it starts.
       const draft = cabinetDraft(setup, shop.tools);
-      if (Object.keys(draft).length) {
-        try {
-          const store = new AppStore(CABINET_PLUGIN);
+      try {
+        const store = new AppStore(CABINET_PLUGIN);
+        store.set("project", project);
+        if (Object.keys(draft).length) {
           const sizes = store.get("sizes");
           store.set("sizes", { ...(sizes && typeof sizes === "object" ? sizes : {}), ...draft });
-          const m = pluginsRef.current?.manager;
-          if (m?.get(CABINET_PLUGIN)?.enabled) void m.reload(CABINET_PLUGIN);
-        } catch {
-          /* storage blocked: the cabinet panel keeps its own numbers */
         }
+        const m = pluginsRef.current?.manager;
+        if (m?.get(CABINET_PLUGIN)?.enabled) void m.reload(CABINET_PLUGIN);
+      } catch {
+        /* storage blocked: the cabinet panel keeps its own numbers */
+      }
+      // The same object for the room plugin: heights are the room's too.
+      try {
+        pluginsRef.current?.manager.doc.set(ROOM_PLUGIN, "project", project);
+      } catch {
+        /* over the document store's quota: the plugin reads the app store's copy */
+      }
+      try {
+        new AppStore(ROOM_PLUGIN).set("project", project);
+        const m = pluginsRef.current?.manager;
+        if (m?.get(ROOM_PLUGIN)?.enabled) void m.reload(ROOM_PLUGIN);
+      } catch {
+        /* storage blocked: the room plugin keeps its own numbers */
       }
     },
     [applyFromStock, units],
@@ -2911,35 +2997,29 @@ export function App() {
         const sawSheets = all.pieces.filter((p) => p.saw).length;
         const items = prepared.saw ? handWork(sawShare(all), prepared.saw.measured?.features, nestUnits) : [];
         const hand = prepared.saw ? { parts: items.length, saved: false, note: handWorkNote(prepared.saw.measured) } : null;
-        const set = fileSet(safeName(`${cutTitle} CNC files`) + ".zip");
-        let saved = 0;
-        let stoppedAt: string | null = null;
-        for (const f of files) {
-          const res = await set.save(f.name, new TextEncoder().encode(f.text), DXF_TYPE);
-          if (!res) {
-            stoppedAt = f.name;
-            break;
-          }
-          saved += 1;
+        // One folder for the job (or one .zip): the sheets in CNC/, the hand work list and the
+        // job sheets at its top. Everything above this line has already been checked.
+        const enc = (t: string) => new TextEncoder().encode(t);
+        const toSave: JobFile[] = files.map((f) => ({ kind: "sheet", name: f.name, bytes: enc(f.text) }));
+        if (hand && items.length) toSave.push({ kind: "handWork", name: "", bytes: enc(handWorkText(cutTitle, items, nestUnits)) });
+        if (files.length) toSave.push({ kind: "jobSheets", name: "", bytes: enc(sheetsText) });
+        const job = toSave.length ? await saveJob(cutTitle, new Date(), toSave) : null;
+        const notes = cncNotes(all, features, nestUnits, shopToolById(prepared.shop, prepared.shop.jobs.tools.pocket)?.diameter ?? null);
+        if (job && !job.ok) {
+          if (job.cancelled) return setMessage({ text: jobSaySaved(job), error: false });
+          // A write failed part way: the sheets already in the folder can be cut, so what they
+          // get wrong (the notes) is said with the stop, as it is after a whole save.
+          const written = job.written.filter((p) => p.startsWith("CNC/")).length;
+          const rest = written ? cncSaveMessage({ saved: written, total: files.length, stoppedAt: job.failed, hand, sawSheets, jobSheets: null }, notes) : null;
+          return setMessage({ text: [jobSaySaved(job), rest].filter(Boolean).join(" "), error: true });
         }
-        // The track saw's parts with dados and holes: a list of them to do by hand.
-        if (stoppedAt === null && hand && items.length) {
-          const res = await set.save(safeName(`${cutTitle} track saw hand work`) + ".txt", new TextEncoder().encode(handWorkText(cutTitle, items, nestUnits)), HAND_WORK_TYPE);
-          hand.saved = !!res;
-        }
+        if (hand) hand.saved = items.length > 0;
+        const jobs = files.length ? { name: "Job sheets.txt", saved: true, sheets: sheets.length } : null;
         // A save the questions were answered for is not an error: what the files get wrong is
         // in the notes, and was asked about before anything was written.
-        // Then one file of job sheets for every router sheet, from the same nesting and
-        // measurement. Its own save: cancelling it leaves the CNC files as they are.
-        let jobs: { name: string; saved: boolean; sheets: number } | null = null;
-        if (stoppedAt === null && files.length) {
-          const name = safeName(jobSheetsFileName(cutTitle, new Date()).replace(/\.txt$/, "")) + ".txt";
-          const res = await set.save(name, new TextEncoder().encode(sheetsText), JOB_SHEETS_TYPE);
-          jobs = { name: res?.name ?? name, saved: !!res, sheets: sheets.length };
-        }
-        const zipped = set.finish();
-        const text = cncSaveMessage({ saved, total: files.length, stoppedAt, hand, sawSheets, jobSheets: jobs }, cncNotes(all, features, nestUnits, shopToolById(prepared.shop, prepared.shop.jobs.tools.pocket)?.diameter ?? null));
-        if (text || zipped) setMessage({ text: [text, zipped ? `All in ${zipped}, in your downloads.` : ""].filter(Boolean).join(" "), error: false });
+        const text = cncSaveMessage({ saved: files.length, total: files.length, stoppedAt: null, hand, sawSheets, jobSheets: jobs }, notes);
+        const said = [job ? jobSaySaved(job) : "", text].filter(Boolean).join(" ");
+        if (said) setMessage({ text: said, error: false });
       } catch (e) {
         setMessage({ text: `Could not save the CNC files: ${e instanceof Error ? e.message : String(e)}`, error: true });
       }
@@ -2968,25 +3048,13 @@ export function App() {
         if (refused.length) return blockSave(what, refused);
         const runs: RunSheet[] = made.flatMap((r, i) => (r.ok ? [{ piece: n.pieces[i], job: sheets[i], c2d: r.sheet }] : []));
         const runText = runSheetsText(runs, all, nestUnits, cutTitle, ownerOf);
-        // One save dialog a file where there is one; in a browser with none, one .zip of them all
-        // (a row of downloads is dropped: only the last, the run sheet, arrived).
-        const set = fileSet(safeName(`${cutTitle} Carbide Create files`) + ".zip");
-        let saved = 0;
-        for (const r of runs) {
-          if (!(await set.save(r.c2d.name, r.c2d.file, C2D_TYPE))) break;
-          saved += 1;
-        }
-        if (!saved) return setMessage({ text: "No Carbide Create files were saved: the first save was cancelled.", error: false });
-        const said = [`${savedCount(saved, runs.length, "Carbide Create file")}, toolpaths set up: open each, watch the simulation, save it there, then cut.`];
-        if (saved === runs.length) {
-          const name = safeName(runSheetFileName(cutTitle, new Date()).replace(/\.txt$/, "")) + ".txt";
-          const res = await set.save(name, new TextEncoder().encode(runText), RUN_SHEET_TYPE);
-          said.push(res ? `Saved the run sheet as ${res.name}.` : "The run sheet was not saved: save again for it.");
-          const sawSheets = all.pieces.filter((p) => p.saw).length;
-          if (sawSheets) said.push(`${sawSheets === 1 ? "1 sheet is" : `${sawSheets} sheets are`} for the track saw: CNC files saves their hand work list.`);
-        }
-        const zipped = set.finish();
-        if (zipped) said.push(`All in ${zipped}, in your downloads.`);
+        // One folder for the job (or one .zip): the sheets in CNC/, the run sheet at its top.
+        const toSave: JobFile[] = [...runs.map((r): JobFile => ({ kind: "sheet", name: r.c2d.name, bytes: r.c2d.file })), { kind: "runSheet", name: "", bytes: new TextEncoder().encode(runText) }];
+        const job = await saveJob(cutTitle, new Date(), toSave);
+        if (!job.ok) return setMessage({ text: jobSaySaved(job), error: !job.cancelled });
+        const said = [jobSaySaved(job), "Toolpaths are set up: open each file, watch the simulation, save it there, then cut."];
+        const sawSheets = all.pieces.filter((p) => p.saw).length;
+        if (sawSheets) said.push(`${sawSheets === 1 ? "1 sheet is" : `${sawSheets} sheets are`} for the track saw: CNC files saves their hand work list.`);
         setMessage({ text: said.join(" "), error: false });
       } catch (e) {
         setMessage({ text: `Could not save ${what}: ${e instanceof Error ? e.message : String(e)}`, error: true });
@@ -3490,6 +3558,9 @@ export function App() {
             { label: "Section slice (DXF)…", disabled: !st?.graph?.sections?.length, title: "The selected (or active) section plane's cut as closed polylines, 1:1 in millimetres", onSelect: () => void exportSection(null, "dxf-section") },
             "-" as const,
             { label: "Sheets (PDF)…", disabled: !scene?.sheets?.length, title: "Every drawing sheet, a page each, vector, at its paper size", onSelect: () => exportSheets("pdf-all") },
+            "-" as const,
+            { label: "Build plans (PDF)…", title: "An install plan, a page per wall, and an assembly sheet per cabinet, in the job's folder under Plans", onSelect: () => void exportPlans() },
+            { label: "Review file (.zip)…", title: "The room, every cabinet and the fit check as one file for a chat agent to review, with a checker script", onSelect: () => void exportReview() },
           ],
         },
         { label: "Print Sheets…", disabled: !scene?.sheets?.length, title: "Every drawing sheet through the system print dialog, at 100%", onSelect: () => exportSheets("print-all") },
@@ -3630,6 +3701,14 @@ export function App() {
       ],
       Plugins: plugins.menu,
       Tools: [{ label: "Section Plane", title: "Cut the model with a plane (no default key)", checked: toolId === "section", onSelect: () => selectTool("section") }],
+      // The owner's shop tools in one place; each calls what the same entry elsewhere calls.
+      Shop: [
+        { label: "Project setup…", title: "Your machine, sheets and bits", onSelect: () => setProjectOpen(true) },
+        { label: "CNC setup…", title: "The CNC's bits, feeds and depths", onSelect: () => setCncSetupOpen(true) },
+        "-",
+        { label: "Build plans (PDF)…", title: "An install plan, a page per wall, and an assembly sheet per cabinet, in the job's folder under Plans", onSelect: () => void exportPlans() },
+        { label: "Review file (.zip)…", title: "The room, every cabinet and the fit check as one file for a chat agent to review, with a checker script", onSelect: () => void exportReview() },
+      ],
       // Lane 67 (#97): the way to the guide, the changelog and the source, in every build; the
       // desktop app opens them in the system's browser (src/lib/help.ts).
       Help: helpLinks(isTauri()).map((h) =>
@@ -3637,7 +3716,7 @@ export function App() {
       ),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [st?.can_undo, st?.can_redo, st?.guides?.length, st?.meshes, st?.scenes, st?.graph, st?.style, toolId, apply, undo, redo, zoomExtents, projection, setView, selectAll, eraseSelection, selection, selItems, offers, restore, newDocument, openDialog, save, importDialog, importUnits, exportAs, exportSection, sectionAction, makeGroup, makeComponent, explode, explodeCurves, addScene, goScene, activeScene, plugins.menu, mode, setMode, scene?.sheets, exportSheets, setGrid, units, chooseUnits, closeShell, setMessage],
+    [st?.can_undo, st?.can_redo, st?.guides?.length, st?.meshes, st?.scenes, st?.graph, st?.style, toolId, apply, undo, redo, zoomExtents, projection, setView, selectAll, eraseSelection, selection, selItems, offers, restore, newDocument, openDialog, save, importDialog, importUnits, exportAs, exportSection, sectionAction, makeGroup, makeComponent, explode, explodeCurves, addScene, goScene, activeScene, plugins.menu, mode, setMode, scene?.sheets, exportSheets, setGrid, units, chooseUnits, closeShell, setMessage, exportPlans, exportReview],
   );
 
   const valueLabel = active?.valueLabel() ?? null;
@@ -3710,7 +3789,7 @@ export function App() {
           rounding={nestUnits}
           nesting={nesting}
           tools={withProjectBits(loadShop().tools)}
-          initial={loadSetup() ?? defaultSetup()}
+          initial={loadSetup() ?? shopSetup()}
           onApply={applyProject}
           onClose={() => setProjectOpen(false)}
         />
@@ -3757,6 +3836,9 @@ export function App() {
         creditsTitle={chipTitle}
         onCredits={() => setRenderFocus((n) => n + 1)}
         menus={menus}
+        setup={savedSetup}
+        metric={units === "mm" || units === "cm" || units === "m"}
+        onSetup={() => setProjectOpen(true)}
       />
       <ToolRail active={toolId} onSelect={selectTool} plugins={plugins.toolDefs} />
       <SceneTabs
@@ -3867,6 +3949,7 @@ export function App() {
               onStock={() => setStockOpen(true)}
               onCncSetup={() => setCncSetupOpen(true)}
               onProjectSetup={() => setProjectOpen(true)}
+              onPlans={() => void exportPlans()}
               bit={shopBit}
               onRenest={() => void renest()}
               onHover={hoverPlacement}
@@ -3947,7 +4030,7 @@ export function App() {
             });
           },
         }}
-        outliner={{ state: st ?? null, selection, onSelect: outlinerSelect, onAction: outlinerAction, onRename: outlinerRename }}
+        outliner={{ state: st ?? null, selection, onSelect: outlinerSelect, onAction: outlinerAction, onRename: outlinerRename, start: { setup: savedSetup, metric: units === "mm" || units === "cm" || units === "m", onProjectSetup: () => setProjectOpen(true), onPlans: () => void exportPlans(), onReview: () => void exportReview() } }}
         tags={{
           state: st ?? null,
           canTag: selItems.length > 0,

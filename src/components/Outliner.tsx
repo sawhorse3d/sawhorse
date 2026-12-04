@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEven
 import type { DocState, Entity } from "../kernel/types";
 import { selectionLookup } from "../lib/entities";
 import { chain, graphOf } from "../lib/scope";
+import { StartCard, type StartCardData } from "./StartCard";
 import { PanelGlyph } from "./glyphs";
 
 export type OutlinerAction =
@@ -200,6 +201,10 @@ export interface OutlinerProps {
   /** A context-menu, eye or lock action on these rows. */
   onAction: (action: OutlinerAction, rows: OutlineRow[]) => void;
   onRename: (row: OutlineRow, name: string | null) => void;
+  /** The shop's start card, shown under the empty state (none: no card). */
+  start?: StartCardData;
+  /** Bring a side-panel tab forward (the start card's steps). */
+  goPane?: (pane: "plugins" | "cutlist") => void;
 }
 
 interface Menu {
@@ -208,7 +213,7 @@ interface Menu {
   rows: OutlineRow[];
 }
 
-export function Outliner({ state, selection, onSelect, onAction, onRename }: OutlinerProps) {
+export function Outliner({ state, selection, onSelect, onAction, onRename, start, goPane }: OutlinerProps) {
   const g = graphOf(state);
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
   // The open context's path is always unfolded.
@@ -312,7 +317,10 @@ export function Outliner({ state, selection, onSelect, onAction, onRename }: Out
   return (
     <div className="outliner" data-testid="outliner">
       {empty ? (
-        <p className="note">Nothing yet. Draw a shape and push it into a solid; select solids and press Ctrl+G to group them.</p>
+        <>
+          <p className="note">Nothing yet. Draw a shape and push it into a solid; select solids and press Ctrl+G to group them.</p>
+          {start ? <StartCard start={start} go={goPane} /> : null}
+        </>
       ) : (
         <ul
           ref={listRef}

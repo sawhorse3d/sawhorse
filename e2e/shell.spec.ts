@@ -27,7 +27,8 @@ test("shell matches the approved mock's structure", async ({ page }) => {
   // Render (and the Credits chip) only with a render service set and answering (lane 15):
   // none here, so neither is shown (e2e/render.spec.ts covers both states).
   await expect(page.getByRole("tab")).toHaveText(["Outliner", "Tags", "Cut list", "Materials", "Styles", ""]);
-  await expect(page.locator("header.top .chip")).toHaveCount(0);
+  // (the machine chip is always there: it opens Project setup)
+  await expect(page.locator("header.top .chip:not(.machine)")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Plugins" })).toBeVisible();
   await expect(page.locator(".legend")).toContainText("Endpoint");
   await expect(page.locator(".vcb")).toBeVisible();

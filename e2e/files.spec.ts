@@ -80,6 +80,10 @@ test("the File menu: open, save, import, units and every export", async ({ page 
     "Section slice (DXF)…",
     // Lane 12: every drawing sheet as one PDF (greyed out until there is a sheet).
     "Sheets (PDF)…",
+    // The install plan and the assembly sheets (src/plans), then the kitchen as one file for a
+    // chat agent to review (src/review).
+    "Build plans (PDF)…",
+    "Review file (.zip)…",
   ]);
   await expect(page.getByRole("menuitem", { name: "Section slice (SVG)…" })).toBeDisabled();
   await expect(page.getByRole("menuitem", { name: "Sheets (PDF)…" })).toBeDisabled();
