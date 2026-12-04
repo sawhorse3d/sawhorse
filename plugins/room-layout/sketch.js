@@ -12,8 +12,8 @@ import { at, halfFace, isLine, MARK, outsidePts, seg, spansLeft, TOL, wallCount 
 /** @typedef {import("./room.js").V2} V2 */
 /** @typedef {"wall" | "half" | "invisible"} Style */
 
-/** How wide a sketch line is: 1 1/2 in (38 mm). */
-export const LINE = 0.038;
+/** How wide a sketch line is: 1 in (25.4 mm). */
+export const LINE = 0.0254;
 /** The most marks one dotted or dashed line is made of: a longer line gets longer dashes. */
 const MOST = 400;
 

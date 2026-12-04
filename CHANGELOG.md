@@ -22,7 +22,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **The plan in the panel.** Under the status line, whenever anything is drawn and with no tool active: the room from above as a picture, walls solid (broken at a door or walkway), windows thin, half walls dotted, invisible walls dashed, every wall numbered with its length ("1: 12 ft"), runs filled and lettered with their lengths, and a red dashed line where the walls do not close.
 
-  How: `plugins/room-layout/sketch.js` (the marks), `closure.js` (closing, disagreeing walls, a typed length), `countertops.js` (area, union, out-of-date tops), `runalong.js` (a run along a wall), `plan.js` and `planimage.js` (the panel's plan), `items.js` (what a room is built from, now pure), the room's stored `sketch: true`. Not verified in a browser yet.
+  How: `plugins/room-layout/sketch.js` (the marks), `closure.js` (closing, disagreeing walls, a typed length), `countertops.js` (area, union, out-of-date tops), `runalong.js` (a run along a wall), `plan.js` and `planimage.js` (the panel's plan), `items.js` (what a room is built from, now pure), the room's stored `sketch: true`. Verified in a browser (`e2e/room-sketch.spec.ts`: sketch, an invisible wall, three runs, the area, raise and back).
 
 ### Changed (Room layout: the peninsula line is an invisible wall, 2026-12-03)
 
