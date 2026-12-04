@@ -56,6 +56,8 @@ Nothing here is built until its numbers are quoted from a maker's own sheet. Wha
 | Diagonal corner, corner drawers, blind corner pull-outs | Each maker's planning sheet |
 | Wine cubbies, a tall liquor cabinet, a stemware rack | Bottle and glass sizes from makers; a rack maker's cell and rail spacing |
 | Floating shelves | A bracket maker's rod, hole, least shelf thickness and load |
+| A coffee station; a hidden air fryer shelf | Both are an appliance on a pull-out shelf behind doors. Waiting on the runner's load rating for a shelf (the ordered TANDEM 563H), the appliance's own size and the clearances its manual asks for when running, and the door hardware (pocket, bi-fold or lift-up). |
+| The owner's other asks | Drawer inserts cut to each drawer, fluted panels, handleless finger channels, curved end shelves, tray dividers, a finished back and seating brackets for the peninsula, an appliance garage, a narrow spice pull-out, a hood shroud, glass-front display uppers, a light channel, a bench base. Suggested on 2026-12-03; none researched yet. |
 
 ## 2b. The hardware on hand
 
