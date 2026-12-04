@@ -59,7 +59,7 @@ describe("heightsOf", () => {
 
 describe("a preset's starting height", () => {
   const frame = make("frame");
-  const kinds: Record<string, "base" | "wall" | "tall"> = { base: "base", blind: "base", drawers: "base", sink: "base", mixed: "base", trash: "base", "trash-kit": "base", wall: "wall", tall: "tall", open: "base" };
+  const kinds: Record<string, "base" | "wall" | "tall"> = { base: "base", blind: "base", drawers: "base", sink: "base", farmhouse: "base", mixed: "base", trash: "base", "trash-kit": "base", wall: "wall", tall: "tall", open: "base" };
   const want = { base: 31.3189, wall: 39, tall: 89.5 };
 
   it("tells each preset's kind from its own fields", () => {

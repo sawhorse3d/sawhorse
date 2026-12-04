@@ -554,7 +554,7 @@ describe("the defaults are unchanged", () => {
     const variants: Record<string, Partial<Sizes>> = { plain: {}, butt: { dados: false }, fixed: { shelfType: "fixed" }, inset: { front: "inset" }, band: { band: true }, nohw: { hardware: false } };
     const got: Record<string, string> = {};
     for (const metric of [false, true])
-      for (const p of PRESETS.filter((x) => x.id !== "blind")) // the blind corner base is pinned in cabinet-blind.test.ts
+      for (const p of PRESETS.filter((x) => x.id !== "blind" && x.id !== "farmhouse")) // checked in cabinet-blind.test.ts and cabinet-sink.test.ts
         for (const [v, o] of Object.entries(variants)) {
           const s = normalize({ ...applyPreset(defaults(metric), p.id, metric), ...o }, metric);
           got[`${metric ? "mm" : "in"}/${p.id}/${v}`] = createHash("sha256").update(JSON.stringify(plan(s, metric), steady)).digest("hex").slice(0, 16);

@@ -18,6 +18,7 @@
 //
 // Sizes are metres inside; the panel shows and reads them in the document's units.
 import { events, model, storage, ui, units } from "sawhorse";
+import { apronOn, apronPull, APRONS } from "./sinkbase.js";
 import { applyPreset, BAND, bandList, END_NOTCH, BINS, TRASH_KITS, binRoom, CONFIRMAT, CONFIRMAT_LAYOUT, doorThick, exactThickness, flatImportOp, isMetric, issue, materialsFor, MATERIALS, phrase, plan, normalize, PRESETS, runnerLine, stockMaterial, summary } from "./cabinet.js";
 import { BUDGET, describes, keep, keptFor, keptMetric, liveKeysOf, migrateDraft, pack, prune, stampOf, strangers, unpack, validFrame } from "./keep.js";
 import { clearanceText, areaText, fitFromPicks, ladderRecord, liveLadders, partArea, pickOptions, testCut, TEST_TAG, TEST_TITLES, validLadderRecord } from "./testcuts.js";
@@ -462,7 +463,8 @@ function trimSummary() {
   for (const [side, kind, w] of /** @type {const} */ ([["left", s.openLeft, s.openLeftWidth], ["right", s.openRight, s.openRightWidth]])) if (kind !== "none") out.push(`${APPLIANCES[kind].short.toLowerCase()} ${side}${w > 0 ? ` ${f(w)}` : ""}`);
   if (blindOn(s)) out.push(`blind ${s.blind} ${f(s.blindWidth)}`);
   if (s.base === "toekick" && s.kickSkin !== "none") out.push("kick skin");
-  if (s.sinkWidth > 0 || s.sinkApron) out.push(s.sinkApron ? "farmhouse sink" : `${f(s.sinkWidth)} sink`);
+  if (apronOn(s)) out.push("farmhouse sink");
+  else if (s.sinkWidth > 0 || s.sinkApron) out.push(s.sinkApron ? "farmhouse sink" : `${f(s.sinkWidth)} sink`);
   if (s.otr) out.push("over a microwave");
   if (!out.length) return "Nothing beside it: no end panels, fillers or openings";
   const text = out.join(" · ");
@@ -513,6 +515,7 @@ function details() {
       out.push(pick("doors", "Doors", s.doors, [["auto", `Automatic: a pair over ${metric() ? "609.6 mm" : "24 in"}`], ["one", "Single"], ["two", "Double"]]));
       if (s.doors !== "two") out.push(pick("hingeSide", "Hinge side", s.hingeSide, [["left", "Left"], ["right", "Right"]]));
     }
+    if (s.layout === "doors" && (s.top === "stretchers" || apronOn(s))) out.push(...sinkFields(s));
     if (isTrash()) out.push(pick("trashUnit", "Pull-out", s.trashUnit, [["built", "Built here · Blum runners"], ...Object.entries(TRASH_KITS).map(([k, x]) => /** @type {[string, string]} */ ([k, `${x.label} · bought`]))]));
     if (isKit()) {
       const k = TRASH_KITS[/** @type {keyof typeof TRASH_KITS} */ (s.trashUnit)];
@@ -641,6 +644,17 @@ function details() {
   return out;
 }
 
+/** A farmhouse sink over the doors: which one, and another's sizes. @param {import("./cabinet.js").Sizes} s @returns {Field[]} */
+function sinkFields(s) {
+  /** @type {Field[]} */
+  const out = [pick("apron", "Farmhouse sink", s.apron, [["none", "None"], ...Object.entries(APRONS).map(([k, a]) => /** @type {[string, string]} */ ([k, a.label])), ["other", "Another: type its sizes"]])];
+  if (s.apron === "other") {
+    out.push(len("apronBody", "Body width", s.apronBody), len("apronDeep", "Body depth", s.apronDeep), len("apronHigh", "Sink height", s.apronHigh), len("apronDoors", "Top to doors", s.apronDoors), len("apronRail", "Rail below top", s.apronRail));
+    out.push(help("From the sink's own sheet.", "Body: the part behind the apron, side to side and front to back. Top to doors: the least the maker asks from the cabinet's top to the doors. Rail below top: the rim's thickness and a little, so the rim is not above the cabinet."));
+  } else if (apronOn(s)) out.push(help("The apron shows over the doors. Two rails and four posts carry the sink.", "Sizes from Kohler's spec sheets and installation guides (docs/research/sink-base-sources.md). Have the sink in hand before the rails are fixed."));
+  return out;
+}
+
 /** The Ends, fillers and openings group's fields. @returns {Field[]} */
 function trimFields() {
   const s = sizes;
@@ -687,8 +701,11 @@ function trimFields() {
     if (s.kickSkin !== "none") out.push(help("A strip in front of the toe kick, as tall as the kick.", `It goes under the cabinet and its fillers. KCMA A161.1 asks a toe kick to be at least ${m ? `${KCMA.height.mm} mm` : `${KCMA.height.in} in`} high and ${m ? `${KCMA.depth.mm} mm` : `${KCMA.depth.in} in`} deep: less is warned of, never refused.`));
   }
   out.push(heading("Sink and microwave"));
-  out.push(len("sinkWidth", "Sink width (0: no sink)", s.sinkWidth), { type: "checkbox", id: "sinkApron", label: "Farmhouse (apron-front) sink", value: s.sinkApron });
-  out.push(help("Narrower than the sink needs is warned of.", "Kohler's spec sheets: a 24 to 25 in sink needs a base at least 27 in (686 mm) wide; 32 to 33 in, 36 in; its 35 in sink, 36 in (which may need modifications); a farmhouse sink, at least 36 in (914 mm). A narrower cabinet is warned of. Check your sink's own spec sheet."));
+  // A farmhouse sink's own sizes are checked where it is picked.
+  if (!apronOn(s)) {
+    out.push(len("sinkWidth", "Sink width (0: no sink)", s.sinkWidth), { type: "checkbox", id: "sinkApron", label: "Farmhouse (apron-front) sink", value: s.sinkApron });
+    out.push(help("Narrower than the sink needs is warned of.", "Kohler's spec sheets: a 24 to 25 in sink needs a base at least 27 in (686 mm) wide; 32 to 33 in, 36 in; its 35 in sink, 36 in (which may need modifications); a farmhouse sink, at least 36 in (914 mm). A narrower cabinet is warned of. Check your sink's own spec sheet."));
+  }
   if (s.base === "none") {
     out.push({ type: "checkbox", id: "otr", label: "An over-the-range microwave hangs under it", value: s.otr });
     if (s.otr) out.push(help("Space limits from GE's installation guide.", `${OTR.source} Check your microwave's installation guide.`));
@@ -1089,12 +1106,18 @@ const panel = await ui.registerPanel({
       // Another runner has other lengths: back to Automatic.
       if ((id === "slides" || id === "catalog") && sizes.runner && !runnerLine(sizes).lengths.some((r) => r.nl === sizes.runner)) sizes = { ...sizes, runner: 0 };
       // Fields whose label or options name another choice are rebuilt with it.
+      // A farmhouse sink fills its cabinet: no shelf, an open top, and the hinges near the ends of its short doors.
+      if (id === "apron" && apronOn(sizes) && !apronOn(before)) {
+        const p = applyPreset(sizes, "farmhouse", planMetric());
+        sizes = { ...sizes, shelves: 0, top: "stretchers", sinkWidth: 0, sinkApron: false, hingeInset: p.hingeInset, doorPullFrom: p.doorPullFrom };
+      }
+      if (id === "apron" && apronOn(sizes)) sizes = { ...sizes, doorPullEnd: apronPull(sizes) * (planMetric() ? 0.0255 : 0.0254) };
       // A new opening starts at its preset's width (the maker's), or none to type.
       if (id === "openLeft" && sizes.openLeft !== before.openLeft) sizes = { ...sizes, openLeftWidth: openingStart(sizes.openLeft, planMetric()) };
       if (id === "openRight" && sizes.openRight !== before.openRight) sizes = { ...sizes, openRightWidth: openingStart(sizes.openRight, planMetric()) };
       // The first laminated side starts at the project's facing, when it has one.
       if ((id === "endLeft" || id === "endRight") && sizes[id] === "laminate" && before.endLeft !== "laminate" && before.endRight !== "laminate" && project?.facing) sizes = { ...sizes, endLaminate: project.facing.thickness };
-      if (["doorPullFrom", "layout", "slides", "catalog", "front", "trashBins", "trashUnit", "shelves", "drawerFronts", "top", "backType", "joinery", "lineBoring", "nailers", "base", "drawerPull", "doorPull", "doors", "endLeft", "endRight", "openLeft", "openRight", "kickSkin", "otr", "sinkApron", "grainMatch", "blind"].includes(id) || before.runner !== sizes.runner) shown = "";
+      if (["apron", "doorPullFrom", "layout", "slides", "catalog", "front", "trashBins", "trashUnit", "shelves", "drawerFronts", "top", "backType", "joinery", "lineBoring", "nailers", "base", "drawerPull", "doorPull", "doors", "endLeft", "endRight", "openLeft", "openRight", "kickSkin", "otr", "sinkApron", "grainMatch", "blind"].includes(id) || before.runner !== sizes.runner) shown = "";
     }
     if (!SECTIONS.some((x) => x.id === view && x.applies())) view = "";
     if (editing === null) {

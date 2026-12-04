@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Cabinets: a farmhouse sink base, 2026-12-04)
+
+- **Farmhouse sink base.** Pick a Kohler Whitehaven sink, or type another's five sizes. The apron shows over the doors, and rails on posts carry the sink. Every other cabinet is cut as before.
+
 ### Fixed (2026-12-04)
 
 - **Esc right after a click ends what the click started.** A quick Esc was lost in a plugin's tool, and a wall just drawn with it.

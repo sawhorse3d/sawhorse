@@ -21,6 +21,7 @@ import { matchFronts } from "./match.js";
 import { partMesh } from "./mesh.js";
 import { blindIssue, blindLayout, blindOn, blindRows, blindStile } from "./blind.js";
 import { normalizeTrim, trimDefaults } from "./trimsizes.js";
+import { apronDefaults, apronDoorTop, apronIssue, apronLayout, apronOn, apronRows, normalizeApron } from "./sinkbase.js";
 import { cleanName } from "./project.js";
 
 const IN = 0.0254;
@@ -87,7 +88,7 @@ const MM = 0.001;
  *   bandPremill: number, bandWasteEnd: number,
  *   stock: string,
  *   doorThickness: number, doorStock: string,
- * } & import("./trimsizes.js").TrimSizes} Sizes
+ * } & import("./trimsizes.js").TrimSizes & import("./sinkbase.js").ApronSizes} Sizes
  */
 /** @typedef {import("./mesh.js").Prism} Prism */
 /** @typedef {import("./mesh.js").Hole} Hole */
@@ -582,7 +583,7 @@ export function materialsFor(stock, doorStock) {
  * and leaves the stock, joinery and hardware (but the hinges' inset) as they were. Inches, then millimetres.
  * @typedef {{ id: string, label: string, name: string, layout: Layout, shelves: number, drawers: number, base: Base,
  *   in: [number, number, number], mm: [number, number, number], doorPullFrom?: DoorPullFrom, doorPullEnd?: [number, number],
- *   nailers?: Nailers, drawerPull?: DrawerPull, top?: Top, trashBins?: TrashBins, trashUnit?: TrashUnit, bin?: Bin, doors?: DoorCount, hingeInset?: [number, number], blind?: "left" | "right" }} Preset
+ *   nailers?: Nailers, drawerPull?: DrawerPull, top?: Top, trashBins?: TrashBins, trashUnit?: TrashUnit, bin?: Bin, doors?: DoorCount, hingeInset?: [number, number], blind?: "left" | "right", apron?: "k6489" }} Preset
  * @type {Preset[]}
  */
 export const PRESETS = [
@@ -595,6 +596,7 @@ export const PRESETS = [
   { id: "blind", label: "Blind corner base · door, blind right", name: "Blind base", layout: "doors", shelves: 1, drawers: 0, base: "toekick", in: [42, 34.5, 23.25], mm: [1000, 870, 560], doorPullFrom: "top", top: "stretchers", hingeInset: [3, 80], blind: "right" },
   { id: "drawers", label: "Drawer base · 3 drawers", name: "Drawer base", layout: "drawers", shelves: 0, drawers: 3, base: "toekick", in: [18, 34.5, 23.25], mm: [450, 870, 560], top: "stretchers" },
   { id: "sink", label: "Sink base · 2 doors, open top", name: "Sink base", layout: "doors", shelves: 0, drawers: 0, base: "toekick", in: [36, 34.5, 23.25], mm: [900, 870, 560], doorPullFrom: "top", top: "stretchers" },
+  { id: "farmhouse", label: "Farmhouse sink base · apron shows", name: "Sink base", layout: "doors", shelves: 0, drawers: 0, base: "toekick", in: [36, 34.5, 23.25], mm: [920, 870, 590], doorPullFrom: "top", doorPullEnd: [3.25, 84], hingeInset: [1, 26], top: "stretchers", doors: "two", apron: "k6489" },
   { id: "mixed", label: "Base · drawer over 2 doors", name: "Base", layout: "mixed", shelves: 1, drawers: 1, base: "toekick", in: [24, 34.5, 23.25], mm: [600, 870, 560], doorPullFrom: "top", top: "stretchers", doors: "two" },
   // One bin: two Rev-A-Shelf bins need 27 in side by side, and front to back more depth than
   // a 21 in runner's box (their own double units ride 22 in slides).
@@ -641,6 +643,7 @@ export function applyPreset(s, id, metric) {
   out.blind = p.blind ?? "none";
   out.blindWidth = d.blindWidth;
   out.blindPanel = d.blindPanel;
+  Object.assign(out, apronDefaults(), p.apron ? { apron: p.apron } : {});
   return out;
 }
 
@@ -736,6 +739,7 @@ export function defaults(metric) {
         trashBins: "deep", trashUnit: "built", bin: "rv35", binWidth: 280 * MM, binLength: 180 * MM, binHeight: 430 * MM, trayHeight: 150 * MM,
         ...bandDefaults(23 * MM),
         ...trimDefaults(true),
+        ...apronDefaults(),
         stock: "", doorThickness: 0, doorStock: "",
       }
     : {
@@ -765,6 +769,7 @@ export function defaults(metric) {
         trashBins: "deep", trashUnit: "built", bin: "rv35", binWidth: 11 * IN, binLength: 8.5 * IN, binHeight: 17 * IN, trayHeight: 6 * IN,
         ...bandDefaults((15 / 16) * IN),
         ...trimDefaults(false),
+        ...apronDefaults(),
         stock: "", doorThickness: 0, doorStock: "",
       };
 }
@@ -878,6 +883,7 @@ export function normalize(saved, metric) {
     bandWasteEnd: num("bandWasteEnd"),
     // Row features (trimsizes.js): what covers its sides, an opening beside it, a toe-kick skin, its sink.
     ...normalizeTrim(s, d),
+    ...normalizeApron(s),
     // The project sheet this cabinet is cut from, named in its materials: a bad name is none.
     stock: cleanName(s.stock) ?? "",
     // The doors' and drawer fronts' own sheet, when it is not the box's: its thickness (0 is the box's) and name.
@@ -1130,6 +1136,8 @@ export function validate(s, metric) {
   }
   const blindWrong = blindIssue(s, metric, both);
   if (blindWrong) return blindWrong;
+  const apronWrong = apronIssue(s, s.back && s.backMount !== "groove" ? s.depth - s.backThickness : s.depth, stretcherWidth(s, metric), stretcherWidth({ ...s, stretcher: metric ? 50 * MM : 2 * IN }, metric), both);
+  if (apronWrong) return apronWrong;
   return bandIssue(s, metric);
 }
 
@@ -1137,7 +1145,7 @@ export function validate(s, metric) {
  * @param {Sizes} s
  * @returns {string | {
  *   t: number, kick: number, innerW: number, innerD: number, floor: number, ceiling: number,
- *   bands: { z0: number, z1: number, kind: "drawer" | "door" }[],
+ *   bands: { z0: number, z1: number, kind: "drawer" | "door" | "apron" }[],
  * }}
  */
 function openings(s) {
@@ -1150,14 +1158,16 @@ function openings(s) {
   const ceiling = s.height - t;
   const interior = ceiling - floor;
   if (!(interior > 0)) return "It is not tall enough for a top and a bottom over the toe kick.";
-  /** @type {{ z0: number, z1: number, kind: "drawer" | "door" }[]} */
+  /** @type {{ z0: number, z1: number, kind: "drawer" | "door" | "apron" }[]} */
   const bands = [];
   if (s.layout === "trash") {
     // One drawer, the full height, carrying the bins.
     bands.push({ z0: floor, z1: ceiling, kind: "drawer" });
   } else if (s.layout === "shelves" || s.layout === "doors") {
     if (!(interior > s.shelves * t)) return "It is not tall enough for its shelves.";
-    if (s.layout === "doors") bands.push({ z0: floor, z1: ceiling, kind: "door" });
+    // A farmhouse sink's apron shows over the doors.
+    if (apronOn(s)) bands.push({ z0: floor, z1: apronDoorTop(s), kind: "door" }, { z0: apronDoorTop(s), z1: ceiling, kind: "apron" });
+    else if (s.layout === "doors") bands.push({ z0: floor, z1: ceiling, kind: "door" });
   } else {
     // Drawers are laid out by their fronts, as a shop draws them: a drawer cabinet's fronts are
     // all one height, and drawers over a door are each `drawerFront` tall, stacked from the top,
@@ -1692,8 +1702,15 @@ function build(s, metric) {
   // --- the carcass -------------------------------------------------------------------------
   /** Rails the sides are grooved for; `front` is where a rail starts when it is not at the
    * cabinet's front (a shelf behind an inset door), and its dado stops that much later.
-   * @type {{ z: number, name: string, front?: number }[]} */
+   * `rear` is where a rail ends when it does not run to the back.
+   * @type {{ z: number, name: string, front?: number, rear?: number }[]} */
   const rails = [{ z: kick, name: "Bottom" }, { z: s.height - t, name: "Top" }];
+  /** A farmhouse sink: its front stretcher is under the bowl, and the rear one stops behind it. */
+  const apron = apronOn(s) ? apronLayout(s, grooved ? s.depth : innerD, stretcherWidth(s, metric)) : null;
+  if (apron) {
+    rails[1].front = Math.max(0, apron.rear[0] - stop - s.bit);
+    rails.push({ z: apron.under, name: "Front stretcher", rear: stretcherWidth(s, metric) + s.bit });
+  }
   const shelfZs = shelfHeights(s, floor, ceiling, bands);
   const fixedShelves = s.shelfType === "fixed";
   // An inset door stands inside the opening, in the first thickness of its depth: the shelves
@@ -1726,7 +1743,7 @@ function build(s, metric) {
     const out = [];
     if (s.dados) {
       const [x0, x1] = xs(s.dadoDepth);
-      for (const r of rails) out.push({ min: [x0, (throughDados ? 0 : stop) + (r.front ?? 0), r.z - s.fit / 2], max: [x1, s.depth, r.z + t + s.fit / 2] });
+      for (const r of rails) out.push({ min: [x0, (throughDados ? 0 : stop) + (r.front ?? 0), r.z - s.fit / 2], max: [x1, r.rear ?? s.depth, r.z + t + s.fit / 2] });
     }
     if (grooved) {
       const [x0, x1] = xs(bgd);
@@ -1781,7 +1798,9 @@ function build(s, metric) {
     const spans = [];
     const sw = stretcherWidth(s, metric);
     for (const r of rails) {
-      if (r.name === "Top" && s.top === "stretchers") spans.push({ z: r.z, name: "Front stretcher", ya: 0, yb: sw }, { z: r.z, name: "Rear stretcher", ya: railEnd - sw, yb: railEnd });
+      if (apron && r.name === "Top") spans.push({ z: r.z, name: "Rear stretcher", ya: apron.rear[0], yb: apron.rear[1] });
+      else if (apron && r.name === "Front stretcher") spans.push({ z: r.z, name: r.name, ya: 0, yb: sw });
+      else if (r.name === "Top" && s.top === "stretchers") spans.push({ z: r.z, name: "Front stretcher", ya: 0, yb: sw }, { z: r.z, name: "Rear stretcher", ya: railEnd - sw, yb: railEnd });
       else if (r.name === "Top" || r.name === "Bottom") spans.push({ z: r.z, name: r.name, ya: 0, yb: railEnd });
       else spans.push({ z: r.z, name: r.name, ya: shelfFront, yb: shelfDepth });
     }
@@ -2508,10 +2527,20 @@ function build(s, metric) {
     // Two stretchers under the countertop (open for a sink): the front one notched like a top,
     // the rear one carrying the back's groove.
     const sw = stretcherWidth(s, metric);
-    if (grooved && !(backY[0] - (railEnd - sw) >= 6 * MM)) throw new Error(`The rear stretcher is too narrow to carry the back's groove ${both(backInsetOf(s))} in from the rear: make it wider.`);
-    addRail(s.height - t, "Front stretcher", "Front stretcher", "top", [0, sw]);
-    addRail(s.height - t, "Rear stretcher", "Rear stretcher", "top", [railEnd - sw, railEnd], false);
-    note("Stretchers", `Two ${both(sw)} wide in place of a top, front and rear${s.dados ? (throughDados ? ": in the rabbet along each side's top (a dado open at the top and the front); the front one is a plain rectangle, the rear one held by the back's groove" : ": in the rabbet along each side's top (a dado open at the top), stopped at the front like the others; the front one notched to the stop, the rear one held by the back's groove") : fastener === "dowels" ? ", dowelled between the sides" : fastener === "confirmat" ? ", screwed between the sides with Confirmat screws" : ", butted between the sides"}`, "-", "-", "CNC (profile)");
+    const rear = apron?.rear ?? /** @type {[number, number]} */ ([railEnd - sw, railEnd]);
+    if (grooved && !(backY[0] - rear[0] >= 6 * MM)) throw new Error(`The rear stretcher is too narrow to carry the back's groove ${both(backInsetOf(s))} in from the rear: make it wider.`);
+    addRail(apron?.under ?? s.height - t, "Front stretcher", "Front stretcher", "top", [0, sw]);
+    addRail(s.height - t, "Rear stretcher", "Rear stretcher", "top", rear, false);
+    if (apron) {
+      for (const [side, x] of /** @type {[string, number][]} */ ([["Left", t], ["Right", s.width - 2 * t]])) {
+        const [y0, y1, z0, z1] = apron.rail;
+        add("Sink rail", carcassName, [t, y1 - y0, z1 - z0], [], [], { at: [x, y0, z0], name: `${side} sink rail` });
+        apron.posts.forEach(([a, b, c, d], i) => add("Sink post", carcassName, [t, b - a, d - c], [], [], { at: [x, a, c], name: `${side} sink post ${i + 1}` }));
+      }
+      for (const r of apronRows(s, both, rear[1] - rear[0] < sw - 1e-9)) note(...r);
+    }
+    if (apron) note("Stretchers", `The front one is under the sink, its top ${both(apron.under + t)} from the floor; the rear one is at the top, behind the sink`, "-", "-", "Hand");
+    else note("Stretchers", `Two ${both(sw)} wide in place of a top, front and rear${s.dados ? (throughDados ? ": in the rabbet along each side's top (a dado open at the top and the front); the front one is a plain rectangle, the rear one held by the back's groove" : ": in the rabbet along each side's top (a dado open at the top), stopped at the front like the others; the front one notched to the stop, the rear one held by the back's groove") : fastener === "dowels" ? ", dowelled between the sides" : fastener === "confirmat" ? ", screwed between the sides with Confirmat screws" : ", butted between the sides"}`, "-", "-", "CNC (profile)");
     if (sw > s.stretcher + 1e-9) note("Stretchers", `Widened from ${both(s.stretcher)} to ${both(sw)}, the least that takes Häfele's ${DOWEL.upTo[0][1]} ${fastener === "dowels" ? "dowels" : "Confirmat screws"} (${DOWEL.setback} mm from each edge, one between on the ${DOWEL.pitch} mm grid). The Stretcher width setting is kept as you set it.`, "-", "-", "Check");
   } else addRail(s.height - t, "Top", "Top", "top");
   addRail(kick, "Bottom", "Bottom", "bottom");

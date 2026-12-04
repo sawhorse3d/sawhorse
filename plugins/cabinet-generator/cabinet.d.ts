@@ -1,4 +1,5 @@
 import type { Mesh, V3 } from "./mesh.js";
+import type { ApronSizes } from "./sinkbase.js";
 import type { TrimSizes } from "./trimsizes.js";
 
 export type Layout = "shelves" | "doors" | "drawers" | "mixed" | "trash";
@@ -69,7 +70,7 @@ export interface BomItem {
   /** Bought once for the shop, however many parts carry it (a drilling template). */
   once?: boolean;
 }
-export interface Sizes extends TrimSizes {
+export interface Sizes extends TrimSizes, ApronSizes {
   /** The cabinet's name: its instance in the model, and its files. */
   name: string;
   width: number;
@@ -268,6 +269,8 @@ export interface Preset {
   hingeInset?: [number, number];
   /** Which end of the cabinet stands in the corner, for a blind corner base. */
   blind?: "left" | "right";
+  /** The farmhouse sink it starts with. */
+  apron?: "k6489";
 }
 export const PRESETS: Preset[];
 export function applyPreset(s: Sizes, id: string, metric: boolean): Sizes;
