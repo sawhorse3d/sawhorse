@@ -1,7 +1,7 @@
 // A plugin's panel, drawn by the app from the plugin's declarative fields (src/plugins/panel.ts
 // checked them): text, number (lengths in the document's units), select, checkbox, button,
 // table, note, image. No plugin markup reaches the page.
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FieldValue, PanelField } from "../plugins/panel";
 import { formatLength, formatLengthExact, parseLength, type UnitSystem } from "../lib/units";
 
@@ -17,6 +17,34 @@ export interface PluginPanelProps {
 }
 
 /**
+ * A field's text, which follows `shown` (its value, written out) except where that would spoil typing: what is
+ * half typed in the field stays, and text selected to be typed over is still selected after it changes.
+ */
+function useTyped(shown: string) {
+  const input = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState(shown);
+  /** The value the text last followed: text that differs from it was typed. */
+  const followed = useRef(shown);
+  const reselect = useRef(false);
+  // In one step with the panel's redraw: a click between the two would select the old text, to be lost with it.
+  useLayoutEffect(() => {
+    const el = input.current;
+    const was = followed.current;
+    followed.current = shown;
+    if (shown === was) return;
+    const here = !!el && document.activeElement === el;
+    if (here && el.value !== was) return;
+    reselect.current = here && el.value !== "" && el.selectionStart === 0 && el.selectionEnd === el.value.length;
+    setText(shown);
+  }, [shown]);
+  useLayoutEffect(() => {
+    if (reselect.current) input.current?.select();
+    reselect.current = false;
+  }, [text]);
+  return { input, text, setText };
+}
+
+/**
  * A number field: lengths are typed and shown in the document's units, committed on Enter or
  * blur. Enter that commits also hands the keyboard back to the model (the field loses focus),
  * so the next tool key ("r", "p") picks a tool instead of typing into the field; a value that
@@ -26,15 +54,12 @@ function NumberField({ f, units, onChange, domId }: { f: Extract<PanelField, { t
   // Exact: a length the document's precision would round (23/32 in at 1/16) shows in full,
   // so committing the field untouched never changes it.
   const show = (v: number | null) => (v === null ? "" : f.unit === "length" ? formatLengthExact(v, units) : String(v));
-  const [text, setText] = useState(show(f.value));
+  const shown = show(f.value);
+  const { input, text, setText } = useTyped(shown);
   const [error, setError] = useState<string | null>(null);
   /** Set while Enter's own commit blurs the field, so the blur does not commit again. */
   const committed = useRef(false);
-  useEffect(() => {
-    setText(show(f.value));
-    setError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [f.value, units, f.unit]);
+  useEffect(() => setError(null), [f.value, units, f.unit]);
   /** Commit the typed text; false when it cannot be read (the error shows). */
   const commit = (): boolean => {
     const fail = (why: string) => (setError(why), false);
@@ -62,6 +87,7 @@ function NumberField({ f, units, onChange, domId }: { f: Extract<PanelField, { t
     <label className="pf-field" htmlFor={domId}>
       <span>{f.label}</span>
       <input
+        ref={input}
         id={domId}
         type="text"
         inputMode="decimal"
@@ -93,14 +119,14 @@ function NumberField({ f, units, onChange, domId }: { f: Extract<PanelField, { t
 }
 
 function TextField({ f, onChange, domId }: { f: Extract<PanelField, { type: "text" }>; onChange: (v: string) => void; domId: string }) {
-  const [text, setText] = useState(f.value);
+  const { input, text, setText } = useTyped(f.value);
   const committed = useRef(false);
-  useEffect(() => setText(f.value), [f.value]);
   const commit = () => text !== f.value && onChange(text);
   return (
     <label className="pf-field" htmlFor={domId}>
       <span>{f.label}</span>
       <input
+        ref={input}
         id={domId}
         type="text"
         data-field={f.id}
