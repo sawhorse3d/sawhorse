@@ -74,6 +74,15 @@ Ordered in December 2026: 70 Blum 71B3550 hinges and 70 173L8100 plates, 18 pair
 | What the kitchen needs against what was ordered | The shopping list has the order on hand and says what is short. | Built |
 | The bought waste pull-out | **Trash pull-out · Rev-A-Shelf 50 qt kit**: a plain box with one front on the unit's own brackets. Refused under 11 3/4 in inside, a retailer's frameless figure (`docs/research/hardware-sources.md`); another lists 11 1/2. Measure the unit before cutting. | Built |
 
+## 2d. Sinks and mixed cabinets
+
+| Step | What you get | Status |
+|---|---|---|
+| Farmhouse sink base | **Farmhouse sink base · apron shows**: three Kohler Whitehaven sinks, or another's five sizes typed; rails on posts carry it, doors clear the apron, and the sink is drawn in place. Sources in `docs/research/sink-base-sources.md`. No maker's frameless instructions were found. | Built |
+| Sections | One cabinet split bottom to top: pull-out trays with no faces, shelves or drawers, each with its own door, a shared one or none. | Built |
+| Pull-out pantry | A tall cabinet to start from: trays below, shelves over them. Sources in `docs/research/pullout-pantry-sources.md`; Blum has no rule for a TANDEM box with no front, so cut one tray first. | Built |
+| The countertop's cut-out at a farmhouse sink | The top is drawn over the bowl. | Next |
+
 ## 3. Layout helpers
 
 | Step | What you get | Status |
