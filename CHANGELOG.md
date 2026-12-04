@@ -14,7 +14,9 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 - **Countertops follow the cabinets.** A top over a base run goes from its first cabinet to its last, as far out as their fronts and the overhang, on the highest cabinet's top. A run with no cabinets, or cabinets that fill it (within 2 mm), keeps today's top exactly; a test says so. When cabinets are placed or moved after the room was built, the check offers **Fit the countertops to the cabinets**.
 - **Countertop area.** A new group, **5 · Countertops**, gives a rough area for an estimate: a line per top and a total in square feet (square metres in a metric document), a corner where two tops overlap counted once (the union, never the sum). Sink and cooktop cut-outs are not deducted. The top's settings moved there from Runs.
 
-  How: `plugins/room-layout/sketch.js` (the marks), `closure.js` (closing, disagreeing walls, a typed length), `countertops.js` (area, union, out-of-date tops), `items.js` (what a room is built from, now pure), the room's stored `sketch: true`. Not verified in a browser yet.
+- **Run along a wall.** **Runs > Along** picks any wall, or either face of a half or invisible wall, and **Run along it** lays a run of the panel's kind and sizes along all of it. It stops at what it would cross: a door or walkway (a window too, for uppers), a run already on that face, and another run's strip at a corner (it starts 24 in from a corner where a 24 in run already stands). What is left in pieces of 9 in or more becomes runs; a wall with nothing free says so. Drawing a run by two clicks works as before.
+
+  How: `plugins/room-layout/sketch.js` (the marks), `closure.js` (closing, disagreeing walls, a typed length), `countertops.js` (area, union, out-of-date tops), `runalong.js` (a run along a wall), `items.js` (what a room is built from, now pure), the room's stored `sketch: true`. Not verified in a browser yet.
 
 ### Changed (Room layout: the peninsula line is an invisible wall, 2026-12-03)
 

@@ -21,6 +21,7 @@ import { events, model, storage, ui, units } from "sawhorse";
 import { addSpot, alongRun, at, bareName, cabinetFrame, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
 import { roomItems } from "./items.js";
 import { closeGap, setWallLength, sketchFindings } from "./closure.js";
+import { runsAlong } from "./runalong.js";
 import { sayArea, topAreas, topsStale } from "./countertops.js";
 
 /** @typedef {import("./room.js").Room} Room */
@@ -332,6 +333,13 @@ let wallsShown = true;
 let editOpening = "";
 let editHalf = "";
 let editWall = "";
+/** The face "Run along it" goes on: a room wall's number or a half wall's face ("h1a"), as the select holds it. */
+let alongKey = "";
+/** A face as the panel names it. @param {import("./room.js").Seg} g */
+function faceLabel(g) {
+  const h = halfOf(room, g.i);
+  return `${h ? `${isLine(h.half) ? "Invisible wall" : "Half wall"} H${h.half.id}, side ${h.side}` : `Wall ${wallName(g.i)}`} · ${fmt(g.len)}`;
+}
 /** The check's findings, as last shown (the fix buttons act on them). @type {import("./room.js").Finding[]} */
 let findings = [];
 /** @type {Cab[]} */
@@ -419,6 +427,9 @@ function body() {
     out.push({ type: "select", id: "runKind", label: "New run", value: k, options: [{ value: "base", label: "Base" }, { value: "wall", label: "Uppers (wall cabinets)" }, { value: "tall", label: "Tall" }] });
     out.push(length("runDepth", "Depth", settings[k].depth), length("runHeight", "Cabinet height", settings[k].height));
     if (k === "wall") out.push(length("runBottom", "Bottom above floor", settings[k].bottom));
+    const sides = faces(room);
+    const along = sides.find((g) => `${g.i}` === alongKey) ?? sides[0];
+    if (along) out.push({ type: "select", id: "alongKey", label: "Along", value: `${along.i}`, options: sides.map((g) => ({ value: `${g.i}`, label: faceLabel(g) })) }, { type: "button", id: "runAlong", label: "Run along it" });
     out.push({ type: "button", id: "drawRun", label: "Draw a run", primary: hasPlan() && !room.runs.length, disabled: !hasPlan() });
     const free = uppersOver(room, room.runs, settings.wall);
     if (free.length) out.push({ type: "button", id: "addUppers", label: `Add uppers over the base runs (${free.map((r) => fmt(r.to - r.from)).join(", ")})` });
@@ -545,7 +556,8 @@ panel = await ui.registerPanel({
     } else if ((id === "halfHeight" || id === "halfThickness") && num && num > 0) {
       settings.half[id === "halfHeight" ? "height" : "thickness"] = num;
       await saveSettings();
-    } else if (id === "editWall" && typeof v === "string") editWall = v;
+    } else if (id === "alongKey" && typeof v === "string") alongKey = v;
+    else if (id === "editWall" && typeof v === "string") editWall = v;
     else if (id === "wallLength" && num && num > 0) {
       const next = editWall === "" ? null : setWallLength(room, Number(editWall), num);
       if (!next) return;
@@ -641,6 +653,16 @@ panel = await ui.registerPanel({
       return;
     }
     if (id === "drawRun") return ui.activateTool("run");
+    if (id === "runAlong") {
+      const sides = faces(room);
+      const g = sides.find((x) => `${x.i}` === alongKey) ?? sides[0];
+      if (!g) return;
+      const k = settings.runKind;
+      const { runs, why } = runsAlong(room, g.i, k, settings[k]);
+      if (!runs.length) return ui.notify(`${faceLabel(g)}: ${why}`, { kind: "error" });
+      if (await rebuild({ ...room, runs: [...room.runs, ...runs] }, `Run ${runs.map((r) => r.id).join(", ")}`)) await ui.notify(`Run ${runs.map((r) => `${r.id} ${fmt(r.to - r.from)}`).join(", ")} on ${faceLabel(g).split(" · ")[0].toLowerCase()}. Place puts cabinets on it.`);
+      return;
+    }
     if (id === "drawOpening") return ui.activateTool("opening");
     if (id === "drawHalf") return ui.activateTool("half");
     if (id === "drawLine") return ui.activateTool("line");
