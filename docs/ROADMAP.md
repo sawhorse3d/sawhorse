@@ -40,9 +40,9 @@ The shop now buys 3/4 in sheets laminated on both sides and plain 3/4 in Baltic 
 
 | Step | What you get | Status |
 |---|---|---|
-| Project heights | The ceiling, the gap below it, the counter, the countertop, the ladder and where the uppers start, in Project setup; base boxes, uppers and pantries start at what follows. | Built; not yet driven in a browser |
-| The room at those heights | New runs start at them; **Set runs to the project's heights**; cabinets above the upper bound are listed. | Built; not yet driven in a browser |
-| Sources for the starting values | The 3 cm slab, the 2x4's 3 1/2 in, 18 in over the counter, the gap to the ceiling: `docs/research/kitchen-heights-sources.md`. | Researching |
+| Project heights | The ceiling, the gap below it, the counter, the countertop, the ladder and where the uppers start, in Project setup; base boxes, uppers and pantries start at what follows. | Built |
+| The room at those heights | New runs start at them; **Set runs to the project's heights**; cabinets above the upper bound are listed. | Built |
+| Sources for the starting values | The 3 cm slab, the 2x4's 3 1/2 in, 18 in over the counter, the gap to the ceiling: `docs/research/kitchen-heights-sources.md`. | Done; still starting values |
 | A real folder in the desktop app | The owner agreed to the `fs:allow-mkdir` permission; it needs a desktop build to confirm. | Next |
 
 ## 2c. The corner suite and the feature pieces
@@ -56,8 +56,12 @@ Nothing here is built until its numbers are quoted from a maker's own sheet. Wha
 | Diagonal corner, corner drawers, blind corner pull-outs | Each maker's planning sheet |
 | Wine cubbies, a tall liquor cabinet, a stemware rack | Bottle and glass sizes from makers; a rack maker's cell and rail spacing |
 | Floating shelves | A bracket maker's rod, hole, least shelf thickness and load |
-| A coffee station; a hidden air fryer shelf | Both are an appliance on a pull-out shelf behind doors. Waiting on the runner's load rating for a shelf (the ordered TANDEM 563H), the appliance's own size and the clearances its manual asks for when running, and the door hardware (pocket, bi-fold or lift-up). |
-| The owner's other asks | Drawer inserts cut to each drawer, fluted panels, handleless finger channels, curved end shelves, tray dividers, a finished back and seating brackets for the peninsula, an appliance garage, a narrow spice pull-out, a hood shroud, glass-front display uppers, a light channel, a bench base. Suggested on 2026-12-03; none researched yet. |
+| A coffee station; a hidden air fryer shelf | The appliances' model numbers. An air fryer must be pulled clear of the cabinet to run: makers ask for 5 to 6 in on all sides and above (`appliance-clearance-sources.md`). Blum prints 100 lb for TANDEM; the 563H's own shelf rating was not found (`appliance-pullout-runner-sources.md`). Lift-up doors are the best sourced; their boring diagrams were not readable (`station-door-hardware-sources.md`). |
+| Seating at the peninsula | The slab maker's answer for a 12 in deep bar cabinet: MSI's overhang table covers 24 in cabinets only. A 36 in counter wants 15 in of knee space, 24 in a seat (`peninsula-seating-hood-bench-sources.md`). |
+| A range hood shroud | The hood. Makers differ: 20 to 36 in over the cooktop. The liner's cut-out and clearance to wood were not found (same file). |
+| Glass fronts, light channels, finger pulls, fluting, drawer pegs | The glass rabbet, the groove for an LED profile, the bit's stock thickness, the peg spacing (`inserts-glass-led-fluting-sources.md`). |
+| A bench base | Seat 18 in high and 18 in deep, from one trade article; the table height was not found (`peninsula-seating-hood-bench-sources.md`). |
+| Drawer inserts, tray dividers, curved end shelves, a finished back for the peninsula, an appliance garage, a spice pull-out | Not started. |
 
 ## 2b. The hardware on hand
 
@@ -66,9 +70,9 @@ Ordered in December 2026: 70 Blum 71B3550 hinges and 70 173L8100 plates, 18 pair
 | Step | What you get | Status |
 |---|---|---|
 | The planner's hardware is the order's | In an inch document every door takes 71B3550 hinges on 173L8100 plates, bored for them, and every drawer on a 23 1/4 in deep base takes the 21 in 563H5330B with T51.1901 devices. Checked by running the planner on the starting cabinets. | Already so |
-| The ordered runner, not the longest that fits | The runner length is automatic: a shallower cabinet takes a shorter runner than the one ordered, without a word. Make the 21 in runner the project's, and say when a cabinet cannot take it. | Next |
-| What the kitchen needs against what was ordered | The shopping list's counts beside the order's (70 hinges, 18 runner pairs), with a warning when the kitchen needs more. | Next |
-| The bought waste pull-out | Today's Trash pull-out builds its own drawer on a Blum runner with an RV-50 bin. The Rev-A-Shelf unit is a complete pull-out with its own slides and a door mount: it needs a plain cabinet with a door that has no hinges, sized from Rev-A-Shelf's own sheet (`docs/research/rev-a-shelf-4vlwcsc-sources.md`). | Next |
+| The ordered runner, not the longest that fits | Project setup's **Apply** starts new inch cabinets on the 21 in runner; a drawer cabinet too shallow for it is refused. A cabinet already made keeps its own. | Built |
+| What the kitchen needs against what was ordered | The shopping list has the order on hand and says what is short. | Built |
+| The bought waste pull-out | **Trash pull-out · Rev-A-Shelf 50 qt kit**: a plain box with one front on the unit's own brackets. Refused under 11 3/4 in inside, a retailer's frameless figure (`docs/research/hardware-sources.md`); another lists 11 1/2. Measure the unit before cutting. | Built |
 
 ## 3. Layout helpers
 
