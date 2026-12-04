@@ -33,6 +33,32 @@ describe("plugin panel length fields", () => {
   });
 });
 
+describe("a value that changes while its field is being typed in", () => {
+  afterEach(cleanup);
+  const panel = (value: number) => <PluginPanel panelKey="p" fields={[{ type: "number", id: "w", label: "Width", unit: "length", value: value * IN }]} units="frac-in" onChange={() => {}} onAction={() => {}} />;
+  it("keeps the selection, so the next key types over the new value", () => {
+    const { rerender } = render(panel(36));
+    const w = screen.getByLabelText("Width") as HTMLInputElement;
+    w.focus();
+    w.select();
+    rerender(panel(24));
+    expect([w.value, w.selectionStart, w.selectionEnd]).toEqual(["24", 0, 2]);
+  });
+  it("keeps what is half typed, and follows the value again once the field is left", () => {
+    const { rerender } = render(panel(36));
+    const w = screen.getByLabelText("Width") as HTMLInputElement;
+    w.focus();
+    fireEvent.change(w, { target: { value: "1" } });
+    rerender(panel(24));
+    expect(w.value).toBe("1");
+    fireEvent.keyDown(w, { key: "Escape" });
+    expect(w.value).toBe("24");
+    w.blur();
+    rerender(panel(30));
+    expect(w.value).toBe("30");
+  });
+});
+
 describe("plugin panel sections", () => {
   it("show the label, the summary while closed, and report the opposite of their state when clicked", () => {
     const onChange = vi.fn();

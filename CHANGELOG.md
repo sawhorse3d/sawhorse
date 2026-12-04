@@ -14,6 +14,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ### Fixed (2026-12-04)
 
+- **A size typed right after picking a cabinet is the size you typed.** The panel could refresh mid-click and make 12 into 2412.
 - **Esc right after a click ends what the click started.** A quick Esc was lost in a plugin's tool, and a wall just drawn with it.
 - **Walls stay.** Draw a wall, press Esc, add an invisible wall, then another wall elsewhere: all of it is kept, with its runs, doors and windows. A wall that starts on an open end joins it. One wall can be removed.
 - **File > Import takes a .shz**, and opens it as **Open** does. It was grayed out.
