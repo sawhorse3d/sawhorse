@@ -8,9 +8,8 @@ name: Pages
 # on the github.io project address, so the demo's assets resolve on either. Before it
 # deploys, the build is checked (links, outside resources, image sizes, the download links
 # answer) and smoke-tested in Chromium (the demo's kernel loads and a box extrudes).
+# Sawpeoko: by hand only. The site it builds is upstream's.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
