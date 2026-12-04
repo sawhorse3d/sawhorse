@@ -9,7 +9,9 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 - **Sketch the room.** The same room with its walls not raised: flat marks on the floor, a wall a solid line (broken at a door or walkway), a half wall dotted, an invisible wall dashed. **Sketch the room** (or the **Sketch** tool) draws it; **Raise the walls** makes them solid; **Back to the sketch** takes them down, keeping the runs and openings. Half walls, invisible walls and runs can be drawn before any wall.
 - **Nothing changes for a room that was drawn before.** It has no sketch flag, is read as raised and builds the same solids; a test compares them one by one. Countertops are solid in a sketch.
 
-  How: `plugins/room-layout/sketch.js` (the marks), `items.js` (what a room is built from, now pure), the room's stored `sketch: true`. Not verified in a browser yet.
+- **Does it close, do the walls agree.** A sketch says whether its walls close, and when not how far the last corner is from the first, with **Close the room** (refused when runs would end up on the other side of the walls). A closed four-wall room with square corners flags opposite walls that differ ("Walls 1 and 3 should match but are 144 in and 143 1/2 in"). **Room > Change wall** types a wall's length: the points after it move with it, so the other walls keep their lengths and the gap shows. A wall list gives every length.
+
+  How: `plugins/room-layout/sketch.js` (the marks), `closure.js` (closing, disagreeing walls, a typed length), `items.js` (what a room is built from, now pure), the room's stored `sketch: true`. Not verified in a browser yet.
 
 ### Changed (Room layout: the peninsula line is an invisible wall, 2026-12-03)
 

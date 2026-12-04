@@ -18,8 +18,9 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, snapAlong, snapOnWall, snapRuns, spansLeft, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
 import { roomItems } from "./items.js";
+import { closeGap, setWallLength, sketchFindings } from "./closure.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").Run} Run */
@@ -329,6 +330,7 @@ let editRun = "";
 let wallsShown = true;
 let editOpening = "";
 let editHalf = "";
+let editWall = "";
 /** The check's findings, as last shown (the fix buttons act on them). @type {import("./room.js").Finding[]} */
 let findings = [];
 /** @type {Cab[]} */
@@ -372,7 +374,7 @@ function body() {
   out.push({ type: "note", id: "status", text: !hasPlan() ? "Start with Sketch the room: click the room's inside corners on the floor." : errors ? `${errors} problem${errors === 1 ? "" : "s"} to fix before cutting.` : `Fits. ${lastCabs.length - loose.length} cabinet${lastCabs.length - loose.length === 1 ? "" : "s"} on ${room.runs.length} run${room.runs.length === 1 ? "" : "s"}.`, tone: errors ? "error" : "info" });
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
-    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs to the project's heights" : "Label cabinets", primary: f.tone === "error" });
+    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs to the project's heights" : f.fix.kind === "close" ? "Close the room" : "Label cabinets", primary: f.tone === "error" });
   });
 
   out.push(section("room", "1 · Room", roomSummary(), open === "room"));
@@ -384,6 +386,13 @@ function body() {
     else out.push({ type: "button", id: "sketchWalls", label: "Sketch the room", primary: true }, { type: "button", id: "drawWalls", label: "Draw walls" });
     if (walled && !room.walls.closed) out.push({ type: "button", id: "flip", label: "Walls on the other side" });
     if (hasPlan()) out.push({ type: "button", id: "toggleWalls", label: wallsShown ? "Hide walls" : "Show walls" }, { type: "button", id: "clearRoom", label: "Remove the room" });
+    if (walled) {
+      const walls = segs(room.walls);
+      out.push({ type: "table", id: "wallTable", columns: ["Wall", "Length"], rows: walls.map((g) => [`${wallName(g.i)}`, fmt(g.len)]), align: ["left", "right"] });
+      out.push({ type: "select", id: "editWall", label: "Change wall", value: editWall, options: [{ value: "", label: "—" }, ...walls.map((g) => ({ value: `${g.i}`, label: `Wall ${wallName(g.i)} · ${fmt(g.len)}` }))] });
+      const g = walls.find((x) => `${x.i}` === editWall);
+      if (g) out.push(length("wallLength", "Length", g.len));
+    }
     out.push(help("Half wall: a peninsula's spine. Put base runs on both faces.", "One top covers them. An invisible wall has no thickness: the runs' backs meet on it.", "halfNote"));
     out.push(length("halfHeight", "Half wall height", settings.half.height), length("halfThickness", "Half wall thickness", settings.half.thickness));
     out.push({ type: "button", id: "drawHalf", label: "Draw a half wall" });
@@ -478,7 +487,7 @@ function refresh() {
       // As the model has it (an undo or the Tags pane may have changed it).
       const walls = (await model.solids()).filter((x) => x.tag === WALLS_TAG);
       wallsShown = !walls.length || walls.some((x) => x.visible);
-      findings = check(room, lastCabs, fmt, proj);
+      findings = [...sketchFindings(room, fmt), ...check(room, lastCabs, fmt, proj)];
       const loose = membership(room, lastCabs).loose.filter((c) => isPlain(c.node.transform));
       adds = { offers: [], none: [] };
       for (const c of await addCandidates(loose)) {
@@ -522,6 +531,11 @@ panel = await ui.registerPanel({
     } else if ((id === "halfHeight" || id === "halfThickness") && num && num > 0) {
       settings.half[id === "halfHeight" ? "height" : "thickness"] = num;
       await saveSettings();
+    } else if (id === "editWall" && typeof v === "string") editWall = v;
+    else if (id === "wallLength" && num && num > 0) {
+      const next = editWall === "" ? null : setWallLength(room, Number(editWall), num);
+      if (!next) return;
+      return rebuild(next, `Wall ${Number(editWall) + 1} ${fmt(num)} long`);
     } else if (id === "editHalf" && typeof v === "string") editHalf = v;
     else if ((id === "halfEditLength" || id === "halfEditHeight" || id === "halfEditThickness") && num != null && (id === "halfEditThickness" ? num >= 0 : num > 0)) {
       const h = room.halves.find((x) => `${x.id}` === editHalf);
@@ -591,7 +605,11 @@ panel = await ui.registerPanel({
         open = "runs";
         editRun = f.run;
       }
-      else if (f?.kind === "heights") {
+      else if (f?.kind === "close") {
+        const c = closeGap(room);
+        if ("error" in c) await ui.notify(c.error, { kind: "error" });
+        else await build(c.room, "Close the room");
+      } else if (f?.kind === "heights") {
         const h = readHeights(proj);
         if (h) await build(snapRuns(room, h), "Set runs to the project's heights");
       } else if (f?.kind === "lower" && f.half != null && f.to) {
