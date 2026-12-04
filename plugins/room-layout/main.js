@@ -22,6 +22,8 @@ import { addSpot, alongRun, at, bareName, cabinetFrame, check, clearOfDoors, def
 import { roomItems } from "./items.js";
 import { closeGap, setWallLength, sketchFindings } from "./closure.js";
 import { runsAlong } from "./runalong.js";
+import { planPicture } from "./plan.js";
+import { drawPlan } from "./planimage.js";
 import { sayArea, topAreas, topsStale } from "./countertops.js";
 
 /** @typedef {import("./room.js").Room} Room */
@@ -375,12 +377,26 @@ function roomSummary() {
   return `${tag}${n} wall${n === 1 ? "" : "s"}${room.walls.closed ? "" : ", open"} · ${fmt(Math.max(...xs) - Math.min(...xs))} × ${fmt(Math.max(...ys) - Math.min(...ys))} · ${fmt(room.walls.height)} high`;
 }
 
+/** The plan's picture, as last drawn, by what it shows (not drawn again when nothing changed). */
+let planDrawn = { key: "", src: /** @type {string | null} */ (null) };
+/** The panel's plan: the room from above, drawn as a picture; null with nothing drawn or no canvas. */
+async function planSrc() {
+  const plan = planPicture(room, 276, 360, fmt);
+  if (!plan) return null;
+  const key = JSON.stringify(plan);
+  if (key !== planDrawn.key) planDrawn = { key, src: await drawPlan(plan) };
+  return planDrawn.src;
+}
+/** @type {string | null} */
+let planNow = null;
+
 function body() {
   const { byRun, loose } = membership(room, lastCabs);
   /** @type {any[]} */
   const out = [];
   const errors = findings.filter((f) => f.tone === "error").length;
   out.push({ type: "note", id: "status", text: !hasPlan() ? "Start with Sketch the room: click the room's inside corners on the floor." : errors ? `${errors} problem${errors === 1 ? "" : "s"} to fix before cutting.` : `Fits. ${lastCabs.length - loose.length} cabinet${lastCabs.length - loose.length === 1 ? "" : "s"} on ${room.runs.length} run${room.runs.length === 1 ? "" : "s"}.`, tone: errors ? "error" : "info" });
+  if (planNow) out.push({ type: "image", id: "plan", src: planNow, alt: "The room from above: walls solid, half walls dotted, invisible walls dashed, runs filled", width: 276 });
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
     if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : "Label cabinets", primary: f.tone === "error" });
@@ -520,6 +536,7 @@ function refresh() {
         if (runs.length) adds.offers.push(...runs.map((run) => ({ cab: c, run })));
         else adds.none.push(c);
       }
+      planNow = await planSrc();
       await panel?.setBody(body());
     })
     .catch((e) => console.error("Room layout: the panel could not be redrawn:", e instanceof Error ? `${e.message}\n${e.stack}` : String(e)));

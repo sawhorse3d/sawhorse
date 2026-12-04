@@ -16,7 +16,9 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **Run along a wall.** **Runs > Along** picks any wall, or either face of a half or invisible wall, and **Run along it** lays a run of the panel's kind and sizes along all of it. It stops at what it would cross: a door or walkway (a window too, for uppers), a run already on that face, and another run's strip at a corner (it starts 24 in from a corner where a 24 in run already stands). What is left in pieces of 9 in or more becomes runs; a wall with nothing free says so. Drawing a run by two clicks works as before.
 
-  How: `plugins/room-layout/sketch.js` (the marks), `closure.js` (closing, disagreeing walls, a typed length), `countertops.js` (area, union, out-of-date tops), `runalong.js` (a run along a wall), `items.js` (what a room is built from, now pure), the room's stored `sketch: true`. Not verified in a browser yet.
+- **The plan in the panel.** Under the status line, whenever anything is drawn and with no tool active: the room from above as a picture, walls solid (broken at a door or walkway), windows thin, half walls dotted, invisible walls dashed, every wall numbered with its length ("1: 12 ft"), runs filled and lettered with their lengths, and a red dashed line where the walls do not close.
+
+  How: `plugins/room-layout/sketch.js` (the marks), `closure.js` (closing, disagreeing walls, a typed length), `countertops.js` (area, union, out-of-date tops), `runalong.js` (a run along a wall), `plan.js` and `planimage.js` (the panel's plan), `items.js` (what a room is built from, now pure), the room's stored `sketch: true`. Not verified in a browser yet.
 
 ### Changed (Room layout: the peninsula line is an invisible wall, 2026-12-03)
 
