@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { KernelOp, Nesting, StockDef, StockLibrary } from "../kernel/types";
-import { bandList, defaults, issue, normalize } from "../../plugins/cabinet-generator/cabinet.js";
-import { shopSetup, applyToShop, cabinetDraft, cabinetProject, defaultBits, defaultSetup, drawnCheck, heightsOf, readSetup, startHeights, setupProblem, starterShop, stockPlan, withProjectBits, type ProjectSetup } from "./project";
+import { applyPreset, bandList, defaults, issue, normalize, plan } from "../../plugins/cabinet-generator/cabinet.js";
+import { shopSetup, applyToShop, cabinetDraft, cabinetProject, defaultBits, defaultSetup, drawnCheck, heightsOf, orderedRunner, readSetup, startHeights, setupProblem, starterShop, stockPlan, withProjectBits, type ProjectSetup } from "./project";
 import { pastUpcut } from "./tools";
 import { COMPACT_ROUTER, SHAPEOKO_5_PRO_4X4 } from "./data";
 import { CUSTOM_ROUTER, defaultShop } from "./store";
@@ -387,5 +387,21 @@ describe("project heights", () => {
     const p = cabinetProject(withH({}));
     expect(p.heights).toEqual(h);
     expect(JSON.parse(JSON.stringify(p))).toEqual(p);
+  });
+});
+
+describe("orderedRunner", () => {
+  const made = (id: string, over = {}) => plan(normalize({ ...applyPreset(defaults(false), id, false), ...over }, false), false);
+  it("cuts nothing differently where the 21 in runner fits: every preset is what Automatic plans", () => {
+    for (const id of ["base", "drawers", "sink", "mixed", "trash", "trash-kit", "wall", "tall", "open", "blind"]) expect(made(id, orderedRunner(null, false)), id).toEqual(made(id));
+  });
+  it("refuses a drawer cabinet too shallow for it, where Automatic takes a shorter one", () => {
+    const depth = 20 * IN;
+    expect(made("drawers", { depth }).runner!.part).toBe("563H4570B");
+    expect(made("drawers", { depth, ...orderedRunner(null, false) }).error).toMatch(/533 mm .* runner needs 557 mm.*Make the cabinet deeper/);
+  });
+  it("leaves a metric document, and a runner chosen in the panel, alone", () => {
+    expect(orderedRunner(null, true)).toEqual({});
+    for (const k of [{ catalog: "eu" }, { slides: "movento" }, { runner: 457 }]) expect(orderedRunner(k, false)).toEqual({});
   });
 });

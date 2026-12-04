@@ -460,7 +460,7 @@ button.chip:hover{border-color:var(--accent)}
 .shopping .note.warn{color:var(--fg);border-left:3px solid var(--warn);padding-left:6px}
 .shop-labour{margin-top:12px;font-size:12px}
 .shopping .amount-err{flex-basis:100%;color:var(--warn-ink);font-size:10.5px}
-.shopping small.warn{color:var(--warn-ink);font-size:10.5px}
+.shopping small.warn,.shopping b.warn{color:var(--warn-ink);font-size:10.5px}
 .shopping li[data-stale] .shop-qty,.shopping li[data-stale] .cost{opacity:.55}
 .shopping .shop-leftout{display:flex;gap:6px;align-items:baseline;margin-top:10px;font-size:11.5px}
 .shop-labour small{color:var(--muted)}

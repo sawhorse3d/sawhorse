@@ -44,6 +44,8 @@ export function readShopPrefs(v: unknown, currency: string | null): ShopPrefs {
     currency: v.currency === null ? null : (validCurrency(v.currency) ?? currency),
     labour: { hours: num(labour.hours, 100_000), rate: num(labour.rate, MAX_PRICE) },
     countLeftOut: typeof v.countLeftOut === "boolean" ? v.countLeftOut : d.countLeftOut,
+    // Kept before there was such a list: what was ordered.
+    onHand: isObj(v.onHand) ? table(v.onHand, MAX_PRICE, true) : d.onHand,
   };
 }
 

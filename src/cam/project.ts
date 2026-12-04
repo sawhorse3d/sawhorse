@@ -509,6 +509,18 @@ export function cabinetDraft(s: ProjectSetup, tools: Tool[]): Record<string, Dra
   return out;
 }
 
+/**
+ * The runner that was ordered (Blum 563H5330B, 21 in), for new cabinets: a cabinet too shallow for
+ * it is refused, where Automatic would take a shorter runner nobody bought. Only in an inch
+ * document, and only when the panel's draft has no other runner chosen.
+ * @param kept the panel's settings as stored
+ */
+export function orderedRunner(kept: unknown, metric: boolean): Record<string, DraftValue> {
+  const k = (kept && typeof kept === "object" ? kept : {}) as Record<string, unknown>;
+  if (metric || k.catalog === "eu" || k.slides === "movento" || k.runner) return {};
+  return { catalog: "us", slides: "tandem", runner: 533 };
+}
+
 export interface DrawnCheck {
   /** The thickness the parts are drawn at. */
   drawn: number;

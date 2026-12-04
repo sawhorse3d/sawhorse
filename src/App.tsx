@@ -21,7 +21,7 @@ import { scoreDepthOf } from "./nesting/sawFinish";
 import { measureNest, type MeasuredNest } from "./nesting/measure";
 import { asDrawnOps, cncNotes, cutProblems, handWork, handWorkText, isBlocking, nestProblems, routerShare, routerSheetProblems, sawShare, type HandWork, type NestProblem } from "./nesting/cnc";
 import { caliperKey, caliperProblems, rememberSheets } from "./nesting/caliper";
-import { CABINET_PLUGIN, ROOM_PLUGIN, applyToShop, cabinetDraft, cabinetProject, loadSetup, saveSetup, shopSetup, stockPlan, withProjectBits, type ProjectSetup } from "./cam/project";
+import { CABINET_PLUGIN, ROOM_PLUGIN, applyToShop, cabinetDraft, cabinetProject, loadSetup, orderedRunner, saveSetup, shopSetup, stockPlan, withProjectBits, type ProjectSetup } from "./cam/project";
 import { ProjectSetupDialog } from "./components/ProjectSetupDialog";
 import { AppStore } from "./plugins/store";
 import { renestPatch } from "./nesting/spacingFix";
@@ -2597,10 +2597,9 @@ export function App() {
       try {
         const store = new AppStore(CABINET_PLUGIN);
         store.set("project", project);
-        if (Object.keys(draft).length) {
-          const sizes = store.get("sizes");
-          store.set("sizes", { ...(sizes && typeof sizes === "object" ? sizes : {}), ...draft });
-        }
+        const sizes = store.get("sizes");
+        const all = { ...draft, ...orderedRunner(sizes, metric) };
+        if (Object.keys(all).length) store.set("sizes", { ...(sizes && typeof sizes === "object" ? sizes : {}), ...all });
         const m = pluginsRef.current?.manager;
         if (m?.get(CABINET_PLUGIN)?.enabled) void m.reload(CABINET_PLUGIN);
       } catch {

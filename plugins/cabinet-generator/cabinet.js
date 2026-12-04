@@ -2163,7 +2163,7 @@ function build(s, metric) {
     if (s.runner) {
       runner = R.lengths.find((x) => x.nl === s.runner) ?? null;
       if (!runner) throw new Error(`${R.name} has no ${s.runner} mm runner.`);
-      if (runner.minDepth > avail + 1e-6) throw new Error(`A ${runner.nl} mm ${R.name} runner needs ${runner.minDepth} mm inside the cabinet; it has ${Math.floor(avail)} mm.`);
+      if (runner.minDepth > avail + 1e-6) throw new Error(`A ${runner.nl} mm ${R.name} runner needs ${runner.minDepth} mm inside the cabinet; it has ${Math.floor(avail)} mm. Make the cabinet deeper, or pick another runner Length.`);
     } else {
       const fits = R.lengths.filter((x) => x.minDepth <= avail + 1e-6);
       runner = fits[fits.length - 1] ?? null;
