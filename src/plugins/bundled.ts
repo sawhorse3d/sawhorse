@@ -2,7 +2,8 @@
 // text and listed on start, disabled until the person enables them (the permissions are
 // shown first), the same way in the browser and on the desktop.
 
-const raw = import.meta.glob<string>("../../plugins/*/**/*", { query: "?raw", import: "default", eager: true });
+// Their type declarations are for the checker only: they never run, and are not downloaded.
+const raw = import.meta.glob<string>(["../../plugins/*/**/*", "!**/*.d.ts"], { query: "?raw", import: "default", eager: true });
 
 /** Each bundled plugin's files, keyed by the plugin folder's name. */
 export function bundledPlugins(): Record<string, Record<string, string>> {

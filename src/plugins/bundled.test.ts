@@ -24,6 +24,7 @@ describe("bundled samples", () => {
       expect(files["README.md"]).toContain(`# ${r.pkg.manifest.name}`);
       expect(files["LICENSE"]).toContain("MIT License");
       expect(files["main.js"].startsWith("// @ts-check")).toBe(true);
+      expect(Object.keys(files).filter((f) => f.endsWith(".d.ts"))).toEqual([]);
     }
   });
 
