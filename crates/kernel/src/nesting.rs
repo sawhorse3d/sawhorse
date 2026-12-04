@@ -78,8 +78,8 @@ use crate::hash::StableHasher;
 use crate::model::Model;
 use crate::nodes::Item;
 use crate::stock::{
-    NestAlgorithm, NestSettings, SHEET_THICKNESS_SLACK, STOCK_EPSILON, SawOverflow, SheetSize,
-    StockDef, StockGrain, StockKind, StockLibrary,
+    NestAlgorithm, NestSettings, SHEET_THICKNESS_SLACK, STOCK_EPSILON, SawOverflow, StockDef,
+    StockGrain, StockKind, StockLibrary,
 };
 
 /// Geometric slack in fits and gaps (1 nm): floating-point noise only.
@@ -718,16 +718,16 @@ fn across(row: &CutRow) -> f64 {
 type Choice = Result<usize, (UnplacedReason, Option<usize>)>;
 
 /// The stock for each row: `Ok(index)` or `Err((reason, the stock meant))`.
-fn choose_stock(
-    list: &CutList,
-    lib: &StockLibrary,
-    trim: f64,
-    joint: f64,
-    kerf: f64,
-    footprint: Option<SheetSize>,
-    overflow: Option<SawOverflow>,
-    min_strip: Option<f64>,
-) -> Vec<Choice> {
+fn choose_stock(list: &CutList, lib: &StockLibrary, settings: &NestSettings) -> Vec<Choice> {
+    let &NestSettings {
+        joint_loss: joint,
+        kerf,
+        sheet_size: footprint,
+        overflow,
+        min_strip,
+        ..
+    } = settings;
+    let trim = effective_trim(settings.trim, kerf);
     let n = list.rows.len();
     let mut out: Vec<Option<Choice>> = vec![None; n];
     // How well a part sits on a stock: fits, fits only across its grain, does not fit.
@@ -1940,16 +1940,7 @@ fn nest_core(
     };
     let kerf = settings.kerf;
     let trim = effective_trim(settings.trim, kerf);
-    let choice = choose_stock(
-        list,
-        lib,
-        trim,
-        settings.joint_loss,
-        kerf,
-        settings.sheet_size,
-        settings.overflow,
-        settings.min_strip,
-    );
+    let choice = choose_stock(list, lib, &settings);
     // The saw's settings for a stock it cuts: a sheet of the saw's footprint that is not the
     // router's (a 4 × 8 when the router takes 4 × 4).
     let saw_of = |s: &StockDef| -> Option<SawOverflow> {
