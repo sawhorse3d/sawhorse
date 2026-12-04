@@ -231,6 +231,12 @@ pub struct NestSettings {
     /// and the hash until it is set, so older documents keep both.
     #[serde(default, skip_serializing_if = "is_false")]
     pub mix: bool,
+    /// Share sheets: sheet goods on one stock share its sheets whatever their material (the
+    /// doors, drawer fronts and carcass of one plywood). Grain is kept as set and parts kept
+    /// together stay together: only the split by material name goes. Absent from the file and
+    /// the hash until it is set, so older documents keep both.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub share: bool,
     /// Finish on the saw: a router sheet is cut for the saw to finish. The CNC does the holes,
     /// dados and notches, then marks every part's edge with a shallow score and stops; the
     /// straight outlines are cut on a track saw or table saw. Router sheets are then laid out
@@ -275,6 +281,7 @@ impl Default for NestSettings {
             overflow: None,
             min_strip: None,
             mix: false,
+            share: false,
             finish_saw: false,
             score_depth: None,
         }
@@ -369,6 +376,9 @@ impl NestSettings {
         }
         if self.mix {
             h.tag("mix");
+        }
+        if self.share {
+            h.tag("share");
         }
         if self.finish_saw {
             h.tag("finishSaw");

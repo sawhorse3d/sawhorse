@@ -1242,6 +1242,10 @@ export interface NestSettings {
   /** Scrap and test cuts: sheet parts of one thickness share sheets whatever their material,
    * turn whatever their grain, and are not kept together. Absent: off. */
   mix?: boolean;
+  /** Share sheets: sheet parts on one stock share its sheets whatever their material. Grain and
+   * parts kept together are kept; a stock that would take more sheets shared stays by material.
+   * Absent: off. */
+  share?: boolean;
   /** Finish on the saw: the CNC does the holes, dados and notches, scores every part's edge and
    * stops; the straight outlines are cut on a saw. Router sheets are laid out in straight cuts
    * edge to edge whatever `algorithm` says. Absent: off. */

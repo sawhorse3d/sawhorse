@@ -71,7 +71,7 @@
 //! the stock's area ([`up_to_stock`]), so a full sheet shows no waste and 100%, never a hair
 //! under none. Anything more than rounding can make is left as it is.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::cutlist::{CutList, CutOptions, CutRow, Grain, Stack, Together};
 use crate::hash::StableHasher;
@@ -1250,11 +1250,7 @@ fn largest_free(puts: &[Put], u: Rect, kerf: f64) -> f64 {
         .map(|f| {
             let w = f.x2().min(u.x2()) - f.x;
             let h = f.y2().min(u.y2()) - f.y;
-            if w > EPS && h > EPS {
-                w * h
-            } else {
-                0.0
-            }
+            if w > EPS && h > EPS { w * h } else { 0.0 }
         })
         .fold(0.0, f64::max)
 }
@@ -1882,7 +1878,49 @@ pub fn mix_list(list: &CutList) -> CutList {
 
 /// Nest a cut list on a library's stock (see the module docs). Pure: the model's
 /// [`Model::nest`] calls this with its own cut list and library.
+///
+/// Share sheets ([`NestSettings::share`]): a stock's parts share its sheets whatever their
+/// material, unless that takes more sheets of it than keeping the materials apart does (the
+/// layout is a heuristic, and now and then it does). Such a stock is nested by material, as
+/// with the setting off, so sharing never costs a sheet.
 pub fn nest_list(list: &CutList, lib: &StockLibrary, settings: NestSettings) -> Nesting {
+    let none = BTreeSet::new();
+    if !settings.share || settings.mix {
+        return nest_core(list, lib, settings, &none);
+    }
+    let shared = nest_core(list, lib, settings, &none);
+    let apart = nest_core(
+        list,
+        lib,
+        NestSettings {
+            share: false,
+            ..settings
+        },
+        &none,
+    );
+    let sheets = |n: &Nesting, stock: &str| n.pieces.iter().filter(|p| p.stock == stock).count();
+    let worse: BTreeSet<String> = lib
+        .stocks
+        .iter()
+        .filter(|s| s.kind == StockKind::Sheet)
+        .filter(|s| sheets(&shared, &s.name) > sheets(&apart, &s.name))
+        .map(|s| s.name.clone())
+        .collect();
+    if worse.is_empty() {
+        shared
+    } else {
+        nest_core(list, lib, settings, &worse)
+    }
+}
+
+/// [`nest_list`], with the stocks (by name) whose parts stay apart by material though sheets
+/// are shared.
+fn nest_core(
+    list: &CutList,
+    lib: &StockLibrary,
+    settings: NestSettings,
+    apart: &BTreeSet<String>,
+) -> Nesting {
     // Finish on the saw: every sheet is laid out in straight cuts edge to edge, so the saw
     // frees each part's edge in a cut from one side of the sheet to the other.
     let settings = if settings.finish_saw {
@@ -2018,8 +2056,10 @@ pub fn nest_list(list: &CutList, lib: &StockLibrary, settings: NestSettings) -> 
                                 .collect()
                         }
                     };
-                    // Scrap and test cuts: a sheet's parts share it whatever their material.
-                    let material = if settings.mix && row.sheet {
+                    // Scrap and test cuts, and shared sheets: a sheet's parts share it
+                    // whatever their material.
+                    let shared = settings.share && !apart.contains(&lib.stocks[*k].name);
+                    let material = if (settings.mix || shared) && row.sheet {
                         None
                     } else {
                         row.material.clone()
@@ -2097,7 +2137,16 @@ pub fn nest_list(list: &CutList, lib: &StockLibrary, settings: NestSettings) -> 
                     });
                 }
                 let head = block.parts[0].0;
-                let gk = (k, list.rows[ms[0].row].material.clone());
+                // Shared sheets: a block goes on its stock's sheets with every other part.
+                let head_row = &list.rows[ms[0].row];
+                let gk = (
+                    k,
+                    if settings.share && head_row.sheet && !apart.contains(&lib.stocks[k].name) {
+                        None
+                    } else {
+                        head_row.material.clone()
+                    },
+                );
                 group_items
                     .entry(gk.clone())
                     .or_insert_with(|| {
@@ -2497,7 +2546,11 @@ mod tests {
                     || b.x + b.dx + kerf <= a.x + EPS
                     || a.y + a.dy + kerf <= b.y + EPS
                     || b.y + b.dy + kerf <= a.y + EPS;
-                assert!(apart, "parts {} and {} are closer than the kerf", a.need, b.need);
+                assert!(
+                    apart,
+                    "parts {} and {} are closer than the kerf",
+                    a.need, b.need
+                );
             }
         }
         // One block: two rows of two, 42 5/16 x 9 5/16 in.
