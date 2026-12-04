@@ -80,3 +80,19 @@ export function topsStale(want, solids) {
   }
   return false;
 }
+
+/** The countertop picked in Shop > Finishes, as the app keeps it for this plugin; null when none or malformed.
+ * @param {any} f @returns {{ name: string, perSqFt: number | null, color: [number, number, number, number], texture: { path: string, mime: string, size: [number, number], data: string } } | null} */
+export function topFinish(f) {
+  const t = f?.top;
+  const x = t?.texture;
+  const num = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+  const byte = (/** @type {unknown} */ v) => Number.isInteger(v) && Number(v) >= 0 && Number(v) <= 255;
+  if (typeof t?.name !== "string" || !Array.isArray(t.color) || t.color.length !== 4 || !t.color.every(byte)) return null;
+  if (![x?.path, x?.mime, x?.data].every((v) => typeof v === "string" && v) || !Array.isArray(x.size) || x.size.length !== 2 || !x.size.every(num)) return null;
+  return { name: t.name, perSqFt: num(t.perSqFt) ? t.perSqFt : null, color: t.color, texture: x };
+}
+
+/** What that much countertop costs at the finish's listed price, installed; null when it has none.
+ * @param {number} m2 @param {ReturnType<typeof topFinish>} fin */
+export const topCost = (m2, fin) => (fin?.perSqFt && m2 > 0 ? `About $${Math.round((m2 / SQ_FT) * fin.perSqFt).toLocaleString("en-US")} installed: ${fin.name} at $${fin.perSqFt} a sq ft.` : null);

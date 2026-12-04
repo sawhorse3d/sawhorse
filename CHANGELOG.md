@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: under-cabinet lights, 2026-12-03)
+
+- **6 · Under-cabinet lights** plans an LED strip under the uppers: each lit length, its feeds, wire size, Class 2 drivers and what to buy. Planning only: an electrician and the local code have the final say. Sources: `docs/research/led-lighting-sources.md`.
+
 ### Added (Room layout: sketch the room before the walls are drawn, 2026-12-03)
 
 - **Sketch the room.** The same room with its walls not raised: flat marks on the floor, a wall a solid line (broken at a door or walkway), a half wall dotted, an invisible wall dashed. **Sketch the room** (or the **Sketch** tool) draws it; **Raise the walls** makes them solid; **Back to the sketch** takes them down, keeping the runs and openings. Half walls, invisible walls and runs can be drawn before any wall.
@@ -28,6 +32,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **Shop > Finishes…** The cabinets' blue, a white marbled quartz and a list of champagne bronze pulls with prices and links, counted for the model. Each pick is kept on this device.
 - **On the model.** New doors and drawer fronts are drawn in the cabinet color; **Color this model** gives it, and the marbled countertop, to what is already drawn. Cuts and files do not read a color.
+- **In the room.** A new countertop is drawn in the quartz you picked, and its area shows what it would cost.
 - **Drilled for the pull.** Picking a pull whose listing gives its holes in millimetres sets the hole spacing of new cabinets. Sources: `docs/research/finishes-sources.md`.
 
 ### Added (Cabinet generator: the waste pull-out that was ordered, and a wine cooler opening, 2026-12-03)

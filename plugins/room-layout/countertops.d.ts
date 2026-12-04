@@ -10,3 +10,11 @@ export function unionArea(polys: V2[][]): number;
 export function topAreas(list: Top[]): { lines: { name: string; area: number }[]; sum: number; total: number };
 export function sayArea(m2: number, metric: boolean): string;
 export function topsStale(want: Top[], solids: { name: string | null; min: number[]; max: number[] }[]): boolean;
+export interface TopFinish {
+  name: string;
+  perSqFt: number | null;
+  color: [number, number, number, number];
+  texture: { path: string; mime: string; size: [number, number]; data: string };
+}
+export function topFinish(f: unknown): TopFinish | null;
+export function topCost(m2: number, fin: TopFinish | null): string | null;

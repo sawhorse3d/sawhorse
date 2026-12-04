@@ -24,7 +24,7 @@ import { closeGap, setWallLength, sketchFindings } from "./closure.js";
 import { runsAlong } from "./runalong.js";
 import { planPicture } from "./plan.js";
 import { drawPlan } from "./planimage.js";
-import { sayArea, topAreas, topsStale } from "./countertops.js";
+import { sayArea, topAreas, topCost, topFinish, topsStale } from "./countertops.js";
 import { planLights, STRIPS } from "./lights.js";
 
 /** @typedef {import("./room.js").Room} Room */
@@ -167,10 +167,16 @@ async function load() {
     room = noRoom();
     room.walls.thickness = settings.thickness;
     room.walls.height = settings.wallHeight;
-    room.top.thickness = withProject(defaults(metric()), proj).top.thickness;
     groupId = null;
   }
 }
+
+/** The countertop picked in Shop > Finishes. @type {ReturnType<typeof topFinish>} */
+let finish = null;
+const syncFinish = async () => {
+  finish = topFinish(await storage.app.get("finishes").catch(() => null));
+};
+await syncFinish();
 
 /** The materials the room uses that the model does not have yet. */
 async function missingMaterials() {
@@ -187,6 +193,7 @@ async function build(next, title, more) {
     await ui.notify("Close the group or component that is open first (click empty space with Select, or Esc): the room goes at the top of the model.", { kind: "warning" });
     return false;
   }
+  await syncFinish();
   const b = model.batch(title);
   const tagOf = { walls: WALLS_TAG, runs: RUNS_TAG, tops: TOPS_TAG };
   const items = roomItems(next, await cabinets()).map(({ tag, mat, ...solid }) => ({ ...solid, group: ROOM, tag: tagOf[tag], material: MATERIALS[mat].name }));
@@ -198,6 +205,12 @@ async function build(next, title, more) {
     const g = made.get("groups.0");
     b.op({ op: "set_include", part: { node: g }, include: false });
     b.op({ op: "set_locked", items: [{ node: g }], locked: true });
+    // A countertop new to the model is the one picked in Finishes; one already there keeps its look.
+    if (finish && mats.includes(MATERIALS.top)) {
+      const { path, mime, data, size } = finish.texture;
+      b.op({ op: "add_texture", path, mime, data });
+      b.op({ op: "define_material", name: MATERIALS.top.name, color: finish.color, texture: path, size, rotation: 0, offset: [0, 0], stock: null });
+    }
   }
   more?.(b);
   if (groupId != null) {
@@ -541,6 +554,8 @@ function body() {
     if (slabs.lines.length) {
       out.push({ type: "table", id: "topTable", columns: ["Top", "Area"], rows: [...slabs.lines.map((l) => [l.name.replace(/^Top /, ""), say(l.area)]), ["Total", say(slabs.total)]], align: ["left", "right"] });
       out.push(help("A rough area for an estimate: cut-outs for a sink or cooktop are not taken off.", slabs.sum - slabs.total > 1e-6 ? `Where two tops overlap at a corner it counts once: the lines add to ${say(slabs.sum)}, the total is ${say(slabs.total)}.` : undefined, "areaNote"));
+      const cost = topCost(slabs.total, finish);
+      if (cost) out.push({ type: "note", id: "topCost", text: cost, tone: "info" });
     }
   }
 
