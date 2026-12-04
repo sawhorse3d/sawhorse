@@ -1,4 +1,5 @@
 // @ts-check
+import { hasDoors, hasFaces } from "./sections.js";
 import { heightKind, projectHeight } from "./project.js";
 // What a cabinet's settings do that the project does not (docs/PROJECT-DEFAULTS.md): a thickness
 // that is not one of its sheets, a toe kick under a ladder base, edges that are not its laminate
@@ -29,8 +30,8 @@ export function differences(s, project, say, len = say) {
     const choose = "choose its sheet in 4 · Materials";
     if (!isSheet(s.thickness)) out.push({ text: `${say(s.thickness)} is not a project sheet: ${choose}`, fix: null });
     else if (s.stock && !project.stocks.some((x) => x.name === s.stock && same(x.thickness, s.thickness))) out.push({ text: `sheet "${s.stock}" is not a project sheet: ${choose}`, fix: null });
-    const drawers = s.layout === "drawers" || s.layout === "mixed" || s.layout === "trash";
-    const doors = s.layout === "doors" || s.layout === "mixed";
+    const drawers = hasFaces(s);
+    const doors = hasDoors(s);
     if (doors && s.doorThickness > 0 && !isSheet(s.doorThickness)) out.push({ text: `doors ${say(s.doorThickness)} are not a project sheet: ${choose}`, fix: null });
     if (drawers && !same(s.frontThickness, s.thickness) && !isSheet(s.frontThickness)) out.push({ text: `drawer faces ${say(s.frontThickness)} are not a project sheet: ${choose}`, fix: null });
   }

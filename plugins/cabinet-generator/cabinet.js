@@ -21,13 +21,15 @@ import { matchFronts } from "./match.js";
 import { partMesh } from "./mesh.js";
 import { blindIssue, blindLayout, blindOn, blindRows, blindStile } from "./blind.js";
 import { normalizeTrim, trimDefaults } from "./trimsizes.js";
+import { hasBoxes, hasDoors, hasFaces, hasShelves, normalizeSections, sectionDefaults, sectionLayout, sectionsIssue, sectionsText } from "./sections.js";
 import { apronDefaults, apronDoorTop, apronIssue, apronLayout, apronOn, apronRows, normalizeApron } from "./sinkbase.js";
+import { trayPlan } from "./trays.js";
 import { cleanName } from "./project.js";
 
 const IN = 0.0254;
 const MM = 0.001;
 
-/** @typedef {"shelves" | "doors" | "drawers" | "mixed" | "trash"} Layout */
+/** @typedef {"shelves" | "doors" | "drawers" | "mixed" | "trash" | "sections"} Layout */
 /** @typedef {"auto" | "one" | "two"} DoorCount */
 /** @typedef {"left" | "right"} HingeSide */
 /** @typedef {"none" | "top" | "both"} Nailers */
@@ -88,7 +90,7 @@ const MM = 0.001;
  *   bandPremill: number, bandWasteEnd: number,
  *   stock: string,
  *   doorThickness: number, doorStock: string,
- * } & import("./trimsizes.js").TrimSizes & import("./sinkbase.js").ApronSizes} Sizes
+ * } & import("./trimsizes.js").TrimSizes & import("./sinkbase.js").ApronSizes & import("./sections.js").SectionSizes} Sizes
  */
 /** @typedef {import("./mesh.js").Prism} Prism */
 /** @typedef {import("./mesh.js").Hole} Hole */
@@ -607,6 +609,7 @@ export const PRESETS = [
   { id: "trash-kit", label: "Trash pull-out · Rev-A-Shelf 50 qt kit", name: "Trash", layout: "trash", shelves: 0, drawers: 1, base: "toekick", in: [15, 34.5, 23.25], mm: [400, 870, 590], drawerPull: "top", top: "stretchers", trashBins: "one", bin: "rv50", trashUnit: "rv-4vlwcsc" },
   { id: "wall", label: "Wall cabinet · doors, nailers", name: "Wall", layout: "doors", shelves: 2, drawers: 0, base: "none", in: [30, 30, 12], mm: [600, 720, 300], doorPullFrom: "bottom", doorPullEnd: [2.5, 64], nailers: "both", hingeInset: [3.5, 50] },
   { id: "tall", label: "Tall pantry · needs sheets over 4 ft", name: "Pantry", layout: "doors", shelves: 4, drawers: 0, base: "toekick", in: [24, 84, 23.25], mm: [600, 2100, 560], doorPullFrom: "bottom", doorPullEnd: [30, 760], nailers: "top" },
+  { id: "pantry", label: "Pull-out pantry · trays below, shelves above", name: "Pantry", layout: "sections", shelves: 0, drawers: 0, base: "toekick", in: [24, 84, 23.25], mm: [600, 2100, 560], nailers: "top" },
   { id: "open", label: "Open shelves · no doors", name: "Shelves", layout: "shelves", shelves: 2, drawers: 0, base: "toekick", in: [30, 34.5, 12], mm: [600, 870, 300] },
 ];
 
@@ -643,7 +646,7 @@ export function applyPreset(s, id, metric) {
   out.blind = p.blind ?? "none";
   out.blindWidth = d.blindWidth;
   out.blindPanel = d.blindPanel;
-  Object.assign(out, apronDefaults(), p.apron ? { apron: p.apron } : {});
+  Object.assign(out, apronDefaults(), p.apron ? { apron: p.apron } : {}, sectionDefaults(metric));
   return out;
 }
 
@@ -740,6 +743,7 @@ export function defaults(metric) {
         ...bandDefaults(23 * MM),
         ...trimDefaults(true),
         ...apronDefaults(),
+        ...sectionDefaults(true),
         stock: "", doorThickness: 0, doorStock: "",
       }
     : {
@@ -770,6 +774,7 @@ export function defaults(metric) {
         ...bandDefaults((15 / 16) * IN),
         ...trimDefaults(false),
         ...apronDefaults(),
+        ...sectionDefaults(false),
         stock: "", doorThickness: 0, doorStock: "",
       };
 }
@@ -801,7 +806,7 @@ export function normalize(saved, metric) {
     frontThickness: num("frontThickness"),
     drawerThickness: num("drawerThickness"),
     backThickness: num("backThickness"),
-    layout: pick("layout", /** @type {const} */ (["shelves", "doors", "drawers", "mixed", "trash"])),
+    layout: pick("layout", /** @type {const} */ (["shelves", "doors", "drawers", "mixed", "trash", "sections"])),
     shelves: Math.round(num("shelves")),
     drawers: Math.round(num("drawers")),
     drawerFront: num("drawerFront"),
@@ -884,6 +889,7 @@ export function normalize(saved, metric) {
     // Row features (trimsizes.js): what covers its sides, an opening beside it, a toe-kick skin, its sink.
     ...normalizeTrim(s, d),
     ...normalizeApron(s),
+    ...normalizeSections(s, metric),
     // The project sheet this cabinet is cut from, named in its materials: a bad name is none.
     stock: cleanName(s.stock) ?? "",
     // The doors' and drawer fronts' own sheet, when it is not the box's: its thickness (0 is the box's) and name.
@@ -977,7 +983,9 @@ export function phrase(s, format, metric) {
   const drawers = `${s.drawers} ${s.drawers === 1 ? "drawer" : "drawers"}`;
   const bins = s.trashBins === "one" ? "one bin" : s.trashBins === "side" ? "two bins side by side" : "two bins front to back";
   const layout =
-    s.layout === "shelves"
+    s.layout === "sections"
+      ? sectionsText(s)
+      : s.layout === "shelves"
       ? `open, ${shelves}`
       : s.layout === "doors"
         ? `doors, ${shelves}`
@@ -1028,9 +1036,9 @@ export function validate(s, metric) {
    * @param {number} inches @param {string} inText @param {number} mms */
   const least = (inches, inText, mms) => (metric ? { v: mms * MM, text: `${mms} mm` } : { v: inches * IN, text: inText });
   const stock = (/** @type {number} */ x) => x > 0 && x <= 2 * IN;
-  const hasDoor = s.layout === "doors" || s.layout === "mixed";
-  const hasDrawer = s.layout === "drawers" || s.layout === "mixed" || s.layout === "trash";
-  const hasShelf = (s.layout === "shelves" || s.layout === "doors" || s.layout === "mixed") && s.shelves > 0;
+  const hasDoor = hasDoors(s);
+  const hasDrawer = hasBoxes(s);
+  const hasShelf = hasShelves(s);
   const overlay = s.front === "overlay";
   if (!stock(t)) return "The cabinet stock must be more than 0 and at most 2 in thick.";
   if (!stock(s.frontThickness)) return "The drawer front stock must be more than 0 and at most 2 in thick.";
@@ -1136,6 +1144,8 @@ export function validate(s, metric) {
   }
   const blindWrong = blindIssue(s, metric, both);
   if (blindWrong) return blindWrong;
+  const sectionsWrong = sectionsIssue(s);
+  if (sectionsWrong) return sectionsWrong;
   const apronWrong = apronIssue(s, s.back && s.backMount !== "groove" ? s.depth - s.backThickness : s.depth, stretcherWidth(s, metric), stretcherWidth({ ...s, stretcher: metric ? 50 * MM : 2 * IN }, metric), both);
   if (apronWrong) return apronWrong;
   return bandIssue(s, metric);
@@ -1145,7 +1155,7 @@ export function validate(s, metric) {
  * @param {Sizes} s
  * @returns {string | {
  *   t: number, kick: number, innerW: number, innerD: number, floor: number, ceiling: number,
- *   bands: { z0: number, z1: number, kind: "drawer" | "door" | "apron" }[],
+ *   bands: import("./sections.js").Band[], zones?: { z0: number, z1: number, inside: string, count: number, door: boolean }[], dividers?: number[],
  * }}
  */
 function openings(s) {
@@ -1158,7 +1168,11 @@ function openings(s) {
   const ceiling = s.height - t;
   const interior = ceiling - floor;
   if (!(interior > 0)) return "It is not tall enough for a top and a bottom over the toe kick.";
-  /** @type {{ z0: number, z1: number, kind: "drawer" | "door" | "apron" }[]} */
+  if (s.layout === "sections") {
+    const L = sectionLayout(s, kick, floor, ceiling);
+    return typeof L === "string" ? L : { t, kick, innerW, innerD, floor, ceiling, ...L };
+  }
+  /** @type {import("./sections.js").Band[]} */
   const bands = [];
   if (s.layout === "trash") {
     // One drawer, the full height, carrying the bins.
@@ -1330,9 +1344,9 @@ function bandIssue(s, metric) {
     if (!(b.thickness >= BAND.minThick - 1e-9 && b.thickness <= BAND.maxThick + 1e-9)) return `Band ${b.n} must be at least 0.1 mm and at most 6.35 mm (1/4 in) thick, Sawhorse's limits: thicker is solid-wood edging, not a band.`;
     if (!(b.width > 0 && b.width <= BAND.maxWidth + 1e-9)) return `Band ${b.n} must be more than 0 and at most 101.6 mm (4 in) wide.`;
   }
-  const hasDoor = s.layout === "doors" || s.layout === "mixed";
-  const hasDrawer = s.layout === "drawers" || s.layout === "mixed" || s.layout === "trash";
-  const hasShelf = (s.layout === "shelves" || s.layout === "doors" || s.layout === "mixed") && s.shelves > 0 && s.shelfType === "adjustable";
+  const hasDoor = hasDoors(s);
+  const hasDrawer = hasFaces(s);
+  const hasShelf = hasShelves(s) && s.shelfType === "adjustable";
   /** @type {[BandPick, string, string, number, boolean][]} which band each kind takes, what it is, what its edges are, the stock, and whether the cabinet has it */
   const kinds = [
     [s.bandFronts, "Doors and drawer fronts", "the doors and drawer fronts", Math.max(hasDoor ? doorThick(s) : 0, hasDrawer ? s.frontThickness : 0), hasDoor || hasDrawer],
@@ -1597,7 +1611,7 @@ function build(s, metric) {
   if (wrong) throw new Error(wrong);
   const fit = openings(s);
   if (typeof fit === "string") throw new Error(fit);
-  const { t, kick, innerW, innerD, floor, ceiling, bands } = fit;
+  const { t, kick, innerW, innerD, floor, ceiling, bands, zones = [], dividers = [] } = fit;
   // The doors' own thickness (td): their sheet's when the cabinet names one, else the carcass's (t).
   const td = doorThick(s);
   const g = s.gap;
@@ -1711,7 +1725,9 @@ function build(s, metric) {
     rails[1].front = Math.max(0, apron.rear[0] - stop - s.bit);
     rails.push({ z: apron.under, name: "Front stretcher", rear: stretcherWidth(s, metric) + s.bit });
   }
-  const shelfZs = shelfHeights(s, floor, ceiling, bands);
+  /** Each space with shelves: a cabinet in sections can have several. */
+  const spaces = s.layout === "sections" ? zones.filter((z) => z.inside === "shelves" && z.count > 0).map((z) => ({ z0: z.z0, z1: z.z1, zs: spread(z.z0, z.z1, z.count, t) })) : shelfSpaces(s, floor, ceiling, bands);
+  const shelfZs = spaces.flatMap((x) => x.zs);
   const fixedShelves = s.shelfType === "fixed";
   // An inset door stands inside the opening, in the first thickness of its depth: the shelves
   // behind it start behind the door. (An overlay door is in front of the cabinet.)
@@ -1720,6 +1736,7 @@ function build(s, metric) {
   const shelfFront = blind && shelfZs.length ? t + DOOR_ROOM : !overlay && shelfZs.length && bands.some((x) => x.kind === "door") ? td + DOOR_ROOM : 0;
   // Fixed shelves sit in dados; adjustable ones sit on pins.
   if (fixedShelves) shelfZs.forEach((z, i) => rails.push({ z, name: `Shelf ${i + 1}`, front: shelfFront }));
+  dividers.forEach((z, i) => rails.push({ z, name: `Divider ${i + 1}`, front: shelfFront }));
   const tongue = s.dados ? s.dadoDepth - RELIEF : 0;
   // The front notch is the stop plus the bit, and 1/32 in more: a bit a little larger than the one
   // named still clears the dado's round end (it is tangent to it otherwise).
@@ -1890,6 +1907,60 @@ function build(s, metric) {
         ]
       : [];
 
+  /** The runner a box takes with `avail` mm of depth inside: the one picked, or the longest that fits. @param {number} avail @returns {RunnerLength} */
+  const runnerFor = (avail) => {
+    const R = runnerLine(s);
+    if (s.runner) {
+      const runner = R.lengths.find((x) => x.nl === s.runner);
+      if (!runner) throw new Error(`${R.name} has no ${s.runner} mm runner.`);
+      if (runner.minDepth > avail + 1e-6) throw new Error(`A ${runner.nl} mm ${R.name} runner needs ${runner.minDepth} mm inside the cabinet; it has ${Math.floor(avail)} mm. Make the cabinet deeper, or pick another runner Length.`);
+      return runner;
+    } else {
+      const fits = R.lengths.filter((x) => x.minDepth <= avail + 1e-6);
+      const runner = fits[fits.length - 1];
+      if (!runner) throw new Error(`The cabinet is too shallow for ${R.name}: the shortest runner needs ${R.lengths[0].minDepth} mm inside.`);
+      return runner;
+    }
+  };
+  /** What a drawer's (or a tray's) runners take, for the shopping list. @param {RunnerLength} rl @returns {BomItem[]} */
+  const runnerBom = (rl) => {
+    const R = runnerLine(s);
+    // Each drawer's runners, locking devices and their screws ride on its front (one front per
+    // drawer); the drilling template and tool set are bought once for the shop.
+    const lockPart = R.lock.match(/^T\d+\.\d+(?:\.\d+)?/)?.[0] ?? "";
+    const drilled = s.hardware && overlay;
+    const us = s.catalog === "us";
+    const holes = 2 * rl.screws.length;
+    /** @type {BomItem[]} */
+    const list = [
+      { item: `${R.name} runners, ${rl.nl} mm${us ? ` (${(rl.nl / 25.4).toFixed(0)} in)` : ""}, left and right`, sku: rl.part, qty: 1, unit: "pair" },
+      // Blum Inc. numbers the right and left devices; Blum Europe orders one number left and right.
+      ...(us
+        ? /** @type {BomItem[]} */ ([
+            { item: `${R.name} locking device, right`, sku: `${lockPart} R`, qty: 1, unit: "each" },
+            { item: `${R.name} locking device, left`, sku: `${lockPart} L`, qty: 1, unit: "each" },
+            { item: HARDWARE.lockScrewUs.item, sku: HARDWARE.lockScrewUs.sku, qty: 4, unit: "each" },
+          ])
+        : /** @type {BomItem[]} */ ([
+            { item: `${R.name} locking devices, left and right (order one of each)`, sku: lockPart, qty: 1, unit: "pair" },
+            { item: "Locking-device screws for a left and a right device, as Blum's instructions give", qty: 1, unit: "pair" },
+          ])),
+      drilled
+        ? us
+          ? { item: HARDWARE.runnerScrewUs.item, sku: HARDWARE.runnerScrewUs.sku, qty: holes, unit: "each" }
+          : { item: "Runner screw for a drilled 5 mm System 32 hole, as Blum's instructions give", qty: holes, unit: "each" }
+        : { item: "Runner screws for a pair of runners, as Blum's instructions give", qty: 1, unit: "pair" },
+      ...HARDWARE.templates[s.catalog].map((x) => /** @type {BomItem} */ ({ item: x.item, sku: x.sku, qty: 1, unit: "each", once: true })),
+    ];
+    return list;
+  };
+  /** Pull-out trays, and the strips their runners are on behind a door. */
+  const R0 = runnerLine(s);
+  const { trays, strips } = trayPlan({
+    zones, high: s.trayHigh, t, innerW, side: s.drawerThickness, ...BLUM, ...R0, say: both,
+    runner: (back) => runnerFor((innerD - (!s.back && nailers.length ? t : 0) - back) / MM),
+  });
+
   // --- fronts --------------------------------------------------------------------------------
   const last = bands.length - 1;
   /**
@@ -1900,8 +1971,8 @@ function build(s, metric) {
   const frontBox = (i, thick) => {
     const band = bands[i];
     if (overlay) {
-      const z0 = (i === 0 ? kick : band.z0) + g / 2;
-      const z1 = (i === last ? s.height : band.z1) - g / 2;
+      const z0 = (i === 0 ? kick : (band.f0 ?? band.z0)) + g / 2;
+      const z1 = (i === last ? s.height : (band.f1 ?? band.z1)) - g / 2;
       return { x0: g / 2, x1: s.width - g / 2, z0, z1, y: -thick };
     }
     return { x0: t + g / 2, x1: s.width - t - g / 2, z0: band.z0 + g / 2, z1: band.z1 - g / 2, y: 0 };
@@ -1911,7 +1982,7 @@ function build(s, metric) {
   const pullHoleAt = (x, z, thick) => /** @type {Hole} */ ({ axis: 1, at: 0, inward: 1, center: [x, z], radius: pullR, depth: thick, through: true });
 
   /** A rail's name as the text says it. @param {string} name */
-  const railWord = (name) => (name === "Bottom" ? "bottom" : name === "Top" ? (s.top === "stretchers" ? "front stretcher" : "top") : name.replace(/^Shelf/, "fixed shelf"));
+  const railWord = (name) => (name === "Bottom" ? "bottom" : name === "Top" ? (s.top === "stretchers" ? "front stretcher" : "top") : name.replace(/^Shelf/, "fixed shelf").replace(/^Divider/, "divider"));
   /**
    * What of the carcass stands behind a pull hole in an overlay front (a side, the bottom, the
    * top or a stretcher, a fixed shelf), where its screw head would land: null, or what it is and
@@ -1942,8 +2013,11 @@ function build(s, metric) {
   /** @type {number[]} */
   const hingeAt = [];
 
-  const doorBand = bands.find((x) => x.kind === "door");
-  if (doorBand) {
+  const doorBands = bands.filter((x) => x.kind === "door");
+  for (const doorBand of doorBands) {
+    const doorNo = doorBands.indexOf(doorBand) + 1;
+    // Over each other: the top door is pulled at its bottom, the ones under it at their tops.
+    const pullFrom = doorBands.length > 1 ? (doorNo === doorBands.length ? "bottom" : "top") : s.doorPullFrom;
     const fb0 = frontBox(bands.indexOf(doorBand), td);
     // An overlay door covers the side but half a gap, as far as its hinges reach: Blum's 11 + the
     // boring distance on a 0 mm plate, and the side screw's 2 mm. Past that (thick sides) the door
@@ -1987,6 +2061,8 @@ function build(s, metric) {
       const count = Math.max(byHeight, byWeight) + (wide ? 1 : 0);
       const size = /** @type {V3} */ ([fw, td, fh]);
       const name = pair ? (leaf.hinge === "left" ? "Left door" : "Right door") : "Door";
+      /** Its own name, when there are doors over doors. */
+      const who = doorBands.length > 1 ? `${name} ${doorNo}` : name;
       /** @type {Hole[]} */
       const holes = [];
       /** @type {[number, number][]} */
@@ -1994,9 +2070,9 @@ function build(s, metric) {
       if (s.hardware) {
         // The typed inset, or refused: two cups need their own width and 6 mm between them.
         const most = (fh - CUP.dia * MM - 6 * MM) / 2;
-        if (!(most > r + 2 * MM)) throw new Error(`${name}: at ${both(fh)} tall the door is too short for two hinge cups. Make it taller, or turn hardware holes off.`);
-        if (s.hingeInset > most + 1e-9) throw new Error(`${name}: a hinge inset of ${both(s.hingeInset)} leaves no room for two hinge cups on a door ${both(fh)} tall: make it at most ${atMost(most)}.`);
-        if (!(s.hingeInset > r + 2 * MM)) throw new Error(`${name}: the hinge inset must be at least ${atLeast(r + 2 * MM + 0.05 * MM)}, or the cup runs off the door's end.`);
+        if (!(most > r + 2 * MM)) throw new Error(`${who}: at ${both(fh)} tall the door is too short for two hinge cups. Make it taller, or turn hardware holes off.`);
+        if (s.hingeInset > most + 1e-9) throw new Error(`${who}: a hinge inset of ${both(s.hingeInset)} leaves no room for two hinge cups on a door ${both(fh)} tall: make it at most ${atMost(most)}.`);
+        if (!(s.hingeInset > r + 2 * MM)) throw new Error(`${who}: the hinge inset must be at least ${atLeast(r + 2 * MM + 0.05 * MM)}, or the cup runs off the door's end.`);
         const inset = s.hingeInset;
         const zs = Array.from({ length: count }, (_, k) => inset + ((fh - 2 * inset) * k) / (count - 1));
         const cx = leaf.hinge === "left" ? cupCenter : fw - cupCenter;
@@ -2014,6 +2090,7 @@ function build(s, metric) {
           const zc = fb.z0 + cz;
           const rl = rails.find((x) => !(zc + PLATE_HALF <= x.z - s.fit || zc - PLATE_HALF >= x.z + t + s.fit));
           if (rl) return `the ${railWord(rl.name)}`;
+          if (strips.some((x) => zc + PLATE_HALF > x.z0 && zc - PLATE_HALF < x.z1)) return "a tray's runner strip";
           const hole = (/** @type {number} */ d) => ({ axis: /** @type {0} */ (0), at: inner, inward: /** @type {1 | -1} */ (which === "left" ? -1 : 1), center: /** @type {[number, number]} */ ([CUP.plateSetback * MM, zc + (d * CUP.plateSpacing * MM) / 2]), radius: (PLATE_HOLE.dia * MM) / 2, depth: PLATE_HOLE.depth * MM });
           if (overlay && ![-1, 1].every((d) => holeClear(sideSize, prisms, hole(d)))) return "a cut in the side";
           return null;
@@ -2033,13 +2110,13 @@ function build(s, metric) {
               }
             }
           }
-          if (Number.isNaN(cz)) throw new Error(`${name}: no place for a hinge whose mounting plate clears ${blocker(want) ?? "the other hinges"}. Change the hinge inset or the shelf count, or turn hardware holes off.`);
+          if (Number.isNaN(cz)) throw new Error(`${who}: no place for a hinge whose mounting plate clears ${blocker(want) ?? "the other hinges"}. Change the hinge inset or the shelf count, or turn hardware holes off.`);
           cups.push([cx, cz]);
           const why = blocker(want) ?? (!inDoor(want) ? "the door's end" : "the next hinge");
           const moved = Math.abs(cz - want) > 1e-6 ? ` (moved ${Math.round((cz - want) / MM)} mm to clear ${why})` : "";
           // The cup is in the back face (y = td, the door's own thickness), the face against the cabinet.
           holes.push(placeHole(name, size, [], { axis: 1, at: td, inward: -1, center: [cx, cz], radius: r, depth: CUP.depth * MM }, "hinge cup"));
-          note(name, `Hinge cup, ${both(cz)} up, centre ${both(cupCenter)} from the hinge edge, back face${moved}`, `${CUP.dia} mm`, `${CUP.depth} mm`, "CNC");
+          note(who, `Hinge cup, ${both(cz)} up, centre ${both(cupCenter)} from the hinge edge, back face${moved}`, `${CUP.dia} mm`, `${CUP.depth} mm`, "CNC");
           hingeAt.push(fb.z0 + cz);
           if (overlay) {
             for (const dz of [-CUP.plateSpacing / 2, CUP.plateSpacing / 2]) sideHole(which, CUP.plateSetback * MM, fb.z0 + cz + dz * MM, "hinge plate hole", undefined, PLATE_HOLE);
@@ -2049,18 +2126,18 @@ function build(s, metric) {
         }
         if (leaf === leaves[0]) {
           const why = [`${both(fh)} tall`, `about ${Math.round(kg * 10) / 10} kg`, ...(wide ? ["over 600 mm wide: one more"] : [])].join(", ");
-          note(name, `${count} hinges (${why}; Blum's chart by height and weight)`, "-", "-", "Hardware");
+          note(who, `${count} hinges (${why}; Blum's chart by height and weight)`, "-", "-", "Hardware");
           const spread = cups[cups.length - 1][1] - cups[0][1];
-          if (spread < fw) note(name, `The top and bottom hinges are ${both(spread)} apart, less than the door is wide (${both(fw)}): Blum asks for more. Pull the hinges toward the ends, or make two doors.`, "-", "-", "Check");
+          if (spread < fw) note(who, `The top and bottom hinges are ${both(spread)} apart, less than the door is wide (${both(fw)}): Blum asks for more. Pull the hinges toward the ends, or make two doors.`, "-", "-", "Check");
         }
-        if (!overlay) note(name, "Hinge mounting plates (inset)", "-", "-", "Not drilled: inset plate position depends on the hinge, see Blum's inset tables");
+        if (!overlay) note(who, "Hinge mounting plates (inset)", "-", "-", "Not drilled: inset plate position depends on the hinge, see Blum's inset tables");
         else if (leaf === leaves[0]) note("Doors", overlayText(), "-", "-", "Hardware");
 
         // The pull, on the opening edge (away from the hinges).
         if (s.doorPull !== "none") {
           const ox = (/** @type {number} */ d) => (leaf.hinge === "left" ? fw - d : d);
-          const end = s.doorPullFrom === "top" ? fh - s.doorPullEnd : s.doorPullEnd;
-          const toward = s.doorPullFrom === "top" ? -1 : 1;
+          const end = pullFrom === "top" ? fh - s.doorPullEnd : s.doorPullEnd;
+          const toward = pullFrom === "top" ? -1 : 1;
           /** @type {[number, number][]} */
           const at =
             s.doorPull === "vertical"
@@ -2073,15 +2150,15 @@ function build(s, metric) {
                   [ox(s.doorPullEdge + s.doorPullSpacing), end],
                 ];
           for (const [x, z] of at) {
-            if (cups.some(([cx2, cz2]) => Math.hypot(x - cx2, z - cz2) < r + pullR + WEB)) throw new Error(`${name}: the pull lands on a hinge cup. Move the pull, or change the hinge inset.`);
+            if (cups.some(([cx2, cz2]) => Math.hypot(x - cx2, z - cz2) < r + pullR + WEB)) throw new Error(`${who}: the pull lands on a hinge cup. Move the pull, or change the hinge inset.`);
             holes.push(placeHole(name, size, [], pullHoleAt(x, z, td), "pull hole", "Move the pull (its distance from the edge and the end), or change its spacing."));
             const hit = pullBehind("door", leaf.x0, fb.z0, fw, fh, x, z);
-            if (hit) throw new Error(`${name}: a pull hole is ${both(s.doorPull === "vertical" || x === ox(s.doorPullEdge) ? s.doorPullEdge : s.doorPullEdge + s.doorPullSpacing)} from the opening edge and ${both(s.doorPullFrom === "top" ? fh - z : z)} from the ${s.doorPullFrom}, and ${hit}.`);
+            if (hit) throw new Error(`${who}: a pull hole is ${both(s.doorPull === "vertical" || x === ox(s.doorPullEdge) ? s.doorPullEdge : s.doorPullEdge + s.doorPullSpacing)} from the opening edge and ${both(pullFrom === "top" ? fh - z : z)} from the ${pullFrom}, and ${hit}.`);
           }
-          note(name, `Pull, 2 holes ${both(s.doorPullSpacing)} apart, ${s.doorPull}, the nearer ${both(s.doorPullEnd)} from the ${s.doorPullFrom} and ${both(s.doorPullEdge)} from the opening edge`, fmtMm(s.pullHole), "through", "CNC");
+          note(who, `Pull, 2 holes ${both(s.doorPullSpacing)} apart, ${s.doorPull}, the nearer ${both(s.doorPullEnd)} from the ${pullFrom} and ${both(s.doorPullEdge)} from the opening edge`, fmtMm(s.pullHole), "through", "CNC");
         }
       }
-      add(name, doorsName, size, [], holes, { at: [leaf.x0, fb.y, fb.z0], name }, [...hingeBom(count), ...pullBom(s.doorPull !== "none", s.doorPullSpacing, td)], edgesIn(bandFronts, FRONT_EDGES));
+      add(name, doorsName, size, [], holes, { at: [leaf.x0, fb.y, fb.z0], name: who }, [...hingeBom(count), ...pullBom(s.doorPull !== "none", s.doorPullSpacing, td)], edgesIn(bandFronts, FRONT_EDGES));
     }
 
     // A blind corner base: the fixed panel in door plywood beside the door (the door's z-range,
@@ -2179,15 +2256,7 @@ function build(s, metric) {
     const outside = inside + 2 * ds;
     // With no back, the drawers stop in front of the nailers.
     const avail = (innerD - (overlay ? 0 : tf) - (!s.back && nailers.length ? t : 0)) / MM;
-    if (s.runner) {
-      runner = R.lengths.find((x) => x.nl === s.runner) ?? null;
-      if (!runner) throw new Error(`${R.name} has no ${s.runner} mm runner.`);
-      if (runner.minDepth > avail + 1e-6) throw new Error(`A ${runner.nl} mm ${R.name} runner needs ${runner.minDepth} mm inside the cabinet; it has ${Math.floor(avail)} mm. Make the cabinet deeper, or pick another runner Length.`);
-    } else {
-      const fits = R.lengths.filter((x) => x.minDepth <= avail + 1e-6);
-      runner = fits[fits.length - 1] ?? null;
-      if (!runner) throw new Error(`The cabinet is too shallow for ${R.name}: the shortest runner needs ${R.lengths[0].minDepth} mm inside.`);
-    }
+    runner = runnerFor(avail);
     const rl = runner;
     // The box's length: the runner's (US), or 10 mm less (Europe).
     const nl = (rl.nl - R.boxShort) * MM;
@@ -2198,12 +2267,6 @@ function build(s, metric) {
     const gz = /** @type {[number, number]} */ ([recess, recess + bT + s.fit]);
     note("Drawer", `${R.name} ${rl.part}, ${rl.nl} mm${s.catalog === "us" ? ` (${(rl.nl / 25.4).toFixed(0)} in)` : ""} runners; the box is ${mm(nl)} mm long`, "-", "-", "Hardware");
     note("Drawer", R.lock, "-", "-", "Hand");
-    // Each drawer's runners, locking devices and their screws ride on its front (one front per
-    // drawer); the drilling template and tool set are bought once for the shop.
-    const lockPart = R.lock.match(/^T\d+\.\d+(?:\.\d+)?/)?.[0] ?? "";
-    const drilled = s.hardware && overlay;
-    const us = s.catalog === "us";
-    const holes = 2 * rl.screws.length;
     // A trash pull-out's bins ride on its front, in words: BINS has the sizes from each maker's
     // drawing, not an order number.
     const binSpec = s.bin === "custom" ? null : BINS[s.bin];
@@ -2218,27 +2281,7 @@ function build(s, metric) {
               unit: "each",
             },
           ];
-    /** @type {BomItem[]} */
-    const drawerBom = [
-      { item: `${R.name} runners, ${rl.nl} mm${us ? ` (${(rl.nl / 25.4).toFixed(0)} in)` : ""}, left and right`, sku: rl.part, qty: 1, unit: "pair" },
-      // Blum Inc. numbers the right and left devices; Blum Europe orders one number left and right.
-      ...(us
-        ? /** @type {BomItem[]} */ ([
-            { item: `${R.name} locking device, right`, sku: `${lockPart} R`, qty: 1, unit: "each" },
-            { item: `${R.name} locking device, left`, sku: `${lockPart} L`, qty: 1, unit: "each" },
-            { item: HARDWARE.lockScrewUs.item, sku: HARDWARE.lockScrewUs.sku, qty: 4, unit: "each" },
-          ])
-        : /** @type {BomItem[]} */ ([
-            { item: `${R.name} locking devices, left and right (order one of each)`, sku: lockPart, qty: 1, unit: "pair" },
-            { item: "Locking-device screws for a left and a right device, as Blum's instructions give", qty: 1, unit: "pair" },
-          ])),
-      drilled
-        ? us
-          ? { item: HARDWARE.runnerScrewUs.item, sku: HARDWARE.runnerScrewUs.sku, qty: holes, unit: "each" }
-          : { item: "Runner screw for a drilled 5 mm System 32 hole, as Blum's instructions give", qty: holes, unit: "each" }
-        : { item: "Runner screws for a pair of runners, as Blum's instructions give", qty: 1, unit: "pair" },
-      ...HARDWARE.templates[s.catalog].map((x) => /** @type {BomItem} */ ({ item: x.item, sku: x.sku, qty: 1, unit: "each", once: true })),
-    ];
+    const drawerBom = runnerBom(rl);
     note("Drawer box", `Bottom slides in from the back in grooves ${both(bT + s.fit)} wide, ${both(recess)} up; the back sits on it, so the runner passes under the back (no notch)`, "-", both(gd), "CNC (pocket)");
 
     drawerBands.forEach((band, i) => {
@@ -2407,19 +2450,63 @@ function build(s, metric) {
     });
   }
 
+  // --- pull-out trays: a drawer box with no face ------------------------------------------------
+  if (trays.length) {
+    const R = runnerLine(s);
+    const ds = s.drawerThickness;
+    if (!(ds >= R.minSide * MM - 1e-9 && ds <= R.maxSide * MM + 1e-9)) throw new Error(`${R.name} takes drawer sides ${R.sides} thick.`);
+    const gd = Math.min(ds / 2, 0.25 * IN);
+    const recess = BLUM.bottomRecess * MM;
+    const gz = /** @type {[number, number]} */ ([recess, recess + bT + s.fit]);
+    const shift = R.thinShift && ds <= 13.5 * MM ? R.thinShift : 0;
+    const high = s.trayHigh;
+    const hr = (BLUM.hookDia * MM) / 2;
+    const hz = BLUM.hookUp * MM - gz[1];
+    if (s.hardware && !(hz - hr >= 1 * MM)) throw new Error("The trays' bottoms are too thick for Blum's rear hook holes: use a bottom 6 mm (1/4 in) or thinner, or turn hardware holes off.");
+    if (s.hardware && !(BLUM.hookDepth * MM <= ds - 1 * MM + 1e-9)) throw new Error(`Blum's rear hook hole is ${BLUM.hookDepth} mm deep, too deep for a ${both(ds)} tray back.`);
+    for (const { n, x, y, z, inside, opening, strip, runner: rl } of trays) {
+      runner ??= rl;
+      const nl = (rl.nl - R.boxShort) * MM;
+      const size = /** @type {V3} */ ([ds, nl, high]);
+      const groove = (/** @type {number} */ a) => /** @type {Prism} */ ({ min: [a, 0, gz[0]], max: [a + gd, nl, gz[1]] });
+      add("Tray side", MATERIALS.box.name, size, [groove(ds - gd)], [], { at: [x, y, z], name: `Tray ${n} left` });
+      add("Tray side", MATERIALS.box.name, size, [groove(0)], [], { at: [x + ds + inside, y, z], name: `Tray ${n} right` });
+      add("Tray front", MATERIALS.box.name, [inside, ds, high], [{ min: [0, ds - gd, gz[0]], max: [inside, ds, gz[1]] }], [], { at: [x + ds, y, z], name: `Tray ${n} front` }, runnerBom(rl));
+      const hooks = !s.hardware ? [] : [BLUM.hookIn * MM, inside - BLUM.hookIn * MM].map((hx) => /** @type {Hole} */ ({ axis: 1, at: ds, inward: -1, center: [hx, hz], radius: hr, depth: BLUM.hookDepth * MM }));
+      add("Tray back", MATERIALS.box.name, [inside, ds, high - gz[1]], [], hooks, { at: [x + ds, y + nl - ds, z + gz[1]], name: `Tray ${n} back` });
+      add("Tray bottom", MATERIALS.back.name, [inside + 2 * (gd - PANEL_GAP), nl - ds + gd - PANEL_GAP, bT], [], [], { at: [x + ds - gd + PANEL_GAP, y + ds - gd + PANEL_GAP, z + recess + s.fit / 2], name: `Tray ${n} bottom` });
+      if (strip) {
+        const long = strips[strips.findIndex((q) => q.trays.includes(n))].long;
+        const sSize = /** @type {V3} */ ([strip, long, 2 * R.screwHeight * MM]);
+        for (const side of /** @type {const} */ (["left", "right"])) {
+          const left = side === "left";
+          const holes = !s.hardware ? [] : rl.screws.map((q) => placeHole("Runner strip", sSize, [], /** @type {Hole} */ ({ axis: 0, at: left ? strip : 0, inward: left ? -1 : 1, center: [y + (q - shift) * MM, R.screwHeight * MM], radius: (SYS.dia * MM) / 2, depth: SYS.depth * MM }), "runner screw"));
+          add("Runner strip", carcassName, sSize, [], holes, { at: [left ? t : s.width - t - strip, 0, opening], name: `Tray ${n} ${side} strip` });
+        }
+      } else if (s.hardware) {
+        for (const q of rl.screws) for (const which of /** @type {const} */ (["left", "right"])) sideHole(which, (q - shift) * MM, opening + R.screwHeight * MM, `tray ${n} runner screw`);
+      }
+    }
+    const first = trays[0].runner;
+    note("Tray", `${R.name} ${first.part}, ${first.nl} mm runners; no face. ${R.lock}`, "-", "-", "Hand");
+    note("Tray", `Bottom slides in from the back in grooves ${both(bT + s.fit)} wide, ${both(recess)} up; the back sits on it`, "-", both(gd), "CNC (pocket)");
+    if (s.hardware) note(strips.length ? "Runner strip" : "Left and right sides", `Runner screws at ${first.screws.map((q) => q - shift).join(", ")} mm from the tray's front, ${R.screwHeight} mm up`, `${SYS.dia} mm`, `${SYS.depth} mm`, "CNC");
+    if (strips.length) note("Runner strip", `Glue and screw one to each side under every tray, flush with the side's front edge: bottoms ${strips.map((q) => both(q.z0 - floor)).join(", ")} up from the cabinet's floor. Screws shorter than the two thicknesses. They keep the trays clear of the open hinges (Blum: 21.5 mm)`, "-", "-", "Hand");
+  }
+
   // --- shelf pins ------------------------------------------------------------------------------
   /** Where each loose shelf rests: the bottom of the shelf. */
   /** @type {number[]} */
   const rests = [];
-  if (!fixedShelves && shelfZs.length) {
+  let placed = 0;
+  for (const { z0, z1, zs } of fixedShelves ? [] : spaces) {
+    const before = placed;
+    placed += zs.length;
     // System 32: a row 37 mm from the front, and one at the rear on the same 32 mm grid, 37 mm
     // or more in front of the back. The grid runs the shelves' space at a 32 mm pitch, centred;
     // holes are drilled in a band around each shelf's place (two each way, +-64 mm), as shops
     // do, and any that would meet a hinge plate, a runner screw, a dado or a groove are left
     // out.
-    const door = bands.find((x) => x.kind === "door");
-    const z0 = s.layout === "mixed" && door ? door.z0 : floor;
-    const z1 = s.layout === "mixed" && door ? door.z1 : ceiling;
     const pitch = PIN.pitch * MM;
     const front = PIN.setback * MM;
     const rear = front + Math.floor((shelfDepth - 2 * front) / pitch + 1e-9) * pitch;
@@ -2447,7 +2534,7 @@ function build(s, metric) {
       const grid = [];
       for (let k = 0; k < count; k++) grid.push((z0 + z1) / 2 + (k - (count - 1) / 2) * pitch);
       const nearest = (/** @type {number} */ z) => grid.reduce((a, b, k) => (Math.abs(b - z) < Math.abs(grid[a] - z) ? k : a), 0);
-      const keep = new Set(shelfZs.flatMap((z) => Array.from({ length: 2 * PIN_REACH + 1 }, (_, j) => nearest(z) - PIN_REACH + j)).filter((k) => k >= 0 && k < count));
+      const keep = new Set(zs.flatMap((z) => Array.from({ length: 2 * PIN_REACH + 1 }, (_, j) => nearest(z) - PIN_REACH + j)).filter((k) => k >= 0 && k < count));
       pinZs = [...keep].sort((a, b) => a - b).map((k) => grid[k]);
     }
     /** The pin heights with every one of their holes drilled, in both sides. */
@@ -2478,7 +2565,7 @@ function build(s, metric) {
     // shelf off every hinge plate (inset or overlay: the plate is on the side either way) and
     // above the shelf under it. None near: refused, never a shelf on three pins or in a hinge.
     let below = -Infinity;
-    shelfZs.forEach((z, i) => {
+    zs.forEach((z, i) => {
       let best = NaN;
       for (const pz of pinZs) {
         const z0 = pz + r;
@@ -2486,7 +2573,7 @@ function build(s, metric) {
         if (hingeAt.some((hz) => z0 < hz + PLATE_HALF && z0 + t > hz - PLATE_HALF)) continue;
         if (Number.isNaN(best) || Math.abs(pz - z) < Math.abs(best - z)) best = pz;
       }
-      if (Number.isNaN(best)) throw new Error(`Shelf ${i + 1}: no pin height near its place has all its pins, clear of the hinge plates${i ? " and above the shelf under it" : ""}. Use fewer shelves, fixed shelves, or change the hinge inset.`);
+      if (Number.isNaN(best)) throw new Error(`Shelf ${before + i + 1}: no pin height near its place has all its pins, clear of the hinge plates${i ? " and above the shelf under it" : ""}. Use fewer shelves, fixed shelves, or change the hinge inset.`);
       rests.push(best + r);
       below = best + r + t;
     });
@@ -2544,6 +2631,7 @@ function build(s, metric) {
     if (sw > s.stretcher + 1e-9) note("Stretchers", `Widened from ${both(s.stretcher)} to ${both(sw)}, the least that takes Häfele's ${DOWEL.upTo[0][1]} ${fastener === "dowels" ? "dowels" : "Confirmat screws"} (${DOWEL.setback} mm from each edge, one between on the ${DOWEL.pitch} mm grid). The Stretcher width setting is kept as you set it.`, "-", "-", "Check");
   } else addRail(s.height - t, "Top", "Top", "top");
   addRail(kick, "Bottom", "Bottom", "bottom");
+  dividers.forEach((z, i) => addRail(z, "Shelf", `Divider ${i + 1}`, "shelf"));
   if (fixedShelves) shelfZs.forEach((z, i) => addRail(z, "Shelf", `Shelf ${i + 1}`, "shelf"));
   else {
     // Loose shelves on pins, a sliver narrower than the opening so they lift out, each resting
@@ -2682,16 +2770,19 @@ function outlineCuts(size, prisms) {
   return out;
 }
 
-/** @param {Sizes} s @param {number} floor @param {number} ceiling @param {{ z0: number, z1: number, kind: string }[]} bands */
-function shelfHeights(s, floor, ceiling, bands) {
+/** Shelves evenly spread in a space: the bottom of each. @param {number} z0 @param {number} z1 @param {number} count @param {number} t */
+function spread(z0, z1, count, t) {
+  const gap = (z1 - z0 - count * t) / (count + 1);
+  return Array.from({ length: count }, (_, i) => z0 + gap * (i + 1) + t * i);
+}
+
+/** The one space with shelves, or none. @param {Sizes} s @param {number} floor @param {number} ceiling @param {{ z0: number, z1: number, kind: string }[]} bands */
+function shelfSpaces(s, floor, ceiling, bands) {
   const door = bands.find((x) => x.kind === "door");
   const z0 = s.layout === "mixed" && door ? door.z0 : floor;
   const z1 = s.layout === "mixed" && door ? door.z1 : ceiling;
   const count = s.layout === "drawers" || s.layout === "trash" ? 0 : s.shelves;
-  if (!count) return [];
-  const t = s.thickness;
-  const gap = (z1 - z0 - count * t) / (count + 1);
-  return Array.from({ length: count }, (_, i) => z0 + gap * (i + 1) + t * i);
+  return count ? [{ z0, z1, zs: spread(z0, z1, count, s.thickness) }] : [];
 }
 
 /**

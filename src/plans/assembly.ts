@@ -56,7 +56,7 @@ const DOOR = /^(Left |Right )?door$/i;
 export const kindOf = (name: string): PartKind => {
   if (/(end panel|filler)$/i.test(name)) return "end";
   if (DOOR.test(name) || name === "Drawer front" || name === "Blind panel") return "front";
-  if (/^Drawer /.test(name)) return "drawer";
+  if (/^(Drawer|Tray) /.test(name)) return "drawer";
   return name === "Back" ? "back" : "carcass";
 };
 

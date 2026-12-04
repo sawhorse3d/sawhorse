@@ -1,8 +1,9 @@
 import type { Mesh, V3 } from "./mesh.js";
+import type { SectionSizes } from "./sections.js";
 import type { ApronSizes } from "./sinkbase.js";
 import type { TrimSizes } from "./trimsizes.js";
 
-export type Layout = "shelves" | "doors" | "drawers" | "mixed" | "trash";
+export type Layout = "shelves" | "doors" | "drawers" | "mixed" | "trash" | "sections";
 export type DoorCount = "auto" | "one" | "two";
 export type HingeSide = "left" | "right";
 export type Nailers = "none" | "top" | "both";
@@ -70,7 +71,7 @@ export interface BomItem {
   /** Bought once for the shop, however many parts carry it (a drilling template). */
   once?: boolean;
 }
-export interface Sizes extends TrimSizes, ApronSizes {
+export interface Sizes extends TrimSizes, ApronSizes, SectionSizes {
   /** The cabinet's name: its instance in the model, and its files. */
   name: string;
   width: number;
