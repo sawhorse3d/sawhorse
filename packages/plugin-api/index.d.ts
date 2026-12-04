@@ -369,7 +369,9 @@ declare module "sawhorse" {
     | { type: "section"; id: string; label: string; summary?: string; value?: boolean; disabled?: boolean }
     | { type: "button"; id: string; label: string; primary?: boolean; disabled?: boolean }
     | { type: "table"; id?: string; columns: string[]; rows: (string | number)[][]; align?: ("left" | "right")[] }
-    | { type: "note"; id?: string; text: string; tone?: "info" | "warning" | "error" }
+    /** `more` is longer text (the reasons, the sources) shown only when the person opens "Why?"
+     * under the note; keep `text` to one short sentence. Same limits as `text`. */
+    | { type: "note"; id?: string; text: string; more?: string; tone?: "info" | "warning" | "error" }
     /** A picture from a base64 data: URL: png, jpeg, gif or webp (lane 16: not svg), at most
      * 256 KB and 2048 x 2048 pixels; 4 images and 512 KB per panel. */
     | { type: "image"; id?: string; src: string; alt: string; width?: number };

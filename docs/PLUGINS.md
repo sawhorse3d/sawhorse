@@ -302,7 +302,7 @@ const panel = await ui.registerPanel({
     { type: "checkbox", id: "back", label: "Back panel", value: true },
     { type: "section", id: "size", label: "1 · Size", summary: "24 × 34 1/2 × 23 1/4", value: false }, // a heading that opens and closes
     { type: "table", id: "parts", columns: ["Part", "Qty"], rows: [["Side", 2]], align: ["left", "right"] },
-    { type: "note", id: "status", text: "Ready.", tone: "info" }, // "warning", "error"
+    { type: "note", id: "status", text: "Ready.", tone: "info" }, // "warning", "error"; add more: "..." for a folded "Why?"
     { type: "image", id: "pic", src: "data:image/png;base64,...", alt: "Diagram", width: 120 },
     { type: "button", id: "generate", label: "Generate", primary: true },
   ],
@@ -314,6 +314,8 @@ await panel.setBody([...]); // replace everything
 ```
 
 A button acts once per press: the second click of a double-click is ignored, and so are clicks while `onAction` for that button has not finished (until its promise settles, or for 10 s at most). So a handler that returns its work's promise is never run twice by an impatient person.
+
+A **note** is a short line of text. Give it `more` to fold the longer reasons away: the note shows `text` and, under it, a quiet **Why?** (a native `<details>`, closed to start, so it works from the keyboard and the plugin keeps no state) that opens to `more`. `more` has the same limit and character rules as `text`, counts toward the panel's characters, and a note without it is drawn as before. Keep `text` to one plain sentence (a dozen words) that says what the setting does, and put sources and reasons in `more`.
 
 A **section** is a heading that opens and closes, with an optional one-line `summary` of what is in it, shown while it is closed. Its value is whether it is open, and a click reports the other value through `onChange`; the plugin shows the fields under an open section itself (`setBody`), so a long panel can show one group at a time. Keep each summary current with `panel.update({ fields: { size: { summary: "..." } } })`. The cabinet generator's panel is built this way.
 
