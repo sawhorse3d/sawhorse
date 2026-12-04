@@ -48,7 +48,7 @@ describe("a sketch's marks", () => {
     expect(byWall(1)).toHaveLength(1);
     expect(byWall(2)).toHaveLength(2);
     expect(byWall(3)).toHaveLength(1);
-    // Wall 1's strip: 144 in long (to the mitre at its far end), a line wide, on the inside face outward.
+    // Wall 1's strip: 144 in long (to the mitre at its far end), a line (1 in) wide, on the inside face outward.
     const w1 = byWall(1)[0].poly;
     // Its area is the wall's length times a line, within the corner's mitre at the far end (half a square).
     expect(Math.abs(area(w1 as [number, number][]) - 144 * IN * LINE)).toBeLessThanOrEqual(LINE * LINE);
@@ -60,7 +60,7 @@ describe("a sketch's marks", () => {
     expect(lens[1]).toBeCloseTo(54 * IN, 9);
   });
   it("draw a half wall dotted and an invisible wall dashed, on their centre lines", () => {
-    // 60 in long: dots one line wide every two (30 and a bit), dashes four lines long every six.
+    // 60 in long: dots one line wide every two, dashes four lines long every six.
     const dots = of("half");
     const dash = of("invisible");
     expect(dots.length).toBe(Math.ceil(60 * IN / (2 * LINE) - 1e-9));
