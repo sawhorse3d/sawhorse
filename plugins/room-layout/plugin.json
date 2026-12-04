@@ -40,6 +40,13 @@
         "icon": "M3 20h18 M10 20V10h4v10 M4 9h16"
       },
       {
+        "id": "line",
+        "title": "Peninsula line",
+        "hint": "Click where a peninsula line starts, then where it ends (or type its length). It has no thickness: base runs back to back on its two faces share it.",
+        "vcb": "Length",
+        "icon": "M3 20h18 M3 12h18 M7 8h10 M7 16h10"
+      },
+      {
         "id": "place",
         "title": "Place",
         "hint": "Click a cabinet, then a run: its back goes on the wall, against its neighbour or on the grid, and it is named by its place.",

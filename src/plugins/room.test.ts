@@ -239,7 +239,11 @@ describe("check", () => {
     const r = run("A", 0, 0, 96);
     rm.runs = [r];
     const f = check(rm, [cabOn(rm, r, 1, "A1 · Base 1", 24, 0), cabOn(rm, r, 2, "A2 · Base 2", 36, 30)], fmt);
-    expect(f).toEqual([{ tone: "info", text: "Run A: 36 left over, between cabinets (a filler, or a wider cabinet).", fix: { kind: "pack", run: "A" } }]);
+    // Where the 36 is: 6 in between the cabinets (Pack closes it) and 30 in at the right end.
+    expect(f).toEqual([
+      { tone: "info", text: "Run A: 6 left over between A1 and A2 (fill it from the Cabinet panel: Rows and base frames).", fix: { kind: "pack", run: "A" } },
+      { tone: "info", text: "Run A: 30 left over at its right end (fill it from the Cabinet panel: Rows and base frames)." },
+    ]);
   });
 
   it("stops for a run too short, a cabinet past its end, and cabinets in each other", () => {
@@ -279,7 +283,7 @@ describe("check", () => {
     expect(f.find((x) => x.text.includes("stands in the door"))).toBeTruthy();
     expect(f.find((x) => x.text.includes("W1 covers the window"))).toBeTruthy();
     expect(f.find((x) => x.tone === "warning" && x.text.includes("countertop over B1"))).toBeTruthy();
-    expect(f.find((x) => x.text.includes("Run A crosses the door"))?.fix).toEqual({ kind: "shorten", run: "A" });
+    expect(f.find((x) => x.text.includes("Run A crosses the door"))?.fix).toEqual({ kind: "shorten", run: "A", what: "door" });
   });
 
   it("says when labels are out of date, and offers to relabel", () => {

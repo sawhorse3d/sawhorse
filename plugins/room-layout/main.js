@@ -15,7 +15,7 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, storage, ui, units } from "sawhorse";
-import { alongRun, at, bareName, check, clearOfDoors, defaults, emptyRoom, face, footprint, frameOnRun, halfOf, halfPieces, IDENTITY, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, overlaps, pack, prism, project, readRoom, runEnds, runMark, runRect, seg, snapAlong, snapOnWall, spansLeft, tops, TOL, uppersOver, wallCount, wallName, wallPieces } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, check, clearOfDoors, defaults, emptyRoom, face, footprint, frameOnRun, frontLine, halfLines, halfOf, halfPieces, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, prism, project, readHeights, readRoom, runEnds, runMark, runRect, seg, snapAlong, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, wallPieces, whyNot, withProject, isPlain } from "./room.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").Run} Run */
@@ -65,12 +65,34 @@ let settings = {
   thickness: d0.thickness,
   half: { ...d0.half },
   grid: d0.grid,
+  /** @type {string | null} The project's heights these sizes were last set from. */
+  heightsSig: /** @type {string | null} */ (null),
 };
 {
   const saved = await storage.app.get(SETTINGS_KEY);
   if (saved && typeof saved === "object") settings = { ...settings, ...saved };
 }
 const saveSettings = () => storage.app.set(SETTINGS_KEY, settings).catch(() => {});
+
+/** What the app keeps for the project (its heights, when it has them): the document's, else the app's. */
+const projectNow = async () => (await storage.document.get("project").catch(() => null)) ?? (await storage.app.get("project").catch(() => null));
+/** @type {unknown} */
+let proj = null;
+/** The panel's starting sizes follow the project's heights: when they are new (or changed) the sizes
+ * of new runs and walls are the project's (withProject); with none they stay as they were. */
+async function syncProject() {
+  proj = await projectNow();
+  const h = readHeights(proj);
+  const sig = h ? JSON.stringify([h.ceiling, h.cabinetTop, h.upperBottom, h.upperHeight, h.upperTop]) : null;
+  if (sig === (settings.heightsSig ?? null)) return;
+  if (h) {
+    const d = withProject(defaults(metric()), proj);
+    settings = { ...settings, wallHeight: d.wallHeight, base: { ...settings.base, height: d.base.height }, wall: { ...settings.wall, bottom: d.wall.bottom, height: d.wall.height }, tall: { ...settings.tall, height: d.tall.height } };
+  }
+  settings.heightsSig = sig;
+  saveSettings();
+}
+await syncProject();
 
 // --- The room, kept by its group ---------------------------------------------------------
 
@@ -97,6 +119,7 @@ async function load() {
     room = emptyRoom(metric());
     room.walls.thickness = settings.thickness;
     room.walls.height = settings.wallHeight;
+    room.top.thickness = withProject(defaults(metric()), proj).top.thickness;
     groupId = null;
   }
 }
@@ -121,7 +144,8 @@ async function build(next, title, more) {
   const items = [
     ...pieces.map((p) => ({ name: `Wall ${p.wall + 1}`, group: ROOM, tag: WALLS_TAG, material: MATERIALS.wall.name, ...prism(p.poly, p.z0, p.z1) })),
     ...halfPieces(next).map((p) => ({ name: `Half wall H${p.half}`, group: ROOM, tag: WALLS_TAG, material: MATERIALS.wall.name, ...prism(p.poly, p.z0, p.z1) })),
-    ...tops(next).map((t) => ({ name: t.name, group: ROOM, tag: TOPS_TAG, material: MATERIALS.top.name, ...prism(t.poly, t.z0, t.z1) })),
+    ...halfLines(next).map((l) => ({ name: `Peninsula line H${l.half}`, group: ROOM, tag: WALLS_TAG, material: MATERIALS.wall_run.name, ...prism(l.poly, l.z0, l.z1) })),
+    ...tops(next, next.halves.some(isLine) ? await cabinets() : []).map((t) => ({ name: t.name, group: ROOM, tag: TOPS_TAG, material: MATERIALS.top.name, ...prism(t.poly, t.z0, t.z1) })),
     ...next.runs.map((r) => {
       const m = runMark(next, r);
       return { name: `Run ${r.id}`, group: ROOM, tag: RUNS_TAG, material: (r.kind === "wall" ? MATERIALS.wall_run : MATERIALS[r.kind]).name, ...prism(m.poly, m.z0, m.z1) };
@@ -166,8 +190,21 @@ async function build(next, title, more) {
 /** Every cabinet standing at the top of the model: component copies, shown, not the room, not a
  * base frame and not a test cut. @returns {Promise<Cab[]>} */
 async function cabinets() {
-  const [nodes, defs] = await Promise.all([model.nodes(), model.definitions()]);
+  const [nodes, defs, solids] = await Promise.all([model.nodes(), model.definitions(), model.solids()]);
   const byDef = new Map(defs.map((d) => [d.id, d]));
+  const byNode = new Map(nodes.map((n) => [n.id, n]));
+  // Every solid by the top-level node it is in (bounds are the model's, as the solids list gives them).
+  /** @type {Map<number, import("sawhorse").Solid[]>} */
+  const parts = new Map();
+  for (const s of solids) {
+    let top = s.parent;
+    for (let hops = 0; top != null && hops < 64; hops++) {
+      const up = byNode.get(top)?.parent;
+      if (up == null) break;
+      top = up;
+    }
+    if (top != null) parts.set(top, [...(parts.get(top) ?? []), s]);
+  }
   /** @type {Cab[]} */
   const out = [];
   for (const n of nodes) {
@@ -175,7 +212,12 @@ async function cabinets() {
     if (/^Base frame\b/.test(n.label)) continue;
     const d = n.definition == null ? undefined : byDef.get(n.definition);
     if (!d || !(d.max[0] > d.min[0] && d.max[1] > d.min[1] && d.max[2] > d.min[2])) continue;
-    out.push({ id: n.id, name: n.name ?? n.label, min: d.min, max: d.max, world: n.transform, node: n });
+    // Where it really stands: its parts say, since the generator builds a cabinet beside a neighbour already turned.
+    const mine = parts.get(n.id) ?? [];
+    const named = (/** @type {string} */ nm) => mine.filter((x) => x.name === nm);
+    const hull = (/** @type {import("sawhorse").Solid[]} */ list) => (list.length ? { min: /** @type {V3} */ ([0, 1, 2].map((k) => Math.min(...list.map((x) => x.min[k])))), max: /** @type {V3} */ ([0, 1, 2].map((k) => Math.max(...list.map((x) => x.max[k])))) } : undefined);
+    const f = cabinetFrame(n.transform, d, { left: hull(named("Left side")), right: hull(named("Right side")), all: mine });
+    out.push({ id: n.id, name: n.name ?? n.label, min: f.min, max: f.max, world: f.world, node: n });
   }
   return out;
 }
@@ -203,29 +245,54 @@ function relabel(b, cabs, r) {
 /** The cabinets moved as `moves` says, standing there, for labelling in the same step. @param {Cab[]} cabs @param {Map<number, import("./room.js").Frame>} moves */
 const movedCabs = (cabs, moves) => cabs.map((c) => (moves.has(c.id) ? { ...c, world: /** @type {import("./room.js").Frame} */ (moves.get(c.id)) } : c));
 
-/** Pack a run: its cabinets side by side from its left end, in the order they stand, each on its
- * own height, and labelled again. @param {string} id */
+/** Pack a run: its cabinets side by side from its left end (against a corner cabinet that is in
+ * another run's way, which never moves), in the order they stand, each on its own height, and
+ * labelled again. @param {string} id */
 async function packRun(id) {
   const r = room.runs.find((x) => x.id === id);
   if (!r) return;
   const cabs = await cabinets();
-  const list = membership(room, cabs).byRun.get(id) ?? [];
+  const plan = packPlan(room, r, cabs, membership(room, cabs).byRun);
+  const { list } = plan;
   if (!list.length) return;
-  const p = pack(r.to - r.from, list.map((m) => m.t1 - m.t0));
+  // Around what stands in the run's way, and never moving a cabinet that is in another run's way (a corner cabinet).
+  const p = plan;
+  if (!p.fits) return void (await ui.notify(`Run ${id}: its cabinets do not fit around the others, ${fmt(p.short)} short: make one narrower.`, { kind: "error" }));
+  if (!p.moves) return void (await ui.notify(`Run ${id}: nothing to pack.`));
   /** @type {Map<number, import("./room.js").Frame>} */
   const moves = new Map();
   const b = model.batch(`Pack run ${id}`);
   list.forEach((m, k) => {
-    const target = frameOnRun(room, r, m.cab, p.t[k], footprint(m.cab).z0);
+    if (plan.held.has(m.cab.id)) return;
+    const back = alongRun(room, r, m.cab).back;
+    const target = frameOnRun(room, r, m.cab, p.t[k], footprint(m.cab).z0, back < -TOL && lineOf(room, r.wall) ? back : 0);
     moves.set(m.cab.id, target);
     b.transform([{ node: m.cab.id }], /** @type {import("sawhorse").Transform} */ (moveTo(IDENTITY, m.cab.world, target)));
   });
   relabel(b, movedCabs(cabs, moves), room);
   try {
     await b.commit();
-    await ui.notify(p.left < -TOL ? `Run ${id} packed, still ${fmt(-p.left)} short: make a cabinet narrower.` : `Run ${id} packed: ${fmt(p.left)} left at its right end.`, p.left < -TOL ? { kind: "warning" } : undefined);
+    await ui.notify(p.anyHeld ? `Run ${id} packed against its corner cabinet.` : `Run ${id} packed: ${fmt(p.left)} left at its right end.`);
   } catch (e) {
     await ui.notify(`Pack run ${id}: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
+  }
+}
+
+/** Put a cabinet on a run at the first space that fits it, labelled with the run in the same undo step (as the Place tool's click). @param {number} id @param {string} runId */
+async function addToRun(id, runId) {
+  const cabs = await cabinets();
+  const c = cabs.find((x) => x.id === id);
+  const r = room.runs.find((x) => x.id === runId);
+  if (!c || !r || !isPlain(c.node.transform)) return;
+  const spot = addSpot(room, r, c, cabs);
+  if (!spot) return void (await ui.notify(`No room for ${bareName(c.name)} on run ${runId} now.`, { kind: "warning" }));
+  const b = model.batch(`Add ${bareName(c.name)} to run ${runId}`);
+  b.transform([{ node: c.id }], /** @type {import("sawhorse").Transform} */ (moveTo(IDENTITY, c.world, spot.frame)));
+  relabel(b, movedCabs(cabs, new Map([[c.id, spot.frame]])), room);
+  try {
+    await b.commit();
+  } catch (e) {
+    await ui.notify(`Add to run: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
   }
 }
 
@@ -266,9 +333,24 @@ let editHalf = "";
 let findings = [];
 /** @type {Cab[]} */
 let lastCabs = [];
+/** What "Add to run" offers for the cabinets on no run: a button each, or a line saying why not. @type {{ offers: { cab: Cab, run: Run }[], none: Cab[] }} */
+let adds = { offers: [], none: [] };
+/** The loose cabinets "Add to run" is for: the selected ones, else the first five. @param {Cab[]} loose */
+async function addCandidates(loose) {
+  const sel = await model.selection();
+  /** @type {Cab[]} */
+  const picked = [];
+  for (const it of sel) {
+    const c = await cabinetOf(it, loose);
+    if (c && !picked.includes(c)) picked.push(c);
+  }
+  return (picked.length ? picked : loose).slice(0, 5);
+}
 
 /** @param {string} id @param {string} label @param {string} summary @param {boolean} on */
 const section = (id, label, summary, on) => ({ type: /** @type {const} */ ("section"), id, label, summary, value: on });
+/** One short line of help; `why` (the reasons) is folded under "Why?". @param {string} text @param {string} [why] @param {string} [id] */
+const help = (text, why, id) => ({ type: /** @type {const} */ ("note"), ...(id ? { id } : {}), text, ...(why ? { more: why } : {}), tone: /** @type {const} */ ("info") });
 /** @param {string} id @param {string} label @param {number} value */
 const length = (id, label, value) => ({ type: /** @type {const} */ ("number"), id, label, unit: /** @type {const} */ ("length"), value, min: 0 });
 
@@ -289,7 +371,7 @@ function body() {
   out.push({ type: "note", id: "status", text: !wallCount(room.walls) ? "Start with Draw walls: click the room's inside corners on the floor." : errors ? `${errors} problem${errors === 1 ? "" : "s"} to fix before cutting.` : `Fits. ${lastCabs.length - loose.length} cabinet${lastCabs.length - loose.length === 1 ? "" : "s"} on ${room.runs.length} run${room.runs.length === 1 ? "" : "s"}.`, tone: errors ? "error" : "info" });
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
-    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Pack run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the door` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : "Label cabinets", primary: f.tone === "error" });
+    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs to the project's heights" : "Label cabinets", primary: f.tone === "error" });
   });
 
   out.push(section("room", "1 · Room", roomSummary(), open === "room"));
@@ -298,11 +380,12 @@ function body() {
     out.push({ type: "button", id: "drawWalls", label: wallCount(room.walls) ? "Draw the walls again" : "Draw walls", primary: !wallCount(room.walls) });
     if (wallCount(room.walls) && !room.walls.closed) out.push({ type: "button", id: "flip", label: "Walls on the other side" });
     if (wallCount(room.walls)) out.push({ type: "button", id: "toggleWalls", label: wallsShown ? "Hide walls" : "Show walls" }, { type: "button", id: "clearRoom", label: "Remove the room" });
-    out.push({ type: "note", id: "halfNote", text: "Half wall: a peninsula's spine. Put base runs on both faces and one top covers them.", tone: "info" });
+    out.push(help("Half wall: a peninsula's spine. Put base runs on both faces.", "One top covers them. A peninsula line has no thickness: the runs' backs meet on it.", "halfNote"));
     out.push(length("halfHeight", "Half wall height", settings.half.height), length("halfThickness", "Half wall thickness", settings.half.thickness));
     out.push({ type: "button", id: "drawHalf", label: "Draw a half wall", disabled: !wallCount(room.walls) });
+    out.push({ type: "button", id: "drawLine", label: "Draw a peninsula line", disabled: !wallCount(room.walls) });
     if (room.halves.length) {
-      out.push({ type: "select", id: "editHalf", label: "Change half wall", value: editHalf, options: [{ value: "", label: "—" }, ...room.halves.map((h) => ({ value: `${h.id}`, label: `H${h.id} · ${fmt(Math.hypot(h.b[0] - h.a[0], h.b[1] - h.a[1]))}` }))] });
+      out.push({ type: "select", id: "editHalf", label: "Change half wall", value: editHalf, options: [{ value: "", label: "—" }, ...room.halves.map((h) => ({ value: `${h.id}`, label: `H${h.id} · ${fmt(Math.hypot(h.b[0] - h.a[0], h.b[1] - h.a[1]))}${isLine(h) ? " · line" : ""}` }))] });
       const h = room.halves.find((x) => `${x.id}` === editHalf);
       if (h) {
         const n = room.runs.filter((r) => halfOf(room, r.wall)?.half.id === h.id).length;
@@ -370,6 +453,8 @@ function body() {
         rows: [...placed.map((m) => [m.label, bareName(m.cab.name), fmt(m.cab.max[0] - m.cab.min[0]), fmt(m.cab.max[1] - m.cab.min[1])]), ...loose.map((c) => ["—", bareName(c.name), fmt(c.max[0] - c.min[0]), fmt(c.max[1] - c.min[1])])],
         align: ["left", "left", "right", "right"],
       });
+    for (const o of adds.offers) out.push({ type: "button", id: `add_${o.cab.id}_${o.run.id}`, label: `Add ${bareName(o.cab.name)} to run ${o.run.id}` });
+    for (const c of adds.none) if (room.runs.length) out.push({ type: "note", id: `addNone${c.id}`, text: `No run has ${fmt(c.max[0] - c.min[0])} free for ${bareName(c.name)}.`, tone: "info" });
     if (placed.length) out.push({ type: "button", id: "relabel", label: "Label cabinets by run" });
     out.push({ type: "note", id: "nestNote", text: "The room is left out of the cut list: Nesting cuts every cabinet here at once.", tone: "info" });
   }
@@ -383,12 +468,20 @@ let refreshing = Promise.resolve();
 function refresh() {
   refreshing = refreshing
     .then(async () => {
+      await syncProject();
       await load();
       lastCabs = await cabinets();
       // As the model has it (an undo or the Tags pane may have changed it).
       const walls = (await model.solids()).filter((x) => x.tag === WALLS_TAG);
       wallsShown = !walls.length || walls.some((x) => x.visible);
-      findings = check(room, lastCabs, fmt);
+      findings = check(room, lastCabs, fmt, proj);
+      const loose = membership(room, lastCabs).loose.filter((c) => isPlain(c.node.transform));
+      adds = { offers: [], none: [] };
+      for (const c of await addCandidates(loose)) {
+        const runs = room.runs.filter((r) => addSpot(room, r, c, lastCabs));
+        if (runs.length) adds.offers.push(...runs.map((run) => ({ cab: c, run })));
+        else adds.none.push(c);
+      }
       await panel?.setBody(body());
     })
     .catch((e) => console.error("Room layout: the panel could not be redrawn:", e instanceof Error ? `${e.message}\n${e.stack}` : String(e)));
@@ -426,7 +519,7 @@ panel = await ui.registerPanel({
       settings.half[id === "halfHeight" ? "height" : "thickness"] = num;
       await saveSettings();
     } else if (id === "editHalf" && typeof v === "string") editHalf = v;
-    else if ((id === "halfEditLength" || id === "halfEditHeight" || id === "halfEditThickness") && num && num > 0) {
+    else if ((id === "halfEditLength" || id === "halfEditHeight" || id === "halfEditThickness") && num != null && (id === "halfEditThickness" ? num >= 0 : num > 0)) {
       const h = room.halves.find((x) => `${x.id}` === editHalf);
       if (!h) return;
       const l = Math.hypot(h.b[0] - h.a[0], h.b[1] - h.a[1]) || 1;
@@ -486,7 +579,18 @@ panel = await ui.registerPanel({
       if (f?.kind === "pack" && f.run) await packRun(f.run);
       else if (f?.kind === "shorten" && f.run) await shortenRun(f.run);
       else if (f?.kind === "relabel") await relabelAll();
-      else if (f?.kind === "lower" && f.half != null && f.to) {
+      else if (f?.kind === "place" && f.cab != null) {
+        // The Place tool picks up the one cabinet selected.
+        await model.select([{ kind: "instance", id: f.cab }]);
+        return ui.activateTool("place");
+      } else if (f?.kind === "change" && f.run) {
+        open = "runs";
+        editRun = f.run;
+      }
+      else if (f?.kind === "heights") {
+        const h = readHeights(proj);
+        if (h) await build(snapRuns(room, h), "Set runs to the project's heights");
+      } else if (f?.kind === "lower" && f.half != null && f.to) {
         const to = f.to;
         await build({ ...room, halves: room.halves.map((h) => (h.id === f.half ? { ...h, height: to } : h)) }, `Lower half wall H${f.half}`);
       }
@@ -496,6 +600,7 @@ panel = await ui.registerPanel({
     if (id === "drawRun") return ui.activateTool("run");
     if (id === "drawOpening") return ui.activateTool("opening");
     if (id === "drawHalf") return ui.activateTool("half");
+    if (id === "drawLine") return ui.activateTool("line");
     if (id === "addUppers" || id === "addUppersOne") {
       const under = id === "addUppers" ? room.runs : room.runs.filter((r) => r.id === editRun);
       const ups = uppersOver(room, under, settings.wall);
@@ -509,6 +614,8 @@ panel = await ui.registerPanel({
       return rebuild({ ...room, halves: room.halves.filter((x) => x.id !== h.id), runs: room.runs.filter((r) => halfOf(room, r.wall)?.half.id !== h.id) }, `Remove half wall H${h.id}`);
     }
     if (id === "place") return ui.activateTool("place");
+    const add = /^add_(\d+)_([A-Z]{1,2})$/.exec(id);
+    if (add) return addToRun(Number(add[1]), add[2]).then(refresh);
     if (id === "relabel") return relabelAll().then(refresh);
     if (id === "toggleWalls") {
       const b = model.batch(wallsShown ? "Hide the walls" : "Show the walls");
@@ -835,10 +942,13 @@ function toWallFace(p) {
   return hit && typeof hit.wall === "number" ? at(seg(room.walls, hit.wall), hit.s) : p;
 }
 
-/** @param {import("sawhorse").Tool} tool */
-async function showHalf(tool) {
+/** A half wall's thickness as drawn: none for a peninsula line. @param {boolean} line */
+const drawn = (line) => (line ? 0 : settings.half.thickness);
+
+/** @param {import("sawhorse").Tool} tool @param {boolean} line */
+async function showHalf(tool, line) {
   const pic = roomPicture();
-  const t = settings.half.thickness;
+  const t = drawn(line);
   if (halfStart && halfCursor) {
     const a = halfStart;
     const b = halfCursor;
@@ -854,27 +964,31 @@ async function showHalf(tool) {
   await tool.setView({
     ...pic,
     busy: !!halfStart,
-    status: !wallCount(room.walls) ? "Draw the walls first (Room layout › Draw walls)." : !halfStart ? "Click where the half wall starts (on a wall's face, or anywhere on the floor)." : "Click where it ends, or type its length. Esc starts over.",
+    status: !wallCount(room.walls) ? "Draw the walls first (Room layout › Draw walls)." : !halfStart ? `Click where the ${line ? "peninsula line" : "half wall"} starts (on a wall's face, or anywhere on the floor).` : "Click where it ends, or type its length. Esc starts over.",
     value: halfStart && halfCursor ? fmt(Math.hypot(halfCursor[0] - halfStart[0], halfCursor[1] - halfStart[1])) : "",
     inference: { start: halfStart ? v3(halfStart) : null, plane: FLOOR, grid: true },
   });
 }
 
-/** @param {V2} a @param {V2} b */
-async function addHalf(a, b) {
+/** @param {V2} a @param {V2} b @param {boolean} line */
+async function addHalf(a, b, line) {
   const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
   if (l <= TOL) return;
   const id = room.halves.reduce((m, h) => Math.max(m, h.id), 0) + 1;
-  const h = { id, a, b, thickness: settings.half.thickness, height: settings.half.height };
-  if (await rebuild({ ...room, halves: [...room.halves, h] }, `Half wall H${id}`)) await ui.notify(`Half wall H${id}: ${fmt(l)}. Draw a base run on each face for a peninsula; one top covers both.`);
+  const h = { id, a, b, thickness: drawn(line), height: settings.half.height };
+  if (await rebuild({ ...room, halves: [...room.halves, h] }, `${line ? "Peninsula line" : "Half wall"} H${id}`)) await ui.notify(`${line ? "Peninsula line" : "Half wall"} H${id}: ${fmt(l)}. Draw a base run on each face for a peninsula; one top covers both.`);
 }
 
-await ui.registerTool(guarded({
-  id: "half",
+/** The half wall tool, and the peninsula line tool (the same drawing, no thickness). */
+/** @param {"half" | "line"} id @returns {import("sawhorse").ToolSpec} */
+const halfTool = (id) => {
+  const line = id === "line";
+  return {
+  id,
   onActivate: (tool) => {
     halfStart = null;
     halfCursor = null;
-    return showHalf(tool);
+    return showHalf(tool, line);
   },
   onDeactivate: () => {
     halfStart = null;
@@ -883,37 +997,40 @@ await ui.registerTool(guarded({
   async onEvent(e, tool) {
     if (e.type === "leave") {
       halfCursor = null;
-      return showHalf(tool);
+      return showHalf(tool, line);
     }
     const p = floorPoint(e);
-    if (!p || !wallCount(room.walls)) return showHalf(tool);
+    if (!p || !wallCount(room.walls)) return showHalf(tool, line);
     halfCursor = toWallFace(p);
     if (e.type === "click") {
       if (!halfStart) halfStart = halfCursor;
       else {
         const a = halfStart;
         halfStart = null;
-        await addHalf(a, halfCursor);
+        await addHalf(a, halfCursor, line);
       }
     }
-    return showHalf(tool);
+    return showHalf(tool, line);
   },
   async onValue(text, tool) {
     if (!halfStart) return ui.notify("Click where the half wall starts, then type its length.", { kind: "warning" });
     const r = units.read(text);
-    if (!r.ok || r.metres <= 0) return ui.notify(r.ok ? "A half wall must be longer than zero." : r.error, { kind: "error" });
+    if (!r.ok || r.metres <= 0) return ui.notify(r.ok ? "A half wall or line must be longer than zero." : r.error, { kind: "error" });
     const a = halfStart;
     const dir = halfCursor ? [halfCursor[0] - a[0], halfCursor[1] - a[1]] : [1, 0];
     const l = Math.hypot(dir[0], dir[1]) || 1;
     halfStart = null;
-    await addHalf(a, [a[0] + (dir[0] / l) * r.metres, a[1] + (dir[1] / l) * r.metres]);
-    return showHalf(tool);
+    await addHalf(a, [a[0] + (dir[0] / l) * r.metres, a[1] + (dir[1] / l) * r.metres], line);
+    return showHalf(tool, line);
   },
   onCancel: (tool) => {
     halfStart = null;
-    return showHalf(tool);
+    return showHalf(tool, line);
   },
-}));
+};
+};
+await ui.registerTool(guarded(halfTool("half")));
+await ui.registerTool(guarded(halfTool("line")));
 
 // --- Tool: Place -------------------------------------------------------------------------
 
@@ -961,22 +1078,11 @@ function spotFor(p, c, cabs) {
   // On the floor, or the base frame it stood on (under 12 in); one that hung on a wall comes down.
   const stood = footprint(c).z0;
   const z0 = r.kind === "wall" ? r.bottom : stood > 12 * IN ? 0 : Math.max(stood, 0);
-  const frame = frameOnRun(room, r, c, snap.t, z0);
+  // On a peninsula line a cabinet deeper than the run has its front in line with the run's fronts and its back past the line.
+  const deep = lineOf(room, r.wall) && c.max[1] - c.min[1] > r.depth + TOL;
+  const frame = frameOnRun(room, r, c, snap.t, z0, deep ? frontLine(room, r, others) - (c.max[1] - c.min[1]) : 0);
   // Fail closed: say why it would not fit before it is dropped.
-  const moved = { ...c, world: frame };
-  const a = alongRun(room, r, moved);
-  let why = "";
-  if (a.t0 < -TOL || a.t1 > length + TOL) why = `past run ${r.id}'s end`;
-  else {
-    const fp = footprint(moved);
-    for (const o of others) {
-      const f = footprint(o);
-      if (Math.min(f.z1, fp.z1) - Math.max(f.z0, fp.z0) > TOL && overlaps(f.corners, fp.corners)) {
-        why = `in ${o.name}`;
-        break;
-      }
-    }
-  }
+  const why = whyNot(room, r, { ...c, world: frame }, others);
   return { run: r, t: snap.t, frame, ok: !why, why };
 }
 /** @param {import("sawhorse").Tool} tool */
@@ -1072,6 +1178,7 @@ const later = () => {
   }, 150);
 };
 events.on("documentChanged", later);
+events.on("selectionChanged", later);
 events.on("documentOpened", later);
 events.on("unitsChanged", later);
 
