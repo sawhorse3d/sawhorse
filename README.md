@@ -21,7 +21,7 @@ Sawhorse draws furniture and lays its parts out on sheets. Going from there to a
 - **Paper**: an install plan for each wall, an assembly sheet for each cabinet, and a shopping list that knows what you already have.
 - **Finishes**: cabinet color, countertop and pulls, with prices and links.
 
-How to use it: [docs/CNC-CABINETS.md](docs/CNC-CABINETS.md). What is built and what is next: [docs/ROADMAP.md](docs/ROADMAP.md).
+**What to buy, with links: [docs/HARDWARE.md](docs/HARDWARE.md).** How to use it: [docs/CNC-CABINETS.md](docs/CNC-CABINETS.md). What is built and what is next: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 > **Check before you cut.** This is one shop's tool. Your machine, bits and sheets are different: run the test cuts first.
 
