@@ -18,6 +18,7 @@
 //
 // Sizes are metres inside; the panel shows and reads them in the document's units.
 import { events, model, storage, ui, units } from "sawhorse";
+import { hasBoxes, hasDoors as doorsIn, hasFaces, hasShelves as shelvesIn, MOST_SECTIONS, sectionsOf, sectionsText, takesShelves } from "./sections.js";
 import { apronOn, apronPull, APRONS } from "./sinkbase.js";
 import { applyPreset, BAND, bandList, END_NOTCH, BINS, TRASH_KITS, binRoom, CONFIRMAT, CONFIRMAT_LAYOUT, doorThick, exactThickness, flatImportOp, isMetric, issue, materialsFor, MATERIALS, phrase, plan, normalize, PRESETS, runnerLine, stockMaterial, summary } from "./cabinet.js";
 import { BUDGET, describes, keep, keptFor, keptMetric, liveKeysOf, migrateDraft, pack, prune, stampOf, strangers, unpack, validFrame } from "./keep.js";
@@ -319,14 +320,14 @@ async function send(p, fields) {
 }
 
 /** A drawer box of any kind (drawers, or the trash pull-out). */
-const hasDrawers = () => sizes.layout === "drawers" || sizes.layout === "mixed" || sizes.layout === "trash";
+const hasDrawers = () => hasFaces(sizes);
 const isTrash = () => sizes.layout === "trash";
 /** A bought trash pull-out (TRASH_KITS): no drawer box and no runners of ours. */
 const isKit = () => isTrash() && sizes.trashUnit !== "built";
 /** A drawer box built here, on Blum runners. */
-const builtDrawers = () => hasDrawers() && !isKit();
-const hasDoors = () => sizes.layout === "doors" || sizes.layout === "mixed";
-const hasShelves = () => sizes.layout === "doors" || sizes.layout === "mixed" || sizes.layout === "shelves";
+const builtDrawers = () => hasBoxes(sizes) && !isKit();
+const hasDoors = () => doorsIn(sizes);
+const hasShelves = () => takesShelves(sizes);
 const drawerHoles = () => sizes.drawerPull === "center" || sizes.drawerPull === "top";
 
 /** The runner lengths of the chosen runner and catalogue, with Automatic first. */
@@ -411,6 +412,7 @@ const SECTIONS = [
       const s = sizes;
       const shelves = s.shelves ? `${s.shelves} ${s.shelfType === "adjustable" ? "adjustable" : "fixed"} ${s.shelves === 1 ? "shelf" : "shelves"}` : "no shelves";
       const drawers = `${s.drawers} ${s.drawers === 1 ? "drawer" : "drawers"}`;
+      if (s.layout === "sections") return sectionsText(s);
       if (s.layout === "doors") return `Doors · ${shelves}`;
       if (s.layout === "shelves") return `Open · ${shelves}`;
       if (s.layout === "drawers") return `${drawers} · ${s.drawerFronts === "graduated" ? `${f(s.drawerFront)} top, rest equal` : "equal fronts"}`;
@@ -435,7 +437,7 @@ const SECTIONS = [
     id: "secBuild",
     label: "5 · Construction",
     applies: () => true,
-    summary: () => [JOINERY[joineryOf(sizes)], ...(sizes.dados && sizes.dadoEnd === "through" ? ["through dados"] : []), ...(hasShelves() && sizes.shelves && sizes.shelfType === "adjustable" && sizes.lineBoring === "full" ? ["full-height pins"] : []), !sizes.back ? "no back" : sizes.backMount === "groove" ? "back in a groove" : "back between the sides", sizes.top === "stretchers" ? "stretchers" : "full top", ...(sizes.nailers !== "none" ? ["nailers"] : [])].join(" · "),
+    summary: () => [JOINERY[joineryOf(sizes)], ...(sizes.dados && sizes.dadoEnd === "through" ? ["through dados"] : []), ...(shelvesIn(sizes) && sizes.shelfType === "adjustable" && sizes.lineBoring === "full" ? ["full-height pins"] : []), !sizes.back ? "no back" : sizes.backMount === "groove" ? "back in a groove" : "back between the sides", sizes.top === "stretchers" ? "stretchers" : "full top", ...(sizes.nailers !== "none" ? ["nailers"] : [])].join(" · "),
   },
   {
     id: "secHardware",
@@ -502,8 +504,9 @@ function details() {
     if (project?.base === "frame") out.push(help("Project: ladder base, no toe kicks."));
     if (project?.heights) out.push(help(`Project: counter ${units.format(project.heights.counter)}, uppers to ${units.format(heightsOf(project.heights, project.base).upperTop)}.`));
   } else if (view === "secLayout") {
-    out.push(pick("layout", "Style", s.layout, [["doors", "Doors and shelves"], ["drawers", "Drawers"], ["mixed", "Drawers over a door"], ["trash", "Trash pull-out"], ["shelves", "Open shelves"]]));
-    if (hasShelves()) {
+    out.push(pick("layout", "Style", s.layout, [["doors", "Doors and shelves"], ["drawers", "Drawers"], ["mixed", "Drawers over a door"], ["trash", "Trash pull-out"], ["shelves", "Open shelves"], ["sections", "Sections, each its own"]]));
+    if (s.layout === "sections") out.push(...sectionFields(s));
+    else if (hasShelves()) {
       out.push({ type: "number", id: "shelves", label: "Shelves", unit: "count", value: s.shelves, min: 0, max: 20 });
       if (s.shelves) out.push(pick("shelfType", "Shelf type", s.shelfType, [["adjustable", "Adjustable, on 5 mm pins"], ["fixed", "Fixed, in dados"]]));
     }
@@ -549,8 +552,10 @@ function details() {
       out.push(heading("Door pull"));
       out.push(pick("doorPull", "Pull", s.doorPull, [["vertical", "Vertical"], ["horizontal", "Horizontal"], ["none", "None"]]));
       if (s.doorPull !== "none") {
-        out.push(pick("doorPullFrom", "Measure from", s.doorPullFrom, [["top", "Top (base cabinets)"], ["bottom", "Bottom (wall cabinets)"]]));
-        out.push(len("doorPullEnd", s.doorPullFrom === "top" ? "From the top" : "From the bottom", s.doorPullEnd), len("doorPullEdge", "From the edge", s.doorPullEdge), len("doorPullSpacing", "Hole spacing", s.doorPullSpacing));
+        const several = sectionsOf(s).filter((x) => x.inside !== "drawers" && x.front === "door").length > 1;
+        if (several) out.push(help("The top door is pulled at its bottom, the ones under it at their tops."));
+        else out.push(pick("doorPullFrom", "Measure from", s.doorPullFrom, [["top", "Top (base cabinets)"], ["bottom", "Bottom (wall cabinets)"]]));
+        out.push(len("doorPullEnd", several ? "From that end" : s.doorPullFrom === "top" ? "From the top" : "From the bottom", s.doorPullEnd), len("doorPullEdge", "From the edge", s.doorPullEdge), len("doorPullSpacing", "Hole spacing", s.doorPullSpacing));
         out.push(help("To the nearer hole, on the edge away from the hinges. Spacing is centre to centre."));
       }
     }
@@ -641,6 +646,26 @@ function details() {
   } else if (view === "secTrim") {
     out.push(...trimFields());
   }
+  return out;
+}
+
+/** A cabinet in sections: each one's inside, count, height and front, the top one first, as it stands. @param {import("./cabinet.js").Sizes} s @returns {Field[]} */
+function sectionFields(s) {
+  /** @type {Field[]} */
+  const out = [{ type: "number", id: "sections", label: "Sections", unit: "count", value: s.sections, min: 2, max: MOST_SECTIONS }];
+  const all = sectionsOf(s);
+  for (let i = all.length - 1; i >= 0; i--) {
+    const x = all[i];
+    const id = `sec${i + 1}`;
+    out.push(heading(`Section ${i + 1}${i === all.length - 1 ? " · top" : i ? "" : " · bottom"}`));
+    out.push(pick(`${id}In`, "Inside", x.inside, [["trays", "Pull-out trays, no faces"], ["shelves", "Shelves"], ["drawers", "Drawers with faces"]]));
+    out.push({ type: "number", id: `${id}Count`, label: "How many", unit: "count", value: x.count, min: 0, max: 12 });
+    if (i < all.length - 1) out.push(len(`${id}High`, "Height inside", x.high));
+    if (x.inside !== "drawers") out.push(pick(`${id}Front`, "Door", x.front, [["door", "Its own"], ...(i ? [/** @type {[string, string]} */ (["shared", "The one below goes on up"])] : []), ["open", "None: it shows"]]));
+  }
+  if (all.some((x) => x.inside === "trays")) out.push(heading("Trays and shelves"), len("trayHigh", "Tray height", s.trayHigh));
+  if (all.some((x) => x.inside === "shelves" && x.count)) out.push(pick("shelfType", "Shelf type", s.shelfType, [["adjustable", "Adjustable, on 5 mm pins"], ["fixed", "Fixed, in dados"]]));
+  out.push(help("The top section takes the height that is left.", "A fixed shelf stands between two sections. Behind a door, trays run on strips that keep them clear of the open hinges, each side a thickness narrower. Sources: docs/research/pullout-pantry-sources.md."));
   return out;
 }
 
@@ -1117,7 +1142,7 @@ const panel = await ui.registerPanel({
       if (id === "openRight" && sizes.openRight !== before.openRight) sizes = { ...sizes, openRightWidth: openingStart(sizes.openRight, planMetric()) };
       // The first laminated side starts at the project's facing, when it has one.
       if ((id === "endLeft" || id === "endRight") && sizes[id] === "laminate" && before.endLeft !== "laminate" && before.endRight !== "laminate" && project?.facing) sizes = { ...sizes, endLaminate: project.facing.thickness };
-      if (["apron", "doorPullFrom", "layout", "slides", "catalog", "front", "trashBins", "trashUnit", "shelves", "drawerFronts", "top", "backType", "joinery", "lineBoring", "nailers", "base", "drawerPull", "doorPull", "doors", "endLeft", "endRight", "openLeft", "openRight", "kickSkin", "otr", "sinkApron", "grainMatch", "blind"].includes(id) || before.runner !== sizes.runner) shown = "";
+      if (/^sec(tions|\d(In|Count|Front))$/.test(id) || ["apron", "doorPullFrom", "layout", "slides", "catalog", "front", "trashBins", "trashUnit", "shelves", "drawerFronts", "top", "backType", "joinery", "lineBoring", "nailers", "base", "drawerPull", "doorPull", "doors", "endLeft", "endRight", "openLeft", "openRight", "kickSkin", "otr", "sinkApron", "grainMatch", "blind"].includes(id) || before.runner !== sizes.runner) shown = "";
     }
     if (!SECTIONS.some((x) => x.id === view && x.applies())) view = "";
     if (editing === null) {
