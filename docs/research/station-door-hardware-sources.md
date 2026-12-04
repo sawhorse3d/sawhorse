@@ -2,7 +2,7 @@
 
 Research for a coffee station, an appliance garage and a hidden appliance shelf whose doors lift, fold, slide or roll away. Started 2026-12-03 (about 18:56). Same house rules as `shelf-span-sources.md`: direct quotes only, a paraphrase is never presented as a quote, a page not read is listed as "not read", and every number carries a URL, page or section, and a confidence rating (High = maker's document; Medium = distributor or retailer reproducing a maker's table; Low = forum or opinion).
 
-Status: partial. Read as of about 19:00. Several PDFs were binary and unreadable (see below).
+Status: finished at about 19:03. Several PDFs were binary and unreadable (see below).
 
 ---
 
@@ -90,87 +90,75 @@ Status: partial. Read as of about 19:00. Several PDFs were binary and unreadable
 **4d. Rev-A-Shelf tambour**
 - No Rev-A-Shelf tambour spec was found in search results. Rev-A-Shelf 2026 specification guide (issuu.com/revashelf/docs/2026_specification_guide) not read. Minimum depth behind track: NOT FOUND.
 
+
+### 2g. Häfele 408 flipper slides (Accuride 1432), search summary only (Low)
+- Search summaries: Häfele lists a max door weight of 34 kg (75 lb) for the 408-series flipper; door panel width 254–660 mm and height 914–2300 mm (Häfele UK catalogue 25S1-134, not read); 1432 needs door thickness max 19 mm; slide lengths 305, 356 and 406 mm; part numbers 408.24.530 / .535 / .541 for 1432. Installed length = minimum carcase depth, per summary, but the per-model figures did not render. Not counted as sources.
+- Häfele PDFs in results (25S1-124, 25S1-126, 25S1-128, 25S1-130, 25S1-134) not read.
+
+### 3a. Blum CLIP top bi-fold and CLIP corner pages (2026 catalogue p. 120, 124)
+- Page 120 is a CLIP top corner cabinet bi-fold section, not the 79T8500 page. No front-thickness or height numbers for 79T8500.
+- Page 124 (CLIP top +45° II, corner, overlay): "FB = LW - 5.4" (FB front width, LW internal cabinet width). Conf: High. It is a corner-cabinet planning note, not the 79T8500 hinge.
+- The 79T8500 cabinet height and depth: still MISSING.
+
+### 1t. Blum catalogue 2026, AVENTOS HK-S (p. 46, printed) and AVENTOS HL top (p. 36, printed; URL /en/32/)
+- Page labels: the tool reports printed page numbers. The URL number differs from the printed page (for example /en/46/ shows printed p. 46, browser index p. 50).
+- HK-S: "AVENTOS HK-S – stay lift". "Cabinet height KH max 600 mm". Conf: High. Width, depth, power factor, boring: MISSING on this page.
+- HL top: "AVENTOS HL top – lift up", "Standard | SERVO-DRIVE". "Cabinet height KH 300–580 mm"; "Cabinet width KB up to 1800 mm"; "Internal cabinet depth LT min 264 mm". Conf: High.
+  - Front weight FG (kg) by cabinet height, Medium (table read from page text): KH 300–339: 1.50–9.00; 340–389: 1.75–10.00; 390–540: 2.00–12.25; 480–580: 2.50–14.00.
+  - Power factor LF table, boring distances from top and front: MISSING on this page.
+
+### Blum AVENTOS 2026 p. 44 and p. 48: TIP-ON catch and HK top pages, not HK-XS, HL, HS or HF. p. 48 quote: "For stay lifts up to a height of 600 mm" (High).
+
 ---
 
-## Table: door option, numbers that define the cabinet, status
+## Table: door option, numbers that define the cabinet, quoted or missing, and whether the quotes fully define the option
 
-| Door option | Numbers needed | Status | Fully defined by quotes? |
+| Door option | Number that defines the cabinet | Quote (URL, page, conf) or MISSING | Fully defined by quotes? |
 |---|---|---|---|
-| AVENTOS HK / HK-S / HK-XS (stay lift) | Cabinet height range | Quoted: 240 to 600 mm (EU programme page, Medium). Search summary of 2022 catalogue also gives 240-600 mm; Min. 200 mm with visible wall bracket (2022 cat. p. 62, quoted, High) | No |
-| | Cabinet width range | Only "depend on the power factor". Not quoted | No |
-| | Power factor or door weight formula | NOT FOUND in a read document (search summary only) | No |
-| | Boring positions from top and front | NOT FOUND | No |
-| | Minimum internal depth | Quoted: "Internal cabinet depth 100 mm" (2022 catalogue p. 62, High). EU page: "at least 100 mm" (Medium) | Partly |
-| | Drilling position from top | Quoted: "H = 137 + MD + K + SOB" with MD mounting plate spacing, K cranking 0 / 9.5 / 18 mm, SOB top panel thickness (2022 catalogue p. 62, High). Gives the formula, not a table | Partly |
-| AVENTOS HF, HL, HS | All | NOT FOUND (HF has a "bi-fold" mention only) | No |
-| Pocket door (Salice Exedra) | Minimum cabinet depth | NOT FOUND | No |
-| | Folded side space | NOT FOUND | No |
-| | Door weight | "Max. 100 kg" model not stated; Low | No |
-| | Door size | Width 300-2400 mm ranges quoted, Medium | Partly |
-| Pocket door (Hawa Folding Concepta) | Depth and weight | Search summary only, Low | No |
-| Pocket door (Häfele 408 flipper) | All | NOT FOUND | No |
-| Blum CLIP top bi-fold 79T8500 | Front thickness, hinge pairing, boss rule | Quoted (2024 catalogue, High). Height and depth numbers not found | No |
-| Tambour (Rev-A-Shelf, Omega, Häfele) | Track height, min depth behind track | Lee Valley figures are search summary only. Rev-A-Shelf NOT FOUND | No |
+| AVENTOS HK-XS (stay lift) | Cabinet height | 240-600 mm (2026 path: p. 60 of 2022/23 catalogue "Cabinet height KH 240–600 mm", High) | Partly |
+| | Cabinet width | "starting at cabinet width KB 900 mm" and "KB 1200 mm" for extra lifts (p. 60, High); full range MISSING | |
+| | Power factor (KH x FG incl. handle) | Header quoted, p. 60, High; rows Medium (reading order) | |
+| | Boring from top and front | H = 137 + MD + K + SOB (p. 62, High); distances MISSING | |
+| | Minimum internal depth | 125 mm, or 100 mm with special drilling (p. 60, High) | |
+| AVENTOS HK top (stay lift) | Height, width, depth | 205-600 mm; width up to 1800 mm (2026 p. 42, High); depth MISSING | No |
+| | Power factor | Rows quoted (p. 42, High) | |
+| AVENTOS HF top (bi-fold lift) | Height, width, depth | KH 480-1200; KB up to 1800 (cat 600 for LF 1350-3000); LT min 264 (2026 p. 18, 22, High) | Partly |
+| | Power factor, drilling | Rows quoted (p. 22, High); drilling table KH 520–1200 H 116, X 38.5, Y 124 (p. 24, High); measured-from edge NOT CONFIRMED | |
+| AVENTOS HS top (up and over) | Height, width, depth | KH 350-800; KB up to 1800; LT min 264 (2026 p. 30, High) | Partly |
+| | Front weight | Rows, Medium (p. 30) | |
+| | Power factor, boring | MISSING | |
+| AVENTOS HL top (lift up) | Height, width, depth | KH 300-580 mm; KB up to 1800; LT min 264 (2026 p. 36, High). Front weight by height rows (Medium) | Partly |
+| | Power factor, boring | MISSING | |
+| AVENTOS HK-S (stay lift) | Height | "Cabinet height KH max 600 mm" (2026 p. 46, High); width, depth, power factor, boring MISSING | No |
+| Salice Exedra (pocket) | Minimum cabinet depth; folded side space | MISSING (US product page, no depth) | No |
+| | Door weight; door width | Max 100 kg, model not stated (Low); width 300-2400 mm ranges (Medium) | |
+| Hawa Folding Concepta (pocket) | Depth; weight | Search summary only (Low), e.g. 25 kg per panel, 50 kg pair (Häfele 2014, not read) | No |
+| Häfele 408 flipper slide (Accuride 1432) | All | MISSING (PDF binary) | No |
+| Blum CLIP top bi-fold 79T8500 | Front thickness; pairing with 155/170 CLIP top | Boss rule and gap, p. 120/121, High; 15-19 mm range High; cabinet height and depth MISSING | No |
+| Tambour (Rev-A-Shelf / Omega / Häfele) | Track height; minimum depth behind track | Lee Valley track 17 1/2 in, search summary only (Low); Rev-A-Shelf MISSING | No |
 
-**Fully defined by the quotes so far: none of the four options.**
+**Fully defined by the quotes so far: none of the four options.** The closest is AVENTOS HF and HS, where height, width and minimum depth are quoted, but the boring distances and the front weight to power-factor link are not complete.
 
 ## Still missing for the owner to look up
 
-- Blum AVENTOS chapter, publications.blum.com 2024-2025 catalogue (the AVENTOS pages were not yet located), or the Blum planning PDF for AVENTOS HK-XS / HF / HL / HS: cabinet height and width tables, power factor, drilling distances (top and front), minimum depth.
-- Blum CLIP top bi-fold 79T8500 cabinet dimension page (catalogue p. 120 onward).
-- Salice Exedra2 technical information (Salice downloads, Exedra2 ENG PDF): minimum cabinet depth, folded projection, weight per door.
-- Hawa Concepta / Folding Concepta technical data: T2 depth table, weight limit.
-- Häfele catalogue 408 series (flipper slide, Accuride 1432 item number 408.xx), min depth and weight.
-- Rev-A-Shelf tambour spec, 2026 specification guide, item for the tambour kit; Omega National and Häfele tambour kit installation depth.
+- Blum AVENTOS HF top: drilling diagram on 2026 catalogue p. 24 (confirm whether H, X and Y are from the top and front edge). HF bi-fold front weight table (FG rows) on p. 22 or the FG table in the 2022/2026 catalogue.
+- Blum AVENTOS HS top: power factor table and boring distances (2026 p. 30 and drilling pages after it).
+- Blum AVENTOS HL top: power factor table and boring distances from top and front (2026 p. 36 onward).
+- Blum AVENTOS HK-S: width, depth, power factor table and boring distances (2026 p. 46 onward).
+- Blum AVENTOS HK top: internal depth (not printed on p. 40/42), boring distances (2026 pages after p. 42).
+- Blum AVENTOS HK-XS: boring distances from top and front (2022 p. 63 "Drilling distance TB" table, values not returned), width range.
+- Blum CLIP top bi-fold 79T8500: cabinet height and depth (catalogue 2024/2026, p. 120-121 page area, planning table).
+- Salice Exedra2 technical PDF (Ed05 05-2025, document D0CASS016ENG): minimum cabinet depth, folded projection, weight per door.
+- Hawa Folding Concepta 25 technical PDF (manualslib / Hawa): T2 depth table and weight.
+- Häfele catalogue 408 series (flipper slide, Accuride 1432), item 408.xx, depth and weight.
+- Rev-A-Shelf tambour kit, its installation sheet (item number), Omega National and Häfele tambour kit installation depth.
 
+---
 
-### 1h. Blum catalogue 2022/2023, AVENTOS HK-XS stay lift (publications.blum.com/2022/catalogue/en/62/)
-- Read 2026-12-03 via WebFetch. Page label 62 is inferred from navigation, not printed.
-- "Min. 200 mm with visible wall hanging bracket" (height). Conf: High.
-- "Internal cabinet depth 100 mm" (minimum internal depth). Conf: High.
-- Drilling: "H = 137 + MD + K + SOB", where MD = "Mounting plate spacing", K = cranking of hinge arm (straight 0 mm, cranked 9.5 mm, double cranked 18 mm), SOB = "Top panel thickness". Conf: High. This is a formula, not a dimension table; the H distance is from the top edge as the catalogue uses it, which was not confirmed from a diagram.
-- Search summary (not a source): the same catalogue gives 240-600 mm height and a 125 mm minimum depth in one edition, and says 100 mm is possible with a special drilling position. The 125 mm figure conflicts with the 100 mm quote above; not used.
-- Power factor formula: search summary says LF = KH x FG (cabinet height x front weight), selection table not read. Not quoted from a read page.
-- Not found: width range, power factor table, front boring distance.
+## Notes on page labels and reading
 
-### 1i. Blum catalogue 2024-2025, CLIP top (id/84 and id/116, 117 read)
-- CLIP top pages, not AVENTOS. No AVENTOS figures.
-
-### 1j. Blum catalogue 2022/2023, pages 61, 63, 64, 704 (publications.blum.com/2022/catalogue/en/NN/)
-- p. 61 (label inferred): product name "AVENTOS HK-XS – stay lift". Points to front weight reference p. 704. Conf: High for name only.
-- p. 63 (label inferred): table "Drilling distance TB (mm)" against "Front thickness FD (mm)"; the table values were not returned in the extracted text, and the page does not say whether TB is from the top or the front. "Hinge dimensions and gap calculation based on factory setting (mounting plate spacing = 0 mm)". Conf: High for the note; the TB values are NOT FOUND.
-- p. 64 (label inferred, "Lift systems > AVENTOS HK-XS – stay lift > TIP-ON"): "For stay lifts up to a height of 600 mm." Conf: High. Setting range "+4/–1 mm" and output path "approx. 17 mm". Conf: High.
-- p. 704 (KA-150 wooden fronts): front weight reference table, chipboard, FD 19 mm, density 680 kg/m3, columns Front height FH and Front width FB. First row quoted: "300 1.6 1.7 1.9 2.1 2.3 2.7 3.1 3.5 3.9 4.7 5.8 7.0" (kg). Note: "The handle weight must be taken into account for lift mechanism selection!" Conf: High. MDF FD 19 mm, density 760 kg/m3, first row "300 1.7 1.9 2.2 2.4 2.6 3.0 3.5 3.9 4.3 5.2 6.5 7.8". Conf: High. Column header values beyond row 1 not returned.
-- So the power factor is confirmed as a front-weight-based selection, but the lift-selection table itself is not yet read.
-
-### 1k. Blum catalogue 2022/2023, pages 65, 66, 68, 662, 664 (labels inferred from navigation)
-- p. 65 (AVENTOS HK-XS accessories): "Fixing with chipboard screws Ø 3.5 or Ø 4 mm"; "3 mm offset installation"; "TIP-ON must be ordered separately." Conf: High. No dimension limits.
-- p. 66 (lift accessories): centre bit "Drilling diameter Ø 2.7 mm" (part M01.ZZ03.01); counter sunk screw pre-drill "Ø 5 mm", "drilling depth up to 8 mm". Not tied to an AVENTOS model. Conf: High for text, Low for attribution.
-- p. 68 (CLIP top BLUMOTION): not AVENTOS. Not relevant.
-- p. 662 (KA-150 drilling template for SERVO-DRIVE switch): lists "AVENTOS HF | AVENTOS HS | AVENTOS HL | AVENTOS HK" as models for that switch template. Conf: High. No dimensions.
-- p. 664 (KA-150 template, part 65.5300*): "Template for drilling the fixing positions for mounting plates (Ø 2.5 mm)". Conf: High. No dimensions.
-- Pages 652 (overview of templates) and 654 (overview of assembly possibilities) are referred to by 662 and were not read.
-- Blum's AVENTOS HF, HL, HS planning pages were not located. Still NOT FOUND for all three.
-
-### 1l. Blum catalogue 2022/2023, p. 60 (AVENTOS HK-XS stay lift, Standard | TIP-ON) (publications.blum.com/2022/catalogue/en/60/)
-Read 2026-12-03 via WebFetch. Page label confirmed by the page text. This is the best source so far for HK-XS.
-- "Cabinet height KH 240–600 mm" (TIP-ON section). Conf: High (maker catalogue, as extracted).
-- "Internal cabinet depth LT min. 125 mm" and "Cabinets with an internal depth LT of 100 mm are possible thanks to a special drilling position". Conf: High. The 100 mm figure needs the special drilling position, so it is not a free minimum.
-- Hinge count, as extracted: "starting at cabinet width KB 900 mm" and "with cabinet width KB 1200 mm". Conf: High for the words; the count at each step was not clear in the flattened text, so the number of lifts per width is NOT FOUND.
-- Power factor header, as extracted: "Cabinet height KH (mm) x front weight FG incl. double handle weight (kg)". Conf: High for the header.
-- Table rows as printed (the flattened text does not clearly assign the values to columns, so these are quoted as printed, Medium):
-  - Standard lift, symmetrical, 105° opening: "200–1000 1 105° 20K1101"; "500–1500 1 20K1301"; "800–1800 1 20K1501".
-  - TIP-ON lift, symmetrical, 105° opening: "180–800 1 105° 20K1101T"; "500–1200 1 20K1301T"; "800–1600 1 20K1501T".
-  - Note: "The power factor LF is doubled when used on two sides". Conf: High.
-- Drilling: "Standard mounting plates, spacing depends on the top gap F"; the only spacing value shown is "0" (part 175H3100). Conf: High. No boring distances from the top and front were given on this page.
-- Ranges read as "lift (min–max)": the first number is probably the power factor range, the second the lift size. Because the column layout is unclear, the owner should check it against the printed page.
-
-### 1m. Blum catalogue 2022/2023, pages 58, 59 (overview, AVENTOS HK-XS product names only). No dimensions.
-
-### 1n. Summary of AVENTOS HK-XS (stay lift) status
-- Height: 240–600 mm (p. 60, High; EU page, Medium). Min. 200 mm with visible wall bracket (p. 62, High, a different case).
-- Depth: 125 mm min. (p. 60), or 100 mm with special drilling (p. 60, p. 62 says "Internal cabinet depth 100 mm"). The two catalogue quotes conflict; both are kept.
-- Width: starting at 900 mm and 1200 mm for extra lifts (p. 60, High, words only). Full width range NOT FOUND.
-- Power factor: KH x FG incl. handle (p. 60, High). Row ranges quoted above.
-- Boring: H = 137 + MD + K + SOB (p. 62, High). The distances from the top and front are not in the extracted text.
-- HK, HK-S, HF, HL, HS: product names found on p. 662 only. Their cabinet dimension tables were not located.
+- The Blum 2026 catalogue URLs (/2026/catalogue/en/NN/) do not match printed page numbers. The fetch reports printed labels in some cases and browser index numbers in others. Labels here are as the tool reported them; check against the printed page before ordering.
+- The flattened text of several Blum tables did not clearly pair column values with headers. Those rows are marked Medium and must be checked against the printed table.
+- Two Blum catalogue sources give different HK-XS minimum depths (125 mm and 100 mm with a special drilling). Both are kept.
+- 2026 AVENTOS HK-S: the Standard | TIP-ON section is on printed p. 48; its tables were not read.
+- Pages 26, 44 and 48 of the 2026 catalogue were partly read; page 44 and page 48 are TIP-ON and catch-plate pages, not dimension tables.
