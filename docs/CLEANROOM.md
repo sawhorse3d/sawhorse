@@ -1,6 +1,6 @@
 # Clean-room log
 
-Sawhorse is MIT OR Apache-2.0. Two related projects carry copyleft licences that are incompatible with that:
+Sawpeoko is MIT (Sawhorse is MIT OR Apache-2.0). Two related projects carry copyleft licences that are incompatible with that:
 
 | Project | Licence | Allowed use |
 |---|---|---|
