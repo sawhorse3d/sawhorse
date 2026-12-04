@@ -39,7 +39,7 @@ test("no render service, or one not answering: no chip, no Render pane, Settings
   const line = page.getByTestId("render-gate");
   await expect(line).toHaveAttribute("data-status", "unreachable");
   await expect(line).toHaveText(`Renders are off: the render service at ${SERVICE} did not answer its health check.`);
-  await expect(page.locator("header.top .chip")).toHaveCount(0);
+  await expect(page.locator("header.top .chip:not(.machine)")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Render" })).toHaveCount(0);
   // Cleared: off, nothing asked.
   await page.getByRole("button", { name: "Clear" }).click();
@@ -65,7 +65,7 @@ test("a catch-all server answering 200 with HTML is not the render service: no c
   const line = page.getByTestId("render-gate");
   await expect(line).toHaveAttribute("data-status", "not_render");
   await expect(line).toHaveText(`Renders are off: ${SERVICE} answered, but not as a Sawhorse render service (its /healthz did not name the service). Check the address.`);
-  await expect(page.locator("header.top .chip")).toHaveCount(0);
+  await expect(page.locator("header.top .chip:not(.machine)")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Render" })).toHaveCount(0);
   expect(asked, "only the health check was asked").toEqual(["/healthz"]);
   // Other JSON (a different service's health) is not the render service either.
@@ -97,7 +97,7 @@ test("a service set: the app asks its health once at startup (lane 12c)", async 
 test("set and answering, but the balance call fails: the chip shows a dash and Render explains, nothing is charged", async ({ page }) => {
   await page.route(`${SERVICE}/**`, (route) => (new URL(route.request().url()).pathname === "/healthz" ? route.fulfill({ status: 200, body: JSON.stringify({ ok: true, service: "sawhorse-render", version: "0.1.0" }), headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" } }) : route.abort("connectionrefused")));
   await page.goto("/");
-  const chip = page.locator("header.top .chip");
+  const chip = page.locator("header.top .chip:not(.machine)");
   await expect(chip).toHaveAttribute("data-state", "unreachable");
   await expect(page.locator("#credits")).toHaveText("—");
   await chip.click();
@@ -112,7 +112,7 @@ test("renders the current view: signed requests, 16-bit depth + edge + clay pass
   await page.goto("/");
   const vp = await kernelReady(page);
   await expect(page.locator("#credits")).toHaveText("3");
-  await expect(page.locator("header.top .chip")).toHaveAttribute("data-state", "connected");
+  await expect(page.locator("header.top .chip:not(.machine)")).toHaveAttribute("data-state", "connected");
 
   // Nothing drawn yet: no charge, a plain explanation.
   await page.getByRole("tab", { name: "Render" }).click();
