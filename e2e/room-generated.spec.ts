@@ -117,3 +117,33 @@ test("Add Base 2 to run A: a cabinet made apart stands on the run after the othe
   await expect.poll(async () => await topNames(page)).toEqual(["A1 · Base 1", "Base 2"]);
   expect(boxed(await solidsNow(page), [24 - T, 0, 0, 24, 23.25, 34.5]).length).toBe(0);
 });
+
+test("a farmhouse sink's apron stands in front of its cabinet, and the countertop stops where it would without it", async ({ page }) => {
+  test.setTimeout(240_000);
+  await start(page, true);
+  await drawRoom(page, 60, 48);
+  await drawRunA(page, "36");
+  await fld(page, panel, "preset").selectOption("farmhouse");
+  await generate(page, "Sink base 1");
+  await placeAt(page, 18, 12);
+  await expect.poll(async () => await topNames(page)).toEqual(["A1 · Sink base 1"]);
+  await expect(room(page)).not.toContainText(/not square|faces the wall|past the run/);
+  await expect(room(page)).not.toContainText("The countertops do not match");
+  // Made again, from the cabinet as it stands.
+  await openRoomSection(page, "tops");
+  const topOn = fld(page, roomPanel, "topOn");
+  const slab = async () => (await solidsNow(page)).filter((x) => Math.abs(x.min[2] - 34.5) < 0.01 && x.max[2] < 37);
+  await topOn.click();
+  await expect.poll(async () => (await slab()).length).toBe(0);
+  await topOn.click();
+  await expect.poll(async () => (await slab()).length).toBe(1);
+  // The apron is out at 25 1/2 in; the top ends at the run's 24 in and its 1 in overhang.
+  const all = await solidsNow(page);
+  expect(Math.max(...all.filter((x) => x.max[2] < 34.6 && x.max[0] <= 60.01).map((x) => x.max[1]))).toBeCloseTo(25.5, 2);
+  expect((await slab())[0].max[1]).toBeCloseTo(25, 3);
+  if (process.env.SKETCH_SHOTS) {
+    await page.keyboard.press("Shift+Z");
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: `${process.env.SKETCH_SHOTS}/sink-top.png` });
+  }
+});

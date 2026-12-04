@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { defaults } from "../../plugins/cabinet-generator/cabinet.js";
+import { applyPreset, defaults, normalize } from "../../plugins/cabinet-generator/cabinet.js";
+import { SINK } from "../../plugins/cabinet-generator/sinkbase.js";
+import { frontProud } from "../../plugins/cabinet-generator/trim.js";
 import { pack } from "../../plugins/cabinet-generator/keep.js";
 import { IDENTITY } from "../../plugins/cabinet-generator/row.js";
 import { base, IN } from "./kitchen.testkit";
@@ -136,5 +139,31 @@ describe("roomCabsOf for a cabinet the generator built turned, under an identity
     const [c] = roomCabsOf(nodes, defs, null, made);
     expect(c).toMatchObject({ min: [0, -0.01, 0], max: [0.6, 0.56, 0.87], world: move(1, 2) });
     expect(roomCabsOf(nodes, defs, null)[0]).toEqual(c);
+  });
+});
+
+describe("a farmhouse sink drawn in its cabinet", () => {
+  const sizes = normalize({ ...applyPreset(defaults(false), "farmhouse", false) }, false);
+  const kept = { ...pack(sizes, false), frame: IDENTITY };
+  const own = { min: [0, -2.25 * IN, 0] as [number, number, number], max: [sizes.width, sizes.depth, sizes.height] as [number, number, number] };
+
+  it.each([0, 1, 2, 3])("is left out of the cabinet's box, built turned %i quarter turn(s)", (q) => {
+    const [c, s] = [[1, 0], [0, 1], [-1, 0], [0, -1]][q];
+    const T = { linear: [[c, -s, 0], [s, c, 0], [0, 0, 1]], translation: [1, 2, 0] } as typeof IDENTITY;
+    const box = boxUnder(T, own.min, own.max);
+    for (const [nodes, defs, entry] of [
+      [[node(10)], [{ id: 10, name: "Sink", ...box }], { ...kept, frame: T }],
+      [[node(10, { xform: T })], [{ id: 10, name: "Sink", ...own }], kept],
+    ] as [PacketNode[], PacketDefinition[], typeof kept][]) {
+      const { made } = cabinetsOf(nodes, defs, { n10: entry }, false);
+      const [r] = roomCabsOf(nodes, defs, null, made);
+      const at = footprint(r).corners;
+      const want = footprint({ ...r, world: T, min: [0, -frontProud(sizes), 0], max: own.max }).corners;
+      at.flat().forEach((n, i) => expect(n).toBeCloseTo(want.flat()[i], 9));
+    }
+  });
+
+  it("has the name the room plugin leaves out", () => {
+    expect(readFileSync("plugins/room-layout/main.js", "utf8")).toContain(`x.name !== "${SINK.name}"`);
   });
 });

@@ -536,8 +536,11 @@ export function frameFromParts(left, right, all) {
  * across run another way: the generator builds a cabinet beside or round a neighbour already turned,
  * under an unturned transform, and the parts are the truth. Without a Left side and a Right side (not
  * the generator's, or an old one) the transform is all there is.
+ * `shown`: its component also holds a part only drawn (a farmhouse sink, its apron in front of the doors),
+ * which is not in `all`: the box is cut back to the parts, or a countertop would follow the apron. Exact
+ * square to the model; at another angle the box stays a little roomy.
  * @param {Frame} world its transform @param {{ min: V3, max: V3 }} box its component's box in its own axes
- * @param {{ left?: { min: V3, max: V3 }, right?: { min: V3, max: V3 }, all: { min: V3, max: V3 }[] } | null} [parts] its parts in the model
+ * @param {{ left?: { min: V3, max: V3 }, right?: { min: V3, max: V3 }, all: { min: V3, max: V3 }[], shown?: boolean } | null} [parts] its parts in the model
  * @returns {{ world: Frame, min: V3, max: V3 }} */
 export function cabinetFrame(world, box, parts) {
   const own = { world, min: box.min, max: box.max };
@@ -547,7 +550,15 @@ export function cabinetFrame(world, box, parts) {
   const f = frameFromParts(parts.left, parts.right, parts.all);
   if (!f) return own;
   const same = [0, 1].every((c) => [0, 1, 2].every((r) => Math.abs(world.linear[r][c] - f.world.linear[r][c]) < 1e-4));
-  return same ? own : f;
+  if (!same) return f;
+  if (!parts.shown) return own;
+  const back = invert(world);
+  const pts = parts.all.flatMap(cornersOf).map((p) => apply(back, p));
+  return {
+    world,
+    min: /** @type {V3} */ ([0, 1, 2].map((k) => Math.max(box.min[k], Math.min(...pts.map((p) => p[k]))))),
+    max: /** @type {V3} */ ([0, 1, 2].map((k) => Math.min(box.max[k], Math.max(...pts.map((p) => p[k]))))),
+  };
 }
 
 // --- Cabinets on runs -------------------------------------------------------------------
