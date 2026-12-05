@@ -25,7 +25,8 @@ import { flipWalls, removeWall } from "./walledit.js";
 import { CATCH_END_IN, penPoint, ring } from "./pen.js";
 import { isOpeningKind, isPaintKind, PAINT_KINDS, paintRoom } from "./paint.js";
 /** @typedef {import("./paint.js").PaintKind} PaintKind */
-import { closeGap, setWallLength, sketchFindings } from "./closure.js";
+import { closeGap, lengthChange, sketchFindings } from "./closure.js";
+import { facesOf, lengthOf, pickFrom, pickOf, pickStatus, wallUnder } from "./pick.js";
 import { runsAlong } from "./runalong.js";
 import { planPicture } from "./plan.js";
 import { drawPlan } from "./planimage.js";
@@ -392,6 +393,8 @@ let paintKind = "wall";
 let askedKind = null;
 /** The painter while it is the active tool, to redraw when the panel changes the kind. @type {import("sawhorse").Tool | null} */
 let painter = null;
+/** Whether the Pick tool is the active tool (its button is lit). */
+let picking = false;
 let open = /** @type {"room" | "runs" | "appliances" | "openings" | "cabinets" | "tops" | "lights" | null} */ ("room");
 let editRun = "";
 /** Whether the walls' tag is shown, as this panel last set it. */
@@ -472,6 +475,7 @@ function body() {
     // The painter: one row of kinds, the one painting highlighted (Wall in a new room), its sizes under it.
     const lit = painter ? paintKind : hasPlan() ? null : "wall";
     out.push(...PAINT_KINDS.map(([k, label]) => ({ type: /** @type {const} */ ("button"), id: `paint_${k}`, label, primary: lit === k })));
+    out.push({ type: /** @type {const} */ ("button"), id: "pick", label: "Pick", primary: picking });
     const k = paintKind;
     if (k === "wall") out.push(length("wallHeight", "Wall height", room.walls.height), length("thickness", "Wall thickness", room.walls.thickness));
     else if (k === "half") out.push(length("halfHeight", "Half wall height", settings.half.height), length("halfThickness", "Half wall thickness", settings.half.thickness));
@@ -681,6 +685,9 @@ const rebuild = async (next, title) => {
   return ok;
 };
 
+/** A length the panel or the Pick tool asked for: rebuilt, or refused with why (one undo step each). @param {ReturnType<typeof lengthChange>} x */
+const applyLength = (x) => ("error" in x ? ui.notify(x.error, { kind: "error" }) : rebuild(x.room, x.title));
+
 panel = await ui.registerPanel({
   id: "room",
   body: body(),
@@ -727,19 +734,16 @@ panel = await ui.registerPanel({
     } else if (id === "alongKey" && typeof v === "string") alongKey = v;
     else if (id === "editWall" && typeof v === "string") editWall = v;
     else if (id === "wallLength" && num && num > 0) {
-      const next = editWall === "" ? null : setWallLength(room, Number(editWall), num);
-      if (!next) return;
-      return rebuild(next, `Wall ${Number(editWall) + 1} ${fmt(num)} long`);
+      const p = pickFrom(room, editWall, "");
+      return p ? applyLength(lengthChange(room, p, num, fmt)) : undefined;
     } else if (id === "editHalf" && typeof v === "string") editHalf = v;
-    else if ((id === "halfEditLength" || id === "halfEditHeight" || id === "halfEditThickness") && num != null && (id === "halfEditThickness" ? num >= 0 : num > 0)) {
+    else if (id === "halfEditLength" && num != null && num > 0) {
+      const p = pickFrom(room, "", editHalf);
+      return p ? applyLength(lengthChange(room, p, num, fmt)) : undefined;
+    } else if ((id === "halfEditHeight" || id === "halfEditThickness") && num != null && (id === "halfEditThickness" ? num >= 0 : num > 0)) {
       const h = room.halves.find((x) => `${x.id}` === editHalf);
       if (!h) return;
-      const l = Math.hypot(h.b[0] - h.a[0], h.b[1] - h.a[1]) || 1;
-      /** @type {V2} */
-      const b = id === "halfEditLength" ? [h.a[0] + ((h.b[0] - h.a[0]) / l) * num, h.a[1] + ((h.b[1] - h.a[1]) / l) * num] : h.b;
-      const next = { ...h, b, height: id === "halfEditHeight" ? num : h.height, thickness: id === "halfEditThickness" ? num : h.thickness };
-      const longest = Math.max(0, ...room.runs.filter((r) => halfOf(room, r.wall)?.half.id === h.id).map((r) => r.to));
-      if (longest > num + TOL && id === "halfEditLength") return ui.notify(`H${h.id}'s runs reach ${fmt(longest)} along it: shorten them first.`, { kind: "error" });
+      const next = { ...h, height: id === "halfEditHeight" ? num : h.height, thickness: id === "halfEditThickness" ? num : h.thickness };
       return rebuild({ ...room, halves: room.halves.map((x) => (x.id === h.id ? next : x)) }, `Change half wall H${h.id}`);
     } else if (id === "topOn" && typeof v === "boolean") return rebuild({ ...room, top: { ...room.top, on: v } }, v ? "Countertops on" : "Countertops off");
     else if ((id === "topThickness" || id === "topOverhang") && num != null && (id === "topOverhang" ? num >= 0 : num > 0)) return rebuild({ ...room, top: { ...room.top, [id === "topThickness" ? "thickness" : "overhang"]: num } }, id === "topThickness" ? "Top thickness" : "Top overhang");
@@ -834,6 +838,7 @@ panel = await ui.registerPanel({
       return;
     }
     if (id === "drawRun") return ui.activateTool("run");
+    if (id === "pick") return ui.activateTool("pick");
     if (/^app(Add|Over|Remove)$/.test(id)) {
       const x = applianceAction(room, lastCabs, id, readHeights(proj));
       if (x.room) return rebuild(x.room, x.title ?? "Appliance");
@@ -1478,6 +1483,70 @@ await ui.registerTool(guarded({
     return showPlace(tool);
   },
 }));
+
+// --- Tool: Pick a wall to change its length ------------------------------------------------
+
+/** The wall under the cursor, as a face key, while the Pick tool is active. @type {import("./room.js").WallKey | null} */
+let pickHover = null;
+
+/** The status line, the picked wall's length in the value box (else the wall under the cursor's), and the picked wall drawn.
+ * @param {import("sawhorse").Tool} tool */
+async function showPick(tool) {
+  const pic = roomPicture();
+  const p = pickFrom(room, editWall, editHalf);
+  if (p) for (const g of facesOf(room, p)) pic.overlay.push({ kind: "segments", points: [v3(g.a, lift), v3(g.b, lift)], color: "accent", width: 4 });
+  const under = pickHover == null ? null : pickOf(room, pickHover);
+  if (under) for (const g of facesOf(room, under)) pic.overlay.push({ kind: "segments", points: [v3(g.a, lift), v3(g.b, lift)], color: "preview", width: 3 });
+  const len = p ? lengthOf(room, p) : under ? lengthOf(room, under) : null;
+  await tool.setView({ ...pic, busy: p != null, status: pickStatus(room, p, pickHover), value: len == null ? "" : fmt(len) });
+}
+
+const pickTool = guarded({
+  id: "pick",
+  onActivate(tool) {
+    picking = true;
+    pickHover = null;
+    void panel?.setBody(body());
+    return showPick(tool);
+  },
+  onDeactivate() {
+    picking = false;
+    pickHover = null;
+    void panel?.setBody(body());
+  },
+  async onEvent(e, tool) {
+    if (e.type === "leave") {
+      pickHover = null;
+      return showPick(tool);
+    }
+    const p = rayFloor(e);
+    pickHover = p ? wallUnder(room, p, reach()) : null;
+    const hit = pickHover == null ? null : pickOf(room, pickHover);
+    if (e.type === "click" && hit) {
+      // The panel's own selects hold the pick: the same Change wall or Change half wall the panel would set.
+      editWall = "wall" in hit ? `${hit.wall}` : "";
+      editHalf = "half" in hit ? `${hit.half}` : "";
+      open = "room";
+      await panel?.setBody(body());
+    }
+    return showPick(tool);
+  },
+  async onValue(text, tool) {
+    const p = pickFrom(room, editWall, editHalf);
+    if (!p) return ui.notify("Click a wall first, then type its length.", { kind: "warning" });
+    const r = units.read(text);
+    if (!r.ok || r.metres <= 0) return ui.notify(r.ok ? "It must be longer than zero." : r.error, { kind: "error" });
+    await applyLength(lengthChange(room, p, r.metres, fmt));
+    return showPick(tool);
+  },
+  onCancel(tool) {
+    editWall = "";
+    editHalf = "";
+    void panel?.setBody(body());
+    return showPick(tool);
+  },
+});
+await ui.registerTool(pickTool);
 
 // --- Keeping up with the model -----------------------------------------------------------
 

@@ -54,6 +54,13 @@
         "icon": "M3 20h18 M3 12h18 M7 8h10 M7 16h10"
       },
       {
+        "id": "pick",
+        "title": "Pick",
+        "hint": "Click a wall, half wall or invisible wall to pick it, then type its new length and press Enter. Esc clears the pick.",
+        "vcb": "Length",
+        "icon": "M4 4l6 16 2.5-6.5L19 11z"
+      },
+      {
         "id": "place",
         "title": "Place",
         "hint": "Click a cabinet, then a run: its back goes on the wall, against its neighbour or on the grid, and it is named by its place.",
