@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Cabinets: a clearance check for doors and drawers, 2026-12-04)
+
+- **A clearance check finds doors and drawers that would hit a wall, an appliance or a cabinet.** The check is in place and is not shown yet: the Rows and base frames panel lists it in the next change. Cabinets are cut as before.
+
 ### Added (Room layout: appliances, 2026-12-04)
 
 - **Add an appliance, and uppers over it.** The Room layout panel's 2b group adds an appliance to a run, changes its sizes and clearances and says where its door opens, and makes a cabinet run over it: from above it and its clearance to the project's upper top, between its neighbours, at the depth typed (24 in over a fridge). Starting sizes are labelled as such.
