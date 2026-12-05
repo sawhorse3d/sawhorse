@@ -11,7 +11,7 @@ import type { Nesting, Placement, StockPiece } from "../kernel/types";
 import { sheetC2d } from "./c2dJob";
 import { nestingDxf, pocketOvercut } from "./dxf";
 import { parseDxfEntities } from "./dxfVerify";
-import { dadoBitCuts, jobSheets, smallPockets, squaresEnds, tooShallowFor, type JobSheet, type LayerShape } from "./jobsheet";
+import { dadoBitCuts, jobSheets, orderSummary, smallPockets, squaresEnds, tooShallowFor, type JobSheet, type LayerShape } from "./jobsheet";
 import type { BlankFeatures, MachineLoop } from "./machine";
 import type { MeasuredNest } from "./measure";
 import { cncDxfOptions } from "./tool-layers";
@@ -253,5 +253,12 @@ describe("the job sheet says why the small bit cuts each layer it takes", () => 
     const { js } = make(feat({ pockets: [pocket(rect(0.1, 0.05, 0.1184, 0.3), 6 * MM)] }));
     expect(layer(js, "POCKET_6MM")?.toolWhy).toBe("the bit for pockets (CNC setup > Job sheet)");
     expect(js.layers.some((l) => l.name.endsWith("_SMALL"))).toBe(false);
+  });
+});
+
+describe("the job sheet's cut order says how many bit changes the sheet needs", () => {
+  it("counts the changes in the order it cuts them", () => {
+    const { js } = make(DADO_AND_GROOVE);
+    expect(orderSummary(js)).toBe("3 bits, 2 tool changes");
   });
 });
