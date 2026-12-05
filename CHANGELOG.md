@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: one wall painter, 2026-12-05)
+
+- **A door, window or walkway in line with a wall is a hole in that wall**, so the wall stays one wall (one page of the build plans). A walkway with no wall in line is open floor.
+
 ### Changed (Room layout: straight walls that meet, 2026-12-05)
 
 - **Walls, half walls and invisible walls are drawn straight.** Each keeps to the floor's axes, a 45 degree diagonal or square to the wall before it; Alt draws at any angle. A wall drawn a little off no longer comes out a little crooked.
