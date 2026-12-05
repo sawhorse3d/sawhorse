@@ -18,10 +18,13 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, onStep, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
 import { roomItems } from "./items.js";
 import { applianceAction, applianceChange, applianceFindings, applianceSection } from "./appliances.js";
-import { addWalls, flipWalls, freeEnds, removeWall } from "./walledit.js";
+import { flipWalls, removeWall } from "./walledit.js";
+import { CATCH_END_IN, penPoint, ring } from "./pen.js";
+import { isOpeningKind, isPaintKind, PAINT_KINDS, paintRoom } from "./paint.js";
+/** @typedef {import("./paint.js").PaintKind} PaintKind */
 import { closeGap, setWallLength, sketchFindings } from "./closure.js";
 import { runsAlong } from "./runalong.js";
 import { planPicture } from "./plan.js";
@@ -383,6 +386,12 @@ async function shortenRun(id) {
 // --- The panel ---------------------------------------------------------------------------
 
 /** Which group of the panel is open. */
+/** What the next stretch is: picked in the panel, kept while the line goes on. @type {PaintKind} */
+let paintKind = "wall";
+/** The kind the panel asked for when it started the tool (the rail's tools start with their own). @type {PaintKind | null} */
+let askedKind = null;
+/** The painter while it is the active tool, to redraw when the panel changes the kind. @type {import("sawhorse").Tool | null} */
+let painter = null;
 let open = /** @type {"room" | "runs" | "appliances" | "openings" | "cabinets" | "tops" | "lights" | null} */ ("room");
 let editRun = "";
 /** Whether the walls' tag is shown, as this panel last set it. */
@@ -451,7 +460,7 @@ function body() {
   /** @type {any[]} */
   const out = [];
   const errors = findings.filter((f) => f.tone === "error").length;
-  out.push({ type: "note", id: "status", text: !hasPlan() ? "Start with Sketch the room: click the room's inside corners on the floor." : errors ? `${errors} problem${errors === 1 ? "" : "s"} to fix before cutting.` : `Fits. ${lastCabs.length - loose.length} cabinet${lastCabs.length - loose.length === 1 ? "" : "s"} on ${room.runs.length} run${room.runs.length === 1 ? "" : "s"}.`, tone: errors ? "error" : "info" });
+  out.push({ type: "note", id: "status", text: !hasPlan() ? "Start in 1 · Room: pick Wall, then click the room's inside corners on the floor." : errors ? `${errors} problem${errors === 1 ? "" : "s"} to fix before cutting.` : `Fits. ${lastCabs.length - loose.length} cabinet${lastCabs.length - loose.length === 1 ? "" : "s"} on ${room.runs.length} run${room.runs.length === 1 ? "" : "s"}.`, tone: errors ? "error" : "info" });
   if (planNow) out.push({ type: "image", id: "plan", src: planNow, alt: "The room from above: walls solid, half walls dotted, invisible walls dashed, runs filled", width: 276 });
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
@@ -460,11 +469,26 @@ function body() {
 
   out.push(section("room", "1 · Room", roomSummary(), open === "room"));
   if (open === "room") {
-    out.push(length("wallHeight", "Wall height", room.walls.height), length("thickness", "Wall thickness", room.walls.thickness));
+    // The painter: one row of kinds, the one painting highlighted (Wall in a new room), its sizes under it.
+    const lit = painter ? paintKind : hasPlan() ? null : "wall";
+    out.push(...PAINT_KINDS.map(([k, label]) => ({ type: /** @type {const} */ ("button"), id: `paint_${k}`, label, primary: lit === k })));
+    const k = paintKind;
+    if (k === "wall") out.push(length("wallHeight", "Wall height", room.walls.height), length("thickness", "Wall thickness", room.walls.thickness));
+    else if (k === "half") out.push(length("halfHeight", "Half wall height", settings.half.height), length("halfThickness", "Half wall thickness", settings.half.thickness));
+    else if (isOpeningKind(k)) {
+      if (k === "window") out.push(length("paintSill", "Sill above floor", settings.window.sill));
+      out.push(length("paintHead", "Top above floor", settings[k].head));
+    }
+    out.push(
+      help(
+        painter ? "Click corners. Pick another kind as you go: the line carries on." : "Pick a kind, then click corners on the floor.",
+        "Straight unless you hold Alt. A ring marks each end: the cursor is caught within 4 in. A door, window or walkway in line with a wall is a hole in it; started on a wall already drawn, click its two edges. A walkway with no wall in line is open floor. Half wall: a peninsula's spine, base runs on both faces under one top. An invisible wall has no thickness: the runs' backs meet on it.",
+        "paintNote",
+      ),
+    );
     const walled = wallCount(room.walls) > 0;
-    if (room.sketch) out.push({ type: "button", id: "sketchWalls", label: walled ? "Sketch more walls" : "Sketch the walls" }, { type: "button", id: "raise", label: "Raise the walls", primary: hasPlan() });
-    else if (hasPlan()) out.push({ type: "button", id: "drawWalls", label: walled ? "Draw more walls" : "Draw walls" }, { type: "button", id: "unraise", label: "Back to the sketch" });
-    else out.push({ type: "button", id: "sketchWalls", label: "Sketch the room", primary: true }, { type: "button", id: "drawWalls", label: "Draw walls" });
+    if (room.sketch) out.push({ type: "button", id: "raise", label: "Raise the walls", primary: hasPlan() && !painter });
+    else if (hasPlan()) out.push({ type: "button", id: "unraise", label: "Back to the sketch" });
     if (walled && !room.walls.closed && !room.walls.more) out.push({ type: "button", id: "flip", label: "Walls on the other side" });
     if (hasPlan()) out.push({ type: "button", id: "toggleWalls", label: wallsShown ? "Hide walls" : "Show walls" }, { type: "button", id: "clearRoom", label: "Remove the room" });
     if (walled) {
@@ -477,10 +501,6 @@ function body() {
         if (room.walls.more && typeof g.i === "number" && !chainAt(room.walls, g.i).chain.closed) out.push({ type: "button", id: "flip", label: `Room on the other side of wall ${wallName(g.i)}` });
       }
     }
-    out.push(help("Half wall: a peninsula's spine. Put base runs on both faces.", "One top covers them. An invisible wall has no thickness: the runs' backs meet on it.", "halfNote"));
-    out.push(length("halfHeight", "Half wall height", settings.half.height), length("halfThickness", "Half wall thickness", settings.half.thickness));
-    out.push({ type: "button", id: "drawHalf", label: "Draw a half wall" });
-    out.push({ type: "button", id: "drawLine", label: "Draw an invisible wall" });
     if (room.halves.length) {
       out.push({ type: "select", id: "editHalf", label: "Change half wall", value: editHalf, options: [{ value: "", label: "—" }, ...room.halves.map((h) => ({ value: `${h.id}`, label: `H${h.id} · ${fmt(Math.hypot(h.b[0] - h.a[0], h.b[1] - h.a[1]))}${isLine(h) ? " · invisible" : ""}` }))] });
       const h = room.halves.find((x) => `${x.id}` === editHalf);
@@ -733,6 +753,10 @@ panel = await ui.registerPanel({
     } else if (id === "openKind" && (v === "door" || v === "window" || v === "walkway")) {
       settings.openKind = v;
       await saveSettings();
+    } else if ((id === "paintSill" || id === "paintHead") && num != null && isOpeningKind(paintKind)) {
+      if (id === "paintSill") settings.window.sill = num;
+      else settings[paintKind].head = num;
+      await saveSettings();
     } else if ((id === "openSill" || id === "openHead") && num != null) {
       if (id === "openSill") settings.window.sill = num;
       else settings[settings.openKind].head = num;
@@ -793,8 +817,17 @@ panel = await ui.registerPanel({
       }
       return refresh();
     }
-    if (id === "drawWalls") return ui.activateTool("walls");
-    if (id === "sketchWalls") return ui.activateTool("sketch");
+    if (id.startsWith("paint_")) {
+      const k = id.slice(6);
+      if (!isPaintKind(k)) return;
+      // While painting, only the kind changes: the line goes on.
+      if (painter) {
+        await setPaintKind(k);
+        return panel?.setBody(body());
+      }
+      askedKind = k;
+      return ui.activateTool(room.sketch || !hasPlan() ? "sketch" : "walls");
+    }
     if (id === "raise" || id === "unraise") {
       const { sketch: _, ...rest } = room;
       await rebuild(id === "raise" ? rest : { ...rest, sketch: true }, id === "raise" ? "Raise the walls" : "Back to the sketch");
@@ -818,8 +851,6 @@ panel = await ui.registerPanel({
       return;
     }
     if (id === "drawOpening") return ui.activateTool("opening");
-    if (id === "drawHalf") return ui.activateTool("half");
-    if (id === "drawLine") return ui.activateTool("line");
     if (id === "addUppers" || id === "addUppersOne") {
       const under = id === "addUppers" ? room.runs : room.runs.filter((r) => r.id === editRun);
       const ups = uppersOver(room, under, settings.wall);
@@ -927,110 +958,51 @@ function roomPicture() {
 const reach = () => 12 * IN;
 const near = () => (metric() ? 50 * 0.001 : 2 * IN);
 
-// --- Tool: Walls -------------------------------------------------------------------------
+// --- The pen: where a wall's corner goes ---------------------------------------------------
 
-/** @type {V2[]} */
-let chain = [];
-/** @type {V2 | null} */
-let cursor = null;
-
-/** What the view keeps on screen: the last corners (a typed wall may end past the edge), or, with
- * no room yet, 12 ft of floor to draw one on. @returns {V3[]} */
-const wallsInView = () => (chain.length ? chain.slice(-2).map((p) => v3(p)) : hasPlan() ? [] : [[0, 0, 0], [144 * IN, 144 * IN, 0]]);
-
-/** @param {import("sawhorse").Tool} tool */
-async function showWalls(tool) {
-  const last = chain[chain.length - 1];
-  const pts = cursor ? [...chain, cursor] : chain;
-  const closing = cursor && chain.length >= 3 && Math.hypot(cursor[0] - chain[0][0], cursor[1] - chain[0][1]) < near();
-  /** @type {{ at: V3, text: string }[]} */
-  const labels = [];
-  if (last && cursor) labels.push({ at: v3([(last[0] + cursor[0]) / 2, (last[1] + cursor[1]) / 2]), text: fmt(Math.hypot(cursor[0] - last[0], cursor[1] - last[1])) });
-  await tool.setView({
-    overlay: pts.length >= 2 ? [{ kind: "strip", points: pts.map((p) => v3(p)), color: closing ? "ok" : "accent", width: 2 }] : [],
-    labels,
-    busy: chain.length > 0,
-    status: !chain.length ? (wallCount(room.walls) ? "Click where the next wall starts. An open end joins it. Esc when done." : "Click the room's first inside corner on the floor.") : closing ? "Click to close the room." : chain.length >= 2 ? "Click the next corner, Tab to type a length, click the first corner to close, or press Esc to stop here." : "Click the next corner, or press Tab and type the wall's length.",
-    value: last && cursor ? fmt(Math.hypot(cursor[0] - last[0], cursor[1] - last[1])) : "",
-    inference: { start: last ? v3(last) : null, plane: FLOOR, grid: false },
-    inView: wallsInView(),
-  });
+/** Where the eye ray meets the floor. The app's snaps are not used: in a sketch they are the corners of the marks, an
+ * inch to one side of the line. @param {import("sawhorse").ToolEvent} e @returns {V2 | null} */
+function rayFloor(e) {
+  const { origin, dir } = e.ray;
+  if (Math.abs(dir[2]) < 1e-9) return null;
+  const t = -origin[2] / dir[2];
+  return t > 0 ? [origin[0] + dir[0] * t, origin[1] + dir[1] * t] : null;
 }
-
-/** Whether the walls being drawn are a sketch (the Sketch tool): a room already a sketch stays one. */
-let drawingSketch = false;
-
-/** Put the walls drawn so far in the room, with what is already there. @param {boolean} closed */
-async function keepWalls(closed) {
-  const pts = chain.slice();
-  chain = [];
-  cursor = null;
-  if (pts.length < 2) return;
-  // Walls added to a raised room are raised; the first ones are a sketch when the Sketch tool draws them.
-  const sketchy = hasPlan() ? !!room.sketch : drawingSketch;
-  const { sketch: _, ...kept } = room;
-  const start = wallCount(room.walls) ? room.walls : { ...room.walls, thickness: settings.thickness, height: settings.wallHeight };
-  const next = addWalls({ ...kept, ...(sketchy ? { sketch: /** @type {const} */ (true) } : {}), walls: start }, pts, closed);
-  if (await rebuild(next, sketchy ? "Sketch the walls" : closed ? "Draw the room" : "Draw walls")) await ui.notify(sketchy ? `${wallCount(next.walls)} walls sketched. Check the lengths in the plan, add runs, then Raise the walls.` : `${wallCount(next.walls)} walls drawn. Next: Run, along a wall.`);
+/** Every corner and end drawn, and every wall's face, worked out once per room. @type {WeakMap<object, { ends: V2[], faces: [V2, V2][] }>} */
+const penCache = new WeakMap();
+function penTargets() {
+  let c = penCache.get(room);
+  if (!c) {
+    c = { ends: [...chainsOf(room.walls).flatMap((x) => x.pts), ...room.halves.flatMap((h) => [h.a, h.b])], faces: faces(room).map((g) => /** @type {[V2, V2]} */ ([g.a, g.b])) };
+    penCache.set(room, c);
+  }
+  return c;
 }
-/** @param {boolean} closed @param {import("sawhorse").Tool} tool */
-async function finishWalls(closed, tool) {
-  await keepWalls(closed);
-  await showWalls(tool);
+/** The pen's point for an event: straight from `from` (square to `prev`), caught by an end, lined up, on a face. Alt: any angle.
+ * @param {import("sawhorse").ToolEvent} e @param {V2 | null} from @param {V2 | null} prev @param {V2[]} drawing corners of what is being drawn
+ * @returns {import("./pen.js").Pen | null} */
+function penAt(e, from, prev, drawing) {
+  const p = rayFloor(e);
+  if (!p) return null;
+  const t = penTargets();
+  return penPoint(p, { from, ends: drawing.length ? [...t.ends, ...drawing] : t.ends, faces: t.faces, prev, step: settings.grid, free: e.alt, catchEnd: metric() ? 0.1 : CATCH_END_IN * IN, catchLine: near() });
 }
-
-/** A point put on the end of something already drawn when it is that near it. @param {V2} p @returns {V2} */
-const toEnd = (p) => freeEnds(room).find((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < near()) ?? p;
-
-/** Snaps that are a place in the model, kept exactly; the rest of the floor goes by the room's step. */
-const PLACES = new Set(["endpoint", "midpoint", "on-edge", "intersection", "centre", "from-point", "on-guide", "guide-point"]);
-
-/** The walls tool and the sketch tool: the same drawing, the sketch one leaving the walls flat. @param {"walls" | "sketch"} id @returns {import("sawhorse").ToolSpec} */
-const wallsTool = (id) => ({
-  id,
-  onActivate: (tool) => {
-    drawingSketch = id === "sketch";
-    chain = [];
-    cursor = null;
-    return showWalls(tool);
-  },
-  // Another tool picked: what was drawn stays.
-  onDeactivate: () => keepWalls(false),
-  async onEvent(e, tool) {
-    if (e.type === "leave") {
-      cursor = null;
-      return showWalls(tool);
-    }
-    const on = floorPoint(e);
-    if (!on) return;
-    const end = toEnd(on);
-    const p = end !== on || PLACES.has(e.snap?.kind ?? "") ? end : onStep(on, chain[chain.length - 1] ?? null, settings.grid);
-    cursor = p;
-    if (e.type === "click") {
-      if (chain.length >= 3 && Math.hypot(p[0] - chain[0][0], p[1] - chain[0][1]) < near()) return finishWalls(true, tool);
-      const last = chain[chain.length - 1];
-      if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > TOL) chain.push(p);
-    } else if (e.type === "dblclick") return finishWalls(false, tool);
-    return showWalls(tool);
-  },
-  async onValue(text, tool) {
-    const last = chain[chain.length - 1];
-    if (!last) return ui.notify("Click the first corner, then type the wall's length.", { kind: "warning" });
-    const r = units.read(text);
-    if (!r.ok || r.metres <= 0) return ui.notify(r.ok ? "A wall must be longer than zero." : r.error, { kind: "error" });
-    const dir = cursor ? [cursor[0] - last[0], cursor[1] - last[1]] : [1, 0];
-    const l = Math.hypot(dir[0], dir[1]) || 1;
-    chain.push([last[0] + (dir[0] / l) * r.metres, last[1] + (dir[1] / l) * r.metres]);
-    return showWalls(tool);
-  },
-  onCancel: (tool) => {
-    if (chain.length >= 2) return finishWalls(false, tool);
-    chain = [];
-    return showWalls(tool);
-  },
-});
-await ui.registerTool(guarded(wallsTool("walls")));
-await ui.registerTool(guarded(wallsTool("sketch")));
+/** The overlay for the pen: a ring on every end it can catch, a larger one on the end it caught, a dashed line to the end a
+ * corner lines up with. @param {import("./pen.js").Pen | null} pen @param {V2[]} drawing */
+function penMarks(pen, drawing) {
+  const r = metric() ? 0.04 : 1.5 * IN;
+  /** @type {any[]} */
+  const out = [...penTargets().ends, ...drawing].map((q) => ({ kind: "loop", points: ring(q, r).map((x) => v3(x, lift)), color: "muted", width: 1 }));
+  if (pen?.end) out.push({ kind: "loop", points: ring(pen.end, 2 * r).map((x) => v3(x, lift)), color: "endpoint", width: 2.5 });
+  if (pen?.guide) out.push({ kind: "segments", points: [v3(pen.guide, lift), v3(pen.p, lift)], color: "from-point", width: 1, dashed: true });
+  return out;
+}
+/** The colour of a wall being drawn: red or green along the floor's axes, as the app's own line tool. @param {import("./pen.js").Pen | null} pen */
+const penColor = (pen) => (pen?.dir && pen.how !== "free" ? (pen.dir[1] === 0 ? "axis-x" : pen.dir[0] === 0 ? "axis-y" : "accent") : "accent");
+/** What the pen caught, for the status line. @param {import("./pen.js").Pen | null} pen */
+const penSays = (pen) => (pen?.how === "end" ? "On an end. " : pen?.how === "lined" ? "Lined up. " : pen?.how === "face" ? "On a wall. " : "");
+/** The direction of the last wall of a chain, for the next to keep square to it. @param {V2[]} pts @returns {V2 | null} */
+const lastDir = (pts) => (pts.length >= 2 ? [pts[pts.length - 1][0] - pts[pts.length - 2][0], pts[pts.length - 1][1] - pts[pts.length - 2][1]] : null);
 
 // --- Tools: Run and Opening (two clicks along a wall) ------------------------------------
 
@@ -1178,109 +1150,199 @@ function spanTool(which) {
 await ui.registerTool(guarded(spanTool("run")));
 await ui.registerTool(guarded(spanTool("opening")));
 
-// --- Tool: Half wall ---------------------------------------------------------------------
+// --- Tool: the wall painter (Walls, Sketch, Half wall, Invisible wall) ---------------------
 
-/** The half wall's first end, and the cursor. @type {V2 | null} */
-let halfStart = null;
+/** The corners clicked so far. @type {V2[]} */
+let chain = [];
+/** The kind of each stretch between them: `kinds[i]` runs from `chain[i]` to `chain[i + 1]`. @type {PaintKind[]} */
+let kinds = [];
 /** @type {V2 | null} */
-let halfCursor = null;
+let cursor = null;
+/** What the pen did for the cursor. @type {import("./pen.js").Pen | null} */
+let wallPen = null;
+/** A door, window or walkway marked on a wall already drawn: the Opening tool's two clicks, inside the painter. */
+const marking = spanTool("opening");
 
-/** A point put on a room wall's face when it is that near it: a half wall starts at a wall. @param {V2} p */
-function toWallFace(p) {
-  const hit = nearestWall(room, p, near(), true);
-  return hit && typeof hit.wall === "number" ? at(seg(room.walls, hit.wall), hit.s) : p;
+/** What the view keeps on screen: the last corners (a typed wall may end past the edge), or, with
+ * no room yet, 12 ft of floor to draw one on. @returns {V3[]} */
+const wallsInView = () => (chain.length ? chain.slice(-2).map((p) => v3(p)) : hasPlan() ? [] : [[0, 0, 0], [144 * IN, 144 * IN, 0]]);
+
+/** A stretch drawn in the view as its kind is drawn in the sketch: a wall solid, a half wall dotted, an invisible wall
+ * dashed, a door, window or walkway wide in the selection's colour. @param {V2} a @param {V2} b @param {PaintKind} k @param {string} color */
+function stretch(a, b, k, color) {
+  if (isOpeningKind(k)) return { kind: "segments", points: [v3(a, lift), v3(b, lift)], color: "preview", width: 5 };
+  return { kind: "segments", points: [v3(a, lift), v3(b, lift)], color, width: k === "half" ? 3 : 2, dashed: k === "half" || k === "line" };
 }
+const KIND_NAME = Object.fromEntries(PAINT_KINDS);
 
-/** A half wall's thickness as drawn: none for an invisible wall. @param {boolean} line */
-const drawn = (line) => (line ? 0 : settings.half.thickness);
-
-/** @param {import("sawhorse").Tool} tool @param {boolean} line */
-async function showHalf(tool, line) {
+/** @param {import("sawhorse").Tool} tool */
+async function showWalls(tool) {
+  const last = chain[chain.length - 1];
+  const closing = cursor && chain.length >= 3 && Math.hypot(cursor[0] - chain[0][0], cursor[1] - chain[0][1]) <= TOL;
   const pic = roomPicture();
-  const t = drawn(line);
-  if (halfStart && halfCursor) {
-    const a = halfStart;
-    const b = halfCursor;
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (l > TOL) {
-      const n = [(-(b[1] - a[1]) / l) * (t / 2), ((b[0] - a[0]) / l) * (t / 2)];
-      /** @type {V2[]} */
-      const box = [[a[0] + n[0], a[1] + n[1]], [b[0] + n[0], b[1] + n[1]], [b[0] - n[0], b[1] - n[1]], [a[0] - n[0], a[1] - n[1]]];
-      pic.overlay.push({ kind: "loop", points: box.map((p) => v3(p, lift)), color: "accent", width: 2 });
-      pic.labels.push({ at: v3([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], lift), text: fmt(l) });
-    }
+  const overlay = [...pic.overlay, ...penMarks(cursor ? wallPen : null, chain)];
+  const labels = pic.labels;
+  for (let i = 0; i < kinds.length; i++) {
+    overlay.push(stretch(chain[i], chain[i + 1], kinds[i], closing ? "ok" : "accent"));
+    if (isOpeningKind(kinds[i])) labels.push({ at: v3([(chain[i][0] + chain[i + 1][0]) / 2, (chain[i][1] + chain[i + 1][1]) / 2], lift), text: KIND_NAME[kinds[i]] });
   }
+  if (last && cursor) {
+    overlay.push(stretch(last, cursor, paintKind, closing ? "ok" : penColor(wallPen)));
+    labels.push({ at: v3([(last[0] + cursor[0]) / 2, (last[1] + cursor[1]) / 2]), text: `${KIND_NAME[paintKind]} · ${fmt(Math.hypot(cursor[0] - last[0], cursor[1] - last[1]))}` });
+  }
+  const what = KIND_NAME[paintKind];
   await tool.setView({
-    ...pic,
-    busy: !!halfStart,
-    status: !halfStart ? `Click where the ${line ? "invisible wall" : "half wall"} starts (on a wall's face, or anywhere on the floor).` : "Click where it ends, or type its length. Esc starts over.",
-    value: halfStart && halfCursor ? fmt(Math.hypot(halfCursor[0] - halfStart[0], halfCursor[1] - halfStart[1])) : "",
-    inference: { start: halfStart ? v3(halfStart) : null, plane: FLOOR, grid: true },
+    overlay,
+    labels,
+    busy: chain.length > 0,
+    status:
+      (cursor ? penSays(wallPen) : "") +
+      // Short: a status that wraps to two lines shrinks the view under the cursor.
+      (!chain.length
+        ? isOpeningKind(paintKind)
+          ? `${what}: click its two edges on a wall, or start at an end.`
+          : hasPlan()
+            ? `${what}: click where it starts.`
+            : "Click the room's first inside corner on the floor."
+        : closing
+          ? "Click to close the room."
+          : `${what}: next corner, or type a length. Esc ends. Alt: any angle.`),
+    value: last && cursor ? fmt(Math.hypot(cursor[0] - last[0], cursor[1] - last[1])) : "",
+    inference: { plane: FLOOR, grid: false },
+    inView: wallsInView(),
   });
 }
 
-/** @param {V2} a @param {V2} b @param {boolean} line */
-async function addHalf(a, b, line) {
-  const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  if (l <= TOL) return;
-  const id = room.halves.reduce((m, h) => Math.max(m, h.id), 0) + 1;
-  const h = { id, a, b, thickness: drawn(line), height: settings.half.height };
-  // The first thing drawn in a new room is a sketch: there are no walls yet to raise.
-  if (await rebuild({ ...room, ...(hasPlan() ? {} : { sketch: /** @type {const} */ (true) }), halves: [...room.halves, h] }, `${line ? "Invisible wall" : "Half wall"} H${id}`)) await ui.notify(`${line ? "Invisible wall" : "Half wall"} H${id}: ${fmt(l)}. Draw a base run on each face for a peninsula; one top covers both.`);
+/** Whether what is painted into a new room is a sketch (the Sketch tool and the panel): a room already a sketch stays one. */
+let drawingSketch = false;
+
+/** Put what was painted in the room, with what is already there. @param {boolean} closed */
+async function keepWalls(closed) {
+  const pts = chain.slice();
+  const ks = kinds.slice();
+  chain = [];
+  kinds = [];
+  cursor = null;
+  if (pts.length < 2) return;
+  // Walls added to a raised room are raised; the first ones are a sketch when the Sketch tool or the panel draws them.
+  const sketchy = hasPlan() ? !!room.sketch : drawingSketch;
+  const { sketch: _, ...kept } = room;
+  const start = wallCount(room.walls) ? room.walls : { ...room.walls, thickness: settings.thickness, height: settings.wallHeight };
+  const strokes = ks.map((kind, i) => ({ kind, a: pts[i], b: pts[i + 1] }));
+  const sizes = { door: { sill: 0, head: settings.door.head }, window: { sill: settings.window.sill, head: settings.window.head }, walkway: { sill: 0, head: settings.walkway.head } };
+  const x = paintRoom({ ...kept, ...(sketchy ? { sketch: /** @type {const} */ (true) } : {}), walls: start }, strokes, { closed, half: settings.half, sizes });
+  if ("error" in x) return ui.notify(x.error, { kind: "error" });
+  if (!x.walls && !x.halves.length) return ui.notify("A walkway on its own is open floor: nothing to draw.", { kind: "info" });
+  const n = wallCount(x.room.walls);
+  const onlyHalves = !x.walls;
+  const h = x.room.halves.find((y) => y.id === x.halves[0]);
+  const halfName = h && isLine(h) ? "Invisible wall" : "Half wall";
+  const title = onlyHalves ? `${halfName} H${x.halves.join(", H")}` : sketchy ? "Sketch the walls" : closed ? "Draw the room" : "Draw walls";
+  if (!(await rebuild(x.room, title))) return;
+  if (onlyHalves) await ui.notify(`${halfName} H${x.halves.join(", H")}. Draw a base run on each face for a peninsula; one top covers both.`);
+  else await ui.notify(sketchy ? `${n} walls sketched. Check the lengths in the plan, add runs, then Raise the walls.` : `${n} walls drawn. Next: Run, along a wall.`);
+}
+/** @param {boolean} closed @param {import("sawhorse").Tool} tool */
+async function finishWalls(closed, tool) {
+  await keepWalls(closed);
+  await showWalls(tool);
 }
 
-/** The half wall tool, and the invisible wall tool (the same drawing, no thickness). */
-/** @param {"half" | "line"} id @returns {import("sawhorse").ToolSpec} */
-const halfTool = (id) => {
-  const line = id === "line";
-  return {
+/** Whether a door, window or walkway starts on a wall already drawn, away from its ends: then it is marked on that wall.
+ * @param {import("sawhorse").ToolEvent} e */
+function onWallMiddle(e) {
+  if (chain.length || !isOpeningKind(paintKind)) return false;
+  if (first) return true;
+  const p = rayFloor(e);
+  const hit = p && nearestWall(room, p, near(), true);
+  if (!hit || typeof hit.wall !== "number") return false;
+  const keep = metric() ? 0.1 : CATCH_END_IN * IN;
+  return hit.s > keep && hit.s < seg(room.walls, hit.wall).len - keep;
+}
+
+/** Set the next stretch's kind from the panel: the line goes on, the view follows. @param {PaintKind} k */
+async function setPaintKind(k) {
+  paintKind = k;
+  if (isOpeningKind(k)) settings.openKind = k;
+  if (painter) await showWalls(painter);
+}
+
+/** The painter, under each of its rail names: Walls draws raised walls in a new room, the others a sketch; Half wall and
+ * Invisible wall start on that kind. @param {"walls" | "sketch" | "half" | "line"} id @returns {import("sawhorse").ToolSpec} */
+const wallsTool = (id) => ({
   id,
   onActivate: (tool) => {
-    halfStart = null;
-    halfCursor = null;
-    return showHalf(tool, line);
+    drawingSketch = id !== "walls";
+    paintKind = askedKind ?? (id === "half" || id === "line" ? id : "wall");
+    askedKind = null;
+    if (isOpeningKind(paintKind)) settings.openKind = paintKind;
+    painter = tool;
+    chain = [];
+    kinds = [];
+    cursor = null;
+    first = null;
+    hover = null;
+    void panel?.setBody(body());
+    return showWalls(tool);
   },
+  // Another tool picked: what was drawn stays.
   onDeactivate: () => {
-    halfStart = null;
-    halfCursor = null;
+    painter = null;
+    first = null;
+    void panel?.setBody(body());
+    return keepWalls(false);
   },
   async onEvent(e, tool) {
+    if (onWallMiddle(e)) return marking.onEvent(e, tool);
     if (e.type === "leave") {
-      halfCursor = null;
-      return showHalf(tool, line);
+      cursor = null;
+      return showWalls(tool);
     }
-    const p = floorPoint(e);
-    if (!p) return showHalf(tool, line);
-    halfCursor = toWallFace(p);
+    const pen = penAt(e, chain[chain.length - 1] ?? null, lastDir(chain), chain.slice(0, -1));
+    if (!pen) return;
+    const p = pen.p;
+    cursor = p;
+    wallPen = pen;
     if (e.type === "click") {
-      if (!halfStart) halfStart = halfCursor;
-      else {
-        const a = halfStart;
-        halfStart = null;
-        await addHalf(a, halfCursor, line);
+      if (chain.length >= 3 && Math.hypot(p[0] - chain[0][0], p[1] - chain[0][1]) <= TOL) {
+        kinds.push(paintKind);
+        chain.push(chain[0]);
+        // The closing corner is the first: paintRoom is told the line is closed and leaves it out.
+        return finishWalls(true, tool);
       }
-    }
-    return showHalf(tool, line);
+      const last = chain[chain.length - 1];
+      if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > TOL) {
+        if (last) kinds.push(paintKind);
+        chain.push(p);
+      }
+    } else if (e.type === "dblclick") return finishWalls(false, tool);
+    return showWalls(tool);
   },
   async onValue(text, tool) {
-    if (!halfStart) return ui.notify("Click where the half wall starts, then type its length.", { kind: "warning" });
+    if (first) return marking.onValue?.(text, tool);
+    const last = chain[chain.length - 1];
+    if (!last) return ui.notify("Click the first corner, then type the length.", { kind: "warning" });
     const r = units.read(text);
-    if (!r.ok || r.metres <= 0) return ui.notify(r.ok ? "A half wall or line must be longer than zero." : r.error, { kind: "error" });
-    const a = halfStart;
-    const dir = halfCursor ? [halfCursor[0] - a[0], halfCursor[1] - a[1]] : [1, 0];
+    if (!r.ok || r.metres <= 0) return ui.notify(r.ok ? "It must be longer than zero." : r.error, { kind: "error" });
+    // Toward the cursor, along the direction the pen kept it to.
+    const dir = wallPen?.dir ?? (cursor ? [cursor[0] - last[0], cursor[1] - last[1]] : [1, 0]);
     const l = Math.hypot(dir[0], dir[1]) || 1;
-    halfStart = null;
-    await addHalf(a, [a[0] + (dir[0] / l) * r.metres, a[1] + (dir[1] / l) * r.metres], line);
-    return showHalf(tool, line);
+    kinds.push(paintKind);
+    chain.push([last[0] + (dir[0] / l) * r.metres, last[1] + (dir[1] / l) * r.metres]);
+    return showWalls(tool);
   },
   onCancel: (tool) => {
-    halfStart = null;
-    return showHalf(tool, line);
+    if (first) return marking.onCancel?.(tool);
+    if (chain.length >= 2) return finishWalls(false, tool);
+    chain = [];
+    kinds = [];
+    return showWalls(tool);
   },
-};
-};
-await ui.registerTool(guarded(halfTool("half")));
-await ui.registerTool(guarded(halfTool("line")));
+});
+await ui.registerTool(guarded(wallsTool("walls")));
+await ui.registerTool(guarded(wallsTool("sketch")));
+await ui.registerTool(guarded(wallsTool("half")));
+await ui.registerTool(guarded(wallsTool("line")));
 
 // --- Tool: Place -------------------------------------------------------------------------
 
@@ -1432,6 +1494,7 @@ events.on("selectionChanged", later);
 events.on("documentOpened", () => {
   // Walls half drawn belong to the document that closed.
   chain = [];
+  kinds = [];
   later();
 });
 events.on("unitsChanged", later);

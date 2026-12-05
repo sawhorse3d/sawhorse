@@ -55,11 +55,13 @@ test("an invisible wall, back to back runs, and a deep cabinet that passes the l
   await drawRoom(page, 100, 90);
 
   // The line: from wall 1 at x = 50, 80 in out. A mark on the floor, nothing solid.
-  await roomAction(page, "drawLine").click();
+  await roomAction(page, "paint_line").click();
   await clickPt(page, [50, 0.5, 0]);
   await point(page, [50, 40, 0]);
   await expect(page.locator("#vcb")).toHaveValue(/^(39|40)\b/);
   await typeKeys(page, "80");
+  // The painter goes on until Escape: then the invisible wall is made.
+  await page.keyboard.press("Escape");
   const flat = async () => (await solidsNow(page)).filter((s) => s.max[2] > 0 && s.max[2] < 0.1 && s.max[1] - s.min[1] > 70 && s.max[0] - s.min[0] < 0.2);
   await expect.poll(async () => (await flat()).length, { message: JSON.stringify(await solidsNow(page)) }).toBe(1);
   const mark = (await flat())[0];

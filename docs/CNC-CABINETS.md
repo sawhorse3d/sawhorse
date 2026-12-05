@@ -433,7 +433,7 @@ The longest row among them stays where it is. The others butt against its ends i
 Draw the room first, then put every cabinet in it. You see that it all fits before anything is cut, and you nest the whole kitchen at once. Turn on the **Room layout** plugin (Plugins pane); its reference is [plugins/room-layout/README.md](../plugins/room-layout/README.md).
 
 1. **Room › Draw walls.** Click the room's inside corners on the floor. Type a length and press Enter for an exact wall. Click the first corner to close the room.
-   For a peninsula or an island spine, **Room › Draw a half wall** (as high as the base cabinets to start; type 3/4 in thick for a plywood spine).
+   For a peninsula or an island spine, **Room › Half wall** (in the painter's row) (as high as the base cabinets to start; type 3/4 in thick for a plywood spine).
 2. **Runs › Draw a run.** Pick Base, Uppers or Tall. Click on a wall or a half wall's face where the run starts and where it ends (or type its length). A base run started beside a door stops at it. Base runs on both faces of a half wall get one countertop over both. **Add uppers over the base runs** adds the wall-cabinet runs in one click, around the windows.
 3. **Doors and windows.** Pick Door, Window or Walkway. Click its two edges on a wall (or type its width).
 4. **Make each cabinet** with the Cabinet generator, then **Cabinets › Place a cabinet** and click on a run. It snaps back to the wall, against the cabinet beside it or the run's end (else a 1/2 in grid), and is named by its place: **A1 · Base 1**, **A2 · Drawer base 2**.

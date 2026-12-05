@@ -4,6 +4,17 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: one wall painter, 2026-12-05)
+
+- **One row paints the room: Wall, Half wall, Invisible, Walkway, Door, Window.** It sits at the top of **1 · Room**, with the chosen kind's sizes under it. Pick another kind while drawing and the line goes on from the last corner.
+- **A door, window or walkway in line with a wall is a hole in that wall**, so the wall stays one wall (one page of the build plans). A walkway with no wall in line is open floor. On a wall already drawn, click its two edges, as before.
+- **Half and invisible walls go on until Esc**, as walls do. **Sketch the room**, **Draw walls**, **Draw a half wall** and **Draw an invisible wall** are now this one row. Rooms already drawn are not changed.
+
+### Changed (Room layout: straight walls that meet, 2026-12-05)
+
+- **Walls, half walls and invisible walls are drawn straight.** Each keeps to the floor's axes, a 45 degree diagonal or square to the wall before it; Alt draws at any angle. A wall drawn a little off no longer comes out a little crooked.
+- **They meet the ends already drawn.** A ring marks every corner and end; the cursor is caught by one within 4 in, and a corner lines up with an end across the room or stops on a wall's face. Rooms already drawn are not changed.
+
 ### Changed (Upstream: Sawhorse 0.1.0-alpha.7 and its fixes to 2026-12-02, 2026-12-05)
 
 - **Upstream Sawhorse's fixes since the fork are in.** Parts that touch face to face (a shelf in a dado, boards stacked) combine where they were refused. Push/Pull no longer refuses a board with holes or notches in line, and STL, 3MF and OBJ exports of it are closed. A value typed after Move, Rotate, Scale or Offset changes only that tool's step. A rectangle started on a corner stays on the face under the cursor. A move that would fold a part through itself is refused.

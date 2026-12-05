@@ -60,7 +60,7 @@ async function field(page: Page, id: string, value: string) {
 
 /** Walls 42 x 30 in (small enough for the empty model's view), typed, closed. */
 async function drawRoom(page: Page) {
-  await action(page, panel, "drawWalls").click();
+  await action(page, panel, "paint_wall").click();
   await floorShown(page);
   await clickPt(page, [0, 0, 0]);
   await aim(page, [20, 0, 0], /^20\b/);
@@ -71,6 +71,9 @@ async function drawRoom(page: Page) {
   await type(page, "42");
   await clickPt(page, [0, 0, 0]);
   await expect.poll(() => tops(page)).toContain("Room");
+  // Raised, as Draw walls made them before the painter: the specs here build on solid walls.
+  await action(page, panel, "raise").click();
+  await expect(action(page, panel, "unraise")).toBeVisible();
   // A room this small: closer, so the aims below are not a few pixels from its midpoints.
   await page.keyboard.press("Shift+Z");
 }
@@ -159,11 +162,13 @@ test("a peninsula: a half wall, base runs back to back under one top, and uppers
   const near = (v: number, want: number) => Math.abs(v - want) < 0.05;
 
   // A half wall 42 in high, 30 in long from the left wall's face, halfway across the room.
+  await action(page, panel, "paint_half").click();
   await field(page, "halfHeight", "42");
-  await action(page, panel, "drawHalf").click();
   await clickPt(page, [0.5, 15, 0]);
   await aim(page, [20, 15, 0], /^(19|20)\b/);
   await type(page, "30");
+  // The painter goes on until Escape: then the half wall is made.
+  await page.keyboard.press("Escape");
   const half = async () => (await solids(page)).find((s) => near(s.min[0], 0) && near(s.max[0], 30) && near(s.min[1], 12.75) && near(s.max[1], 17.25));
   await expect.poll(async () => (await half())?.max[2]).toBeCloseTo(42, 2);
 

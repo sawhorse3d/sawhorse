@@ -14,14 +14,14 @@
       {
         "id": "walls",
         "title": "Walls",
-        "hint": "Click the room's inside corners on the floor; type a length for an exact wall. Click the first corner to close the room, double-click to stop at an open end.",
+        "hint": "Click the room's inside corners; type a length for an exact wall. Straight unless you hold Alt. Pick another kind in the panel as you go. Click the first corner to close, Esc to stop.",
         "vcb": "Length",
         "icon": "M3 3h18v18H3z M6 6h12v12H6z"
       },
       {
         "id": "sketch",
         "title": "Sketch",
-        "hint": "Click the room's inside corners on the floor (type a length for an exact wall). Flat marks: walls solid, half walls dotted, invisible walls dashed. Raise the walls from the panel.",
+        "hint": "Click the room's inside corners (type a length for an exact wall). Flat marks: walls solid, half walls dotted, invisible dashed. Pick another kind in the panel as you go.",
         "vcb": "Length",
         "icon": "M3 20h18 M3 20V4 M3 4h6 M13 4h8 M21 8v1 M21 12v1 M21 16v1"
       },
@@ -42,14 +42,14 @@
       {
         "id": "half",
         "title": "Half wall",
-        "hint": "Click where a half wall starts, then where it ends (or type its length). Base runs on both faces make a peninsula under one top.",
+        "hint": "Click where a half wall starts, then its next corners (or type a length); Esc ends. Base runs on both faces make a peninsula under one top.",
         "vcb": "Length",
         "icon": "M3 20h18 M10 20V10h4v10 M4 9h16"
       },
       {
         "id": "line",
         "title": "Invisible wall",
-        "hint": "Click where an invisible wall starts, then where it ends (or type its length). It has no thickness: base runs back to back on its two faces share it.",
+        "hint": "Click where an invisible wall starts, then its next corners (or type a length); Esc ends. It has no thickness: base runs back to back on its two faces share it.",
         "vcb": "Length",
         "icon": "M3 20h18 M3 12h18 M7 8h10 M7 16h10"
       },
