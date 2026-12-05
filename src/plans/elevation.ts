@@ -9,6 +9,8 @@ import type { Lengths } from "./units";
 import type { Block, CabItem, WallPlan } from "./walls";
 
 export const GUTTER = 128;
+/** An appliance's box: pale, so the cabinets and the countertops read first. */
+const APPLIANCE: RGB = [236, 232, 224];
 const FILL: Record<CabItem["kind"], RGB> = { base: [222, 235, 248], wall: [228, 243, 222], tall: [247, 236, 215] };
 const PIECE: RGB = [212, 212, 212];
 const OPEN: Record<string, RGB> = { door: [250, 247, 225], walkway: [250, 247, 225], window: [225, 240, 250] };
@@ -74,6 +76,16 @@ export function elevation(plan: WallPlan, L: Lengths, box: Box, hMax: number, fr
     for (const b of run.blocked) {
       const r = band(b.x0, b.x1);
       if (r) shapes.push(rect(r.x, r.y, r.w, r.h, { stroke: GRAY, width: 0.7, dash: [1.5, 2], tag: `blocked:${run.id}` }), ...labelIn(r, `${b.name} (in the way)`, { rgb: GRAY }));
+    }
+  }
+  // The room's appliances: the box solid, and the space it needs round it, dashed (a cabinet may not stand in it).
+  for (const a of plan.appliances ?? []) {
+    const s = clip({ x0: a.space.x0, x1: a.space.x1, z0: a.z0, z1: a.space.z1 });
+    if (s) shapes.push(rect(s.x, s.y, s.w, s.h, { stroke: GRAY, width: 0.7, dash: [3, 2], tag: `space:${a.name}` }));
+    const b = clip({ x0: a.x0, x1: a.x1, z0: a.z0, z1: a.z1 });
+    if (b) {
+      shapes.push(rect(b.x, b.y, b.w, b.h, { fill: APPLIANCE, stroke: INK, width: 0.8, tag: `appliance:${a.name}` }));
+      shapes.push(...labelIn(b, a.name, { rgb: INK }));
     }
   }
   for (const c of plan.cabinets) {
