@@ -31,7 +31,7 @@ pub const INTERFACE: &str = "org.gnome.SessionManager";
 /// The app's name to the session manager: `productName` in `tauri.conf.json`. GNOME's logout
 /// dialog lists an inhibitor only when it finds an installed desktop file by this name; with
 /// the .deb and .rpm it did on GNOME 46 to 51 (#119, tried by hand).
-pub const APP_ID: &str = "Sawhorse";
+pub const APP_ID: &str = "Sawpeoko";
 /// What the logout dialog shows under the app's name.
 pub const REASON: &str = "This model has unsaved changes";
 /// The session manager's flag for "inhibit logging out" (it covers restart and shutdown).
