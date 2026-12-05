@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Project setup: no grain on a carcass sheet, 2026-12-05)
+
+- **No grain** beside each carcass sheet in **Project setup > 3 · Stock**. A laminate has no grain, so with the box ticked a part cut from that sheet may turn 90 degrees when nested: fewer sheets. Apply sets the sheet to no grain on the CNC's footprint and on the track saw's 4 x 8. The summary line says "no grain". Plain birch keeps its grain: the box is off to start, and a sheet not ticked keeps the grain it has (one set to none by hand in the Stock dialog stays so). Projects that do not tick it are unchanged.
+
 ### Added (Room layout: one wall painter, 2026-12-05)
 
 - **One row paints the room: Wall, Half wall, Invisible, Walkway, Door, Window.** It sits at the top of **1 · Room**, with the chosen kind's sizes under it. Pick another kind while drawing and the line goes on from the last corner.

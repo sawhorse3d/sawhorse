@@ -102,6 +102,7 @@ The shop now buys 3/4 in sheets laminated on both sides and plain 3/4 in Baltic 
 | The project check | Rows and base frames lists the cabinets that differ from the project, with a one-click fix where there is only one right answer. | Built |
 | A wide shelf | A Check row past 36 in. Trade opinion only; the standard's table could not be read. | Built |
 | Doors from another sheet than the box | **4 · Materials > Doors** and **Fronts sheet**: laminated doors on a plain birch box. The door's thickness, its hinge cup, how far it stands out; the box is untouched. | Built |
+| No grain on a sheet | Project setup's **No grain** box beside a carcass sheet: a laminate's parts may turn 90 degrees on it, so fewer sheets. Plain birch keeps its grain. | Built |
 | Laminate on an outside face | **Laminated by hand** on a side: the typed width is the finished width, so the box is narrower by the laminate. Not in the shopping list yet. | Built |
 | Stock per part | One face of a cabinet (a side, a shelf) from a sheet of another thickness. Changes every joint that part touches. | Last |
 
