@@ -222,3 +222,21 @@ test("saved with the document: the .shz carries the project (the app's own copy 
   await expect(fld(page, panel, "sheet")).toHaveCount(1, { timeout: 10_000 });
   expect((await sheetOptions(page)).map((o) => o.text)).toEqual(["Laminated birch · 0.780 in", "Baltic birch · 0.709 in", "Typed below"]);
 });
+
+test("pulls from the project: a cabinet made before with other pulls is listed, and Use the project's pulls changes only it, in one undo", async ({ page }) => {
+  test.setTimeout(150_000);
+  // A base made before the project sets pulls (its doors pulled 3 in apart, the panel's start); the project says 4 in.
+  await projectStart(page, { carcass: "0.752", pulls: { baseSpacing: "4" } }, true);
+  const lines = page.locator(`[data-panel="${rows}"] [data-note^="diff_"]`);
+  const pullBtn = page.locator(`[data-panel="${rows}"] [data-action^="fix_"][data-action$="_pulls"]`);
+  await selectCabinet(page, "Base");
+  await expect(lines.filter({ hasText: "door pulls not the project's" })).toHaveCount(1);
+  await expect(pullBtn).toHaveText("Use the project's pulls");
+  await pullBtn.click();
+  await expect(lines.filter({ hasText: "door pulls not the project's" })).toHaveCount(0);
+  await expect(pullBtn).toHaveCount(0);
+  // One Undo puts the old pulls back, with the line.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+z");
+  await expect(lines.filter({ hasText: "door pulls not the project's" })).toHaveCount(1);
+});

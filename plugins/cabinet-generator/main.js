@@ -31,8 +31,9 @@ import { deadCorner, deadSide } from "./deadcorner.js";
 import { fillOffers, withUnit } from "./filloffers.js";
 import { withNext } from "./nextstep.js";
 import { differences } from "./differ.js";
+import { pullPatch } from "./pulls.js";
 import { facingPatch, heightKind, heightsOf, inFinish, ladderStart, projectHeight, readProject, withoutKick } from "./project.js";
-import { runUnder, stripBox } from "./runfill.js";
+import { runUnder, solidBlocker, stripBox } from "./runfill.js";
 
 const IN = 0.0254;
 const MM = 0.001;
@@ -566,6 +567,7 @@ function details() {
       else if (drawerHoles()) {
         if (s.drawerPull === "top") out.push(len("drawerPullFromTop", "From the top", s.drawerPullFromTop));
         out.push(len("pullSpacing", "Hole spacing", s.pullSpacing));
+        out.push(len("drawerTwoAt", "Two pulls from (0: never)", s.drawerTwoAt));
       }
     }
     if ((hasDoors() && s.doorPull !== "none") || (hasDrawers() && drawerHoles())) {
@@ -1105,6 +1107,8 @@ const panel = await ui.registerPanel({
       // With the project's heights, it starts at the height the project gives its kind (wall, tall or base); the planner then takes or refuses it as always.
       const h = projectHeight(project, heightKind(started));
       if (h !== null) sizes = { ...sizes, height: h };
+      // The project's pulls for its kind (pulls.js), when it sets them.
+      sizes = { ...sizes, ...pullPatch(sizes, project?.pulls ?? null) };
       // Its values are new: rebuild with them.
       shown = "";
     } else {
@@ -1979,8 +1983,11 @@ async function fillFor(snap, row) {
     if (!room || !row.length) return null;
     const home = worldOf(snap.byId, room.id);
     if (!unturned(home) || home.translation.some((v) => Math.abs(v) > 1e-9)) return null;
-    const strips = (await model.solids()).filter((x) => x.tag === "Room runs" && x.parent === room.id && /^Run [A-Z]{1,2}$/.test(x.name ?? ""));
+    const solids = await model.solids();
+    const strips = solids.filter((x) => x.tag === "Room runs" && x.parent === room.id && /^Run [A-Z]{1,2}$/.test(x.name ?? ""));
     if (!strips.length) return null;
+    // The room's appliances (placeholder boxes, never cut) stand in a run's way too: the space stops at them.
+    const blockers = solids.filter((x) => x.tag === "Room appliances" && x.parent === room.id).map((x) => solidBlocker(row[0].world, x, x.name ?? "Appliance"));
     /** @type {(import("./runfill.js").RunBox)[]} */
     const runs = [];
     for (const x of strips) {
@@ -1991,7 +1998,7 @@ async function fillFor(snap, row) {
     if (!run) return null;
     const { list } = await placed(snap);
     const others = list.filter((c) => !row.some((r) => r.id === c.id));
-    const ends = fillOffers({ row, run, others, metric: metric(), fmt: said, draft });
+    const ends = fillOffers({ row, run, others, metric: metric(), fmt: said, draft, blockers });
     return ends.length ? { run: run.name, ends } : null;
   } catch (e) {
     console.error("The space left on the run could not be read:", e instanceof Error ? e.message : String(e));
@@ -2034,7 +2041,7 @@ let diffsNow = [];
 let rowFixes = [];
 /** The most cabinets the list names: a kitchen full of them is one change in Project setup, not a wall of buttons. */
 const MOST_DIFFS = 8;
-const FIXES = { kick: "Remove its toe kick", facing: "Use the laminate facing", height: "" };
+const FIXES = { kick: "Remove its toe kick", facing: "Use the laminate facing", height: "", pulls: "Use the project's pulls" };
 
 /** What differs from the project, one line a cabinet's difference and a button under a line with a fix (none without a project or a difference). @returns {Field[]} */
 function diffFields() {
@@ -2075,6 +2082,11 @@ function rowsBody() {
       }
       if (e.why) out.push({ type: "note", id: `fillwhy_${e.side}`, text: e.why, tone: "warning" });
     }
+  // One placed cabinet with one hinge side (not two doors, not blind): its hinges on the other side in one step.
+  if (v.kind === "row" && v.selected.length === 1) {
+    const c = v.selected[0];
+    if (doorsIn(c.sizes) && c.sizes.doors !== "two" && !blindOn(c.sizes)) out.push({ type: "button", id: `hinge_${c.id}`, label: `Hinges on the ${c.sizes.hingeSide === "left" ? "right" : "left"}` });
+  }
   if (v.kind === "row" && v.selected.length > 1 && rowOf(v.selected, v.selected[0].id).length < v.selected.length) {
     out.push({ type: "button", id: "lineUp", label: "Line up the selected cabinets" }, help("The longest row among them stays put; the others butt against its ends in the order they stand, backs in line, on its floor."));
   }
@@ -2309,8 +2321,9 @@ async function projectDiffs(snap) {
  * takes the toe kick off as a ladder base does (the box the kick shorter, kept where it stood);
  * "facing" sets its edge banding to the project's laminate; "blind" makes it blind at `side`,
  * its blind width what the warning of a cabinet standing round the corner in front of it names
- * (blindrow.js blindFixes, read again now). A rebuild the planner refuses changes nothing and says why.
- * @param {number} id @param {"kick" | "facing" | "height" | "blind"} fix @param {"left" | "right"} [side] the end, for "blind"
+ * (blindrow.js blindFixes, read again now); "pulls" sets its pulls to the project's (pulls.js).
+ * A rebuild the planner refuses changes nothing and says why.
+ * "hinge" puts its hinges on the other side. @param {number} id @param {"kick" | "facing" | "height" | "pulls" | "hinge" | "blind"} fix @param {"left" | "right"} [side] the end, for "blind"
  */
 async function fixCabinet(id, fix, side) {
   await flushEdit();
@@ -2319,7 +2332,7 @@ async function fixCabinet(id, fix, side) {
     const node = snap.byId.get(id);
     const f0 = node ? focusOf(snap, node) : null;
     const proj = snap.project;
-    if (!node || !f0 || !f0.sizes || (!proj && fix !== "blind")) return;
+    if (!node || !f0 || !f0.sizes || (!proj && fix !== "blind" && fix !== "hinge")) return;
     const name = node.name ?? f0.sizes.name;
     if (openPath(snap).some((n) => n.id === id)) return void (await ui.notify(`Leave ${name} first (Esc): it is rebuilt from outside.`, { kind: "warning" }));
     if (fix === "facing" && !proj?.facing) return void (await ui.notify("The project has no laminate facing.", { kind: "warning" }));
@@ -2335,7 +2348,9 @@ async function fixCabinet(id, fix, side) {
       const want = projectHeight(proj, heightKind(f0.sizes));
       if (want === null) return;
       s = { ...f0.sizes, height: want };
-    } else s = fix === "kick" ? withoutKick(f0.sizes) : { ...f0.sizes, ...facingPatch(/** @type {{ thickness: number, name: string }} */ (proj?.facing)) };
+    } else if (fix === "pulls") s = { ...f0.sizes, ...pullPatch(f0.sizes, proj?.pulls ?? null) };
+    else if (fix === "hinge") s = { ...f0.sizes, hingeSide: f0.sizes.hingeSide === "left" ? "right" : "left" };
+    else s = fix === "kick" ? withoutKick(f0.sizes) : { ...f0.sizes, ...facingPatch(/** @type {{ thickness: number, name: string }} */ (proj?.facing)) };
     if (s === f0.sizes) return;
     const planned = planCabinet(/** @type {Sizes} */ (s), f0.metric);
     if (planned.error) return void (await ui.notify(`${name}: ${planned.error}`, { kind: "warning" }));
@@ -2398,8 +2413,10 @@ const rowsPanel = await ui.registerPanel({
       const v = rowView;
       const blind = /^blind_(\d+)_(left|right)$/.exec(id);
       if (blind) return fixCabinet(Number(blind[1]), "blind", /** @type {"left" | "right"} */ (blind[2]));
-      const fix = /^fix_(\d+)_(kick|facing|height)$/.exec(id);
-      if (fix) return fixCabinet(Number(fix[1]), /** @type {"kick" | "facing" | "height"} */ (fix[2]));
+      const fix = /^fix_(\d+)_(kick|facing|height|pulls)$/.exec(id);
+      if (fix) return fixCabinet(Number(fix[1]), /** @type {"kick" | "facing" | "height" | "pulls"} */ (fix[2]));
+      const hinge = /^hinge_(\d+)$/.exec(id);
+      if (hinge) return fixCabinet(Number(hinge[1]), "hinge");
       if (id === "lineUp" && v.kind === "row") return lineUpCabinets(v.selected.map((c) => c.id));
       const fills = /^fill_(left|right)_(filler|scribe|wider|panel|new)$/.exec(id);
       if (fills && v.kind === "row") return fillRun(/** @type {"left" | "right"} */ (fills[1]), fills[2]);

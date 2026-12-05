@@ -24,19 +24,32 @@
 /** The countertops drawn over base runs: `thickness`, `overhang` past the cabinets' fronts.
  * @typedef {{ on: boolean, thickness: number, overhang: number }} Top */
 /** A cabinet run on a wall. `bottom`: how high its cabinets' bottoms are (wall runs); `height` its cabinets' height, for the picture and the window check.
- * @typedef {{ id: string, wall: WallKey, from: number, to: number, kind: RunKind, depth: number, height: number, bottom: number }} Run */
+ * `over`: the appliance (its id) this wall run is made over, from above it and its clearance (appliances.js): absent on any other run.
+ * @typedef {{ id: string, wall: WallKey, from: number, to: number, kind: RunKind, depth: number, height: number, bottom: number, over?: number }} Run */
 /** A door, window or walkway on a wall: `sill` the bottom of the hole (0 for a door), `head` its top.
  * @typedef {{ id: number, wall: number, from: number, to: number, kind: OpeningKind, sill: number, head: number }} Opening */
 /** `sketch: true` while the walls are not raised: only flat marks on the floor (sketch.js). Absent in a room saved before
- * the sketch existed, and in a raised room: those build solid walls. @typedef {{ v: 1, sketch?: true, walls: Walls, halves: Half[], top: Top, runs: Run[], openings: Opening[] }} Room */
+ * the sketch existed, and in a raised room: those build solid walls. `appliances`: absent in a room saved before they existed (none).
+ * @typedef {{ v: 1, sketch?: true, walls: Walls, halves: Half[], top: Top, runs: Run[], openings: Opening[], appliances?: Appliance[] }} Room */
 /** A wall's inside face: from `a` to `b`, `dir` along it, `n` into the room, `len` long, `t` of
  * wall behind it. `u` is along it left to right as you face it from the room (the way a
  * cabinet's width runs). @typedef {{ i: WallKey, a: V2, b: V2, dir: V2, n: V2, u: V2, len: number, t: number }} Seg */
 /** A cabinet as the room sees it: its box in its own axes, where it stands, its name.
  * @typedef {{ id: number, name: string, min: V3, max: V3, world: Frame, sink?: { min: V3, max: V3 } }} Cab `sink`: a farmhouse sink drawn in it, in the model */
 
+import { readAppliances } from "./appliancekinds.js";
+
+/** @typedef {import("./appliancekinds.js").Appliance} Appliance */
+
 const IN = 0.0254;
 const MM = 0.001;
+/** A point on the floor, whole steps from `from` each way: what the cursor gives at any zoom.
+ * Anything finer is typed. @param {V2} p @param {V2 | null} from @param {number} step @returns {V2} */
+export function onStep(p, from, step) {
+  const [x, y] = from ?? [0, 0];
+  return step > 0 ? [x + Math.round((p[0] - x) / step) * step, y + Math.round((p[1] - y) / step) * step] : p;
+}
+
 /** Touching is not overlapping: half a millimetre either way. */
 export const TOL = 0.5 * MM;
 /** How far a cabinet's back may stand off a wall and still be on that wall's run. */
@@ -152,9 +165,10 @@ export function readRoom(raw) {
   const isRoomWall = (/** @type {unknown} */ k) => Number.isInteger(k) && /** @type {number} */ (k) >= 0 && /** @type {number} */ (k) < n;
   const isKey = (/** @type {unknown} */ k) => isRoomWall(k) || (typeof k === "string" && halves.some((h) => k === `h${h.id}a` || k === `h${h.id}b`));
   const span = (/** @type {any} */ x) => x && finite(x.from) && finite(x.to) && x.to - x.from > TOL;
-  const runs = (Array.isArray(r.runs) ? r.runs : []).filter((/** @type {any} */ x) => span(x) && isKey(x.wall) && typeof x.id === "string" && ["base", "wall", "tall"].includes(x.kind) && pos(x.depth) && pos(x.height) && finite(x.bottom));
+  const runs = (Array.isArray(r.runs) ? r.runs : []).filter((/** @type {any} */ x) => span(x) && isKey(x.wall) && typeof x.id === "string" && ["base", "wall", "tall"].includes(x.kind) && pos(x.depth) && pos(x.height) && finite(x.bottom) && (x.over === undefined || Number.isInteger(x.over)));
+  const appliances = readAppliances(r.appliances);
   const openings = (Array.isArray(r.openings) ? r.openings : []).filter((/** @type {any} */ x) => span(x) && isRoomWall(x.wall) && Number.isInteger(x.id) && ["door", "window", "walkway"].includes(x.kind) && finite(x.sill) && pos(x.head) && x.head > x.sill);
-  return { v: 1, ...(r.sketch === true ? { sketch: /** @type {const} */ (true) } : {}), walls, halves, top, runs: runs.map((/** @type {Run} */ x) => ({ id: x.id, wall: x.wall, from: x.from, to: x.to, kind: x.kind, depth: x.depth, height: x.height, bottom: x.bottom })), openings: openings.map((/** @type {Opening} */ x) => ({ id: x.id, wall: x.wall, from: x.from, to: x.to, kind: x.kind, sill: x.sill, head: x.head })) };
+  return { v: 1, ...(r.sketch === true ? { sketch: /** @type {const} */ (true) } : {}), walls, halves, top, runs: runs.map((/** @type {Run} */ x) => ({ id: x.id, wall: x.wall, from: x.from, to: x.to, kind: x.kind, depth: x.depth, height: x.height, bottom: x.bottom, ...(x.over !== undefined ? { over: x.over } : {}) })), openings: openings.map((/** @type {Opening} */ x) => ({ id: x.id, wall: x.wall, from: x.from, to: x.to, kind: x.kind, sill: x.sill, head: x.head })), ...(appliances.length ? { appliances } : {}) };
 }
 
 // --- 2D ---------------------------------------------------------------------------------
@@ -425,6 +439,25 @@ export const MARK = 2 * MM;
 export function runRect(room, r) {
   const g = face(room, r.wall);
   return [at(g, r.from), at(g, r.to), at(g, r.to, r.depth), at(g, r.from, r.depth)];
+}
+
+/** An appliance's box (its floor outline and height, the wall's own coordinates through its run) and the space it needs round
+ * it (`space`: its box with its side and top clearances; the back is the wall). Null when its run is gone. The box and the
+ * side it opens on are what a later check of doors past appliances reads (`opens`).
+ * @param {Room} room @param {Appliance} a @returns {{ box: { poly: V2[], z0: number, z1: number }, space: { poly: V2[], z0: number, z1: number }, opens: Appliance["opens"] } | null} */
+export function applianceBox(room, a) {
+  const r = room.runs.find((x) => x.id === a.run);
+  if (!r) return null;
+  const g = face(room, r.wall);
+  const poly = (/** @type {number} */ t0, /** @type {number} */ t1, /** @type {number} */ depth) => {
+    const [s0, s1] = sSpan(room, r, t0, t1);
+    return [at(g, s0), at(g, s1), at(g, s1, depth), at(g, s0, depth)];
+  };
+  return {
+    box: { poly: poly(a.at, a.at + a.width, a.depth), z0: a.bottom, z1: a.bottom + a.height },
+    space: { poly: poly(a.at - a.clear.left, a.at + a.width + a.clear.right, a.depth), z0: a.bottom, z1: a.bottom + a.height + a.clear.above },
+    opens: a.opens,
+  };
 }
 
 /** A run's marking: a strip on the floor as deep as the run (base and tall), or on the wall's face
@@ -760,12 +793,19 @@ export function obstacleCabs(room, r, cabs, mine) {
   return out;
 }
 
+/** The spans along a run (from its left end) its appliances take, with the room they need round them. Cabinets pack round
+ * them (obstacles), and the leftover space and the check count them as taken. None on a run without appliances.
+ * @param {Room} room @param {Run} r @returns {[number, number][]} */
+export function applianceRunSpans(room, r) {
+  return (room.appliances ?? []).filter((a) => a.run === r.id).map((a) => /** @type {[number, number]} */ ([a.at - a.clear.left, a.at + a.width + a.clear.right]));
+}
+
 /** What stands in a run's way, as spans along the run from its left end, merged, in order (see
  * `obstacleCabs`). An obstacle's span is its whole box's extent along the run, so a turned one blocks
  * more, not less. @param {Room} room @param {Run} r @param {Cab[]} cabs @param {Cab[]} mine
  * @returns {[number, number][]} */
 export function obstacles(room, r, cabs, mine) {
-  const spans = obstacleCabs(room, r, cabs, mine).map((o) => o.span).sort((x, y) => x[0] - y[0]);
+  const spans = [...obstacleCabs(room, r, cabs, mine).map((o) => o.span), ...applianceRunSpans(room, r)].sort((x, y) => x[0] - y[0]);
   /** @type {[number, number][]} */
   const out = [];
   for (const [a, b] of spans) {
@@ -1014,6 +1054,13 @@ const snapTo = (x, ref) => (Math.abs(x - ref) <= FILL ? ref : x);
 const SINK_END = 2.5 * IN;
 const SINK_BACK = 1.75 * IN;
 
+/** Whether two runs are one over the other's appliance: a run made over an appliance on the other run shares its space (the
+ * appliance and the cabinets above it), so it is not an overlap. @param {Room} room @param {Run} a @param {Run} b */
+export function overLinked(room, a, b) {
+  const on = (/** @type {Run} */ x, /** @type {Run} */ y) => x.over !== undefined && room.appliances?.some((ap) => ap.id === x.over && ap.run === y.id);
+  return on(a, b) || on(b, a);
+}
+
 /** The places along a top's front edge (`s0` to `s1`, `front` out from the face) left open for farmhouse sinks. A sink on a
  * wall that is not square to the model has no exact box there, so its top is drawn whole. @param {Seg} g @param {Cab[]} cabs
  * @param {number} s0 @param {number} s1 @param {number} front @returns {{ a: number, b: number, back: number }[]} */
@@ -1036,6 +1083,40 @@ const gapCorners = (g, gaps, front) => gaps.flatMap((x) => [at(g, x.a, front), a
  * noticed. Nothing for a top without one. @param {string} name @param {V2[]} shape @param {{ a: number, b: number }[]} gaps */
 const opened = (name, shape, gaps) => (gaps.length ? { shape, solid: `${name} · sink at ${gaps.map((x) => Math.round(((x.a + x.b) / 2 / IN) * 8) / 8).join(", ")} in` } : {});
 
+/** The appliances on `runs`, as wall spans: where a countertop stops at one (`stop`), and where it passes over one (`over`). @param {Room} room @param {Run[]} runs */
+function applianceCuts(room, runs) {
+  /** @type {[number, number][]} */
+  const stop = [];
+  /** @type {[number, number][]} */
+  const over = [];
+  for (const r of runs)
+    for (const a of room.appliances ?? []) if (a.run === r.id) (a.counter === "over" ? over : stop).push(sSpan(room, r, a.at, a.at + a.width));
+  return { stop, over };
+}
+
+/** A countertop's span along its wall, `s0` to `s1`, cut where it stops at an appliance: the pieces left. A span that passes over
+ * an appliance it touches reaches across it (a dishwasher at the end of a run). With no appliance it is the one span.
+ * @param {number} s0 @param {number} s1 @param {[number, number][]} stop @param {[number, number][]} over @returns {[number, number][]} */
+export function cutTop(s0, s1, stop, over) {
+  if (!stop.length && !over.length) return [[s0, s1]];
+  let a = s0;
+  let b = s1;
+  for (const [p, q] of over) {
+    if (Math.abs(q - a) <= FILL) a = Math.min(a, p);
+    if (Math.abs(p - b) <= FILL) b = Math.max(b, q);
+  }
+  /** @type {[number, number][]} */
+  const out = [];
+  let from = a;
+  for (const [p, q] of [...stop].sort((x, y) => x[0] - y[0])) {
+    if (q <= from + TOL || p >= b - TOL) continue;
+    if (p > from + TOL) out.push([from, Math.min(p, b)]);
+    from = Math.max(from, q);
+  }
+  if (b - from > TOL) out.push([from, b]);
+  return out;
+}
+
 /** The countertops: one over each base run on a room wall, and one over each half wall with base runs on it, across both
  * faces (front to front) and along all of them: a peninsula's one top. A top follows what stands on its run: from its first
  * cabinet's side to its last's, as far out as the cabinets' fronts and the overhang, on the highest cabinet's top. A run with
@@ -1047,6 +1128,7 @@ const opened = (name, shape, gaps) => (gaps.length ? { shape, solid: `${name} ·
 export function tops(room, cabs = []) {
   if (!room.top.on) return [];
   const { thickness: th, overhang: oh } = room.top;
+  /** @type {{ name: string, poly: V2[], z0: number, z1: number, shape?: V2[], solid?: string }[]} */
   const out = [];
   const base = room.runs.filter((r) => r.kind === "base");
   const byRun = cabs.length ? membership(room, cabs).byRun : null;
@@ -1062,11 +1144,14 @@ export function tops(room, cabs = []) {
     if (halfOf(room, r.wall)) continue;
     const g = face(room, r.wall);
     const x = reach(r);
-    const name = `Top ${r.id}`;
     const front = x.front + oh;
-    const poly = [at(g, x.s0), at(g, x.s1), at(g, x.s1, front), at(g, x.s0, front)];
-    const gaps = sinkGaps(g, (byRun?.get(r.id) ?? []).map((m) => m.cab), x.s0, x.s1, front);
-    out.push({ name, poly, z0: x.z, z1: x.z + th, ...opened(name, [...poly.slice(0, 3), ...gapCorners(g, gaps, front).reverse(), poly[3]], gaps) });
+    const { stop, over } = applianceCuts(room, [r]);
+    cutTop(x.s0, x.s1, stop, over).forEach(([s0, s1], k) => {
+      const name = k ? `Top ${r.id} (${k + 1})` : `Top ${r.id}`;
+      const poly = [at(g, s0), at(g, s1), at(g, s1, front), at(g, s0, front)];
+      const gaps = sinkGaps(g, (byRun?.get(r.id) ?? []).map((m) => m.cab), s0, s1, front);
+      out.push({ name, poly, z0: x.z, z1: x.z + th, ...opened(name, [...poly.slice(0, 3), ...gapCorners(g, gaps, front).reverse(), poly[3]], gaps) });
+    });
   }
   for (const h of room.halves) {
     const on = base.filter((r) => r.wall === `h${h.id}a` || r.wall === `h${h.id}b`);
@@ -1091,13 +1176,16 @@ export function tops(room, cabs = []) {
     const fa = halfFace(h, "a");
     const fb = halfFace(h, "b");
     const z = Math.max(...reaches.map((x) => x.z));
-    const name = `Top H${h.id}`;
-    const poly = [at(fa, s0, out1("a")), at(fa, s1, out1("a")), at(fb, s1, out1("b")), at(fb, s0, out1("b"))];
-    /** @param {"a" | "b"} side */
-    const gapsOn = (side) => sinkGaps(side === "a" ? fa : fb, on.filter((r) => r.wall === `h${h.id}${side}`).flatMap((r) => (byRun?.get(r.id) ?? []).map((m) => m.cab)), s0, s1, out1(side));
-    const [ga, gb] = [gapsOn("a"), gapsOn("b")];
-    const shape = [poly[0], ...gapCorners(fa, ga, out1("a")), poly[1], poly[2], ...gapCorners(fb, gb, out1("b")).reverse(), poly[3]];
-    out.push({ name, poly, z0: z, z1: z + th, ...opened(name, shape, [...ga, ...gb]) });
+    const { stop, over } = applianceCuts(room, on);
+    cutTop(s0, s1, stop, over).forEach(([p0, p1], k) => {
+      const name = k ? `Top H${h.id} (${k + 1})` : `Top H${h.id}`;
+      const poly = [at(fa, p0, out1("a")), at(fa, p1, out1("a")), at(fb, p1, out1("b")), at(fb, p0, out1("b"))];
+      /** @param {"a" | "b"} side */
+      const gapsOn = (side) => sinkGaps(side === "a" ? fa : fb, on.filter((r) => r.wall === `h${h.id}${side}`).flatMap((r) => (byRun?.get(r.id) ?? []).map((m) => m.cab)), p0, p1, out1(side));
+      const [ga, gb] = [gapsOn("a"), gapsOn("b")];
+      const shape = [poly[0], ...gapCorners(fa, ga, out1("a")), poly[1], poly[2], ...gapCorners(fb, gb, out1("b")).reverse(), poly[3]];
+      out.push({ name, poly, z0: z, z1: z + th, ...opened(name, shape, [...ga, ...gb]) });
+    });
   }
   return out;
 }
@@ -1195,7 +1283,7 @@ export function check(room, cabs, fmt, project = null) {
   // Base and tall runs share the floor, wall and tall runs the wall above; a base run under a wall run is as meant.
   const share = (/** @type {Run} */ a, /** @type {Run} */ b) => a.kind === b.kind || a.kind === "tall" || b.kind === "tall";
   room.runs.forEach((a, i) => {
-    for (const b of room.runs.slice(i + 1)) if (a.wall === b.wall && share(a, b) && cross(a, b)) out.push({ tone: "error", text: `Runs ${a.id} and ${b.id} overlap on wall ${wallName(a.wall)}: shorten one (Change run).` });
+    for (const b of room.runs.slice(i + 1)) if (a.wall === b.wall && share(a, b) && cross(a, b) && !overLinked(room, a, b)) out.push({ tone: "error", text: `Runs ${a.id} and ${b.id} overlap on wall ${wallName(a.wall)}: shorten one (Change run).` });
   });
   room.openings.forEach((a, i) => {
     for (const b of room.openings.slice(i + 1)) if (a.wall === b.wall && cross(a, b) && (a.kind !== "window" || b.kind !== "window" || (a.sill < b.head - TOL && b.sill < a.head - TOL))) out.push({ tone: "error", text: `The ${a.kind} and the ${b.kind} on wall ${wallName(a.wall)} overlap: change one.` });

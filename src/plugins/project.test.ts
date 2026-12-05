@@ -57,6 +57,14 @@ describe("readProject", () => {
     expect(readProject({ ...good, box: 9, back: -1 }) && [readProject({ ...good, box: 9, back: -1 })?.box, readProject({ ...good, box: 9, back: -1 })?.back]).toEqual([null, null]);
   });
 
+  it("reads the pulls when they are good, and leaves them out when not", () => {
+    const pulls = { hole: 5 * MM, base: { type: "vertical", spacing: 0.096, end: 0.064, edge: 0.038 }, wall: { type: "none", spacing: 0.096, end: 0.064, edge: 0.038 }, tall: { type: "horizontal", spacing: 0.096, end: 0.064, edge: 0.038 }, drawer: { type: "top", spacing: 0.096, fromTop: 0.038, twoAt: 0.9 }, saved: [{ name: "Amerock", spacing: 0.128 }, { name: "Amerock", spacing: 0.064 }] };
+    expect(readProject({ ...good, pulls })?.pulls).toEqual({ ...pulls, saved: [{ name: "Amerock", spacing: 0.128 }] });
+    expect(readProject(good)).not.toHaveProperty("pulls");
+    expect(readProject({ ...good, pulls: { ...pulls, hole: 0.02 } })).not.toHaveProperty("pulls");
+    expect(readProject({ ...good, pulls: { ...pulls, drawer: { ...pulls.drawer, type: "notch" } } })).not.toHaveProperty("pulls");
+  });
+
   it("takes any base but frame as a toe kick", () => {
     expect(readProject({ ...good, base: "none" })?.base).toBe("toekick");
     expect(readProject({ ...good, base: 1 })?.base).toBe("toekick");

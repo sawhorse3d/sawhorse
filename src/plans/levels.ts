@@ -5,8 +5,8 @@ import type { WallPlan } from "./walls";
 
 const E = 1e-6;
 
-export function wallMarks(w: Pick<WallPlan, "cabinets" | "height" | "length">): Pick<WallPlan, "dims" | "levels"> {
-  const xs = w.cabinets.flatMap((c) => [c.x0, c.x1, ...c.pieces.flatMap((p) => [p.x0, p.x1])]).sort((a, b) => a - b);
+export function wallMarks(w: Pick<WallPlan, "cabinets" | "height" | "length" | "appliances">): Pick<WallPlan, "dims" | "levels"> {
+  const xs = [...w.cabinets.flatMap((c) => [c.x0, c.x1, ...c.pieces.flatMap((p) => [p.x0, p.x1])]), ...(w.appliances ?? []).flatMap((a) => [a.x0, a.x1])].sort((a, b) => a - b);
   if (xs.length && w.length - xs[xs.length - 1] > E) xs.push(w.length);
   const dims = xs.filter((x, i) => i === 0 || x - xs[i - 1] > E);
   // One label per height: what ends there (tops and bottoms, by kind of cabinet), else the floor or the wall.
@@ -18,6 +18,8 @@ export function wallMarks(w: Pick<WallPlan, "cabinets" | "height" | "length">): 
   };
   at(0).own.push("Floor");
   at(w.height).own.push("Wall height");
+  // An appliance's top is a level of its own (a fridge's top, under the cabinet over it).
+  for (const a of w.appliances ?? []) at(a.z1).own.push(`Top of ${a.name.toLowerCase()}`);
   for (const kind of ["base", "tall", "wall"] as const) {
     const cs = w.cabinets.filter((c) => c.kind === kind);
     if (!cs.length) continue;

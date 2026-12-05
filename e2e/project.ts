@@ -13,6 +13,8 @@ export interface ProjectAnswers {
   facing?: { thickness: string; name?: string };
   /** Set the heights, at their starting values. */
   heights?: boolean;
+  /** Set the pulls, at their starting values, with the base doors' hole spacing typed (a length, in the document's units). */
+  pulls?: { baseSpacing: string };
 }
 
 /** Open Project setup from the Cut list's Nesting section. */
@@ -57,6 +59,10 @@ export async function applyProject(page: Page, a: ProjectAnswers) {
   await dlg.getByRole("tab", { name: /Cabinets/ }).click();
   if (a.base === "frame") await dlg.locator('[data-field="base-frame"]').check();
   if (a.heights) await dlg.locator('[data-field="heights-on"]').check();
+  if (a.pulls) {
+    await dlg.locator('[data-field="pulls-on"]').check();
+    await typeIn("pull-base-spacing", a.pulls.baseSpacing);
+  }
   if (a.facing) {
     await dlg.locator('[data-field="facing-on"]').check();
     await typeIn("facing-thickness", a.facing.thickness);

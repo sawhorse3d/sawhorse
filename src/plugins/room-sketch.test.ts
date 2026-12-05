@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyRoom, halfLines, halfPieces, MARK, prism, readRoom, runMark, tops, wallPieces, type Room, type Run } from "../../plugins/room-layout/room.js";
+import { emptyRoom, halfLines, halfPieces, MARK, onStep, prism, readRoom, runMark, tops, wallPieces, type Room, type Run } from "../../plugins/room-layout/room.js";
 import { roomItems } from "../../plugins/room-layout/items.js";
 import { dashes, LINE, sketchMarks } from "../../plugins/room-layout/sketch.js";
 
@@ -110,5 +110,16 @@ describe("a room saved before the sketch", () => {
     expect(items.filter((i) => i.tag === "runs")).toHaveLength(1);
     expect(items.filter((i) => i.tag === "tops")).toHaveLength(1);
     expect(readRoom(JSON.parse(JSON.stringify(rm)))?.sketch).toBe(true);
+  });
+});
+
+describe("where a drawn wall's corner goes", () => {
+  it("is whole steps from the last corner, level with it when it looks level", () => {
+    const from: [number, number] = [0.1003, 0.2];
+    const p = onStep([from[0] + 95.8 * IN, from[1] + 0.1 * IN], from, 0.5 * IN);
+    expect((p[0] - from[0]) / IN).toBeCloseTo(96, 9);
+    expect(p[1]).toBe(from[1]);
+    expect(onStep([0.0131, -0.0001], null, 0.5 * IN)[0]).toBeCloseTo(0.0127, 9);
+    expect(onStep([1.2345, 2], from, 0)).toEqual([1.2345, 2]);
   });
 });
