@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AXIS_COLORS, BAR_VIEWS, equivalentOrthoHalfHeight, equivalentPerspectiveDistance, gridHalfExtent, gridLines, gridSpec, gridVisibility, metresPerPixel, projectionForView, VIEW_DIRS, VIEWS } from "./camera";
+import { AXIS_COLORS, BAR_VIEWS, equivalentOrthoHalfHeight, equivalentPerspectiveDistance, GRID_REACH_MAX, gridForView, gridHalfExtent, gridLines, gridSpec, gridVisibility, metresPerPixel, projectionForView, VIEW_DIRS, VIEWS } from "./camera";
 import { M_PER_IN } from "../lib/units";
 
 describe("standard views", () => {
@@ -84,6 +84,22 @@ describe("ground grid", () => {
     const big = gridHalfExtent(g, 3);
     expect(big).toBeGreaterThanOrEqual(6);
     expect(Math.abs(big / g.major - Math.round(big / g.major))).toBeLessThan(1e-9);
+  });
+
+  it("reaches past what the view shows, rebuilt rarely, never without end", () => {
+    const g = gridSpec("frac-in");
+    const start = gridHalfExtent(g, 0.1);
+    expect(gridForView(g, start, 1)).toBe(start);
+    expect(gridForView(g, start, start)).toBe(start);
+    const out = gridForView(g, start, 4);
+    expect(out).toBeGreaterThanOrEqual(8);
+    expect(Math.abs(out / g.major - Math.round(out / g.major))).toBeLessThan(1e-9);
+    expect(gridForView(g, out, 7.9)).toBe(out);
+    const far = gridForView(g, out, 500);
+    expect(far).toBeLessThan(GRID_REACH_MAX + g.major);
+    expect(gridForView(g, far, 900)).toBe(far);
+    expect(gridForView(g, start, Infinity)).toBe(start);
+    expect(gridForView(g, start, NaN)).toBe(start);
   });
 
   it("minor lines skip the positions the major grid and the axes draw", () => {

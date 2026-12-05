@@ -1516,6 +1516,7 @@ export function App() {
         setSelection([]);
         void apply({ op: "set_context", node: g }, (r) => `Editing ${describeNode(r.scene.state.graph, g)}. Esc closes it.`);
       },
+      keepInView: (points) => engineRef.current?.keepInView(points),
       toScreen: (p) => engineRef.current?.worldToScreen(p) ?? [0, 0],
       target: () => live.current.target,
       rememberSelection: (before) => {

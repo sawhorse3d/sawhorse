@@ -127,6 +127,18 @@ export function gridHalfExtent(spec: GridSpec, contentRadius: number): number {
   return Math.ceil(want / spec.major) * spec.major;
 }
 
+/** How far the grid ever reaches for the view alone (30 m, about 100 ft): a few thousand lines. */
+export const GRID_REACH_MAX = 30;
+
+/**
+ * The grid's half size once the view shows `seen` metres round the origin: the same while the
+ * grid covers that, else twice as far (whole major cells), so zooming out rebuilds it rarely.
+ */
+export function gridForView(spec: GridSpec, half: number, seen: number): number {
+  if (!Number.isFinite(seen) || seen <= half) return half;
+  return Math.max(half, Math.ceil(Math.min(2 * seen, GRID_REACH_MAX) / spec.major - 1e-9) * spec.major);
+}
+
 /**
  * Line segments of one grid level on z = 0, as flat xyz pairs. `skipEvery` drops lines
  * that the coarser level already draws (every 12th minor line is a major line).
