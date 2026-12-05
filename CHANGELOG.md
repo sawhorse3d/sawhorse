@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Room layout: the wine fridge, 2026-12-05)
+
+- **A new wine fridge starts at TCL's sizes**: 23.4 x 33.1 x 22.4 in, 0.2 in each side and 0.1 in over it (TCL's 23.8 x 33.2 in cut-out), so it slides out for service. The countertop runs over it. Wine fridges already in a room keep their sizes.
+
 ### Added (Cabinets: a wide back groove for the bit, 2026-12-04)
 
 - **Wide back groove, for the bit.** Off by default. On, a cabinet's back groove is the bit's width plus 1/64 in, so a 1/4 in bit cuts it, and the panel says the play each side. The dados and the drawer bottoms keep their fit. Refused where the back has no groove, no inset, or rear nailers. Every cabinet with it off is cut as before.

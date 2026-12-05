@@ -208,6 +208,15 @@ describe("the sizes the app starts from", () => {
     expect(KINDS.range.counter).toBe("stop");
   });
 
+  it("a wine fridge is TCL's: its box and sides fill TCL's cut-out, and the countertop runs over it", () => {
+    // TCL TRW052S3AS manual: unit 23.4 x 33.1 x 22.4 in (p. 10); cut-out more than 23.8 W x 33.2 H (p. 13).
+    const w = KINDS.wine;
+    expect(w.width + w.left + w.right).toBeCloseTo(23.8, 9);
+    expect(w.height + w.above).toBeCloseTo(33.2, 9);
+    expect([w.width, w.height, w.depth]).toEqual([23.4, 33.1, 22.4]);
+    expect(w.counter).toBe("over");
+  });
+
   it("the panel's kind and run are kept", () => {
     expect(applianceState.kind in KINDS).toBe(true);
   });
