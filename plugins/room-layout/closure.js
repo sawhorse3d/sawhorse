@@ -3,7 +3,7 @@
 // A person draws a room from a tape: typed lengths that do not add up leave the last wall short of
 // the first corner, or two opposite walls of a "square" room a few inches apart. This says so, and
 // can correct a length (the points after the wall move with it) or close the last gap. Pure.
-import { chainAt, chainsOf, ownCount, roomSide, seg, TOL, wallCount } from "./room.js";
+import { chainAt, chainsOf, halfOf, ownCount, roomSide, seg, TOL, wallCount } from "./room.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").V2} V2 */
@@ -67,6 +67,26 @@ export function setWallLength(room, i, len) {
   if (chain.closed && own === ownCount(chain) - 1) move(own, -1);
   else for (let k = own + 1; k < pts.length; k++) move(k, 1);
   return { ...room, walls: c ? { ...w, more: w.more?.map((x, j) => (j === c - 1 ? { ...x, pts } : x)) } : { ...w, pts } };
+}
+
+/** A wall's length changed, as the panel's Length field and the Pick tool's typed length both do. A room wall keeps its
+ * direction and the corners after it move (setWallLength). A half wall keeps its direction and its start, and is refused
+ * when its runs reach past the new end. Refused with why, never a guess. @param {Room} room
+ * @param {{ wall: number } | { half: number }} p @param {number} metres @param {(m: number) => string} fmt
+ * @returns {{ room: Room, title: string } | { error: string }} */
+export function lengthChange(room, p, metres, fmt) {
+  if ("wall" in p) {
+    const next = setWallLength(room, p.wall, metres);
+    return next ? { room: next, title: `Wall ${p.wall + 1} ${fmt(metres)} long` } : { error: "That wall cannot be that length." };
+  }
+  const h = room.halves.find((x) => x.id === p.half);
+  if (!h) return { error: "That half wall is gone." };
+  const l = Math.hypot(h.b[0] - h.a[0], h.b[1] - h.a[1]) || 1;
+  /** @type {V2} */
+  const b = [h.a[0] + ((h.b[0] - h.a[0]) / l) * metres, h.a[1] + ((h.b[1] - h.a[1]) / l) * metres];
+  const longest = Math.max(0, ...room.runs.filter((r) => halfOf(room, r.wall)?.half.id === h.id).map((r) => r.to));
+  if (longest > metres + TOL) return { error: `H${h.id}'s runs reach ${fmt(longest)} along it: shorten them first.` };
+  return { room: { ...room, halves: room.halves.map((x) => (x.id === h.id ? { ...x, b } : x)) }, title: `Change half wall H${h.id}` };
 }
 
 /** The room with its walls joined: the last point to the first by a wall of the gap's length. Refused (with why) when
