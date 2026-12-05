@@ -33,6 +33,7 @@ Nobody commits or pushes to `main` or `dev`. Nothing is sent to the upstream Saw
 - **Small.** Over 600 changed lines (docs and locks not counted) a commit says why in a `Large-change:` line. "It was one task" is not a reason.
 - **Break as little as possible.** Saved models, settings and cut files from before keep working and come out the same. Add beside, then move over, then remove: each its own commit. A real break has `!` in the first line, a `BREAKING CHANGE:` line with the way over, and the owner's yes first.
 - Never rewrite history that is pushed.
+- A merge from upstream Sawhorse brings its commits as they are: the check reads only this fork's own commits (`checkedCommits` in `scripts/gate.mjs`). What the merge resolves, and every commit after it, keeps these rules.
 
 ### Performance
 

@@ -1,6 +1,10 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error a plain script, with no types of its own
-import { featureBranch, hasSecret, messageProblems, needsChangelog, prProblems, routeProblems, SECTIONS } from "../../scripts/gate.mjs";
+import { checkedCommits, featureBranch, hasSecret, messageProblems, needsChangelog, prProblems, routeProblems, SECTIONS } from "../../scripts/gate.mjs";
 
 const body = (over: Record<string, string> = {}) => (SECTIONS as string[]).map((s) => `## ${s}\n${over[s] ?? "None"}\n`).join("\n");
 
@@ -38,5 +42,30 @@ describe("the repository's rules", () => {
   it("finds a key", () => {
     expect(hasSecret(`x = "${"gh" + "p_"}${"a".repeat(36)}"`)).toBe(true);
     expect(hasSecret("ghp_ is how a token starts")).toBe(false);
+  });
+  it("a merge from upstream is checked for the fork's own commits, not upstream's", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "gate-"));
+    const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: dir, encoding: "utf8" }).trim();
+    const commit = (msg: string, file: string) => {
+      writeFileSync(path.join(dir, file), msg);
+      git("add", file);
+      git("commit", "-q", "-m", msg);
+      return git("rev-parse", "HEAD");
+    };
+    try {
+      git("init", "-q", "-b", "dev");
+      const base = commit("feat: a start", "a.txt");
+      git("checkout", "-q", "-b", "up");
+      const theirs = commit("release: upstream's own words", "b.txt");
+      git("checkout", "-q", "-b", "feature/x", "dev");
+      const ours = commit("wip", "c.txt");
+      git("merge", "-q", "--no-edit", "up");
+      const head = git("rev-parse", "HEAD");
+      expect(checkedCommits(base, head, { cwd: dir, upstream: "refs/heads/up" })).toEqual([ours]);
+      // Upstream not fetched: nothing is taken on trust, every commit is checked.
+      expect(checkedCommits(base, head, { cwd: dir, upstream: "refs/upstream/main" }).sort()).toEqual([ours, theirs].sort());
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
