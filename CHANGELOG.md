@@ -15,6 +15,9 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ### Fixed (2026-12-04)
 
+- **Drawing a room no longer looks stopped at 96 in.** The grid ended there; it now reaches past what is on screen. The view opens on 12 ft of floor and zooms out to a wall typed longer than it.
+- **Walls snap to 1/2 in (10 mm) at any zoom.** From far away the cursor used to catch on whole feet.
+- **Tab, type a length, Enter**, while drawing with any tool that takes one.
 - **A size typed right after picking a cabinet is the size you typed.** The panel could refresh mid-click and make 12 into 2412.
 - **Esc right after a click ends what the click started.** A quick Esc was lost in a plugin's tool, and a wall just drawn with it.
 - **Walls stay.** Draw a wall, press Esc, add an invisible wall, then another wall elsewhere: all of it is kept, with its runs, doors and windows. A wall that starts on an open end joins it. One wall can be removed.

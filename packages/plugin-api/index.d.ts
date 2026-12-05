@@ -439,6 +439,8 @@ declare module "sawhorse" {
     value?: string;
     /** A gesture is going on (Esc cancels it instead of clearing the selection). */
     busy?: boolean;
+    /** Up to 8 points to keep on screen. When they change and one is off screen, the view zooms out to show them; it never zooms in. */
+    inView?: Vec3[];
     /** Inference constraints for the next pointer events, like a built-in tool's. */
     inference?: { start?: Vec3 | null; plane?: Plane | null; lock?: { dir: Vec3; kind: string } | null; grid?: boolean } | null;
   }

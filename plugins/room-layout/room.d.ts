@@ -153,6 +153,7 @@ export function heldIds(room: Room, cabs: Cab[], byRun: Map<string, { cab: Cab }
 export function packHeld(length: number, items: { w: number; t0: number; held: boolean }[], blocked: [number, number][]): { t: number[]; fits: boolean; short: number; moves: boolean; anyHeld: boolean; left: number };
 export function packPlan(room: Room, r: Run, cabs: Cab[], byRun: Map<string, { cab: Cab; t0: number; t1: number; label: string }[]>, held?: Set<number>): { list: { cab: Cab; t0: number; t1: number; label: string }[]; block: [number, number][]; held: Set<number>; t: number[]; fits: boolean; short: number; moves: boolean; anyHeld: boolean; left: number };
 export function packAround(length: number, widths: number[], blocked: [number, number][]): { t: number[]; end: number; left: number; fits: boolean };
+export function onStep(p: V2, from: V2 | null, step: number): V2;
 export function snapAlong(want: number, w: number, length: number, taken: [number, number][], grid: number, near: number): { t: number; kind: "end" | "neighbour" | "grid" };
 export function snapOnWall(room: Room, wall: WallKey, s: number, grid: number, near: number, kind?: string): { s: number; snapped: boolean };
 export function nextRunId(runs: Run[]): string;

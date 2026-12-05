@@ -31,6 +31,7 @@ import {
   VIEW_DIRS,
   equivalentOrthoHalfHeight,
   equivalentPerspectiveDistance,
+  gridForView,
   gridHalfExtent,
   gridLines,
   gridSpec,
@@ -253,6 +254,8 @@ export class ViewportEngine {
   private projection: Projection = "parallel";
   private spec: GridSpec = gridSpec("frac-in");
   private gridHalf = 0;
+  /** The least half size the view has needed so far (`followView`). */
+  private gridSeen = 0;
   /** Half-height of the ortho frustum at zoom 1, metres. */
   private frame = 1;
   private size = { w: 1, h: 1 };
@@ -350,6 +353,7 @@ export class ViewportEngine {
         const have = this.camera.position.clone().sub(this.controls.target).normalize();
         if (have.dot(want) < 0.9999) this.view = null;
       }
+      this.followView();
       this.updateGridVisibility();
       this.requestRender();
     });
@@ -380,7 +384,7 @@ export class ViewportEngine {
     disposeObject(this.gridMajor);
     const box = this.contentBox();
     const r = box.getBoundingSphere(new THREE.Sphere()).radius + box.getCenter(new THREE.Vector3()).length();
-    this.gridHalf = gridHalfExtent(this.spec, r);
+    this.gridHalf = Math.max(gridHalfExtent(this.spec, r), this.gridSeen);
     const mk = (pts: Float32Array, color: string, order: number) => {
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.BufferAttribute(pts, 3));
@@ -428,6 +432,16 @@ export class ViewportEngine {
   /** Metres per CSS pixel at the orbit target (for the grid density and the HUD). */
   private pixelAtTarget(): number {
     return this.metresPerPixelAt([this.controls.target.x, this.controls.target.y, this.controls.target.z]);
+  }
+
+  /** The grid reaches past what is on screen, so its edge never reads as the edge of the space. */
+  private followView(): void {
+    const seen = 1.2 * this.pixelAtTarget() * Math.hypot(this.size.w, this.size.h) * 0.5 + this.controls.target.length();
+    const half = gridForView(this.spec, this.gridHalf, seen);
+    if (half <= this.gridHalf) return;
+    this.gridSeen = half;
+    this.rebuildGrid();
+    this.buildAxes();
   }
 
   private updateGridVisibility(): void {
@@ -1566,8 +1580,23 @@ varying float vOwnerState;`,
     this.controls.target.copy(target);
     this.updateProjection();
     this.controls.update();
+    this.followView();
     this.updateGridVisibility();
     this.requestRender();
+  }
+
+  /** Zoom out, never in, until these points are on screen; nothing moves when they already are. */
+  keepInView(points: Vec3[]): void {
+    const margin = 24;
+    const shown = points.every((p) => {
+      const [x, y] = this.worldToScreen(p);
+      return x >= margin && y >= margin && x <= this.size.w - margin && y <= this.size.h - margin;
+    });
+    if (shown) return;
+    const box = this.workingBox();
+    if (this.fitted) box.union(this.fitted);
+    for (const p of points) box.expandByPoint(new THREE.Vector3(...p));
+    this.fit(undefined, box);
   }
 
   private updateProjection(): void {

@@ -347,7 +347,8 @@ await ui.registerTool({
       labels: [{ at: e.snap.point, text: "8 holes" }],
       status: "Click to drill.", // the status line (null: the tool's hint)
       value: "8, 32mm, 5mm", // shown in the Value Control Box
-      busy: true, // a gesture is going on: Esc calls onCancel instead of clearing the selection
+      busy: true, // a gesture is going on: Esc calls onCancel instead of clearing the selection, and Tab goes to the Value Control Box
+      inView: [[0, 0, 0]], // up to 8 points: when they change, the view zooms out (never in) until they are on screen
       inference: { start: [0, 0, 0], lock: { dir: [0, 0, 1], kind: "axis-z" }, plane: null, grid: true }, // like a built-in tool's constraints
     });
   },

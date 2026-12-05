@@ -1516,6 +1516,7 @@ export function App() {
         setSelection([]);
         void apply({ op: "set_context", node: g }, (r) => `Editing ${describeNode(r.scene.state.graph, g)}. Esc closes it.`);
       },
+      keepInView: (points) => engineRef.current?.keepInView(points),
       toScreen: (p) => engineRef.current?.worldToScreen(p) ?? [0, 0],
       target: () => live.current.target,
       rememberSelection: (before) => {
@@ -3332,6 +3333,13 @@ export function App() {
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // Tab while something is being drawn goes to its length, what is there selected: type over
+      // it, then Enter. With nothing being drawn Tab moves between controls as everywhere.
+      if (e.key === "Tab" && !e.shiftKey && (!textEntry || inVcb) && activeRef.current?.busy() && activeRef.current.valueLabel()) {
+        e.preventDefault();
+        if (!live.current.vcbEditing) vcbRef.current?.select();
+        return;
+      }
       if (textEntry) return;
       if (inVcb && (e.key === "Enter" || e.key === "Escape")) return; // the box's own keys
       if (e.key === "Escape") {

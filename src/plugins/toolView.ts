@@ -22,11 +22,13 @@ export interface PluginToolView {
   value: string | undefined;
   busy: boolean;
   inference: InferContext;
+  /** Points to keep on screen (the app zooms out to them when this changes, never in). */
+  inView: V3[];
 }
 
 /** A plugin's ToolView, checked: known colours, finite points, bounded sizes. */
 export function checkToolView(raw: unknown): PluginToolView {
-  const v: PluginToolView = { overlay: [], labels: [], status: undefined, value: undefined, busy: false, inference: {} };
+  const v: PluginToolView = { overlay: [], labels: [], status: undefined, value: undefined, busy: false, inference: {}, inView: [] };
   if (!isObj(raw)) return v;
   if (Array.isArray(raw.overlay))
     for (let i = 0, budget = TOOL_VIEW_POINTS; i < Math.min(raw.overlay.length, 200) && budget > 0; i++) {
@@ -47,6 +49,7 @@ export function checkToolView(raw: unknown): PluginToolView {
   if (raw.status === null || typeof raw.status === "string") v.status = raw.status === null ? null : raw.status.slice(0, 300);
   if (typeof raw.value === "string") v.value = raw.value.slice(0, 80);
   v.busy = !!raw.busy;
+  if (Array.isArray(raw.inView)) v.inView = raw.inView.slice(0, 8).filter((p): p is V3 => isV3(p) && p.every((x) => Math.abs(x) <= 100));
   const inf = raw.inference;
   if (isObj(inf)) {
     if (isV3(inf.start)) v.inference.start = inf.start;
