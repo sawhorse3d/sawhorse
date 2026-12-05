@@ -444,3 +444,13 @@ describe("project pulls", () => {
     expect(p.pulls).not.toBe(s.pulls);
   });
 });
+
+describe("cabinetDraft with pulls", () => {
+  const MM = 0.001;
+  it("sets the base door rule, the drawer rule and the hole; nothing about pulls without them", () => {
+    const pulls = startPulls(true);
+    const d = cabinetDraft(measured({ pulls }), withProjectBits([]));
+    expect(d).toMatchObject({ pullHole: 5 * MM, doorPull: "vertical", doorPullFrom: "top", doorPullEnd: 64 * MM, doorPullEdge: 38 * MM, doorPullSpacing: 96 * MM, drawerPull: "center", drawerPullFromTop: 38 * MM, pullSpacing: 96 * MM, drawerTwoAt: 0 });
+    for (const k of ["pullHole", "doorPull", "drawerPull", "drawerTwoAt"]) expect(cabinetDraft(measured(), withProjectBits([]))).not.toHaveProperty(k);
+  });
+});

@@ -599,7 +599,8 @@ export type DraftValue = number | string | boolean;
 /** The cabinet panel's settings for new cabinets: the measured thicknesses, the bit that
  * cuts the dados (its notches and "Change bit" notes read it), and, with a laminate facing, edge
  * banding on with one measured band of that thickness and name on the edges the panel bands by
- * default (band 1 on the doors and fronts, the carcass's front edges and the shelves). */
+ * default (band 1 on the doors and fronts, the carcass's front edges and the shelves). With pulls,
+ * the base door and drawer rules and the hole. */
 export function cabinetDraft(s: ProjectSetup, tools: Tool[]): Record<string, DraftValue> {
   const out: Record<string, DraftValue> = {};
   const t = s.thickness;
@@ -614,6 +615,11 @@ export function cabinetDraft(s: ProjectSetup, tools: Tool[]): Record<string, Dra
   if (s.cnc && bit !== null && bit >= 3 * MM - 1e-9 && bit <= IN / 2) out.bit = bit;
   const facing = usableFacing(s);
   if (facing) Object.assign(out, { band: true, bandCount: 1, band1Size: "custom", band1Thick: facing.thickness, band1Name: facing.name, bandFronts: "1", bandCarcass: "1", bandShelves: "1" });
+  // The pulls for a base cabinet (the panel's starting kind) and for drawers; a wall or tall one takes its rule when the plugin makes it (pulls.js).
+  if (s.pulls) {
+    const p = s.pulls;
+    Object.assign(out, { pullHole: p.hole, doorPull: p.base.type, doorPullFrom: "top", doorPullEnd: p.base.end, doorPullEdge: p.base.edge, doorPullSpacing: p.base.spacing, drawerPull: p.drawer.type, drawerPullFromTop: p.drawer.fromTop, pullSpacing: p.drawer.spacing, drawerTwoAt: p.drawer.twoAt });
+  }
   return out;
 }
 
