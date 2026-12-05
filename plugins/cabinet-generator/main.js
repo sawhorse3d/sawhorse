@@ -20,7 +20,7 @@
 import { events, model, storage, ui, units } from "sawhorse";
 import { fitSections, hasBoxes, hasDoors as doorsIn, hasFaces, hasShelves as shelvesIn, MOST_SECTIONS, sectionsOf, sectionsText, takesShelves } from "./sections.js";
 import { apronOn, apronPull, APRONS, SINK, sinkShown } from "./sinkbase.js";
-import { applyPreset, BAND, bandList, END_NOTCH, BINS, TRASH_KITS, binRoom, CONFIRMAT, CONFIRMAT_LAYOUT, doorThick, exactThickness, flatImportOp, frontZones, isMetric, issue, materialsFor, MATERIALS, phrase, plan, normalize, PRESETS, runnerLine, stockMaterial, summary } from "./cabinet.js";
+import { applyPreset, backClearance, BAND, bandList, END_NOTCH, BINS, TRASH_KITS, binRoom, CONFIRMAT, CONFIRMAT_LAYOUT, doorThick, exactThickness, flatImportOp, frontZones, isMetric, issue, materialsFor, MATERIALS, phrase, plan, normalize, PRESETS, runnerLine, stockMaterial, summary } from "./cabinet.js";
 import { BUDGET, describes, keep, keptFor, keptMetric, liveKeysOf, migrateDraft, pack, prune, stampOf, strangers, unpack, validFrame } from "./keep.js";
 import { clearanceText, areaText, fitFromPicks, ladderRecord, liveLadders, partArea, pickOptions, testCut, TEST_TAG, TEST_TITLES, validLadderRecord } from "./testcuts.js";
 import { apply, applyVector, BASE_LUMBER, boxesOf, cncLength, edgesOf, freeName, ladderPicture, nextName, rigid, sawStripDefaults, compose, cutRows, IDENTITY, invert, lineUp, lumberDefaults, normalizeBase, placeNext, planBase, reach, rightOf, rowLayout, rowOf, TOUCH, translation, unturned } from "./row.js";
@@ -610,6 +610,10 @@ function details() {
     if (s.back && s.backMount === "groove") {
       out.push(len("backGrooveDepth", "Groove depth", s.backGrooveDepth), len("backInset", "Back inset", s.backInset));
       out.push(help("How far the groove sits in from the rear edge."));
+      // The bit's width plus 1/64 in, for a 1/4 in bit to cut the groove (the drawer bottoms keep theirs).
+      const c = backClearance(s);
+      out.push({ type: "checkbox", id: "wideGroove", label: "Wide back groove, for the bit", value: !!s.wideGroove });
+      out.push(help(`Groove ${exactThickness(s.backThickness + c, metric())} for the ${exactThickness(s.backThickness, metric())} back: ${exactThickness(c / 2, metric())} play each side${s.wideGroove ? ", wide enough for the bit" : ""}.`));
     }
     out.push(pick("nailers", "Rear nailers", s.nailers, [["none", "None"], ["top", "Top"], ["both", "Top and bottom"]]));
     if (s.nailers !== "none") out.push(len("nailerHeight", "Nailer height", s.nailerHeight), help("Boards behind the back, to screw the cabinet to the wall."));
