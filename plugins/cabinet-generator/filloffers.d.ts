@@ -21,4 +21,4 @@ export interface End {
 }
 export function withUnit(shown: string, system: string, short: string): string;
 export function lineOf(run: string, side: "left" | "right", gap: number, stop: string, fmt: (m: number) => string): string;
-export function fillOffers(a: { row: Checked[]; run: RunBox; others: Checked[]; metric: boolean; fmt: (m: number) => string; draft?: Sizes }): End[];
+export function fillOffers(a: { row: Checked[]; run: RunBox; others: Checked[]; metric: boolean; fmt: (m: number) => string; draft?: Sizes; blockers?: (Box & { name: string })[] }): End[];

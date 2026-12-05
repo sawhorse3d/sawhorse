@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { at, point, solids, type, type V3 } from "./helpers";
+import { at, floorShown, point, solids, type, type V3 } from "./helpers";
 
 // Room layout: draw a room's walls on the floor, a run along one wall, make a cabinet with the
 // cabinet generator and place it on the run. Reads the model back: the room's walls, the
@@ -61,6 +61,7 @@ async function field(page: Page, id: string, value: string) {
 /** Walls 42 x 30 in (small enough for the empty model's view), typed, closed. */
 async function drawRoom(page: Page) {
   await action(page, panel, "drawWalls").click();
+  await floorShown(page);
   await clickPt(page, [0, 0, 0]);
   await aim(page, [20, 0, 0], /^20\b/);
   await type(page, "42");
@@ -70,6 +71,8 @@ async function drawRoom(page: Page) {
   await type(page, "42");
   await clickPt(page, [0, 0, 0]);
   await expect.poll(() => tops(page)).toContain("Room");
+  // A room this small: closer, so the aims below are not a few pixels from its midpoints.
+  await page.keyboard.press("Shift+Z");
 }
 
 test("draw a room, a run on it, and place a cabinet on the run, labelled", async ({ page }) => {
@@ -101,9 +104,9 @@ test("draw a room, a run on it, and place a cabinet on the run, labelled", async
   await action(page, panel, "place").click();
   // Near the run's left end (facing wall 1 from the room, its left end is x = 36).
   await point(page, [27, 12, 0]);
-  await point(page, [26, 12, 0]);
+  await point(page, [25, 12, 0]);
   await page.waitForTimeout(400);
-  const [x, y] = await at(page, [26, 12, 0]);
+  const [x, y] = await at(page, [25, 12, 0]);
   await page.mouse.click(x, y);
   await expect.poll(async () => (await tops(page)).find((n) => n.startsWith("A1 · "))).toBeTruthy();
   // The cabinet's parts: inside the room, back on the wall (y = 0), right side at x = 36.

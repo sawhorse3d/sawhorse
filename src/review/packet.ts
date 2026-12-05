@@ -8,6 +8,7 @@ import { rigid, rowOf, type Frame } from "../../plugins/cabinet-generator/row.js
 import { checksAround } from "../../plugins/cabinet-generator/blindrow.js";
 import { frontProud, laminateOf, trimChecks, trimEnds } from "../../plugins/cabinet-generator/trim.js";
 import { check, membership, type Room } from "../../plugins/room-layout/room.js";
+import { applianceFindings } from "../../plugins/room-layout/appliances.js";
 import type { ProjectSetup } from "../cam/project";
 import type { Shop } from "../cam/store";
 import type { CutList, Nesting, StockLibrary } from "../kernel/types";
@@ -113,7 +114,7 @@ export function reviewPacket(input: ReviewInput) {
         const run = room.runs.find((r) => r.id === id);
         if (run) for (const x of list) on.set(x.cab.id, { run, t0: x.t0, t1: x.t1, label: x.label });
       }
-      roomFindings = check(room, rcabs, fmt).map((f) => ({ tone: f.tone, text: f.text }));
+      roomFindings = [...check(room, rcabs, fmt), ...applianceFindings(room, rcabs, fmt)].map((f) => ({ tone: f.tone, text: f.text }));
     } catch (e) {
       notes.push(`The room's check could not run (${e instanceof Error ? e.message : String(e)}).`);
     }

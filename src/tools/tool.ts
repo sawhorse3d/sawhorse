@@ -111,6 +111,8 @@ export interface ToolHost {
   /** The group being edited (lane 5 hook), or null for the model. */
   context(): number | null;
   enterGroup(group: number): void;
+  /** Zoom out, if need be, until these points are on screen. */
+  keepInView?(points: V3[]): void;
   /** World point to canvas pixels (for box selection). */
   toScreen(p: V3): [number, number];
   /**

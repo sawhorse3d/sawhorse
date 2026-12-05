@@ -41,8 +41,18 @@ export class PluginTool extends Tool {
       // pass itself off as the app ("Saved." from a plugin reads "Cabinet generator: Saved.").
       if (this.view_.status !== undefined) this.host.status(this.view_.status === null ? null : `${this.owner()}: ${this.view_.status}`);
       if (this.view_.value !== undefined) this.host.showValue(this.view_.value);
+      this.show();
       this.host.changed();
     });
+  }
+
+  /** The points last asked for: the view only moves when they change. */
+  private shown = "";
+  private show(): void {
+    const key = JSON.stringify(this.view_.inView);
+    if (key === this.shown) return;
+    this.shown = key;
+    if (this.view_.inView.length) this.host.keepInView?.(this.view_.inView);
   }
 
   dispose(): void {
@@ -81,6 +91,7 @@ export class PluginTool extends Tool {
 
   deactivate(): void {
     this.active = false;
+    this.shown = "";
     this.snap = null;
     this.nextMove = null;
     void this.send("tool.deactivate");

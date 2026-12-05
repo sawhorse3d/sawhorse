@@ -18,6 +18,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **Pulls are kept in Project setup.** One hole size, a rule for base, wall and tall doors and for drawers, and saved pulls with names. Stored with the project for the next one; the cabinets do not use them yet.
 
+### Added (Room layout: appliances, 2026-12-04)
+
+- **Add an appliance, and uppers over it.** The Room layout panel's 2b group adds an appliance to a run, changes its sizes and clearances and says where its door opens, and makes a cabinet run over it: from above it and its clearance to the project's upper top, between its neighbours, at the depth typed (24 in over a fridge). Starting sizes are labelled as such.
+- **Appliances in the wall plan and the review file.** An appliance is drawn in its wall's elevation, dashed space round it, and in the review file with its box; a room with none gives the same plan and file as before.
+- **Space at a row's end stops at an appliance.** The cabinet generator's "left over" line for a cabinet row stops at a room appliance on the run, as it stops at a cabinet, and says which.
+- **Appliances in a run.** A range, refrigerator, dishwasher, wine fridge, microwave over the range or another appliance is a placeholder box on its run, with the space it needs round it. Cabinets pack round it, the leftover space and the check count it, and a countertop stops at it or passes over it by kind. Its sizes are typed starting values. Rooms saved before are unchanged.
+
 ### Added (Cabinets: sections, and a pull-out pantry, 2026-12-04)
 
 - **Sections.** Mix one cabinet bottom to top: pull-out trays with no faces, shelves, or drawers, each section with its own door, a shared one or none. **Pull-out pantry** is one to start from. Every other cabinet is cut as before.
@@ -29,6 +36,9 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ### Fixed (2026-12-04)
 
+- **Drawing a room no longer looks stopped at 96 in.** The grid ended there; it now reaches past what is on screen. The view opens on 12 ft of floor and zooms out to a wall typed longer than it.
+- **Walls snap to 1/2 in (10 mm) at any zoom.** From far away the cursor used to catch on whole feet.
+- **Tab, type a length, Enter**, while drawing with any tool that takes one.
 - **A size typed right after picking a cabinet is the size you typed.** The panel could refresh mid-click and make 12 into 2412.
 - **Esc right after a click ends what the click started.** A quick Esc was lost in a plugin's tool, and a wall just drawn with it.
 - **Walls stay.** Draw a wall, press Esc, add an invisible wall, then another wall elsewhere: all of it is kept, with its runs, doors and windows. A wall that starts on an open end joins it. One wall can be removed.

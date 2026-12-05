@@ -34,11 +34,12 @@ export const lineOf = (run, side, gap, stop, fmt) => `${run}: ${fmt(gap)} left o
  * or filler only a wider cabinet or a new one fit (they go past what stands there); a blind
  * end is never made wider. `draft` is the settings a new cabinet would start from: it is offered
  * when the gap, less what stands beside it, is at least 9 in (229 mm) and the planner takes it.
- * @param {{ row: Checked[], run: { name: string } & import("./runfill.js").Box, others: Checked[], metric: boolean, fmt: (m: number) => string, draft?: Sizes }} a
+ * `blockers`: the room's appliance boxes on the run (runfill.js solidBlocker), which the gap stops at.
+ * @param {{ row: Checked[], run: { name: string } & import("./runfill.js").Box, others: Checked[], metric: boolean, fmt: (m: number) => string, draft?: Sizes, blockers?: (import("./runfill.js").Box & { name: string })[] }} a
  * @returns {End[]}
  */
-export function fillOffers({ row, run, others, metric, fmt, draft }) {
-  const g = runGaps(row, run, others);
+export function fillOffers({ row, run, others, metric, fmt, draft, blockers = [] }) {
+  const g = runGaps(row, run, others, blockers);
   /** @type {End[]} */
   const out = [];
   for (const side of /** @type {const} */ (["left", "right"])) {

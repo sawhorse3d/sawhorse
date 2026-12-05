@@ -1,8 +1,8 @@
 import type { Cab, Room, V3 } from "./room.js";
 export interface Item {
   name: string;
-  tag: "walls" | "runs" | "tops";
-  mat: "wall" | "wall_run" | "top" | "base" | "tall";
+  tag: "walls" | "runs" | "tops" | "appliances";
+  mat: "wall" | "wall_run" | "top" | "base" | "tall" | "appliance";
   positions: V3[];
   faces: number[][][];
 }

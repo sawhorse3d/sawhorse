@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { point, solids, type as typeKeys, type V3 } from "./helpers";
+import { floorShown, point, solids, type as typeKeys, type V3 } from "./helpers";
 import { clickPt, fld, graph, note, openRoomSection, roomAction, roomPanel, start } from "./kitchen";
 
 // The room sketch: draw a 42 x 30 in room as flat marks, an invisible wall in it, two runs, read the countertops' area
@@ -26,6 +26,7 @@ test("sketch a room, an invisible wall and runs, read the countertop area, raise
   const shots = process.env.SKETCH_SHOTS;
   // The sketch: the same typed room as the other specs, with Sketch the room.
   await roomAction(page, "sketchWalls").click();
+  await floorShown(page);
   await clickPt(page, [0, 0, 0]);
   await aim(page, [21, 0, 0], /^21\b/);
   await typeKeys(page, "42");
@@ -35,6 +36,7 @@ test("sketch a room, an invisible wall and runs, read the countertop area, raise
   await typeKeys(page, "42");
   await clickPt(page, [0, 0, 0]);
   await expect.poll(() => names(page)).toContain("Room");
+  await page.keyboard.press("Shift+Z");
   // Nothing solid: only flat marks (2 mm), four walls of them.
   expect(await tallest(page)).toBeLessThan(0.1);
   const flat = (await solids(page)).length;

@@ -13,4 +13,5 @@ export type RunBox = { name: string } & Box;
 export function boxOf(inv: Frame, c: Cab, pieces?: boolean, proud?: number): Box;
 export function stripBox(solid: { min: number[]; max: number[] }, faces: { normal: number[]; centroid: number[] }[], world: Frame): Box | null;
 export function runUnder(row: Cab[], runs: RunBox[]): RunBox | null;
-export function runGaps(row: Cab[], run: RunBox, others: (Cab & { sizes?: Sizes })[]): { left: { gap: number; stop: string }; right: { gap: number; stop: string }; x0: number; x1: number };
+export function runGaps(row: Cab[], run: RunBox, others: (Cab & { sizes?: Sizes })[], blockers?: (Box & { name: string })[]): { left: { gap: number; stop: string }; right: { gap: number; stop: string }; x0: number; x1: number };
+export function solidBlocker(world: Frame, s: { min: number[]; max: number[] }, name: string): Box & { name: string };
