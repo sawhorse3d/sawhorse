@@ -1,14 +1,83 @@
-# Roadmap: corners, stock, plans and review
+# Roadmap
 
-What is being built on this fork after 2026-12-03, in order, and how each step is kept safe. It covers the shop's own goals; upstream's plans are not here.
+Where Sawpeoko is going: **the SketchUp-style design tool and CNC planner a Shapeoko 5 Pro cabinet shop actually wants**. You draw the kitchen, and you get sheets you can cut, files Carbide Create opens with every toolpath set, and paper for the saw and the install.
+
+Part one is the plan ahead, ranked by what it saves at the machine. Part two (from "Built so far") is the record of what was built after 2026-12-03, kept as it was. Sources for the plan are in [`docs/research/shapeoko5-roadmap-sources.md`](research/shapeoko5-roadmap-sources.md) and [`docs/research/vfd-spindle-sources.md`](research/vfd-spindle-sources.md). Forum opinions are marked as opinions there.
 
 ## The rules every step keeps
 
-- **Nothing changes for a cabinet that does not use the new feature.** Its parts, cuts and files are the same as before, and a test says so.
+- **Nothing changes for a cabinet that does not use the new feature.** Its parts, cuts and files are the same as before, and a test says so (`src/nesting/cabinetFiles.wasm.test.ts` pins every starting cabinet's files).
 - **Fail closed.** What cannot be built is refused with one line saying what to change. Nothing is cut from a guess.
 - **Every number has a source or is labelled a starting value.** Sources are quoted in `docs/research/`.
 - **Math is checked twice.** The builder's tests, then an independent check of the same numbers.
 - **Short screens.** A label of a few words, the answer first, reasons folded away.
+
+## Now: the VFD spindle (arrives the week of 2026-12-07)
+
+The Carbide 3D 65 mm VFD spindle replaces the Compact Router. RPM then comes from the file, not a dial. Carbide Create needs the right machine and spindle choice, and every tool needs an RPM inside the spindle's range. Done in this order:
+
+| Step | What you get | Waiting on |
+|---|---|---|
+| First-day checklist | A one-page sheet for mounting, wiring, Carbide Motion's setup wizard ("VFD Spindle"), warm-up, collets, and an RPM check at four speeds. `docs/SPINDLE.md` | Nothing: from Carbide's guide |
+| Spindle as the head | Project setup's head set to **VFD spindle**: every toolpath gets an RPM inside 8,000 to 24,000 (Carbide's guide), and a file asking for less or more is refused with the fix. Router files stay exactly as they are. | The owner's yes to switch |
+| The 8 mm bits | Carbide 3D #213 (rougher) and #214 (compression) are already project bits, but **today no file can be written for either**: no feed is carried for an 8 mm bit, so the layer is refused. Carbide Create's own preset feeds (its built-in library) become their starting values. | Calipers: the #214's up-cut length (its first pass must go below it), flute count and flute length. Neither is published on Carbide's page. |
+| Carbide Create files for the spindle | The tool records in each .c2d carry the spindle RPM. Checked the usual way: a probe file the owner opens, edits and saves in Carbide Create 876. | How Carbide Create stores the spindle choice: not public, so it has to be read from a saved file |
+| Tool library for the spindle | A Carbide Create tool library CSV for the spindle bits, beside the Compact Router one. | The bits measured |
+| RPM as measured | The speed the VFD shows against the speed asked for. Forum users report 5 to 10% under at high speed (opinion). If it differs, Project setup keeps the shop's own correction. | The owner's readings at 8k, 16k, 18k and 24k |
+| Feed ladder on scrap | A test file that cuts the same slot at rising feeds per bit and sheet, so the shop's own numbers replace the presets. | The spindle running |
+
+## Next: what saves the most at the machine
+
+Ranked by value to a 4 x 4 cabinet shop.
+
+| # | Feature | Why it matters | What it needs |
+|---|---|---|---|
+| 1 | **Holding plan per sheet** | Holding sheets down is the most-asked question from Shapeoko cabinet makers (opinion). Each sheet would get its tabs or skin, screw zones clear of every part and toolpath, and the order to cut them. | The skin is built. Tabs need Carbide Create's tab fields read from a saved file. |
+| 2 | **Fewer tool changes** | Every change is a BitSetter trip. Group each sheet's toolpaths by bit and report the changes per sheet and per job. | Nothing new |
+| 3 | **Machine time per sheet and per job** | Plan the day, and know when the track saw work fits in. Computed from the shop's own feeds, labelled an estimate. | Carbide's rapid speed for the 5 Pro is not published in a readable spec (a forum post quotes 5,000 mm/min), so it starts as a typed value. |
+| 4 | **4 x 8 sheets on the 4 x 4 bed, tiled** | Today a 4 x 8 sheet is split on the track saw and each half nested. Tiling cuts one sheet in two registered setups. Carbide Create has it only in Pro. | The registration method (pins or a fence) chosen by the owner |
+| 5 | **Toolpath order you can trust** | Holes, then dados and pockets, then outlines; small parts before big ones; a part never cut free before its last pocket. Forum consensus (opinion), and what the skin already assumes. | Nothing new |
+| 6 | **Part labels** | A label per part with cabinet, part and edge marks, on the job sheet and as printable stickers, so assembly and banding go quickly. | A label printer size from the owner |
+| 7 | **Sheet out of square** | A sheet can sit up to 1/2 in out of square on the bed. The planner keeps that margin, and the job sheet says where to measure. | Built in part (edge margin); the measuring steps are next |
+| 8 | **Dogbones and T-bones** | Inside corners for joinery that the bit cannot make square, drawn for you where a part needs them. | Only for joints that need it: frameless boxes rarely do |
+| 9 | **Remnants** | Offcuts large enough to keep go into the stock list and are used first in the next job. | A minimum keepable size from the owner |
+| 10 | **Edge-banding and laminate report** | Every banded edge by part, its length, and the laminate area, for the order and the bench. | Built in part in the shopping list |
+
+## Later: a SketchUp you don't miss
+
+What woodworkers say keeps them in SketchUp. Some of it is already here from Sawhorse (Follow Me, components, scenes, a cut list with diagrams, .skp files opened).
+
+| Feature | Today |
+|---|---|
+| Save as .skp | Opens .skp, does not write it |
+| Fillet and chamfer | Follow Me can route a chamfer |
+| Copy and paste in place | Not yet |
+| Text and radius dimensions in the model | Linear dimensions only (sheets have radius and diameter) |
+| Weld edges | Not yet |
+| Cut-list import from SketchUp (OpenCutList layout) | Not yet: lets a SketchUp model come here for nesting and files |
+| A library of shop parts (drawer boxes, pulls, appliances) | Appliances are built; a browsable library is not |
+
+## Waiting on makers' sheets
+
+Carried over from the work so far. Nothing here is built until its numbers are quoted from the maker. Details are under "2c. The corner suite and the feature pieces" below.
+
+- Blind corner door hinged from the blind panel (Blum 79T9590B installation sheet)
+- Lazy susan corner, diagonal corner, corner drawers
+- Wine cubbies, liquor cabinet, stemware rack, floating shelves, coffee station, air fryer shelf, peninsula seating, hood shroud, glass fronts and LED channels
+
+## Open questions for the owner
+
+1. **Spindle:** is it the ER-16 kit (collets 1/8, 1/4 and 3/8 in, no 8 mm)? Which 8 mm ER-16 collet did you get?
+2. **Tiling:** registration pins in the spoilboard, or a fence and a stop?
+3. **Labels:** what label printer or sticker size?
+4. **Remnants:** the smallest offcut worth keeping?
+5. The five open questions from the stock work, at the end of this page.
+
+---
+
+# Built so far
+
+What was built after 2026-12-03, in order. It covers the shop's own goals; upstream's plans are not here.
 
 ## 1. Corners
 
@@ -131,7 +200,7 @@ From a read of every panel against the owner's rule (the control and the answer 
 
 Last, because it touches the files everything above edits: split the largest files (`cabinet.js`, the two plugins' `main.js`, `App.tsx`) along the seams they already have, move the shop's docs under one heading in `docs/`, and remove what is no longer used. No behaviour changes; the tests are the proof.
 
-## Open questions for the owner
+## Open questions from the stock work
 
 1. **Facing.** Does the 0.9 mm laminate go on plywood edges only (what edge banding models), or over whole faces of the assembled cabinet as well?
 2. **A side you laminate yourself.** Before cutting (the sheet is laminated, then routed) or after assembly?

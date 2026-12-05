@@ -1,33 +1,93 @@
 # Sawpeoko
 
-**Draw a kitchen, cut it on a Shapeoko.** Sawpeoko plans frameless cabinets and writes the Carbide Create files that cut them, with the bits, sheets and hardware one real shop owns.
+**Draw a kitchen, cut it on a Shapeoko.** Sawpeoko plans frameless cabinets and writes the Carbide Create files that cut them, using the bits, sheets and hardware one real shop owns.
 
-It is a fork of [Sawhorse](https://github.com/sawhorse3d/sawhorse), a free push/pull 3D modeler for woodworkers, built around a **Shapeoko 5 Pro** with a 4 x 4 bed and a **track saw** for what does not fit on it.
-
-## Why it exists
-
-Sawhorse draws furniture and lays its parts out on sheets. Going from there to a kitchen on a hobby CNC still meant a lot of numbers typed by hand, and each one was a chance to waste a sheet. Bad cuts in this shop came from toolpath settings, plywood that was not its nominal thickness, and hardware that did not match the holes. Sawpeoko takes those numbers off your hands:
-
-- **Nothing is cut from a guess.** A number comes from a maker's sheet, from your calipers, or is labelled a starting value. What cannot be built is refused, with what to change.
-- **The math is checked twice**, by the tests and by a second calculation.
-- **Set it once.** Sheets, base, heights, finishes and hardware are kept, and every new cabinet follows them.
-
-## What this fork adds
-
-- **Cabinets**: bases, uppers, pantries, sinks, drawers, blind corners and waste pull-outs, drilled for Blum hinges and runners.
-- **The room**: walls, half walls and peninsulas, with cabinets placed and checked on their runs.
-- **Project setup**: caliper thicknesses, ladder bases, laminate facing, and ceiling and counter heights.
-- **Cutting**: nesting for 4 x 4 sheets, track saw cuts for the rest, and Carbide Create files with the toolpaths set up.
-- **Paper**: an install plan for each wall, an assembly sheet for each cabinet, and a shopping list that knows what you already have.
-- **Finishes**: cabinet color, countertop and pulls, with prices and links.
-
-**What to buy, with links: [docs/HARDWARE.md](docs/HARDWARE.md).** How to use it: [docs/CNC-CABINETS.md](docs/CNC-CABINETS.md). What is built and what is next: [docs/ROADMAP.md](docs/ROADMAP.md).
+It is a fork of [Sawhorse](https://github.com/sawhorse3d/sawhorse), a free push/pull 3D modeler for woodworkers. It is built around a **Shapeoko 5 Pro** with a 4 x 4 bed, and a **track saw** for what does not fit on it.
 
 > **Check before you cut.** This is one shop's tool. Your machine, bits and sheets are different: run the test cuts first.
 
+## The shop it is built for
+
+- **Machine:** Carbide 3D Shapeoko 5 Pro, 4 x 4 bed. It has run a Carbide Compact Router, and the 65 mm VFD spindle arrives the week of 2026-12-07 ([first-day sheet](docs/SPINDLE.md)).
+- **Software at the machine:** Carbide Create 876 opens the files Sawpeoko writes, and Carbide Motion runs them.
+- **Bits:** Sharpro 1/4 in compression and 1/8 in down-cut, the Carbide 3D #201, and for the spindle the Carbide 3D #213 and #214 (8 mm).
+- **Sheets:** 4 x 4 sheets, laminated on both sides or plain Baltic birch, each measured with calipers (a "3/4 in" sheet is whatever it measures). Bigger sheets are split on the track saw first.
+- **Hardware:** Blum CLIP top hinges, TANDEM runners, a Rev-A-Shelf waste pull-out ([what to buy](docs/HARDWARE.md)).
+
+## Why it exists
+
+Sawhorse draws furniture and lays its parts out on sheets. Going from there to a kitchen on a hobby CNC still meant typing a lot of numbers by hand, and each one was a chance to waste a sheet. The bad cuts in this shop came from toolpath settings, plywood that was not its nominal thickness, and hardware that did not match the holes. Sawpeoko takes those numbers off your hands:
+
+- **Nothing is cut from a guess.** A number comes from a maker's sheet or your calipers, or it is labelled a starting value. What cannot be built is refused, with what to change, and usually a button that changes it.
+- **The math is checked twice:** by the tests, and by a second calculation.
+- **Set it once.** Sheets, base, heights, finishes, pulls and hardware are kept, and every new cabinet follows them.
+- **A cabinet is measured finished.** The typed width includes the sides and any laminate on them.
+
+## A job, start to finish
+
+1. **Project setup:** your sheets and their thicknesses, the base, the heights, your bits and machine, your hardware on hand. Done once.
+2. **The room:** sketch the walls, raise them, and lay out runs along them, including peninsulas, appliances and windows.
+3. **Cabinets:** bases, uppers, pantries, sinks, drawers and corners, placed on the runs. Each cabinet is checked against the room, the hardware and the doors and drawers around it.
+4. **Nesting:** the parts on your 4 x 4 sheets, grain kept, with the edge margin your bed needs. What does not fit goes to the track saw.
+5. **Files for the machine:** one Carbide Create file per sheet, with every toolpath already set; a job sheet with the bit, speed and order; and a run sheet for the day.
+6. **Paper:** an install plan for each wall, an assembly sheet for each cabinet, and a shopping list that knows what you already have.
+7. **A second opinion:** a review file a chat agent can check, with a checker that recomputes the basics on its own.
+
+How to use each step: [docs/CNC-CABINETS.md](docs/CNC-CABINETS.md).
+
+## What this fork adds
+
+- **Cabinets:** bases, uppers, tall pantries and pull-out pantries, sink and farmhouse sink bases, drawer stacks and mixed sections, blind and dead corners, a waste pull-out, open shelves. Drilled for Blum hinges, runners and pulls, with joinery cut to your measured sheets.
+- **The room:** walls, half walls and invisible walls for peninsulas; runs along them; appliances in a run (a range, a dishwasher, a wine fridge, a refrigerator with a cabinet over it, a microwave over the range); countertops and their area.
+- **Checks:** doors and drawers that cannot open, cabinets that differ from the project, gaps left on a run. Each one comes with a fix you can click where there is only one right answer.
+- **Project setup:** caliper thicknesses, ladder bases, laminate facing, ceiling and counter heights, and pulls set once.
+- **Cutting:** nesting for 4 x 4 sheets with a skin left under the outlines; finishing on the track saw; Carbide Create files with toolpaths set; feeds from bit makers' charts, pushed only as far as a maker's figure allows; test cuts for joint clearance and feeds.
+- **Paper:** build plans, assembly sheets, a shopping list against the hardware you ordered, and finishes with prices.
+
+What to buy, with links: [docs/HARDWARE.md](docs/HARDWARE.md). **What is next: [docs/ROADMAP.md](docs/ROADMAP.md).**
+
+## Where this came from
+
+Sawpeoko is a fork of [Sawhorse](https://github.com/sawhorse3d/sawhorse), a free, local-first push/pull modeler for woodworkers. Sawhorse supplies the modeler, the Rust geometry kernel, the cut list and the nesting. Sawpeoko adds what one shop needs to go from a drawing to cut parts on a Shapeoko.
+
+| Date | What happened | Upstream commit |
+|---|---|---|
+| 2026-11-13 | **Forked.** Cabinet work started on top of Sawhorse between its 0.1.0-alpha.5 and alpha.6 releases. | [`a44323f`](https://github.com/sawhorse3d/sawhorse/commit/a44323f) |
+| 2026-11-18 | **First merge from upstream:** 34 commits, including the 0.1.0-alpha.6 release. | [`7eded60`](https://github.com/sawhorse3d/sawhorse/commit/7eded60) |
+| 2026-12-03 | **Named Sawpeoko.** It is now one shop's own tool: a Shapeoko 5 Pro, a track saw, frameless cabinets. The repository was renamed on 2026-12-04. | none |
+| 2026-12-05 | **Second merge from upstream:** 40 commits, the 0.1.0-alpha.7 release and its fixes through 2026-12-02. | [`c7753e5`](https://github.com/sawhorse3d/sawhorse/commit/c7753e5) |
+
+Since the fork, Sawpeoko has added about 300 commits of its own: cabinets, the room, project setup, Carbide Create files, plans and the review file.
+
+### Why fork instead of contributing upstream
+
+- **Different goals.** Sawhorse is a general modeler for everyone. Sawpeoko is built around one machine, one shop's bits and sheets, and one kind of cabinet. Its defaults (a 4 x 4 bed, Blum hardware, caliper-measured sheets) would be wrong for most Sawhorse users.
+- **Different rules.** Every number Sawpeoko cuts from is quoted from a maker's or a standard's document, or labelled a starting value. Anything that cannot be built is refused, never guessed. Those rules suit a shop tool, and they would slow a general modeler down.
+- **Nothing is sent upstream.** Pull requests go to this repository only.
+
+### Why we still merge from upstream
+
+Upstream keeps fixing the kernel underneath everything here, and those fixes matter at the saw. The 2026-12-05 merge brought:
+
+- **Booleans of parts touching face to face**: a shelf in a dado, boards stacked on each other. They had been refused.
+- **Closed meshes** where holes or notches line up on a face. Push/Pull had refused those boards, and their STL files were not watertight.
+- **A typed value changes only its own tool's step**, and **a rectangle from a corner stays on its face**.
+- **Faster after every edit:** the first hover or click after an edit went from 82 ms to 10 ms on a 534-part kitchen.
+- A right-click menu with Edit Group, Outliner drag into groups, and a Save button in the unsaved-changes question.
+
+### How a merge is kept safe
+
+- **A real merge, not a squash.** Upstream's commits keep their history, so the next merge only has to deal with what is new. The PR rules check reads only this fork's own commits; upstream's keep upstream's rules ([`checkedCommits`](scripts/gate.mjs)).
+- **Cut files proven unchanged.** Before and after the merge, every starting cabinet (inch and metric, plain and finished on the saw) was fingerprinted: model, cut list, nesting, every sheet's DXF, job sheet and Carbide Create file (216 files). No value changed. The cabinets saved before the merge open to the same files. A test now pins all of it ([`cabinetFiles.wasm.test.ts`](src/nesting/cabinetFiles.wasm.test.ts)).
+- **Conflicts resolved toward the shop.** The app still says Sawpeoko on screen, the cabinet guide stays this fork's, and upstream's new unsaved-changes question replaced the old yes/no one.
+- **Trade-offs taken knowingly.** Meshing a whole scene is 13% slower (about 4 ms on that kitchen), paid when the model changes. It buys closed meshes and the much faster first hover. The kernel download grew 76 KB, and the budget was raised to match.
+
 ## How it is made
 
-Mostly by AI agents, under [strict rules](AGENTS.md): small commits, one branch per feature, and a pull request that has to pass every check.
+Mostly by AI agents, under [strict rules](AGENTS.md):
+- one branch per feature, small commits, and a pull request that has to pass every check;
+- every number traced to a source in [`docs/research/`](docs/research/);
+- a test that the cut files of every starting cabinet stay the same unless a change says why.
 
 # The modeler underneath
 
@@ -69,7 +129,7 @@ So nobody finds out the hard way:
 - **Text, and radius or diameter dimensions in the model** (linear dimensions only; drawing sheets have radius and diameter).
 - **Weld Edges**: erasing the line that split a circle leaves two arcs.
 - **A metric shop** ([#26](https://github.com/sawhorse3d/sawhorse/issues/26)): with the units on mm the drawing, the dimensions, the cut list's sizes and the view's volume are metric, but the starting stock is a US yard's (4 x 8 and 5 x 5 sheets, 4/4 to 12/4 boards 8 ft long), the cut list's totals are board feet and 4 x 8 sheets, and a sheet part placed on a sheet up to 1/16 in thinner gets no note. Your own stock can be added with the Stock… button.
-- **A question before the browser tab closes**: the desktop app asks before its window closes over unsaved changes, the browser build does not (it keeps your work as you go and offers it back the next time). On a Mac, Quit Sawhorse in the app menu (Cmd+Q) quits without asking; the red button and File > Quit Sawhorse ask.
+- **A question before the browser tab closes**: the desktop app asks before its window closes over unsaved changes, the browser build does not (it keeps your work as you go and offers it back the next time). On a Mac, Quit Sawpeoko in the app menu (Cmd+Q) quits without asking; the red button and File > Quit Sawpeoko ask.
 - **Double-clicking a `.shz` on a Mac or in a Linux file manager**: on Windows a double-click opens the model in Sawhorse (the installers associate `.shz` files with it). On a Mac and on Linux, open it with File > Open, by dragging it onto the window, or with its path after the program's name on a command line.
 - **Signed installers**: Windows and macOS warn before the first launch. The Mac app is signed ad hoc since alpha.5, so on Apple Silicon macOS gives its usual warning that it could not verify the app, with Open Anyway, where alpha.4 said it was "damaged"; it is not notarised by Apple ([how to get past both](docs/releases/v0.1.0-alpha.7.md#unsigned-installers)).
 - **Render credits**: an AI render service exists in the code but is not launched; the app shows nothing about it unless you point it at a service of your own (Edit > Settings).
