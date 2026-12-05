@@ -37,6 +37,13 @@
 
 const IN = 0.0254;
 const MM = 0.001;
+/** A point on the floor, whole steps from `from` each way: what the cursor gives at any zoom.
+ * Anything finer is typed. @param {V2} p @param {V2 | null} from @param {number} step @returns {V2} */
+export function onStep(p, from, step) {
+  const [x, y] = from ?? [0, 0];
+  return step > 0 ? [x + Math.round((p[0] - x) / step) * step, y + Math.round((p[1] - y) / step) * step] : p;
+}
+
 /** Touching is not overlapping: half a millimetre either way. */
 export const TOL = 0.5 * MM;
 /** How far a cabinet's back may stand off a wall and still be on that wall's run. */

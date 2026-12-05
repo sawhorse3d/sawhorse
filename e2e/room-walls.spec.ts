@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { point } from "./helpers";
+import { floorShown, onScreen, point } from "./helpers";
 import { clickPt, openRoomSection, roomAction, roomPanel, start } from "./kitchen";
 
 // Walls are drawn a piece at a time: each stays when Escape, or another tool, ends it.
@@ -11,6 +11,7 @@ test("a wall, Escape, an invisible wall, another wall elsewhere: everything stay
   test.setTimeout(120_000);
   await start(page, true);
   await roomAction(page, "sketchWalls").click();
+  await floorShown(page);
   await clickPt(page, [0, 0, 0]);
   await clickPt(page, [30, 0, 0]);
   await page.keyboard.press("Escape");
@@ -39,4 +40,28 @@ test("a wall, Escape, an invisible wall, another wall elsewhere: everything stay
   await expect(summary(page)).toContainText("3 walls, open");
   if (process.env.SKETCH_SHOTS) await page.screenshot({ path: `${process.env.SKETCH_SHOTS}/walls.png` });
   await openRoomSection(page, "room");
+});
+
+test("a wall longer than the view: Tab, its length, Enter, and the view follows it", async ({ page }) => {
+  test.setTimeout(120_000);
+  await start(page, true);
+  await roomAction(page, "sketchWalls").click();
+  // The empty room's view has 12 ft of floor in it before anything is drawn.
+  await floorShown(page);
+  // With nothing being drawn, Tab moves between controls as everywhere.
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#vcb")).not.toBeFocused();
+
+  await clickPt(page, [0, 0, 0]);
+  await point(page, [60, 0, 0]);
+  await expect(page.locator("#vcb")).toHaveValue(/^60\b/);
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#vcb")).toBeFocused();
+  await page.keyboard.type("288");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => onScreen(page, [288, 0, 0])).toBe(true);
+  if (process.env.SKETCH_SHOTS) await page.screenshot({ path: `${process.env.SKETCH_SHOTS}/long-wall.png` });
+  await page.keyboard.press("Escape");
+  await expect(walls(page)).toHaveCount(1);
+  await expect(walls(page).first()).toContainText("288");
 });

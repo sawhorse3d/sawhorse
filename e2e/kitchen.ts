@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { at, IN, point, solids, type as typeKeys, type Solid, type V3 } from "./helpers";
+import { at, floorShown, IN, point, solids, type as typeKeys, type Solid, type V3 } from "./helpers";
 
 // Shared by the corner, run-fill and review specs: start the app with the cabinet generator (and
 // the Room layout), drive the cabinet panel as a person does, and read cabinets back from the
@@ -140,6 +140,7 @@ export async function openRoomSection(page: Page, id: string) {
 /** The Room layout's walls, `w` x `d` in from the origin, typed, closed: wall 1 runs along y = 0, wall 2 along x = w. */
 export async function drawRoom(page: Page, w = 42, d = 30) {
   await roomAction(page, "drawWalls").click();
+  await floorShown(page);
   await clickPt(page, [0, 0, 0]);
   await aim(page, [w / 2, 0, 0], new RegExp(`^${w / 2}\\b`));
   await typeKeys(page, String(w));
@@ -149,6 +150,8 @@ export async function drawRoom(page: Page, w = 42, d = 30) {
   await typeKeys(page, String(w));
   await clickPt(page, [0, 0, 0]);
   await expect.poll(async () => (await graph(page)).nodes.filter((n) => n.parent === null).map((n) => n.name ?? n.label)).toContain("Room");
+  // A room this small: closer, so the aims below are not a few pixels from its midpoints.
+  await page.keyboard.press("Shift+Z");
 }
 /** A base run along wall 1 from its corner end (x = 0), `length` typed: run A. Its left end, facing the wall, is x = length. */
 export async function drawRunA(page: Page, length: string) {

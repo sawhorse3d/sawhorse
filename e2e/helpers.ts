@@ -87,6 +87,18 @@ export async function point(page: Page, p: V3) {
   await page.mouse.move(x, y, { steps: 4 });
 }
 
+/** Whether a point (inches) is inside the canvas. */
+export async function onScreen(page: Page, p: V3) {
+  const box = (await page.locator("#cv").boundingBox())!;
+  const [x, y] = await at(page, p);
+  return x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height;
+}
+
+/** An empty room's wall tool opens on 12 ft of floor: wait for the view to have moved before clicking in it. */
+export async function floorShown(page: Page) {
+  await expect.poll(() => onScreen(page, [140, 0, 0])).toBe(true);
+}
+
 export async function type(page: Page, text: string) {
   await page.keyboard.type(text);
   await page.keyboard.press("Enter");
