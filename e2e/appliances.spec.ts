@@ -48,7 +48,7 @@ async function clickPt(page: Page, p: V3) {
 
 /** Walls 42 x 30 in, typed, closed (as the room-layout spec draws it). */
 async function drawRoom(page: Page) {
-  await action(page, panel, "drawWalls").click();
+  await action(page, panel, "paint_wall").click();
   await clickPt(page, [0, 0, 0]);
   await aim(page, [20, 0, 0], /^20\b/);
   await type(page, "42");
@@ -58,6 +58,9 @@ async function drawRoom(page: Page) {
   await type(page, "42");
   await clickPt(page, [0, 0, 0]);
   await expect.poll(() => tops(page)).toContain("Room");
+  // Raised, as Draw walls made them before the painter: the specs here build on solid walls.
+  await action(page, panel, "raise").click();
+  await expect(action(page, panel, "unraise")).toBeVisible();
 }
 
 test("a refrigerator on a tall run is a placeholder box, never cut", async ({ page }) => {

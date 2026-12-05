@@ -24,8 +24,8 @@ test("sketch a room, an invisible wall and runs, read the countertop area, raise
   test.setTimeout(180_000);
   await start(page, true);
   const shots = process.env.SKETCH_SHOTS;
-  // The sketch: the same typed room as the other specs, with Sketch the room.
-  await roomAction(page, "sketchWalls").click();
+  // The sketch: the same typed room as the other specs, painted as walls.
+  await roomAction(page, "paint_wall").click();
   await floorShown(page);
   await clickPt(page, [0, 0, 0]);
   await aim(page, [21, 0, 0], /^21\b/);
@@ -47,10 +47,11 @@ test("sketch a room, an invisible wall and runs, read the countertop area, raise
   await expect(panelEl(page).locator('[data-section="room"]')).toContainText("Sketch");
 
   // An invisible wall (dashed): three dashes for 16 in (a dash 4 in long every 6).
-  await roomAction(page, "drawLine").click();
+  await roomAction(page, "paint_line").click();
   await clickPt(page, [13, 26, 0]);
   await aim(page, [29, 26, 0], /^16\b/);
   await typeKeys(page, "16");
+  await page.keyboard.press("Escape");
   await expect.poll(async () => (await solids(page)).length).toBe(flat + 3);
   expect(await tallest(page)).toBeLessThan(0.1);
 

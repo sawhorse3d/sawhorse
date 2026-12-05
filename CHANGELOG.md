@@ -6,7 +6,9 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ### Added (Room layout: one wall painter, 2026-12-05)
 
-- **A door, window or walkway in line with a wall is a hole in that wall**, so the wall stays one wall (one page of the build plans). A walkway with no wall in line is open floor.
+- **One row paints the room: Wall, Half wall, Invisible, Walkway, Door, Window.** It sits at the top of **1 · Room**, with the chosen kind's sizes under it. Pick another kind while drawing and the line goes on from the last corner.
+- **A door, window or walkway in line with a wall is a hole in that wall**, so the wall stays one wall (one page of the build plans). A walkway with no wall in line is open floor. On a wall already drawn, click its two edges, as before.
+- **Half and invisible walls go on until Esc**, as walls do. **Sketch the room**, **Draw walls**, **Draw a half wall** and **Draw an invisible wall** are now this one row. Rooms already drawn are not changed.
 
 ### Changed (Room layout: straight walls that meet, 2026-12-05)
 
