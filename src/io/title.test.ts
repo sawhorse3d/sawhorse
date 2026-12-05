@@ -19,17 +19,17 @@ afterEach(() => {
 
 describe("the window's title", () => {
   it("the browser build sets the page's title and never calls the shell", async () => {
-    await showTitle("• shelf - Sawhorse");
-    expect(document.title).toBe("• shelf - Sawhorse");
-    await showTitle("Untitled - Sawhorse");
-    expect(document.title).toBe("Untitled - Sawhorse");
+    await showTitle("• shelf - Sawpeoko");
+    expect(document.title).toBe("• shelf - Sawpeoko");
+    await showTitle("Untitled - Sawpeoko");
+    expect(document.title).toBe("Untitled - Sawpeoko");
     expect(core.invoke).not.toHaveBeenCalled();
   });
 
   it("the desktop app hands the shell exactly the text the page's title has, with nothing else", async () => {
     desktop();
     core.invoke.mockResolvedValue(null);
-    for (const text of ["Untitled - Sawhorse", "• Untitled - Sawhorse", "Regal für Jörg - Sawhorse", "• 本棚 - Sawhorse"]) {
+    for (const text of ["Untitled - Sawpeoko", "• Untitled - Sawpeoko", "Regal für Jörg - Sawpeoko", "• 本棚 - Sawpeoko"]) {
       await showTitle(text);
       expect(document.title).toBe(text);
       expect(core.invoke).toHaveBeenLastCalledWith(WINDOW_TITLE, { title: document.title });
@@ -41,24 +41,24 @@ describe("the window's title", () => {
   it("a refused or failing call is swallowed: nothing rejects and the page's title is kept", async () => {
     desktop();
     core.invoke.mockRejectedValueOnce("window_title is not a command here");
-    await expect(showTitle("shelf - Sawhorse")).resolves.toBeUndefined();
-    expect(document.title).toBe("shelf - Sawhorse");
+    await expect(showTitle("shelf - Sawpeoko")).resolves.toBeUndefined();
+    expect(document.title).toBe("shelf - Sawpeoko");
     core.invoke.mockRejectedValueOnce(new Error("the window is gone"));
-    await expect(showTitle("• shelf - Sawhorse")).resolves.toBeUndefined();
-    expect(document.title).toBe("• shelf - Sawhorse");
+    await expect(showTitle("• shelf - Sawpeoko")).resolves.toBeUndefined();
+    expect(document.title).toBe("• shelf - Sawpeoko");
     core.invoke.mockImplementationOnce(() => {
       throw new TypeError("the bridge is not there");
     });
-    await expect(showTitle("Untitled - Sawhorse")).resolves.toBeUndefined();
-    expect(document.title).toBe("Untitled - Sawhorse");
+    await expect(showTitle("Untitled - Sawpeoko")).resolves.toBeUndefined();
+    expect(document.title).toBe("Untitled - Sawpeoko");
     expect(core.invoke).toHaveBeenCalledTimes(3);
   });
 
   it("the page's title is set before the shell answers, even when it never does", async () => {
     desktop();
     core.invoke.mockReturnValueOnce(new Promise(() => {}));
-    void showTitle("• shelf - Sawhorse");
-    expect(document.title).toBe("• shelf - Sawhorse");
+    void showTitle("• shelf - Sawpeoko");
+    expect(document.title).toBe("• shelf - Sawpeoko");
   });
 
   it("App.tsx gives its title through showTitle, not to document.title directly", () => {

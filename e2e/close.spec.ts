@@ -28,7 +28,7 @@ async function dirty(page: Page, url?: string) {
   await expect.poll(async () => (await bridge(page)).said).toContain("saved");
   await box(page);
   await expect(vp).toHaveAttribute("data-objects", "1");
-  await expect(page).toHaveTitle("• Untitled - Sawhorse");
+  await expect(page).toHaveTitle("• Untitled - Sawpeoko");
   await expect.poll(async () => (await bridge(page)).unsaved).toBe(true);
   return vp;
 }
@@ -110,7 +110,7 @@ test("over unsaved changes, No keeps the window, the model and the unsaved mark"
   expect(b.asked).toEqual([CLOSE_QUESTION]);
   expect(b.ended).toBeNull();
   await expect(vp).toHaveAttribute("data-objects", "1");
-  await expect(page).toHaveTitle("• Untitled - Sawhorse");
+  await expect(page).toHaveTitle("• Untitled - Sawpeoko");
   // Asked again on the next close.
   await closeWindow(page);
   await expect.poll(async () => (await bridge(page)).asked).toEqual([CLOSE_QUESTION, CLOSE_QUESTION]);
@@ -190,11 +190,11 @@ test("File > Close over unsaved changes asks File > New's question: No keeps the
   await expect.poll(async () => (await bridge(page)).asked).toEqual([DISCARD_QUESTION]);
   await page.waitForTimeout(800);
   await expect(vp).toHaveAttribute("data-objects", "1");
-  await expect(page).toHaveTitle("• Untitled - Sawhorse");
+  await expect(page).toHaveTitle("• Untitled - Sawpeoko");
   await setBridge(page, { answer: "Ok" });
   await (await fileMenu(page)).getByText("Close", { exact: true }).click();
   await expect(vp).toHaveAttribute("data-objects", "0");
-  await expect(page).toHaveTitle("Untitled - Sawhorse");
+  await expect(page).toHaveTitle("Untitled - Sawpeoko");
   await expect.poll(async () => (await bridge(page)).unsaved).toBe(false);
   const b = await bridge(page);
   expect(b.asked).toEqual([DISCARD_QUESTION, DISCARD_QUESTION]);

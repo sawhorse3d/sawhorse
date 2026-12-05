@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (App: the name Sawpeoko, 2026-12-04)
+
+- **The window, tab and top bar say Sawpeoko.** The page title, the desktop window's title bar and the installed app's name. Files, saved models and settings are not touched: they are named and read as before.
+
 ### Added (Room layout: appliances, 2026-12-04)
 
 - **Add an appliance, and uppers over it.** The Room layout panel's 2b group adds an appliance to a run, changes its sizes and clearances and says where its door opens, and makes a cabinet run over it: from above it and its clearance to the project's upper top, between its neighbours, at the depth typed (24 in over a fridge). Starting sizes are labelled as such.

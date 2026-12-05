@@ -911,7 +911,7 @@ export function App() {
   dirtyRef.current = dirty;
   // Lane 39: in the desktop app the window's title bar shows the same text (src/io/title.ts).
   useEffect(() => {
-    void showTitle(`${dirty ? "• " : ""}${docName ? stem(docName) : "Untitled"} - Sawhorse`);
+    void showTitle(`${dirty ? "• " : ""}${docName ? stem(docName) : "Untitled"} - Sawpeoko`);
   }, [dirty, docName]);
 
   /** True when the model may be replaced: it has no unsaved changes, or the person says so. Awaited: the desktop's question is asynchronous. */

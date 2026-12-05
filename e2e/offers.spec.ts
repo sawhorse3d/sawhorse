@@ -254,7 +254,7 @@ test("Save, New and Open while an offer waits never delete it, and the reminder 
   // Open.
   await page.getByTestId("file-input").setInputFiles({ name: "shelf.shz", mimeType: "application/octet-stream", buffer: saved });
   await expect(hint).toContainText("Opened shelf.shz");
-  await expect(page).toHaveTitle("shelf - Sawhorse");
+  await expect(page).toHaveTitle("shelf - Sawpeoko");
   await shows(page, B);
   await expect(reminder(page)).toBeVisible();
   await page.waitForTimeout(600);
@@ -265,10 +265,10 @@ test("Save, New and Open while an offer waits never delete it, and the reminder 
   await page.keyboard.press("Control+a");
   await page.keyboard.press("Delete");
   await expect(vp).toHaveAttribute("data-objects", "0");
-  await expect(page).toHaveTitle("• shelf - Sawhorse");
+  await expect(page).toHaveTitle("• shelf - Sawpeoko");
   await editRestore(page);
   await shows(page, A);
-  await expect(page).toHaveTitle("• Untitled - Sawhorse");
+  await expect(page).toHaveTitle("• Untitled - Sawpeoko");
   await expect(hint).toContainText("The model you had open is set aside as unsaved work");
   await page.waitForTimeout(800);
   const k = await kept(page);
