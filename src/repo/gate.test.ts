@@ -44,6 +44,11 @@ describe("the repository's rules", () => {
     expect(hasSecret("ghp_ is how a token starts")).toBe(false);
   });
   it("a merge from upstream is checked for the fork's own commits, not upstream's", () => {
+    // A git hook (pre-push runs these tests) sets GIT_DIR and friends: left in place, every git
+    // call below would act on the real repository instead of this throwaway one.
+    const inherited = Object.keys(process.env).filter((k) => k.startsWith("GIT_"));
+    const saved = Object.fromEntries(inherited.map((k) => [k, process.env[k]]));
+    for (const k of inherited) delete process.env[k];
     const dir = mkdtempSync(path.join(tmpdir(), "gate-"));
     const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: dir, encoding: "utf8" }).trim();
     const commit = (msg: string, file: string) => {
@@ -66,6 +71,7 @@ describe("the repository's rules", () => {
       expect(checkedCommits(base, head, { cwd: dir, upstream: "refs/upstream/main" }).sort()).toEqual([ours, theirs].sort());
     } finally {
       rmSync(dir, { recursive: true, force: true });
+      Object.assign(process.env, saved);
     }
   });
 });
