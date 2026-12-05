@@ -35,7 +35,7 @@ const isMetric = (u: UnitSystem) => u === "mm" || u === "cm" || u === "m";
 const num = (v: number, digits = 0) => v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 /** A length as typed in a field: decimal inches, or millimetres. */
-function fieldText(m: number | null, metric: boolean): string {
+export function fieldText(m: number | null, metric: boolean): string {
   if (m === null) return "";
   if (metric) return `${Number((m * 1000).toFixed(3))} mm`;
   return `${Number((m / M_PER_IN).toFixed(4))} in`;

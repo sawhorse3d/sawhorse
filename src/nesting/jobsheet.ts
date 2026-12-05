@@ -462,6 +462,17 @@ export function smallPockets(shapes: ReadonlyMap<string, readonly LayerShape[]>,
   return out;
 }
 
+/**
+ * Why the small bit takes this pocket, in a few words: the first condition of `dadoBitCuts` that
+ * fails for it. The job sheet prints it under the bit.
+ */
+export function smallPocketWhy(dado: Tool, s: LayerShape, depth: number, metric: boolean): string {
+  if (dado.diameter !== null && dado.diameter >= s.width - 1e-9) return `${bothUnits(s.width, metric, 3)} wide, narrower than the pocket bit's ${bothUnits(dado.diameter, metric, 3)}`;
+  if (!squaresEnds(dado, [s])) return `its end runs out of the part ${bothUnits(s.endRoom ?? 0, metric, 3)} past the edge, less than the pocket bit's radius`;
+  if (dado.upcut === null) return `${bothUnits(depth, metric, 3)} deep, and the pocket bit's up-cut part is not typed`;
+  return `${bothUnits(depth, metric, 3)} deep, no deeper than the pocket bit's up-cut part`;
+}
+
 /** The shapes with the small bit's pockets moved to their own layers (POCKET_6.35MM_SMALL). */
 function splitShapes(shapes: Map<string, LayerShape[]>, small: ReadonlySet<string>): Map<string, LayerShape[]> {
   if (!small.size) return shapes;
@@ -794,6 +805,11 @@ export function jobSheet(input: JobSheetInput): JobSheet {
     }
     const w = narrowest?.width ?? Infinity;
     const where = narrowest ? shapeWhere(narrowest) : "";
+    // Why the small bit has these: the narrowest shape's condition (the one the pocket bit fails first).
+    const pocketBit = bitFor(shop, "pocket").tool;
+    if (kind === "narrow" && pocketBit && narrowest && job?.depth != null && name.endsWith(SMALL)) pick = { tool: pick.tool, why: `the small pocket bit: ${smallPocketWhy(pocketBit, narrowest, job.depth, metric)} (CNC setup > Bits)` };
+    // Holes narrower than the pocket bit: the small bit is the only one that makes them.
+    if (kind === "hole" && pick.tool && pocketBit?.diameter != null && narrowest && narrowest.width < pocketBit.diameter - 1e-9) pick = { tool: pick.tool, why: `the bit for holes: ${bothUnits(narrowest.width, metric, 3)} across, narrower than the pocket bit's ${bothUnits(pocketBit.diameter, metric, 3)} (CNC setup > Job sheet)` };
     const shallowFor = (t: Tool) => !!job && job.op === "pocket" && job.depth !== null && /^(FLIP_)?POCKET_/.test(name) && tooShallowFor(t, job.depth);
     const shallowNote = (t: Tool) => `${bitName(t, metric)} is a compression bit and this pocket (${depthText(job!.depth!, metric)}) is ${t.upcut === null ? "of a depth its up-cut part, not measured, may reach" : "no deeper than its up-cut part"}: it would cut as an up-cut bit and chip the top face. ${t.upcut === null ? "Measure its up-cut length (CNC setup > Bits), or use" : "Use"} a down-cut bit for these.`;
     const square = (t: Tool) => squaresEnds(t, list);

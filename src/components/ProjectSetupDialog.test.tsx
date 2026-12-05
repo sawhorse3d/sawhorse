@@ -142,4 +142,28 @@ describe("Project setup", () => {
     expect(document.querySelector('[data-readout="cabinets"]')?.textContent).toMatch(/^Base cabinets 34 13\/16 with the kick, uppers 39, pantries 93$/);
     expect(screen.queryByLabelText("Ladder height")).toBeNull();
   });
+
+  it("Cabinets: pulls are off to start; on shows each rule at its starting values; a saved pull shows its spacing, a rule takes it, and Apply passes it", () => {
+    const onApply = open();
+    tab("4 · Cabinets");
+    expect((screen.getByLabelText("Set the pulls") as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(screen.getByLabelText("Set the pulls"));
+    expect((screen.getByLabelText("Pull hole") as HTMLInputElement).value).toBe("5 mm");
+    expect((screen.getByLabelText("Base doors: hole spacing") as HTMLInputElement).value).toBe("96 mm");
+    expect((screen.getByLabelText("Tall doors: nearer hole from the bottom") as HTMLInputElement).value).toBe("760 mm");
+    expect((screen.getByLabelText("Drawers: pull") as HTMLSelectElement).value).toBe("center");
+    fireEvent.change(screen.getByLabelText("Saved pull name"), { target: { value: "Amerock 128" } });
+    commit("Saved pull spacing", "128");
+    fireEvent.click(screen.getByRole("button", { name: "Save pull" }));
+    expect(screen.getByRole("list", { name: "Saved pulls" }).textContent).toContain("Amerock 128: 128 mm");
+    fireEvent.change(screen.getByLabelText("Base doors: hole spacing: saved pull"), { target: { value: "Amerock 128" } });
+    expect((screen.getByLabelText("Base doors: hole spacing") as HTMLInputElement).value).toBe("128 mm");
+    tab("5 · Check");
+    expect(screen.getByRole("list", { name: "Cabinet defaults" }).textContent).toContain("Pulls: base, wall and tall doors and drawers");
+    tab("6 · Bits");
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    const a = onApply.mock.calls[0][0];
+    expect(a.pulls.base.spacing).toBeCloseTo(0.128, 9);
+    expect(a.pulls.saved).toEqual([{ name: "Amerock 128", spacing: 0.128 }]);
+  });
 });

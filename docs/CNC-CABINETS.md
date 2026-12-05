@@ -808,6 +808,23 @@ In a Carbide Create file every pass of a compression bit is written deeper than 
 
 With no small bit set, or one no smaller than the dado bit, nothing is split: a layer the dado bit cannot cut does not fit, and the sheet says why and what to do. The outline bit is checked against the gap between parts the same way: a bit as wide as the gap or wider would cut the next part, and does not fit.
 
+**What the small bit takes in the starting cabinets** (default CNC setup, each cabinet alone on its own sheets, measured 2026-12-04; the job sheet's Bit line gives the same reason per layer):
+
+| Starting cabinet | Router sheets | Holes on the small bit | Grooves on the small bit | Tool changes per sheet |
+|---|---|---|---|---|
+| Base, door and shelf | 4 | 26: 20 × 5 mm, 4 × 5 mm, 2 × 4.76 mm pulls | 4 × 5.94 mm wide, 7.94 mm deep (back) | 1, 1, 1, 0 |
+| Drawer base | 6 | 30: 18 × 5 mm, 6 × 6 mm, 6 × 4.76 mm pulls | 9 × 5.94 mm, 5.95 mm deep (drawer bottoms); 4 × 5.94 mm, 7.94 mm deep (back) | 1, 1, 0, 0, 1, 1 |
+| Upper (wall) | 4 | 52: 40 × 5 mm, 8 × 5 mm, 4 × 4.76 mm pulls | 4 × 5.94 mm, 7.94 mm deep (back) | 1, 1, 1, 0 |
+| Pull-out pantry | 6 | 36: 24 × 5 mm, 8 × 6 mm, 4 × 4.76 mm pulls | 12 × 5.94 mm, 5.95 mm deep; 2 × 5.94 mm, 7.94 mm deep | 1, 1, 1, 0, 1, 1 |
+| Sink base | 4 | 12: 8 × 5 mm, 4 × 4.76 mm pulls | 4 × 5.94 mm, 7.94 mm deep (back) | 1, 1, 1, 0 |
+
+The 35 mm hinge cups stay on the 1/4 in compression bit (the dado bit bores them, `dadoBores`). A sheet with work on both bits needs one tool change, the fewest it can need: the small bit's work comes first and the outline last, on the compression bit.
+
+Why each one stays on the small bit:
+- **Holes** (4.76, 5 and 6 mm): narrower than any 1/4 in bit, so only the 1/8 in down-cut makes them. The 4.76 mm pulls are through the sheet, and the bit's 15 mm of flute does not reach through an 18 mm (3/4 in) door: they are bored 14 mm and finished by hand (the job sheet's "Drill through by hand").
+- **Grooves** (5.94 mm): the back's groove is the back's stock (5.56 mm) plus the cabinet's Fit (0.015 in). A 1/4 in bit (6.35 mm) is too wide for it. This is a cabinet choice: **Wide back groove, for the bit** (off by default, under the back's settings) makes the back's groove the bit's width plus 1/64 in (a starting value): 6.75 mm, 0.6 mm of play each side. The dados and the drawer bottoms keep the Fit. The drawer bottoms' grooves are not widened: their runner screws (the 37 mm row, 5 mm screws) and locking devices sit beside them, and the sources here do not give the locking device's place. Measured on the starting cabinets with the option on (default CNC setup): base 55 to 32 min of router time, 3 to 2 tool changes; drawer base 99 to 79 min, 4 to 3; sink base 63 to 35 min, 3 to 3 (its 5 mm holes stay on the small bit). The upper and the pull-out pantry are refused with it while they have rear nailers, whose dados are not checked against the wider groove yet.
+- A **1/4 in down-cut**, if you add one (CNC setup > Bits, once its flute length is measured), takes the same pockets as the compression bit: none of these cabinets has a pocket no deeper than the compression bit's up-cut part, so it changes nothing here.
+
 **When the bit does not fit, or none is set,** the sheet names the largest bit in your library that does fit and whose flutes reach the layer's depth (for a through cut, the sheet's thickness plus 0.5 mm), of the layer's own type first: a compression bit for a profile or cutout in a faced sheet, a down-cut for pockets, an end mill for holes and narrow grooves. A bit of another type is named as such. A bit whose cutting length is not typed is never said to reach: the sheet names it as one that would fit if its flutes reach that deep. When no bit is suitable, it says so. When the bit set for a layer fits and a larger one in your library fits too, the sheet says so (fewer passes); it never changes the bit for you.
 
 ### Material

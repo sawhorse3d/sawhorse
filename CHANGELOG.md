@@ -9,6 +9,26 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 - **The window, tab and top bar say Sawpeoko.** The page title, the desktop window's title bar and the installed app's name. Files, saved models and settings are not touched: they are named and read as before.
 - **Menus, dialogs and messages say Sawpeoko.** "Quit Sawpeoko" on macOS, the close question, the title of the desktop's confirm dialogs, and the lines that name the app (files it cannot open, the fixed-copy panel, the plugin panel, the render line). What the app writes into a file, and the name of its file formats, are as before.
 
+
+### Added (Cabinets: a wide back groove for the bit, 2026-12-04)
+
+- **Wide back groove, for the bit.** Off by default. On, a cabinet's back groove is the bit's width plus 1/64 in, so a 1/4 in bit cuts it, and the panel says the play each side. The dados and the drawer bottoms keep their fit. Refused where the back has no groove, no inset, or rear nailers. Every cabinet with it off is cut as before.
+
+### Changed (CNC job sheet: why the small bit, 2026-12-04)
+
+- **The job sheet says why the small bit takes each layer.** A groove narrower than the pocket bit, or a hole narrower than it, now names its width and the bit's, in its Bit line. The DXF, the R12 and the nesting are unchanged.
+
+### Added (Cabinets: pulls from the project, 2026-12-04)
+
+- **A new cabinet takes the project's pulls** for its kind: base doors pulled at the top, wall and tall doors at the bottom, drawers by the drawer rule.
+- **Hinges on the other side** in Rows and base frames, for one selected cabinet, in one step.
+- **A drawer pull whose screw would land on the drawer box side is flagged in Check**, with the distance to keep from the front's edge. The hole is cut as it was, and nothing that planned before stops.
+- **A wide drawer can take two pulls**, one centred over each half of its front (**Two pulls from**, 0 for never). Every cabinet with one pull is cut as before.
+- **Rows and base frames checks a cabinet's pulls against the project's**, with one button to use the project's pulls. Nothing is listed until the project sets pulls.
+
+### Added (Project setup: pulls, 2026-12-04)
+
+- **Pulls are set once in Project setup, under Cabinets.** One hole size, and a rule each for base, wall and tall doors and for drawers (type, hole spacing, where the holes sit). A drawer can take two pulls from a width you type. Saved pulls keep a name and spacing for the next rule. New cabinets take the project's pulls; cabinets made before are not changed, and Rows and base frames lists any that differ, with a button to use the project's pulls.
 ### Added (Room layout: appliances, 2026-12-04)
 
 - **Add an appliance, and uppers over it.** The Room layout panel's 2b group adds an appliance to a run, changes its sizes and clearances and says where its door opens, and makes a cabinet run over it: from above it and its clearance to the project's upper top, between its neighbours, at the depth typed (24 in over a fridge). Starting sizes are labelled as such.

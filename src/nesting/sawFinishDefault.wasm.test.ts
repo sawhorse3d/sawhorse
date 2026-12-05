@@ -3,6 +3,9 @@
 // sheet, its job sheet and the nesting's hash, for four starting cabinets in inch and metric,
 // are compared with a snapshot (sawFinishDefault.snapshot.json) taken before the setting
 // existed. Set UPDATE_SNAPSHOT=1 to write it. Needs `npm run wasm`.
+// The job sheet's text is compared too. Its Bit line says why the small bit takes a layer
+// (jobsheet.ts `smallPocketWhy`), so the job-sheet hashes moved when that was added. The DXF, the
+// R12 and the nesting are compared byte for byte, and did not move.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
