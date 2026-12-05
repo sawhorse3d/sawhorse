@@ -1,0 +1,60 @@
+// @ts-check
+// The appliances a room can hold: each kind's name, the run it goes on, its starting size and the space it needs
+// round it, and how a read-back appliance is checked. Pure data, no imports, so room.js can read a saved room with it.
+//
+// Every size and clearance here is a STARTING VALUE typed into the panel, not a maker's figure: the owner's models
+// are not known. docs/research/appliance-clearance-sources.md has no figure for a range, refrigerator, dishwasher or
+// wine fridge (its air fryer and coffee notes do not apply to these). Replace them with the owner's own numbers.
+
+/** @typedef {"range" | "refrigerator" | "dishwasher" | "wine" | "microwave" | "other"} ApplianceKind */
+/** The run kind a kind goes on: base (a floor strip), tall (floor to the upper top) or wall (a microwave in the uppers' band).
+ * `counter`: a countertop over a base run passes `over` the appliance (a dishwasher under the counter) or `stop`s at it.
+ * Sizes in inches here (starting values); room.js keeps metres. @type {Record<ApplianceKind, { label: string, run: "base" | "tall" | "wall", width: number, height: number, depth: number, left: number, right: number, above: number, counter: "over" | "stop" }>} */
+export const KINDS = {
+  range: { label: "Range", run: "base", width: 30, height: 36, depth: 25, left: 0, right: 0, above: 0, counter: "stop" },
+  refrigerator: { label: "Refrigerator", run: "tall", width: 36, height: 70, depth: 29, left: 0.5, right: 0.5, above: 1, counter: "stop" },
+  dishwasher: { label: "Dishwasher", run: "base", width: 24, height: 34, depth: 24, left: 0, right: 0, above: 0, counter: "over" },
+  // Not stated by the owner: a wine fridge is set to stop the countertop, to be changed in the panel.
+  wine: { label: "Wine fridge", run: "base", width: 24, height: 34, depth: 22, left: 0.5, right: 0.5, above: 0, counter: "stop" },
+  microwave: { label: "Microwave over the range", run: "wall", width: 30, height: 17, depth: 16, left: 0, right: 0, above: 1, counter: "stop" },
+  other: { label: "Other appliance", run: "base", width: 24, height: 34, depth: 24, left: 0, right: 0, above: 0, counter: "stop" },
+};
+
+/** Where an appliance's door opens: toward the room (the front) or to a side as you face the wall. */
+export const OPENS = ["front", "left", "right"];
+
+/** The kinds, in the order the panel lists them. @type {ApplianceKind[]} */
+export const KIND_KEYS = /** @type {ApplianceKind[]} */ (Object.keys(KINDS));
+
+/** An appliance placed on a run: `at` its left side from the run's left end (metres), `width`, `height`, `depth` its box
+ * (depth from the wall), `bottom` its floor height (wall-run appliances: their own height), `clear` the space it needs
+ * round it (left and right along the run, above it), `counter` and `opens` as above.
+ * @typedef {{ id: number, kind: ApplianceKind, name: string, run: string, at: number, width: number, height: number, depth: number, bottom: number, clear: { left: number, right: number, above: number }, counter: "over" | "stop", opens: "front" | "left" | "right" }} Appliance */
+
+const finite = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v);
+const nonneg = (/** @type {unknown} */ v) => finite(v) && /** @type {number} */ (v) >= 0;
+const pos = (/** @type {unknown} */ v) => finite(v) && /** @type {number} */ (v) > 0;
+
+/** An appliance read back from the document: null when any part of it is not one (the rest of the room is kept).
+ * @param {unknown} raw @returns {Appliance | null} */
+export function readAppliance(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const a = /** @type {Record<string, any>} */ (raw);
+  const c = a.clear;
+  if (!Number.isInteger(a.id) || !KIND_KEYS.includes(a.kind) || typeof a.name !== "string" || typeof a.run !== "string") return null;
+  if (!finite(a.at) || !pos(a.width) || !pos(a.height) || !pos(a.depth) || !nonneg(a.bottom)) return null;
+  if (!c || typeof c !== "object" || !nonneg(c.left) || !nonneg(c.right) || !nonneg(c.above)) return null;
+  if (a.counter !== "over" && a.counter !== "stop") return null;
+  if (!OPENS.includes(a.opens)) return null;
+  return { id: a.id, kind: a.kind, name: a.name.slice(0, 40), run: a.run, at: a.at, width: a.width, height: a.height, depth: a.depth, bottom: a.bottom, clear: { left: c.left, right: c.right, above: c.above }, counter: a.counter, opens: a.opens };
+}
+
+/** The appliances a saved room holds, the valid ones. Absent in a room saved before appliances existed: [].
+ * @param {unknown} raw @returns {Appliance[]} */
+export function readAppliances(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((x) => {
+    const a = readAppliance(x);
+    return a ? [a] : [];
+  });
+}
