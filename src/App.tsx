@@ -911,7 +911,7 @@ export function App() {
   dirtyRef.current = dirty;
   // Lane 39: in the desktop app the window's title bar shows the same text (src/io/title.ts).
   useEffect(() => {
-    void showTitle(`${dirty ? "• " : ""}${docName ? stem(docName) : "Untitled"} - Sawhorse`);
+    void showTitle(`${dirty ? "• " : ""}${docName ? stem(docName) : "Untitled"} - Sawpeoko`);
   }, [dirty, docName]);
 
   /** True when the model may be replaced: it has no unsaved changes, or the person says so. Awaited: the desktop's question is asynchronous. */
@@ -1056,7 +1056,7 @@ export function App() {
         const ext = extensionOf(f.name);
         if (ext === ".shz") await openBytes(f);
         else if (ALL_EXTENSIONS.includes(ext)) await importBytes(f);
-        else setMessage({ text: `${f.name}: not a file Sawhorse can open (use .shz, .skp, STL, 3MF, glTF, OBJ, DXF or SVG).`, error: true });
+        else setMessage({ text: `${f.name}: not a file Sawpeoko can open (use .shz, .skp, STL, 3MF, glTF, OBJ, DXF or SVG).`, error: true });
       }
     },
     [openBytes, importBytes],
@@ -1068,7 +1068,7 @@ export function App() {
     async (files: File[]) => {
       for (const f of files) {
         if (!ALL_EXTENSIONS.includes(extensionOf(f.name))) {
-          setMessage({ text: `${f.name}: not a file Sawhorse can open (use .shz, .skp, STL, 3MF, glTF, OBJ, DXF or SVG).`, error: true });
+          setMessage({ text: `${f.name}: not a file Sawpeoko can open (use .shz, .skp, STL, 3MF, glTF, OBJ, DXF or SVG).`, error: true });
           continue;
         }
         try {
@@ -3637,7 +3637,7 @@ export function App() {
               "-" as const,
               {
                 label: quitLabel(),
-                title: "Close Sawhorse (asks first if there are unsaved changes)",
+                title: "Close Sawpeoko (asks first if there are unsaved changes)",
                 onSelect: () => void closeShell.say("exit").catch((e) => setMessage({ text: `Could not close the window: ${e instanceof Error ? e.message : String(e)}`, error: true })),
               },
             ]

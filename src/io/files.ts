@@ -39,7 +39,7 @@ export const MAX_READ_BYTES = { shz: 512 * 1024 * 1024, import: 256 * 1024 * 102
 /** A file over the size Sawhorse reads. */
 export class FileTooLarge extends Error {
   constructor(name: string, size: number, limit: number) {
-    super(`${name} is ${Math.round(size / 1024 / 1024)} MB; Sawhorse reads ${extensionOf(name) === ".shz" ? "documents" : extensionOf(name) === ".zip" ? "plugin packages" : "imports"} of at most ${Math.round(limit / 1024 / 1024)} MB`);
+    super(`${name} is ${Math.round(size / 1024 / 1024)} MB; Sawpeoko reads ${extensionOf(name) === ".shz" ? "documents" : extensionOf(name) === ".zip" ? "plugin packages" : "imports"} of at most ${Math.round(limit / 1024 / 1024)} MB`);
     this.name = "FileTooLarge";
   }
 }
@@ -117,7 +117,7 @@ export function isTauri(): boolean {
 export async function askYesNo(message: string): Promise<boolean> {
   if (isTauri()) {
     const { confirm } = await import("@tauri-apps/plugin-dialog");
-    return confirm(message, { title: "Sawhorse", kind: "warning" });
+    return confirm(message, { title: "Sawpeoko", kind: "warning" });
   }
   return window.confirm(message);
 }

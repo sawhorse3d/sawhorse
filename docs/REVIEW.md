@@ -102,6 +102,8 @@ Each finding has an id, a level (`error`, `doubt`, `note`) and numbers. A sectio
 | `wall-tight` | doubt | A door or drawer cabinet hard against a wall end or inside corner with no filler or scribe beside it: the door or pull may hit the wall. Not for open shelves, nor for a cabinet blind on that side. |
 | `planner-refused` | error | A cabinet whose `plan.error` is set. |
 | `fit-check` | error, doubt | Every error the app's room check gave, repeated so one list has everything. Its row and cabinet warnings come as doubts. |
+| `drawer-travel` | error | A drawer front (layout Drawers, equal fronts stacked from the top) pulled out its runner's length meets another cabinet's box, or a top-level box (a fridge drawn as a box), in front of it. The runner is the plan's part number: 563H5330B is 533 mm. Walls and appliances inside the Room group are not in the file and are not seen by this rule. |
+| `door-swing` | error | A door leaf (layout Doors, one band, one or two leaves; blind corner bases are not read) swings 90 degrees about its hinge edge, a quarter disc in plan of the leaf's width, and meets another cabinet's box or a top-level box. Says whether hinging it the other way clears it. Same walls caveat as `drawer-travel`. |
 | `unplaced` | error | Parts the nesting could not place, with the reason. |
 
 "Hard against a wall end" means the run's end is a corner of the room's walls (or the end of an open wall) and the cabinet's box reaches it. Half walls have no wall ends.

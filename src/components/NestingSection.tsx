@@ -97,7 +97,7 @@ function SheetTimeTag({ piece, load }: { piece: StockPiece; load: NonNullable<Ne
   if (!r.ok) return <small className="cam-time none" data-testid="sheet-time" title={r.why.join("\n")}>time: fix the job sheet first</small>;
   const { total, outlines, sawSaves } = r.time;
   return (
-    <small className="cam-time" data-testid="sheet-time" title="Sawhorse's estimate of the cutting: moves between cuts are not counted, so the real run is longer">
+    <small className="cam-time" data-testid="sheet-time" title="Sawpeoko's estimate of the cutting: moves between cuts are not counted, so the real run is longer">
       {minutesText(total)}
       {sawSaves !== null && sawSaves >= 1 ? <span title={`The outlines take ${minutesText(outlines)}. Nesting > Finish on the saw: score them, pull the sheet and cut them on the track saw while the next sheet runs.`}> · finish on saw: {Math.round(sawSaves)} min less</span> : null}
     </small>

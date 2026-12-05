@@ -18,7 +18,7 @@ function isLinux(): boolean {
  * name it: "Exit" on Windows, "Quit Sawhorse" on macOS, "Quit" on Linux.
  */
 export function quitLabel(): string {
-  if (isMac()) return "Quit Sawhorse";
+  if (isMac()) return "Quit Sawpeoko";
   return isLinux() ? "Quit" : "Exit";
 }
 

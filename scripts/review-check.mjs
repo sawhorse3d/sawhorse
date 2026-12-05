@@ -43,6 +43,13 @@
 //  planner-refused  a cabinet whose plan has an `error` -> error
 //  fit-check        every error the app's own room check gives, repeated -> error (its row and
 //                   cabinet warnings -> doubt)
+//  drawer-travel    a drawer front (layout Drawers, equal fronts stacked from the top) pulled out its runner's
+//                   length (the Blum part number's length, e.g. 563H5330B is 533 mm) meets a cabinet's box or a
+//                   top-level box in front of it -> error, the travel and where it meets. Walls and the Room
+//                   group's appliances are not in the file, so they are not seen here (a note says so)
+//  door-swing       a door leaf (layout Doors, one band, one or two leaves; not a blind corner base) swings 90
+//                   degrees about its hinge edge (a quarter disc in plan) and meets a cabinet's or top-level box
+//                   -> error; says whether the other hinge clears it
 //  unplaced         parts the nesting could not place -> error
 import { readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -419,6 +426,175 @@ function wallTight(x) {
   return out;
 }
 
+// --- doors and drawers that cannot open -------------------------------------------------------
+// Where a cabinet's door leaves and drawer fronts stand in its own axes (x across from its left
+// side, y 0 at the carcass front, the fronts at negative y, z up), as cabinet.js cuts them: an
+// overlay front covers the side but half a gap, a door covers the side only as far as its hinges
+// reach (Blum CLIP top 110, overlay: 11 mm plus the 2 mm side screw, plus the boring distance;
+// hinge catalog (c) 2021 p. 12). Only the layouts Doors (one band) and Drawers (equal fronts
+// stacked from the top) are read. A cabinet whose plan does not agree with these numbers is
+// skipped with its reason: the numbers come from the settings, the plan is the check.
+
+/** A Blum runner's length in mm from its part number: TANDEM 563H5330B is 533 mm, 560H2500B 250 mm
+ * (the four digits after the H are the length in tenths of a millimetre). Null when it has no such form. */
+function runnerMm(part) {
+  const m = /^\d{3}H(\d{4})/.exec(String(part ?? ""));
+  return m ? Number(m[1]) / 10 : null;
+}
+const HINGE_REACH = (11 + 2) * MM;
+const near = (a, b) => Math.abs(a - b) <= TOL;
+
+/** A cabinet's fronts, or `{ skip }` with the reason. @returns {{ leaves?: { hinge: string, x0: number, x1: number, z0: number, z1: number, y: number, pair: boolean, width: number }[], drawers?: { x0: number, x1: number, z0: number, z1: number, y: number }[], travel?: number, skip?: string }} */
+function frontsOf(c) {
+  const s = c.settings;
+  if (!s) return { skip: "its settings are not in the file" };
+  if (!c.size || !c.stand?.origin || !c.plan || c.plan.error) return { skip: "it has no plan or no place in the model" };
+  if ((s.blind ?? "none") !== "none") return { skip: "a blind corner base" };
+  if (c.finished?.laminate && (c.finished.laminate.left > 0 || c.finished.laminate.right > 0)) return { skip: "laminate on a side" };
+  if (s.front !== "overlay" && s.front !== "inset") return { skip: "an unknown front type" };
+  const W = c.size.width;
+  const H = c.size.height;
+  const t = s.thickness;
+  const g = s.gap;
+  const kick = s.base === "toekick" ? s.toeKick ?? 0 : 0;
+  const overlay = s.front === "overlay";
+  let x0 = overlay ? g / 2 : t + g / 2;
+  let x1 = overlay ? W - g / 2 : W - t - g / 2;
+  const z0 = overlay ? kick + g / 2 : kick + t + g / 2;
+  const z1 = overlay ? H - g / 2 : H - t - g / 2;
+  if (s.layout === "doors") {
+    const doors = c.plan.doors ?? [];
+    if (doors.length < 1 || doors.length > 2) return { skip: "its doors are not one or two leaves" };
+    if (overlay && s.hardware && t - g / 2 > HINGE_REACH + (s.cupDistance ?? 0) + 1e-9) {
+      const reach = HINGE_REACH + (s.cupDistance ?? 0);
+      x0 = t - reach;
+      x1 = W - t + reach;
+    }
+    const across = x1 - x0;
+    const leaves = doors.length === 2 ? [{ hinge: "left", x0, x1: x0 + (across - g) / 2 }, { hinge: "right", x0: x1 - (across - g) / 2, x1 }] : [{ hinge: doors[0].hinge, x0, x1 }];
+    const y = overlay ? -(s.doorThickness > 0 ? s.doorThickness : t) : 0;
+    const out = leaves.map((l, i) => ({ hinge: l.hinge, x0: l.x0, x1: l.x1, z0, z1, y, pair: doors.length === 2, width: l.x1 - l.x0, _plan: doors[i] }));
+    if (out.some((l) => !near(l._plan?.width, l.width) || !near(l._plan?.height, z1 - z0))) return { skip: "its doors do not match its settings" };
+    return { leaves: out.map(({ _plan, ...l }) => l) };
+  }
+  if (s.layout === "drawers") {
+    const fronts = c.plan.drawerFronts ?? [];
+    if (!fronts.length) return { skip: "it has no drawer fronts" };
+    const h = fronts[0].height;
+    if (fronts.some((f) => !near(f.height, h))) return { skip: "its drawer fronts are not one height" };
+    const drawers = fronts.map((f, i) => {
+      const top = z1 - i * (h + g);
+      return { x0, x1, z0: top - h, z1: top, y: overlay ? -(s.frontThickness ?? t) : 0, _plan: f };
+    });
+    const last = drawers[drawers.length - 1];
+    if (!near(last.z0, z0)) return { skip: "its drawer fronts do not stack to its settings" };
+    if (drawers.some((d) => !near(d._plan.width, x1 - x0))) return { skip: "its drawer fronts do not match its settings" };
+    const travel = runnerMm(c.plan.runner);
+    return { drawers: drawers.map(({ _plan, ...d }) => d), travel: travel === null ? null : travel * MM };
+  }
+  return { skip: "its layout is not Doors or Drawers" };
+}
+
+/** Everything in a cabinet's way, in its own axes: the other cabinets' boxes and the top-level boxes
+ * (a fridge drawn as a box). Walls and the appliances inside the Room group are not in the file:
+ * this check does not see them (docs/REVIEW.md). Each box is the box of its corners in the cabinet's axes. */
+function obstaclesOf(c, x) {
+  const to = localTo(c);
+  const boxes = [];
+  for (const o of x.cabs) if (o !== c && o.box) boxes.push({ name: title(o), box: o.box, cab: true });
+  for (const o of x.p.others ?? []) if (o && o.box && Array.isArray(o.box.min)) boxes.push({ name: String(o.name ?? "an object"), box: o.box, cab: false });
+  return boxes.map(({ name, box, cab }) => {
+    const { min, max } = box;
+    const pts = [0, 1].flatMap((i) => [0, 1].flatMap((j) => [0, 1].map((k) => [i ? max[0] : min[0], j ? max[1] : min[1], k ? max[2] : min[2]])));
+    // z from the cabinet's bottom (its origin is the carcass's bottom corner): a wall cabinet's fronts are up high.
+    const q = pts.map((p) => [...to(p), p[2] - c.stand.origin[2]]);
+    const r = (k) => [Math.min(...q.map((p) => p[k])), Math.max(...q.map((p) => p[k]))];
+    return { name, cab, x0: r(0)[0], x1: r(0)[1], y0: r(1)[0], y1: r(1)[1], z0: r(2)[0], z1: r(2)[1] };
+  });
+}
+const overlapsIn = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0) > TOL;
+
+/** The first obstacle a drawer front meets when it comes out `travel` m, and how far out that is. */
+function drawerMeets(d, travel, obs) {
+  let best = null;
+  for (const o of obs) {
+    if (!(o.y0 < d.y - TOL) || !overlapsIn(d.x0, d.x1, o.x0, o.x1) || !overlapsIn(d.z0, d.z1, o.z0, o.z1)) continue;
+    const at = Math.max(0, d.y - o.y1);
+    if (at < travel - TOL && (!best || at < best.at)) best = { o, at };
+  }
+  return best;
+}
+/** The nearest obstacle a door leaf meets on its swing (a quarter disc in plan), and its distance from the hinge edge. */
+function swingMeets(l, obs) {
+  const hx = l.hinge === "left" ? l.x0 : l.x1;
+  const k = l.hinge === "left" ? 1 : -1;
+  const R = l.x1 - l.x0;
+  let best = null;
+  for (const o of obs) {
+    if (!overlapsIn(l.z0, l.z1, o.z0, o.z1)) continue;
+    const cy1 = Math.min(o.y1, l.y);
+    if (!(cy1 > o.y0 + TOL)) continue;
+    const a = k * (o.x0 - hx);
+    const b = k * (o.x1 - hx);
+    const u0 = Math.max(Math.min(a, b), 0);
+    if (!(Math.max(a, b) > u0 + TOL)) continue;
+    const dist = Math.hypot(u0, l.y - cy1);
+    if (dist < R - TOL && (!best || dist < best.dist)) best = { o, dist, R };
+  }
+  return best;
+}
+
+/** What the checks above could not read: one note per rule, naming the cabinets and why. */
+const skipped = (id, list) => (list.length ? [F(id, "note", `${id}: ${list.length} cabinet${list.length > 1 ? "s" : ""} not read: ${list.slice(0, 4).join("; ")}${list.length > 4 ? "; ..." : ""}.`)] : []);
+
+/** A drawer front pulled out its runner's length hits what stands in front of it (an error; the app's own check
+ * says the same from the model). Travel: the runner the plan chose (runnerMm). */
+function drawerTravel(x) {
+  const out = [];
+  const skips = [];
+  for (const c of needCabs(x)) {
+    const f = frontsOf(c);
+    if (f.skip) continue;
+    if (!f.drawers) continue;
+    if (f.travel === null) {
+      skips.push(`${title(c)} (its runner is not in the file)`);
+      continue;
+    }
+    const obs = obstaclesOf(c, x);
+    f.drawers.forEach((d, i) => {
+      const hit = drawerMeets(d, f.travel, obs);
+      if (!hit) return;
+      out.push(F("drawer-travel", "error", `${title(c)}: drawer ${i + 1} hits ${hit.o.name} when pulled out.`, { cabinet: title(c), cabinets: [title(c), hit.o.name], numbers: { travelMm: round(f.travel / MM, 1), meetsAtMm: round(hit.at / MM, 1), overMm: round((f.travel - hit.at) / MM, 1) } }));
+    });
+  }
+  return [...out, ...skipped("drawer-travel", skips)];
+}
+
+/** A door leaf swings 90 degrees about its hinge edge and hits what stands in front of it (an error). The
+ * quarter disc is in plan, radius the leaf's width. Blind corner bases are not read. */
+function doorSwing(x) {
+  const out = [];
+  const skips = [];
+  for (const c of needCabs(x)) {
+    const f = frontsOf(c);
+    if (f.skip) {
+      if (c.settings && (c.settings.layout === "doors")) skips.push(`${title(c)} (${f.skip})`);
+      continue;
+    }
+    if (!f.leaves) continue;
+    const obs = obstaclesOf(c, x);
+    for (const l of f.leaves) {
+      const hit = swingMeets(l, obs);
+      if (!hit) continue;
+      const other = { ...l, hinge: l.hinge === "left" ? "right" : "left" };
+      const clears = !l.pair && !swingMeets(other, obs);
+      const label = l.pair ? `${l.hinge === "left" ? "Left" : "Right"} door` : "Door";
+      out.push(F("door-swing", "error", `${title(c)}: ${label} hits ${hit.o.name} when opened.${clears ? ` Hinged the other way it would clear.` : ""}`, { cabinet: title(c), cabinets: [title(c), hit.o.name], numbers: { radiusMm: round(hit.R / MM, 1), hingeEdgeToMm: round(hit.dist / MM, 1), hinge: l.hinge, hingeOtherWayClears: clears } }));
+    }
+  }
+  return [...out, ...skipped("door-swing", skips)];
+}
+
 const plannerRefused = (x) => needCabs(x).filter((c) => c.plan?.error).map((c) => F("planner-refused", "error", `${title(c)}: the planner refuses it: ${c.plan.error}`, { cabinet: title(c) }));
 
 function fitCheck(x) {
@@ -439,7 +615,7 @@ function unplaced(x) {
   return [...by.values()].map((u) => F("unplaced", "error", `${u.name} could not be placed on any sheet${u.count > 1 ? ` (${u.count} pieces)` : ""}: ${u.why ?? u.reason}.`, { numbers: { size: u.size, material: u.material, stock: u.stock, count: u.count } }));
 }
 
-const CHECKS = [["run-fit", runFit], ["overlap", overlap], ["row-heights", rowHeights], ["row-depths", rowDepths], ["front-plane", frontPlane], ["stock-thickness", stockThickness], ["project-defaults", projectDefaults], ["project-settings", projectSettings], ["door-sheet", doorSheet], ["hinge-side", hingeSide], ["corner-blocked", cornerBlocked], ["wall-tight", wallTight], ["planner-refused", plannerRefused], ["fit-check", fitCheck], ["unplaced", unplaced]];
+const CHECKS = [["run-fit", runFit], ["overlap", overlap], ["row-heights", rowHeights], ["row-depths", rowDepths], ["front-plane", frontPlane], ["stock-thickness", stockThickness], ["project-defaults", projectDefaults], ["project-settings", projectSettings], ["door-sheet", doorSheet], ["hinge-side", hingeSide], ["corner-blocked", cornerBlocked], ["wall-tight", wallTight], ["drawer-travel", drawerTravel], ["door-swing", doorSwing], ["planner-refused", plannerRefused], ["fit-check", fitCheck], ["unplaced", unplaced]];
 
 /** Every finding for a packet, errors first. */
 export function reviewCheck(packet) {

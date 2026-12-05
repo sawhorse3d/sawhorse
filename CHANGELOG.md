@@ -8,6 +8,26 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **A new wine fridge starts at TCL's sizes**: 23.4 x 33.1 x 22.4 in, 0.2 in each side and 0.1 in over it (TCL's 23.8 x 33.2 in cut-out), so it slides out for service. The countertop runs over it. Wine fridges already in a room keep their sizes.
 
+### Changed (App: the name Sawpeoko, 2026-12-04)
+
+- **The window, tab and top bar say Sawpeoko.** The page title, the desktop window's title bar and the installed app's name. Files, saved models and settings are not touched: they are named and read as before.
+- **Menus, dialogs and messages say Sawpeoko.** "Quit Sawpeoko" on macOS, the close question, the title of the desktop's confirm dialogs, and the lines that name the app (files it cannot open, the fixed-copy panel, the plugin panel, the render line). What the app writes into a file, and the name of its file formats, are as before.
+
+
+### Added (Cabinets: doors and drawers that cannot open, 2026-12-05)
+
+- **Rows and base frames lists doors and drawers that cannot open.** A drawer that hits what stands in front of it when pulled out, or a door that hits one when opened, is named with its reason under Why?. A door whose pull side is 2 1/2 in or less from a wall or a deeper neighbour is listed with the hinge fix; a hinge side with the same gap asks for a filler. Cabinets are cut as before, and a kitchen with nothing in the way shows nothing new.
+- **The inside-corner gap is a filler's width.** It is measured to the cabinet round the corner's carcass, not its fronts, so the app's own 3 in corner filler beside a blind base is not listed.
+- **One hinge button per cabinet.** A selected cabinet whose door is in the Cannot open list shows its hinge button once, not again in its row (two would stop the panel showing).
+
+### Added (Review file: drawers and doors that cannot open, 2026-12-04)
+
+- **The review checker recomputes drawer travel and door swing.** `review-check.mjs` lists a drawer that hits a cabinet or a box in front of it when pulled out its runner's length, and a door that hits one when opened, with the hinge the other way when it clears. Walls and the room's appliances are not in the review file, so they are not checked there. Files made before read the same.
+
+### Added (Cabinets: a clearance check for doors and drawers, 2026-12-04)
+
+- **A clearance check finds doors and drawers that would hit a wall, an appliance or a cabinet.** The check is in place and is not shown yet: the Rows and base frames panel lists it in the next change. Cabinets are cut as before.
+
 ### Added (Cabinets: a wide back groove for the bit, 2026-12-04)
 
 - **Wide back groove, for the bit.** Off by default. On, a cabinet's back groove is the bit's width plus 1/64 in, so a 1/4 in bit cuts it, and the panel says the play each side. The dados and the drawer bottoms keep their fit. Refused where the back has no groove, no inset, or rear nailers. Every cabinet with it off is cut as before.

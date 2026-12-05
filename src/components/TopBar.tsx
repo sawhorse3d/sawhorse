@@ -136,9 +136,9 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
 
   return (
     <header className="top">
-      <div className="brand" title="Sawhorse">
+      <div className="brand" title="Sawpeoko">
         <BrandMark />
-        Sawhorse
+        Sawpeoko
       </div>
       <nav className="menu" aria-label="Menu" ref={navRef}>
         {shown.map((m) => {

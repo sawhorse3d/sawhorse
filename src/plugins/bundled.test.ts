@@ -43,7 +43,8 @@ describe("plugin:check and plugin:pack", () => {
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toContain("4 plugins clean");
     expect(r.stdout).toContain("ok   type check");
-  });
+    // A child process that type-checks every plugin: about 1 s alone, over 5 s on a loaded CI runner.
+  }, 60_000);
 
   it("refuse a broken plugin and pack a good one the same way twice", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "sawhorse-plugin-"));

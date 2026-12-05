@@ -48,7 +48,7 @@ export function C2dFixCopy({ name, file, result, options = DEFAULT_OPTIONS, save
   if (copy instanceof Error) {
     return (
       <p className="c2d-nofix" data-testid="c2d-nofix">
-        Sawhorse could not make a fixed copy of this file ({copy.message}). Fix these in Carbide Create.
+        Sawpeoko could not make a fixed copy of this file ({copy.message}). Fix these in Carbide Create.
       </p>
     );
   }
@@ -68,7 +68,7 @@ export function C2dFixCopy({ name, file, result, options = DEFAULT_OPTIONS, save
   return (
     <div className="c2d-fixcopy" data-testid="c2d-fixcopy">
       <h4>
-        Sawhorse can fix {fixedCount} of {many(result.problems.length, "problem")}
+        Sawpeoko can fix {fixedCount} of {many(result.problems.length, "problem")}
       </h4>
       <ul>
         {copy.fixes.map((f) => (
