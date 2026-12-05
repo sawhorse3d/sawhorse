@@ -9,7 +9,7 @@ import { bridge, closeWindow, desktopBridge, setBridge } from "./tauri";
 // an unanswered question closes the window whatever the page does, is tested in
 // src-tauri/close-guard (cargo test -p sawhorse-close-guard).
 const requireKernel = !!process.env.REQUIRE_KERNEL;
-const CLOSE_QUESTION = "Discard the unsaved changes to this model and close Sawhorse?";
+const CLOSE_QUESTION = "Discard the unsaved changes to this model and close Sawpeoko?";
 const DISCARD_QUESTION = "Discard the unsaved changes to this model?";
 
 async function ready(page: Page, url = "/?autosave=0") {
@@ -69,10 +69,10 @@ test("the desktop File menu has Close next to Open and ends with Exit, named for
   expect(await page.evaluate(() => (window as unknown as { __tauriMock: { listeners(e: string): number } }).__tauriMock.listeners("tauri://close-requested"))).toBe(0);
 });
 
-test("on macOS the last item is Quit Sawhorse", async ({ page }) => {
+test("on macOS the last item is Quit Sawpeoko", async ({ page }) => {
   await desktopBridge(page, "MacIntel");
   await ready(page);
-  await expect((await fileMenu(page)).last()).toHaveText("Quit Sawhorse");
+  await expect((await fileMenu(page)).last()).toHaveText("Quit Sawpeoko");
 });
 
 test("the browser build has File > Close and no Exit (a page cannot close its tab)", async ({ page }) => {
@@ -150,7 +150,7 @@ for (const [mode, what] of [
     await setBridge(page, { dialog: mode });
     await closeWindow(page);
     await expect.poll(async () => (await bridge(page)).said.at(-1)).toBe("failed");
-    await expect(page.locator("#hint")).toContainText("Sawhorse could not ask about the unsaved changes");
+    await expect(page.locator("#hint")).toContainText("Sawpeoko could not ask about the unsaved changes");
     await expect(page.locator("#hint")).toContainText("Close the window again to close it without saving");
     expect((await bridge(page)).ended).toBeNull();
     await expect(vp).toHaveAttribute("data-objects", "1");

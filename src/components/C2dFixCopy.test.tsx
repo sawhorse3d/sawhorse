@@ -26,7 +26,7 @@ describe("Save a fixed copy", () => {
   it("lists what it will change in plain words and says the copy comes out ready", () => {
     show("test-3-4-01.c2d");
     const box = screen.getByTestId("c2d-fixcopy");
-    expect(box.textContent).toContain("Sawhorse can fix 6 of 6 problems");
+    expect(box.textContent).toContain("Sawpeoko can fix 6 of 6 problems");
     const items = [...box.querySelectorAll("li")].map((li) => li.textContent);
     expect(items).toEqual([
       "5 mm holes, 11.5 mm deepDrilling → Pocket toolpath, same 3.175 mm bit, stepover half the bit, no Stock to Leave",
@@ -53,7 +53,7 @@ describe("Save a fixed copy", () => {
 
   it("says how many problems are left for the person", () => {
     show("hlaf-inve-v3.c2d");
-    expect(screen.getByTestId("c2d-fixcopy").textContent).toContain("Sawhorse can fix 3 of 4 problems");
+    expect(screen.getByTestId("c2d-fixcopy").textContent).toContain("Sawpeoko can fix 3 of 4 problems");
     expect(screen.getByTestId("c2d-after").textContent).toBe("1 problem left for you in Carbide Create.");
   });
 
