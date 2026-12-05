@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Project setup: pulls kept with the project, 2026-12-04)
+
+- **Pulls are kept in Project setup.** One hole size, a rule for base, wall and tall doors and for drawers, and saved pulls with names. Stored with the project for the next one; the cabinets do not use them yet.
+
 ### Added (Cabinets: sections, and a pull-out pantry, 2026-12-04)
 
 - **Sections.** Mix one cabinet bottom to top: pull-out trays with no faces, shelves, or drawers, each section with its own door, a shared one or none. **Pull-out pantry** is one to start from. Every other cabinet is cut as before.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { KernelOp, Nesting, StockDef, StockLibrary } from "../kernel/types";
 import { applyPreset, bandList, defaults, issue, normalize, plan } from "../../plugins/cabinet-generator/cabinet.js";
-import { shopSetup, applyToShop, cabinetDraft, cabinetProject, defaultBits, defaultSetup, drawnCheck, heightsOf, orderedRunner, readSetup, startHeights, setupProblem, starterShop, stockPlan, withProjectBits, type ProjectSetup } from "./project";
+import { readPulls, startPulls, shopSetup, applyToShop, cabinetDraft, cabinetProject, defaultBits, defaultSetup, drawnCheck, heightsOf, orderedRunner, readSetup, startHeights, setupProblem, starterShop, stockPlan, withProjectBits, type ProjectSetup } from "./project";
 import { pastUpcut } from "./tools";
 import { COMPACT_ROUTER, SHAPEOKO_5_PRO_4X4 } from "./data";
 import { CUSTOM_ROUTER, defaultShop } from "./store";
@@ -292,9 +292,9 @@ describe("project answers: reading and refusing", () => {
 describe("cabinetProject", () => {
   const MM = 0.001;
   it("is empty of sheets until the carcass is typed, and carries what the plugin reads", () => {
-    expect(cabinetProject(defaultSetup())).toEqual({ v: 1, stocks: [], base: "toekick", facing: null, box: null, back: null, heights: null });
+    expect(cabinetProject(defaultSetup())).toEqual({ v: 1, stocks: [], base: "toekick", facing: null, box: null, back: null, heights: null, pulls: null });
     const s = measured({ thickness: { carcass: 19.8 * MM, box: 12 * MM, back: 6 * MM }, carcassName: "Laminated birch", moreCarcass: [{ name: "Baltic birch", thickness: 18 * MM }], base: "frame", facing: { thickness: 0.9 * MM, name: "Laminate" } });
-    expect(cabinetProject(s)).toEqual({ v: 1, stocks: [{ name: "Laminated birch", thickness: 19.8 * MM }, { name: "Baltic birch", thickness: 18 * MM }], base: "frame", facing: { thickness: 0.9 * MM, name: "Laminate" }, box: 12 * MM, back: 6 * MM, heights: null });
+    expect(cabinetProject(s)).toEqual({ v: 1, stocks: [{ name: "Laminated birch", thickness: 19.8 * MM }, { name: "Baltic birch", thickness: 18 * MM }], base: "frame", facing: { thickness: 0.9 * MM, name: "Laminate" }, box: 12 * MM, back: 6 * MM, heights: null, pulls: null });
     expect(JSON.parse(JSON.stringify(cabinetProject(s)))).toEqual(cabinetProject(s));
   });
   it("leaves out a facing not yet measured and a sheet with no name or thickness; an unnamed main sheet has name \"\"", () => {
@@ -403,5 +403,44 @@ describe("orderedRunner", () => {
   it("leaves a metric document, and a runner chosen in the panel, alone", () => {
     expect(orderedRunner(null, true)).toEqual({});
     for (const k of [{ catalog: "eu" }, { slides: "movento" }, { runner: 457 }]) expect(orderedRunner(k, false)).toEqual({});
+  });
+});
+
+describe("project pulls", () => {
+  const MM = 0.001;
+  it("start at the cabinet panel's own starting values, labelled as such, with no drawer's two pulls", () => {
+    const i = startPulls(false);
+    expect(i.base).toEqual({ type: "vertical", spacing: 3 * IN, end: 2.5 * IN, edge: 1.5 * IN });
+    expect(i.drawer).toEqual({ type: "center", spacing: 3 * IN, fromTop: 1.5 * IN, twoAt: 0 });
+    expect(i.hole).toBeCloseTo((3 / 16) * IN, 12);
+    const m = startPulls(true);
+    expect(m.base).toEqual({ type: "vertical", spacing: 96 * MM, end: 64 * MM, edge: 38 * MM });
+    expect(m.hole).toBe(5 * MM);
+    expect(m.saved).toEqual([]);
+  });
+
+  it("reads back what was stored, and drops what is not usable: a bad hole or type refuses the set, bad saved pulls go", () => {
+    const p = startPulls(true);
+    expect(readPulls(p)).toEqual(p);
+    expect(readPulls({ ...p, hole: 0.02 })).toBeNull();
+    expect(readPulls({ ...p, base: { ...p.base, type: "diagonal" } })).toBeNull();
+    expect(readPulls({ ...p, drawer: { ...p.drawer, spacing: 0 } })).toBeNull();
+    const saved = [{ name: "Amerock 128", spacing: 128 * MM }, { name: "", spacing: 96 * MM }, { name: "Amerock 128", spacing: 64 * MM }, { name: "Bad", spacing: -1 }];
+    expect(readPulls({ ...p, saved })?.saved).toEqual([{ name: "Amerock 128", spacing: 128 * MM }]);
+  });
+
+  it("readSetup keeps the pulls; none stored is null, and Apply refuses a hole spacing of 0", () => {
+    expect(readSetup({ version: 1 }).pulls).toBeNull();
+    const s = readSetup({ version: 1, pulls: startPulls(false) });
+    expect(s.pulls).toEqual(startPulls(false));
+    const bad = { ...measured(), pulls: { ...startPulls(false), base: { ...startPulls(false).base, spacing: 0 } } } as ProjectSetup;
+    expect(setupProblem(bad, [])).toMatch(/Pulls/);
+  });
+
+  it("cabinetProject carries the pulls as a copy", () => {
+    const s = measured({ pulls: startPulls(true) });
+    const p = cabinetProject(s);
+    expect(p.pulls).toEqual(startPulls(true));
+    expect(p.pulls).not.toBe(s.pulls);
   });
 });
