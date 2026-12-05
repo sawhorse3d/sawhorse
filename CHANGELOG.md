@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (CNC job sheet: why the small bit, 2026-12-04)
+
+- **The job sheet says why the small bit takes each layer.** A groove narrower than the pocket bit, or a hole narrower than it, now names its width and the bit's, in its Bit line. The DXF, the R12 and the nesting are unchanged.
+
 ### Added (Cabinets: sections, and a pull-out pantry, 2026-12-04)
 
 - **Sections.** Mix one cabinet bottom to top: pull-out trays with no faces, shelves, or drawers, each section with its own door, a shared one or none. **Pull-out pantry** is one to start from. Every other cabinet is cut as before.
