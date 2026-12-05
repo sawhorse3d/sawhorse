@@ -2145,7 +2145,8 @@ function rowsBody() {
   // One placed cabinet with one hinge side (not two doors, not blind): its hinges on the other side in one step.
   if (v.kind === "row" && v.selected.length === 1) {
     const c = v.selected[0];
-    if (doorsIn(c.sizes) && c.sizes.doors !== "two" && !blindOn(c.sizes)) out.push({ type: "button", id: `hinge_${c.id}`, label: `Hinges on the ${c.sizes.hingeSide === "left" ? "right" : "left"}` });
+    // Not twice: the Cannot open list above may already show this cabinet's hinge button.
+    if (doorsIn(c.sizes) && c.sizes.doors !== "two" && !blindOn(c.sizes) && !out.some((f) => f.id === `hinge_${c.id}`)) out.push({ type: "button", id: `hinge_${c.id}`, label: `Hinges on the ${c.sizes.hingeSide === "left" ? "right" : "left"}` });
   }
   if (v.kind === "row" && v.selected.length > 1 && rowOf(v.selected, v.selected[0].id).length < v.selected.length) {
     out.push({ type: "button", id: "lineUp", label: "Line up the selected cabinets" }, help("The longest row among them stays put; the others butt against its ends in the order they stand, backs in line, on its floor."));

@@ -7,6 +7,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Added (Cabinets: doors and drawers that cannot open, 2026-12-05)
 
 - **Rows and base frames lists doors and drawers that cannot open.** A drawer that hits what stands in front of it when pulled out, or a door that hits one when opened, is named with its reason under Why?. A door whose pull side is 2 1/2 in or less from a wall or a deeper neighbour is listed with the hinge fix; a hinge side with the same gap asks for a filler. Cabinets are cut as before, and a kitchen with nothing in the way shows nothing new.
+- **One hinge button per cabinet.** A selected cabinet whose door is in the Cannot open list shows its hinge button once, not again in its row (two would stop the panel showing).
 
 ### Added (Review file: drawers and doors that cannot open, 2026-12-04)
 
