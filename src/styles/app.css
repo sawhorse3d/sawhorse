@@ -243,7 +243,13 @@ button.chip:hover{border-color:var(--accent)}
 /* Scene tabs: their own row above the viewport (the rail and the side panel span it). */
 .app{grid-template-rows:auto auto 1fr auto;grid-template-areas:"top top top" "rail scenes side" "rail vp side" "vcb vcb side"}
 .scenes{grid-area:scenes;display:flex;align-items:flex-end;gap:2px;padding:4px 8px 0;background:var(--panel);border-bottom:1px solid var(--line);min-width:0}
-.scenes .scene-list{display:flex;gap:2px;overflow-x:auto;min-width:0}
+/* Lane 109 (#172): overflow-y stays hidden. With overflow-x:auto alone it computes to auto,
+   the tabs' -1px bottom margin overflows the list by a pixel, and where scroll bars take room
+   (a Mac with a mouse attached, as reported; a headless Edge with its bars made to take room,
+   as seen) a vertical bar was put beside the tabs. That Edge widens the list for the bar;
+   Safari, by the reasoning in the lane 109 changelog entry (not seen here), did not, so a
+   second bar came under the tabs and left each tab a sliver. */
+.scenes .scene-list{display:flex;gap:2px;overflow-x:auto;overflow-y:hidden;min-width:0}
 .scenes button[role="tab"],.scenes .scene-add{font-family:var(--display);font-weight:600;font-size:13px;letter-spacing:.03em;text-transform:uppercase;padding:3px 10px;border:1px solid var(--line);border-bottom:2px solid transparent;border-radius:5px 5px 0 0;background:var(--bg);color:var(--muted);white-space:nowrap;margin-bottom:-1px}
 .scenes .scene-add{background:none;border-color:transparent}
 .scenes .scene-add:hover{color:var(--fg)}
