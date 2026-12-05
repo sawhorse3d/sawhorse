@@ -101,6 +101,7 @@ The shop now buys 3/4 in sheets laminated on both sides and plain 3/4 in Baltic 
 | No toe kicks, project-wide | Project setup's **Base > Ladder base, no toe kicks**: every starting cabinet comes without a kick. | Built |
 | The project check | Rows and base frames lists the cabinets that differ from the project, with a one-click fix where there is only one right answer. | Built |
 | A wide shelf | A Check row past 36 in. Trade opinion only; the standard's table could not be read. | Built |
+| Shelf slots | **Shelf type > Slots**: dados open at the front, stopped at the back, a row up each side; loose shelves slide into any one. The spacing is a starting value. | Built |
 | Doors from another sheet than the box | **4 · Materials > Doors** and **Fronts sheet**: laminated doors on a plain birch box. The door's thickness, its hinge cup, how far it stands out; the box is untouched. | Built |
 | Laminate on an outside face | **Laminated by hand** on a side: the typed width is the finished width, so the box is narrower by the laminate. Not in the shopping list yet. | Built |
 | Stock per part | One face of a cabinet (a side, a shelf) from a sheet of another thickness. Changes every joint that part touches. | Last |

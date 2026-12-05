@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Cabinet generator: shelf slots, 2026-12-05)
+
+- **Shelf type > Slots: slide in from the front.** A row of dados up each side, open at the front and stopped before the back, 2 in (50 mm) apart to start (**Slot spacing**). The shelves are loose and any one goes in any slot. No slot is cut across a hinge plate or a joint. With banded front edges, the shop sheet says to clear each slot's mouth with a flush-trim bit. Cabinets with pins or fixed shelves are unchanged.
+
 ### Added (Room layout: one wall painter, 2026-12-05)
 
 - **One row paints the room: Wall, Half wall, Invisible, Walkway, Door, Window.** It sits at the top of **1 · Room**, with the chosen kind's sizes under it. Pick another kind while drawing and the line goes on from the last corner.
