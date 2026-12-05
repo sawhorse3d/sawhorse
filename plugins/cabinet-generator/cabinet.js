@@ -1619,6 +1619,66 @@ export function flatImportOp(parts, at, materials = []) {
 }
 
 /**
+ * Where each door leaf and drawer front stands in the cabinet's own axes (x across from its left
+ * side, y 0 at the carcass front with the fronts at negative y, z up), as build() cuts them: the
+ * same front box and the same leaves (a pair, one hinged on Hinge side, or a blind corner's
+ * single door), so a clearance check reads where the parts are. Null when the cabinet cannot be
+ * built. clearance.js reads it; cabinet.test.ts pins it to build().
+ * @param {Sizes} s @param {boolean} metric
+ * @returns {{ leaves: { hinge: HingeSide, x0: number, x1: number, z0: number, z1: number, y: number, pair: boolean, blind: boolean, no: number }[], drawers: { x0: number, x1: number, z0: number, z1: number, y: number }[], doorBands: number } | null}
+ */
+export function frontZones(s, metric) {
+  const fit = openings(s);
+  if (typeof fit === "string") return null;
+  const { t, kick, bands } = fit;
+  const g = s.gap;
+  const overlay = s.front === "overlay";
+  const td = doorThick(s);
+  const last = bands.length - 1;
+  // As build()'s frontBox: an overlay front covers the side but half a gap, in front of the carcass.
+  const frontBox = (/** @type {number} */ i, /** @type {number} */ thick) => {
+    const band = bands[i];
+    if (overlay) {
+      const z0 = (i === 0 ? kick : (band.f0 ?? band.z0)) + g / 2;
+      const z1 = (i === last ? s.height : (band.f1 ?? band.z1)) - g / 2;
+      return { x0: g / 2, x1: s.width - g / 2, z0, z1, y: -thick };
+    }
+    return { x0: t + g / 2, x1: s.width - t - g / 2, z0: band.z0 + g / 2, z1: band.z1 - g / 2, y: 0 };
+  };
+  const blind = blindOn(s) ? blindLayout(s, metric) : null;
+  /** @type {{ hinge: HingeSide, x0: number, x1: number, z0: number, z1: number, y: number, pair: boolean, blind: boolean, no: number }[]} */
+  const leaves = [];
+  const doors = bands.filter((x) => x.kind === "door");
+  for (const band of doors) {
+    const no = doors.indexOf(band) + 1;
+    const fb0 = frontBox(bands.indexOf(band), td);
+    // An overlay door covers the side only as far as its hinges reach (as build()).
+    const reach = (OVERLAY.base + OVERLAY.side) * MM + s.cupDistance;
+    const capped = overlay && s.hardware && t - g / 2 > reach + 1e-9;
+    const fb = capped ? { ...fb0, x0: t - reach, x1: s.width - t + reach } : fb0;
+    const across = fb.x1 - fb.x0;
+    const pair = !blind && (s.doors === "two" || (s.doors === "auto" && across > MAX_DOOR));
+    /** @type {{ hinge: HingeSide, x0: number, x1: number }[]} */
+    const ls = blind
+      ? blind.side === "right"
+        ? [{ hinge: "left", x0: fb.x0, x1: blind.door }]
+        : [{ hinge: "right", x0: blind.door, x1: fb.x1 }]
+      : pair
+        ? [{ hinge: "left", x0: fb.x0, x1: fb.x0 + (across - g) / 2 }, { hinge: "right", x0: fb.x1 - (across - g) / 2, x1: fb.x1 }]
+        : [{ hinge: s.hingeSide, x0: fb.x0, x1: fb.x1 }];
+    for (const l of ls) leaves.push({ ...l, z0: fb.z0, z1: fb.z1, y: fb.y, pair, blind: blind !== null, no });
+  }
+  const drawers = bands
+    .map((band, i) => ({ band, i }))
+    .filter((x) => x.band.kind === "drawer")
+    .map(({ i }) => {
+      const fb = frontBox(i, s.frontThickness);
+      return { x0: fb.x0, x1: fb.x1, z0: fb.z0, z1: fb.z1, y: fb.y };
+    });
+  return { leaves, drawers, doorBands: doors.length };
+}
+
+/**
  * @param {Sizes} s
  * @param {boolean} metric
  * @returns {{ parts: Part[], rows: string[][], runner: RunnerLength | null, holes: number, room: BinRoom | null }}

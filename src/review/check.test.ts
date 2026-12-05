@@ -207,7 +207,7 @@ describe("missing sections", () => {
       expect(f.filter((x) => x.level === "error")).toEqual([]);
     }
     const f = reviewCheck({ format: "sawhorse-review/1" });
-    expect(f.map((x) => x.id)).toEqual(["run-fit", "overlap", "row-heights", "row-depths", "front-plane", "stock-thickness", "project-defaults", "project-settings", "door-sheet", "hinge-side", "corner-blocked", "wall-tight", "planner-refused", "fit-check", "unplaced"]);
+    expect(f.map((x) => x.id)).toEqual(["run-fit", "overlap", "row-heights", "row-depths", "front-plane", "stock-thickness", "project-defaults", "project-settings", "door-sheet", "hinge-side", "corner-blocked", "wall-tight", "drawer-travel", "door-swing", "planner-refused", "fit-check", "unplaced"]);
     expect(f.every((x) => x.level === "note" && /skipped/.test(x.text))).toBe(true);
   });
 
