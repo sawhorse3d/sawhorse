@@ -6,6 +6,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ### Added (Room layout: appliances, 2026-12-04)
 
+- **Add an appliance, and uppers over it.** The Room layout panel's 2b group adds an appliance to a run, changes its sizes and clearances and says where its door opens, and makes a cabinet run over it: from above it and its clearance to the project's upper top, between its neighbours, at the depth typed (24 in over a fridge). Starting sizes are labelled as such.
 - **Appliances in the wall plan and the review file.** An appliance is drawn in its wall's elevation, dashed space round it, and in the review file with its box; a room with none gives the same plan and file as before.
 - **Space at a row's end stops at an appliance.** The cabinet generator's "left over" line for a cabinet row stops at a room appliance on the run, as it stops at a cabinet, and says which.
 - **Appliances in a run.** A range, refrigerator, dishwasher, wine fridge, microwave over the range or another appliance is a placeholder box on its run, with the space it needs round it. Cabinets pack round it, the leftover space and the check count it, and a countertop stops at it or passes over it by kind. Its sizes are typed starting values. Rooms saved before are unchanged.

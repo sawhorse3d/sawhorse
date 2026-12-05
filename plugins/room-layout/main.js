@@ -20,6 +20,7 @@
 import { events, model, storage, ui, units } from "sawhorse";
 import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
 import { roomItems } from "./items.js";
+import { applianceAction, applianceChange, applianceFindings, applianceSection } from "./appliances.js";
 import { addWalls, flipWalls, freeEnds, removeWall } from "./walledit.js";
 import { closeGap, setWallLength, sketchFindings } from "./closure.js";
 import { runsAlong } from "./runalong.js";
@@ -43,6 +44,8 @@ const WALLS_TAG = "Room walls";
 const RUNS_TAG = "Room runs";
 /** The countertops: hide them to see into the cabinets from above. */
 const TOPS_TAG = "Room tops";
+/** The appliances: placeholder boxes, never cut (the room's group is left out of the cut list). */
+const APPLIANCES_TAG = "Room appliances";
 /** The rooms kept in the document, by group id ("g12"): the newest last. */
 const ROOMS = "rooms";
 const KEEP = 20;
@@ -52,6 +55,7 @@ const MATERIALS = {
   wall_run: { name: "Run, wall", color: /** @type {[number, number, number, number]} */ ([126, 160, 204, 255]) },
   tall: { name: "Run, tall", color: /** @type {[number, number, number, number]} */ ([164, 132, 190, 255]) },
   top: { name: "Countertop", color: /** @type {[number, number, number, number]} */ ([92, 92, 96, 255]) },
+  appliance: { name: "Room appliance", color: /** @type {[number, number, number, number]} */ ([196, 186, 170, 255]) },
 };
 const KIND_LABEL = { base: "Base", wall: "Wall", tall: "Tall", door: "Door", window: "Window", walkway: "Walkway" };
 
@@ -196,7 +200,7 @@ async function build(next, title, more) {
   }
   await syncFinish();
   const b = model.batch(title);
-  const tagOf = { walls: WALLS_TAG, runs: RUNS_TAG, tops: TOPS_TAG };
+  const tagOf = { walls: WALLS_TAG, runs: RUNS_TAG, tops: TOPS_TAG, appliances: APPLIANCES_TAG };
   const items = roomItems(next, await cabinets()).map(({ tag, mat, ...solid }) => ({ ...solid, group: ROOM, tag: tagOf[tag], material: MATERIALS[mat].name }));
   /** @type {import("sawhorse").Ref | null} */
   let made = null;
@@ -379,7 +383,7 @@ async function shortenRun(id) {
 // --- The panel ---------------------------------------------------------------------------
 
 /** Which group of the panel is open. */
-let open = /** @type {"room" | "runs" | "openings" | "cabinets" | "tops" | "lights" | null} */ ("room");
+let open = /** @type {"room" | "runs" | "appliances" | "openings" | "cabinets" | "tops" | "lights" | null} */ ("room");
 let editRun = "";
 /** Whether the walls' tag is shown, as this panel last set it. */
 let wallsShown = true;
@@ -516,6 +520,8 @@ function body() {
     }
   }
 
+  out.push(...applianceSection(room, open === "appliances"));
+
   out.push(section("openings", "3 · Doors and windows", room.openings.length ? room.openings.map((o) => `${KIND_LABEL[o.kind]} ${fmt(o.to - o.from)}`).join(" · ") : "None yet", open === "openings"));
   if (open === "openings") {
     const k = settings.openKind;
@@ -631,7 +637,7 @@ function refresh() {
       const solids = await model.solids();
       const walls = solids.filter((x) => x.tag === WALLS_TAG);
       wallsShown = !walls.length || walls.some((x) => x.visible);
-      findings = [...sketchFindings(room, fmt), ...check(room, lastCabs, fmt, proj)];
+      findings = [...sketchFindings(room, fmt), ...check(room, lastCabs, fmt, proj), ...applianceFindings(room, lastCabs, fmt)];
       // The tops in the model are as the cabinets stand when the room was last built: say so when they have moved since.
       if (groupId != null && topsStale(tops(room, lastCabs), solids.filter((x) => x.tag === TOPS_TAG))) findings.push({ tone: "info", text: "The countertops do not match the cabinets as they stand now.", fix: { kind: "tops" } });
       const loose = membership(room, lastCabs).loose.filter((c) => isPlain(c.node.transform));
@@ -660,11 +666,17 @@ panel = await ui.registerPanel({
   body: body(),
   async onChange(id, values) {
     const v = values[id];
-    if (id === "room" || id === "runs" || id === "openings" || id === "cabinets" || id === "tops" || id === "lights") {
+    if (id === "room" || id === "runs" || id === "appliances" || id === "openings" || id === "cabinets" || id === "tops" || id === "lights") {
       open = v ? id : null;
       return panel?.setBody(body());
     }
     const num = typeof v === "number" && Number.isFinite(v) ? v : null;
+    if (/^app[A-Z]/.test(id)) {
+      const x = applianceChange(room, lastCabs, id, v, num);
+      if (x.room) return rebuild(x.room, x.title ?? "Change appliance");
+      if (x.error) await ui.notify(x.error, { kind: "error" });
+      return panel?.setBody(body());
+    }
     if (id.startsWith("light") || id === "driverAt") {
       if (id === "lightStrip" && typeof v === "string") lights.strip = v;
       else if (id === "lightVolts" && typeof v === "string") lights.other.volts = Number(v);
@@ -789,6 +801,12 @@ panel = await ui.registerPanel({
       return;
     }
     if (id === "drawRun") return ui.activateTool("run");
+    if (/^app(Add|Over|Remove)$/.test(id)) {
+      const x = applianceAction(room, lastCabs, id, readHeights(proj));
+      if (x.room) return rebuild(x.room, x.title ?? "Appliance");
+      if (x.error) await ui.notify(x.error, { kind: "error" });
+      return refresh();
+    }
     if (id === "runAlong") {
       const sides = faces(room);
       const g = sides.find((x) => `${x.i}` === alongKey) ?? sides[0];
