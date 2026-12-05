@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Upstream: Sawhorse 0.1.0-alpha.7 and its fixes to 2026-12-02, 2026-12-05)
+
+- **Upstream Sawhorse's fixes since the fork are in.** Parts that touch face to face (a shelf in a dado, boards stacked) combine where they were refused. Push/Pull no longer refuses a board with holes or notches in line, and STL, 3MF and OBJ exports of it are closed. A value typed after Move, Rotate, Scale or Offset changes only that tool's step. A rectangle started on a corner stays on the face under the cursor. A move that would fold a part through itself is refused.
+- **New from upstream:** a right-click menu in the 3D view with Edit Group, rows dragged into a group in the Outliner, a Save button in the unsaved-changes question, a line in the status bar while a long edit runs, and a Cancel that stops only its own import or open.
+- **Faster after an edit:** the first hover or click after an edit took 82 ms on a kitchen of 534 parts and takes 10 ms.
+- **Unchanged for every cabinet:** its cut list, nesting, DXF, job sheet and Carbide Create files are byte for byte what they were, and a cabinet saved before opens to the same files (`src/nesting/cabinetFiles.wasm.test.ts`). A saved file's first lines now name 0.1.0-alpha.7.
+
 ### Changed (Room layout: the wine fridge, 2026-12-05)
 
 - **A new wine fridge starts at TCL's sizes**: 23.4 x 33.1 x 22.4 in, 0.2 in each side and 0.1 in over it (TCL's 23.8 x 33.2 in cut-out), so it slides out for service. The countertop runs over it. Wine fridges already in a room keep their sizes.
