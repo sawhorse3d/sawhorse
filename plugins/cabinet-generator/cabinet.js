@@ -71,7 +71,7 @@ const MM = 0.001;
  *   top: Top, stretcher: number,
  *   grainDoors: Run, grainFronts: Run, grainSides: SideGrain, grainHidden: HiddenGrain, grainMatch: boolean,
  *   base: Base, toeKick: number, toeSetback: number,
- *   back: boolean, backMount: BackMount, backInset: number, backGrooveDepth: number,
+ *   back: boolean, backMount: BackMount, backInset: number, backGrooveDepth: number, wideGroove?: boolean,
  *   front: Front, gap: number,
  *   dados: boolean, dadoDepth: number, dadoStop: number, dadoEnd: DadoEnd, fit: number, bit: number,
  *   fastener: Fastener, confirmatLength: number, lineBoring: LineBoring,
@@ -817,6 +817,8 @@ export function normalize(saved, metric) {
     backMount: pick("backMount", /** @type {const} */ (["groove", "butt"])),
     backInset: num("backInset"),
     backGrooveDepth: num("backGrooveDepth"),
+    // Only when on: a cabinet saved before the option keeps its record exactly.
+    ...(s.wideGroove === true ? { wideGroove: true } : {}),
     front: pick("front", /** @type {const} */ (["overlay", "inset"])),
     gap: num("gap"),
     // Dowels or Confirmat screws replace the blind dados: never both.
@@ -925,6 +927,17 @@ export function nailerExtends(s) {
   return s.depth - s.thickness - s.fit / 2 - s.bit / 2 >= groove0 - 1e-9;
 }
 
+/** How much wider than the bit the back's groove is when `wideGroove` is on (1/64 in: a starting value, not a
+ * maker's figure). The groove is then the bit's width plus this, so the bit cuts it as a pocket. */
+export const WIDE_OVER_BIT = IN / 64;
+
+/** The back groove's clearance in total (its width less the back's stock): the fit, or with
+ * `wideGroove` on, what makes the groove the bit's width plus WIDE_OVER_BIT. Only the back's groove
+ * takes it; the dados and the drawer bottoms keep the fit. @param {Sizes} s */
+export function backClearance(s) {
+  return s.wideGroove && s.back && s.backMount === "groove" ? Math.max(s.fit, s.bit + WIDE_OVER_BIT - s.backThickness) : s.fit;
+}
+
 /** The back groove's blind ends (z): the groove reaches half its width past where it is cut, so
  * the bit's round end stays clear of the back's square corners, but never closer than 3 mm of wood
  * to the side's top or bottom edge (or nearer than it was cut). @param {Sizes} s @returns {[number, number]} */
@@ -932,9 +945,10 @@ export function grooveEnds(s) {
   const kick = s.base === "toekick" ? s.toeKick : 0;
   const zb0 = kick + s.thickness - s.backGrooveDepth;
   const zb1 = s.height - s.thickness + s.backGrooveDepth;
-  const ext = (s.backThickness + s.fit) / 2;
-  const lo = zb0 - s.fit / 2;
-  const hi = zb1 + s.fit / 2;
+  const c = backClearance(s);
+  const ext = (s.backThickness + c) / 2;
+  const lo = zb0 - c / 2;
+  const hi = zb1 + c / 2;
   return [Math.max(0, lo - ext, Math.min(lo, WEB)), Math.min(s.height, hi + ext, Math.max(hi, s.height - WEB))];
 }
 
@@ -945,7 +959,7 @@ export function grooveClip(s) {
   const kick = s.base === "toekick" ? s.toeKick : 0;
   const zb0 = kick + s.thickness - s.backGrooveDepth;
   const zb1 = s.height - s.thickness + s.backGrooveDepth;
-  const need = (s.backThickness + s.fit) / 2;
+  const need = (s.backThickness + backClearance(s)) / 2;
   const low = need - (zb0 + PANEL_GAP - z0);
   const high = need - (z1 - (zb1 - PANEL_GAP));
   return Math.max(0, low, high);
@@ -1091,12 +1105,14 @@ export function validate(s, metric) {
       if (!(v > 0)) return `The ${what} must be more than 0.`;
     }
   }
+  if (s.wideGroove && !(s.back && s.backMount === "groove" && backInsetOf(s) > 1e-9 && s.nailers === "none")) return "A wide back groove needs a back in a groove, inset from the rear edge, with no rear nailers: turn off Wide back groove, or change the back.";
   if (s.back && s.backMount === "groove") {
+    const c = backClearance(s);
     if (!(s.backGrooveDepth > 0) || s.backGrooveDepth > t / 2 + 1e-9) return `The back groove must be more than 0 and at most half the stock (${both(t / 2)}) deep.`;
     if (!(s.backInset >= 0) || !(backInsetOf(s) < s.depth / 3)) return "The back's inset from the rear edge must be 0 or more, and under a third of the depth.";
     // 0 is a rabbet all round. Any other inset leaves a lip of wood behind the groove: at least WEB.
     const bi = backInsetOf(s);
-    if (bi > 1e-9 && !(bi - s.fit / 2 >= WEB - 1e-9)) return `The back's inset must be 0 (a rabbet) or at least ${atLeast(WEB + s.fit / 2)}, to leave 3 mm of wood behind its groove.`;
+    if (bi > 1e-9 && !(bi - c / 2 >= WEB - 1e-9)) return `The back's inset must be 0 (a rabbet) or at least ${atLeast(WEB + c / 2)}, to leave 3 mm of wood behind its groove.`;
     // Nailers sit right behind the back. A back a little further forward leaves a sliver between its groove and their dados.
     if (s.nailers !== "none" && s.dados) {
       const ext = nailerExtends(s) ? s.bit / 2 : 0;
@@ -1104,7 +1120,7 @@ export function validate(s, metric) {
       // Under 0.1 mm the groove and the dado meet (they are cut to different depths): nothing to break off.
       if (sliver >= 0.1 * MM && sliver < WEB - 1e-9) return `With nailers, a back inset of ${both(bi)} leaves a ${both(sliver)} sliver between the back's groove and the nailers' dados: make it ${both(t + s.fit + ext)} (the back against the nailers) or at least ${atLeast(t + s.fit + ext + WEB)}.`;
     }
-    if (s.backThickness > 2 * (t - s.backGrooveDepth) - s.fit + 1e-9) return "The back's stock is too thick for its groove: the wood either side of the groove would be under 3 mm: make the back thinner, or the groove shallower.";
+    if (s.backThickness > 2 * (t - s.backGrooveDepth) - c + 1e-9) return "The back's stock is too thick for its groove: the wood either side of the groove would be under 3 mm: make the back thinner, or the groove shallower.";
     if (s.dados && Math.abs(s.backGrooveDepth - s.dadoDepth) < 0.05 * MM) return "Make the back groove a different depth from the dados (deeper, say), so each gets its own layer and bit in the DXF.";
   }
   if (s.dados) {
@@ -1746,7 +1762,7 @@ function build(s, metric) {
   if (s.nailers !== "none") nailers.push({ name: "Top nailer", z0: s.height - t - s.nailerHeight, z1: s.height - t });
   if (s.nailers === "both") nailers.push({ name: "Bottom nailer", z0: kick + t, z1: kick + t + s.nailerHeight });
   /** The back's groove across the depth (y), the back plus the fit. */
-  const backY = /** @type {[number, number]} */ ([yb0 - s.fit / 2, yb0 + bT + s.fit / 2]);
+  const backY = /** @type {[number, number]} */ ([yb0 - backClearance(s) / 2, yb0 + bT + backClearance(s) / 2]);
   /** A shelf stops at the back; with no back but nailers, at the nailers' face. */
   const shelfDepth = grooved ? yb0 - PANEL_GAP : !s.back && nailers.length ? s.depth - t - PANEL_GAP : innerD;
   if (shelfFront && !(shelfDepth - shelfFront > 2 * t)) throw new Error(blind ? "The shelves have no depth left behind the blind stile. Make the cabinet deeper." : "The shelves have no depth left behind the inset door. Make the cabinet deeper, or use overlay fronts.");
@@ -2283,6 +2299,7 @@ function build(s, metric) {
           ];
     const drawerBom = runnerBom(rl);
     note("Drawer box", `Bottom slides in from the back in grooves ${both(bT + s.fit)} wide, ${both(recess)} up; the back sits on it, so the runner passes under the back (no notch)`, "-", both(gd), "CNC (pocket)");
+    if (s.wideGroove) note("Drawer box", "Its bottom keeps the fit's groove: the wide one is not offered beside the runner screws and the locking device, whose clearances the sources do not give", "-", "-", "CNC (pocket)");
 
     drawerBands.forEach((band, i) => {
       const n = i + 1;
@@ -2684,8 +2701,8 @@ function build(s, metric) {
     if (grooved) {
       add("Back", MATERIALS.back.name, [innerW + 2 * (bgd - PANEL_GAP), bT, zb1 - zb0 - 2 * PANEL_GAP], [], [], { at: [t - bgd + PANEL_GAP, yb0, zb0 + PANEL_GAP], name: "Back" });
       const clip = grooveClip(s);
-      if (clip > 1e-9) note("Back", `Clip its corners by ${both(clip)}: the groove's round blind ends need ${both((bT + s.fit) / 2)} clear of the corners, and the sides keep ${both(WEB)} of wood to their edges`, "-", "-", "Hand");
-      note("Sides, top, bottom", backInsetOf(s) > 1e-9 ? `Back groove ${both(bT + s.fit)} wide, ${both(backInsetOf(s))} in from the rear edge` : `Back rabbet ${both(bT + s.fit / 2)} wide along the rear edge`, "-", both(bgd), "CNC (pocket)");
+      if (clip > 1e-9) note("Back", `Clip its corners by ${both(clip)}: the groove's round blind ends need ${both((bT + backClearance(s)) / 2)} clear of the corners, and the sides keep ${both(WEB)} of wood to their edges`, "-", "-", "Hand");
+      note("Sides, top, bottom", backInsetOf(s) > 1e-9 ? `Back groove ${both(bT + backClearance(s))} wide${s.wideGroove ? `, ${both(backClearance(s) / 2)} play each side` : ""}, ${both(backInsetOf(s))} in from the rear edge` : `Back rabbet ${both(bT + s.fit / 2)} wide along the rear edge`, "-", both(bgd), "CNC (pocket)");
     } else {
       add("Back", MATERIALS.back.name, [innerW, bT, s.height - kick], [], [], { at: [t, s.depth - bT, kick], name: "Back" });
     }
@@ -2718,7 +2735,7 @@ function build(s, metric) {
   }
 
   // A groove narrower than the bit cannot be cut with it.
-  const narrow = (s.back && grooved) || drawerBands.length ? bT + s.fit : Infinity;
+  const narrow = Math.min(s.back && grooved ? bT + backClearance(s) : Infinity, drawerBands.length ? bT + s.fit : Infinity);
   if (narrow < s.bit) note("Grooves", `Back and drawer-bottom grooves are ${both(narrow)} wide, narrower than the ${both(s.bit)} bit: cut their layers with a smaller bit (1/8 in or 3 mm)`, "-", "-", "Change bit");
   if (s.dados && t + s.fit < s.bit - 1e-9) note("Dados", `Dados are ${both(t + s.fit)} wide, narrower than the ${both(s.bit)} bit: cut their layers with a smaller bit`, "-", "-", "Change bit");
   // System holes and pull holes are smaller than a sheet-goods bit.
