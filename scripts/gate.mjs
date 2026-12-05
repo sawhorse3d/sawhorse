@@ -56,6 +56,28 @@ export const needsChangelog = (files) => files.some((f) => /^(src|plugins|crates
 export const hasSecret = (text) => SECRETS.some((r) => r.test(text));
 
 const git = (...a) => execFileSync("git", a, { encoding: "utf8", maxBuffer: 1 << 28 }).trim();
+/** Upstream Sawhorse's main, as pr-rules.yml fetches it from its public repository before the
+ * check. Its commits keep upstream's own rules: a merge from upstream brings them as they are. */
+export const UPSTREAM_REF = "refs/upstream/main";
+
+/**
+ * The commits of a pull request whose messages these rules check: every one from `from` to `to`
+ * but merges and those already in upstream Sawhorse's history (`upstream`, when the ref is
+ * there; without it every commit is checked). @param {string} from @param {string} to
+ * @param {{ upstream?: string; cwd?: string }} [o] @returns {string[]}
+ */
+export function checkedCommits(from, to, o = {}) {
+  const run = (...a) => execFileSync("git", a, { encoding: "utf8", maxBuffer: 1 << 28, cwd: o.cwd }).trim();
+  const upstream = o.upstream ?? UPSTREAM_REF;
+  let known = false;
+  try {
+    run("rev-parse", "--verify", "--quiet", `${upstream}^{commit}`);
+    known = true;
+  } catch {
+    /* not fetched: every commit is checked */
+  }
+  return run("rev-list", "--no-merges", to, `^${from}`, ...(known ? [`^${upstream}`] : [])).split("\n").filter(Boolean);
+}
 const lines = (s) => s.split("\n").filter(Boolean);
 /** @param {string[]} numstat */
 const counted = (numstat) => numstat.map((l) => l.split("\t")).filter(([, , f]) => !UNCOUNTED.test(f)).reduce((n, [a, d]) => n + (Number(a) || 0) + (Number(d) || 0), 0);
@@ -111,7 +133,7 @@ function pullRequest() {
   if (base === "dev") {
     const span = `${from}...${to}`;
     if (needsChangelog(lines(git("diff", "--name-only", span)))) out.push("Code changed and CHANGELOG.md did not.");
-    for (const sha of lines(git("rev-list", "--no-merges", `${from}..${to}`)))
+    for (const sha of checkedCommits(from, to))
       out.push(...messageProblems(git("log", "-1", "--format=%B", sha), counted(lines(git("show", "--numstat", "--format=", sha)))).map((p) => `${sha.slice(0, 7)}: ${p}`));
     if (hasSecret(git("diff", "-U0", span))) out.push("The change holds what looks like a key or a token.");
   }
