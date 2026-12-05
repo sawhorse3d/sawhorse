@@ -4,6 +4,14 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Cabinets: a wide back groove for the bit, 2026-12-04)
+
+- **Wide back groove, for the bit.** Off by default. On, a cabinet's back groove is the bit's width plus 1/64 in, so a 1/4 in bit cuts it, and the panel says the play each side. The dados and the drawer bottoms keep their fit. Refused where the back has no groove, no inset, or rear nailers. Every cabinet with it off is cut as before.
+
+### Changed (CNC job sheet: why the small bit, 2026-12-04)
+
+- **The job sheet says why the small bit takes each layer.** A groove narrower than the pocket bit, or a hole narrower than it, now names its width and the bit's, in its Bit line. The DXF, the R12 and the nesting are unchanged.
+
 ### Added (Cabinets: pulls from the project, 2026-12-04)
 
 - **A new cabinet takes the project's pulls** for its kind: base doors pulled at the top, wall and tall doors at the bottom, drawers by the drawer rule.

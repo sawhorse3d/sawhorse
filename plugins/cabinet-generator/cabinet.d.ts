@@ -110,6 +110,8 @@ export interface Sizes extends TrimSizes, ApronSizes, SectionSizes {
   backMount: BackMount;
   backInset: number;
   backGrooveDepth: number;
+  /** Wide back groove, for the bit (absent when off). */
+  wideGroove?: boolean;
   front: Front;
   gap: number;
   dados: boolean;
@@ -281,6 +283,8 @@ export function applyPreset(s: Sizes, id: string, metric: boolean): Sizes;
 export function exactThickness(m: number, metric: boolean): string;
 export function summary(s: Sizes, planned: { parts: Part[]; rows: string[][]; runner: RunnerLength | null; holes: number }, metric: boolean): string;
 export function backInsetOf(s: Sizes): number;
+export const WIDE_OVER_BIT: number;
+export function backClearance(s: Sizes): number;
 export function isMetric(system: string): boolean;
 export function defaults(metric: boolean): Sizes;
 export function normalize(saved: (Partial<Sizes> & Record<string, unknown>) | null | undefined, metric: boolean): Sizes;
