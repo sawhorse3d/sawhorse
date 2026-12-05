@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { floorShown, onScreen, point, solids, type as typeKeys, type V3 } from "./helpers";
-import { clickPt, openRoomSection, roomAction, roomPanel, start } from "./kitchen";
+import { clickPt, drawRoom, fld, openRoomSection, roomAction, roomPanel, start } from "./kitchen";
 
 // Walls are drawn a piece at a time: each stays when Escape, or another tool, ends it. One line can change kind as it
 // goes (a wall, a door in it, an invisible wall), and comes out straight and joined.
@@ -117,4 +117,49 @@ test("one line, its kind changed as it goes: a wall with a door in it, an invisi
   await openRoomSection(page, "openings");
   await expect(page.locator(`[data-panel="${roomPanel}"] [data-table="openingTable"]`)).toContainText("Door");
   await expect(page.locator(`[data-panel="${roomPanel}"] [data-table="openingTable"]`)).toContainText("36");
+});
+
+test("Pick: click wall 2, type its length, Enter: the walls table shows it, and Escape clears the pick", async ({ page }) => {
+  test.setTimeout(120_000);
+  await start(page, true);
+  await drawRoom(page, 42, 30);
+  // Wall 2 runs up the right, x = 42, 30 in long. The Pick tool shows its length as the cursor passes over it.
+  await roomAction(page, "pick").click();
+  await aim(page, [42, 15, 0], /^30\b/);
+  await clickPt(page, [42, 15, 0]);
+  await expect(fld(page, roomPanel, "editWall")).toHaveValue("1");
+  await expect(fld(page, roomPanel, "wallLength")).toHaveValue(/^30\b/);
+  await typeKeys(page, "36");
+  await expect(walls(page).nth(1)).toContainText("36");
+  // The corners after it moved with it: the room still closes, so its last wall is 36 too.
+  await expect(walls(page).nth(3)).toContainText("36");
+  // Picked again, then Escape clears the pick: no Length field, nothing selected.
+  await clickPt(page, [42, 15, 0]);
+  await expect(fld(page, roomPanel, "wallLength")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(fld(page, roomPanel, "editWall")).toHaveValue("");
+  await expect(fld(page, roomPanel, "wallLength")).toHaveCount(0);
+});
+
+test("Pick: an invisible wall's length changes the same way, and its half wall is the one picked", async ({ page }) => {
+  test.setTimeout(120_000);
+  await start(page, true);
+  await drawRoom(page, 42, 30);
+  // An invisible wall 20 in long, out past the room's front (y = 50).
+  await roomAction(page, "paint_line").click();
+  await clickPt(page, [10, 50, 0]);
+  await aim(page, [30, 50, 0], /^20\b/);
+  await typeKeys(page, "20");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(`[data-panel="${roomPanel}"]`)).toContainText("H1");
+
+  await roomAction(page, "pick").click();
+  await aim(page, [20, 50, 0], /^20\b/);
+  await clickPt(page, [20, 50, 0]);
+  await expect(fld(page, roomPanel, "editHalf")).toHaveValue("1");
+  await expect(fld(page, roomPanel, "halfEditLength")).toHaveValue(/^20\b/);
+  await typeKeys(page, "25");
+  await expect(fld(page, roomPanel, "halfEditLength")).toHaveValue(/^25\b/);
+  await page.keyboard.press("Escape");
+  await expect(fld(page, roomPanel, "editHalf")).toHaveValue("");
 });

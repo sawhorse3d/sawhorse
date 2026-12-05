@@ -12,6 +12,14 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **No grain** beside each carcass sheet in **Project setup > 3 · Stock**. A laminate has no grain, so with the box ticked a part cut from that sheet may turn 90 degrees when nested: fewer sheets. Apply sets the sheet to no grain on the CNC's footprint and on the track saw's 4 x 8. The summary line says "no grain". Plain birch keeps its grain: the box is off to start, and a sheet not ticked keeps the grain it has (one set to none by hand in the Stock dialog stays so). Projects that do not tick it are unchanged.
 
+### Added (Room layout: pick a wall to change its length, 2026-12-05)
+
+- **Pick, at the end of the painter row in 1 · Room.** Hover a wall, half wall or invisible wall to see its length in the value box, click it, then type a new length and press Enter. It is one undo step, the same change as the panel's Length field. Esc clears the pick.
+
+### Changed (Room layout: one length check, 2026-12-05)
+
+- **A wall's or half wall's length is checked in one place.** The panel's Length fields go through `lengthChange`, which the Pick tool (next) shares. Nothing changes for the user: the same walls move, and a half wall too short for its runs is refused with the same line.
+
 ### Added (Room layout: one wall painter, 2026-12-05)
 
 - **One row paints the room: Wall, Half wall, Invisible, Walkway, Door, Window.** It sits at the top of **1 · Room**, with the chosen kind's sizes under it. Pick another kind while drawing and the line goes on from the last corner.
