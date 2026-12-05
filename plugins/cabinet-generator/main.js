@@ -31,6 +31,7 @@ import { deadCorner, deadSide } from "./deadcorner.js";
 import { fillOffers, withUnit } from "./filloffers.js";
 import { withNext } from "./nextstep.js";
 import { differences } from "./differ.js";
+import { pullPatch } from "./pulls.js";
 import { facingPatch, heightKind, heightsOf, inFinish, ladderStart, projectHeight, readProject, withoutKick } from "./project.js";
 import { runUnder, stripBox } from "./runfill.js";
 
@@ -2030,7 +2031,7 @@ let diffsNow = [];
 let rowFixes = [];
 /** The most cabinets the list names: a kitchen full of them is one change in Project setup, not a wall of buttons. */
 const MOST_DIFFS = 8;
-const FIXES = { kick: "Remove its toe kick", facing: "Use the laminate facing", height: "" };
+const FIXES = { kick: "Remove its toe kick", facing: "Use the laminate facing", height: "", pulls: "Use the project's pulls" };
 
 /** What differs from the project, one line a cabinet's difference and a button under a line with a fix (none without a project or a difference). @returns {Field[]} */
 function diffFields() {
@@ -2305,8 +2306,9 @@ async function projectDiffs(snap) {
  * takes the toe kick off as a ladder base does (the box the kick shorter, kept where it stood);
  * "facing" sets its edge banding to the project's laminate; "blind" makes it blind at `side`,
  * its blind width what the warning of a cabinet standing round the corner in front of it names
- * (blindrow.js blindFixes, read again now). A rebuild the planner refuses changes nothing and says why.
- * @param {number} id @param {"kick" | "facing" | "height" | "blind"} fix @param {"left" | "right"} [side] the end, for "blind"
+ * (blindrow.js blindFixes, read again now); "pulls" sets its pulls to the project's (pulls.js).
+ * A rebuild the planner refuses changes nothing and says why.
+ * @param {number} id @param {"kick" | "facing" | "height" | "pulls" | "blind"} fix @param {"left" | "right"} [side] the end, for "blind"
  */
 async function fixCabinet(id, fix, side) {
   await flushEdit();
@@ -2331,7 +2333,8 @@ async function fixCabinet(id, fix, side) {
       const want = projectHeight(proj, heightKind(f0.sizes));
       if (want === null) return;
       s = { ...f0.sizes, height: want };
-    } else s = fix === "kick" ? withoutKick(f0.sizes) : { ...f0.sizes, ...facingPatch(/** @type {{ thickness: number, name: string }} */ (proj?.facing)) };
+    } else if (fix === "pulls") s = { ...f0.sizes, ...pullPatch(f0.sizes, proj?.pulls ?? null) };
+    else s = fix === "kick" ? withoutKick(f0.sizes) : { ...f0.sizes, ...facingPatch(/** @type {{ thickness: number, name: string }} */ (proj?.facing)) };
     if (s === f0.sizes) return;
     const planned = planCabinet(/** @type {Sizes} */ (s), f0.metric);
     if (planned.error) return void (await ui.notify(`${name}: ${planned.error}`, { kind: "warning" }));
@@ -2394,8 +2397,8 @@ const rowsPanel = await ui.registerPanel({
       const v = rowView;
       const blind = /^blind_(\d+)_(left|right)$/.exec(id);
       if (blind) return fixCabinet(Number(blind[1]), "blind", /** @type {"left" | "right"} */ (blind[2]));
-      const fix = /^fix_(\d+)_(kick|facing|height)$/.exec(id);
-      if (fix) return fixCabinet(Number(fix[1]), /** @type {"kick" | "facing" | "height"} */ (fix[2]));
+      const fix = /^fix_(\d+)_(kick|facing|height|pulls)$/.exec(id);
+      if (fix) return fixCabinet(Number(fix[1]), /** @type {"kick" | "facing" | "height" | "pulls"} */ (fix[2]));
       if (id === "lineUp" && v.kind === "row") return lineUpCabinets(v.selected.map((c) => c.id));
       const fills = /^fill_(left|right)_(filler|scribe|wider|panel|new)$/.exec(id);
       if (fills && v.kind === "row") return fillRun(/** @type {"left" | "right"} */ (fills[1]), fills[2]);

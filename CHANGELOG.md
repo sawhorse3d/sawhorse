@@ -4,6 +4,11 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Cabinets: pulls from the project, 2026-12-04)
+
+- **A wide drawer can take two pulls**, one centred over each half of its front (**Two pulls from**, 0 for never). Every cabinet with one pull is cut as before.
+- **Rows and base frames checks a cabinet's pulls against the project's**, with one button to use the project's pulls. Nothing is listed until the project sets pulls.
+
 ### Added (Project setup: pulls kept with the project, 2026-12-04)
 
 - **Pulls are kept in Project setup.** One hole size, a rule for base, wall and tall doors and for drawers, and saved pulls with names. Stored with the project for the next one; the cabinets do not use them yet.

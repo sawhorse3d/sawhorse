@@ -1,6 +1,7 @@
 // @ts-check
 import { hasDoors, hasFaces } from "./sections.js";
 import { heightKind, projectHeight } from "./project.js";
+import { pullsDiffer } from "./pulls.js";
 // What a cabinet's settings do that the project does not (docs/PROJECT-DEFAULTS.md): a thickness
 // that is not one of its sheets, a toe kick under a ladder base, edges that are not its laminate
 // facing. Pure: settings and project in, one line each out, with the fix when it is unambiguous.
@@ -9,7 +10,7 @@ import { heightKind, projectHeight } from "./project.js";
 /** @typedef {import("./cabinet.js").Sizes} Sizes */
 /** @typedef {import("./project.js").Project} Project */
 /** One difference: its text (no cabinet name) and the fix that settles it: "kick" (remove its toe
- * kick), "facing" (use the laminate facing), "height" (make it the project's height, the button's words in `label`), or null (none: the owner chooses). @typedef {{ text: string, fix: "kick" | "facing" | "height" | null, label?: string }} Difference */
+ * kick), "facing" (use the laminate facing), "height" (make it the project's height, the button's words in `label`), or null (none: the owner chooses). @typedef {{ text: string, fix: "kick" | "facing" | "height" | "pulls" | null, label?: string }} Difference */
 
 /** Whether two lengths are the same stock: within a tenth of a millimetre. @param {number} a @param {number} b */
 const same = (a, b) => Math.abs(a - b) < 1e-4;
@@ -47,5 +48,7 @@ export function differences(s, project, say, len = say) {
     const faced = s.band && s.band1Size === "custom" && same(s.band1Thick, f.thickness) && s.band1Name === f.name && s.bandFronts === "1" && s.bandCarcass === "1" && s.bandShelves === "1";
     if (!faced) out.push({ text: "edges are not the laminate facing", fix: "facing" });
   }
+  const pulled = pullsDiffer(s, project.pulls ?? null);
+  if (pulled) out.push({ text: pulled, fix: "pulls", label: "Use the project's pulls" });
   return out;
 }

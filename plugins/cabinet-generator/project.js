@@ -136,6 +136,7 @@ export function readProject(raw) {
   const ft = f ? within(f.thickness, FACING_MIN, FACING_MAX) : null;
   const fn = f ? cleanName(f.name) : null;
   const base = o.base === "frame" ? "frame" : "toekick";
+  const pulls = readPulls(o.pulls);
   return {
     v: 1,
     stocks,
@@ -144,7 +145,7 @@ export function readProject(raw) {
     box: (() => { const b = within(o.box, 0, SHEET_MAX); return b !== null && b > 0 ? b : null; })(),
     back: (() => { const b = within(o.back, 0, SHEET_MAX); return b !== null && b > 0 ? b : null; })(),
     ...(o.heights === undefined || o.heights === null ? {} : { heights: readHeights(o.heights, base) }),
-    ...(readPulls(o.pulls) ? { pulls: readPulls(o.pulls) } : {}),
+    ...(pulls ? { pulls } : {}),
   };
 }
 
