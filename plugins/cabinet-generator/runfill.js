@@ -89,16 +89,30 @@ export function runUnder(row, runs) {
 }
 
 /**
+ * A room appliance's box (a placeholder solid in the model, `min` and `max`) in the row's axes, named as the room
+ * names it: what stands in a run's way, the same as a cabinet beside the row. @param {Frame} world the first cabinet's
+ * @param {{ min: number[], max: number[] }} s @param {string} name @returns {RunBox & { name: string }}
+ */
+export function solidBlocker(world, s, name) {
+  const inv = invert(world);
+  const pts = /** @type {[number, number, number][]} */ ([0, 1].flatMap((i) => [0, 1].flatMap((j) => [0, 1].map((k) => [i ? s.max[0] : s.min[0], j ? s.max[1] : s.min[1], k ? s.max[2] : s.min[2]]))));
+  const q = pts.map((p) => /** @type {[number, number, number]} */ ([...apply(inv, p).slice(0, 2), p[2]]));
+  const r = (/** @type {number} */ k) => [Math.min(...q.map((p) => p[k])), Math.max(...q.map((p) => p[k]))];
+  return { name, x0: r(0)[0], x1: r(0)[1], y0: r(1)[0], y1: r(1)[1], z0: r(2)[0], z1: r(2)[1] };
+}
+
+/**
  * What is left over at each end of a row on a run: the row's end (past its end panel, filler or
  * opening) to the nearest of the run strip's end and the boxes of the other cabinets that stand
  * in its way (overlapping the row's band in front and in height, beyond the end: a cabinet
  * round a corner, another row; what stands beside them counts, and so do their doors and drawer
- * fronts when their settings are given). `gap` is 0 or more; under half a millimetre it is 0.
+ * fronts when their settings are given), and the room's appliance boxes (`blockers`, `solidBlocker`).
+ * `gap` is 0 or more; under half a millimetre it is 0.
  * `stop` names what stops it: the run, or the cabinet.
- * @param {Cab[]} row @param {RunBox} run @param {(Cab & { sizes?: import("./cabinet.js").Sizes })[]} others
+ * @param {Cab[]} row @param {RunBox} run @param {(Cab & { sizes?: import("./cabinet.js").Sizes })[]} others @param {(RunBox & { name: string })[]} [blockers]
  * @returns {{ left: { gap: number, stop: string }, right: { gap: number, stop: string }, x0: number, x1: number }}
  */
-export function runGaps(row, run, others) {
+export function runGaps(row, run, others, blockers = []) {
   const inv = invert(row[0].world);
   const { items } = rowLayout(row);
   const [x0, x1] = [Math.min(...items.map((i) => i.x0)), Math.max(...items.map((i) => i.x1))];
@@ -111,6 +125,11 @@ export function runGaps(row, run, others) {
     if (!(lap(b.y0, b.y1, band.y0, band.y1) > TOUCH && lap(b.z0, b.z1, band.z0, band.z1) > TOUCH)) continue;
     if (b.x1 > x1 + TOUCH && b.x0 < right.at) right = { at: b.x0, stop: o.name };
     if (b.x0 < x0 - TOUCH && b.x1 > left.at) left = { at: b.x1, stop: o.name };
+  }
+  for (const b of blockers) {
+    if (!(lap(b.y0, b.y1, band.y0, band.y1) > TOUCH && lap(b.z0, b.z1, band.z0, band.z1) > TOUCH)) continue;
+    if (b.x1 > x1 + TOUCH && b.x0 < right.at) right = { at: b.x0, stop: b.name };
+    if (b.x0 < x0 - TOUCH && b.x1 > left.at) left = { at: b.x1, stop: b.name };
   }
   const gap = (/** @type {number} */ g) => (g >= TOUCH - 1e-9 ? g : 0);
   return { left: { gap: gap(x0 - left.at), stop: left.stop }, right: { gap: gap(right.at - x1), stop: right.stop }, x0, x1 };

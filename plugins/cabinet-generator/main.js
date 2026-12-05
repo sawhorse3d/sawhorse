@@ -32,7 +32,7 @@ import { fillOffers, withUnit } from "./filloffers.js";
 import { withNext } from "./nextstep.js";
 import { differences } from "./differ.js";
 import { facingPatch, heightKind, heightsOf, inFinish, ladderStart, projectHeight, readProject, withoutKick } from "./project.js";
-import { runUnder, stripBox } from "./runfill.js";
+import { runUnder, solidBlocker, stripBox } from "./runfill.js";
 
 const IN = 0.0254;
 const MM = 0.001;
@@ -1975,8 +1975,11 @@ async function fillFor(snap, row) {
     if (!room || !row.length) return null;
     const home = worldOf(snap.byId, room.id);
     if (!unturned(home) || home.translation.some((v) => Math.abs(v) > 1e-9)) return null;
-    const strips = (await model.solids()).filter((x) => x.tag === "Room runs" && x.parent === room.id && /^Run [A-Z]{1,2}$/.test(x.name ?? ""));
+    const solids = await model.solids();
+    const strips = solids.filter((x) => x.tag === "Room runs" && x.parent === room.id && /^Run [A-Z]{1,2}$/.test(x.name ?? ""));
     if (!strips.length) return null;
+    // The room's appliances (placeholder boxes, never cut) stand in a run's way too: the space stops at them.
+    const blockers = solids.filter((x) => x.tag === "Room appliances" && x.parent === room.id).map((x) => solidBlocker(row[0].world, x, x.name ?? "Appliance"));
     /** @type {(import("./runfill.js").RunBox)[]} */
     const runs = [];
     for (const x of strips) {
@@ -1987,7 +1990,7 @@ async function fillFor(snap, row) {
     if (!run) return null;
     const { list } = await placed(snap);
     const others = list.filter((c) => !row.some((r) => r.id === c.id));
-    const ends = fillOffers({ row, run, others, metric: metric(), fmt: said, draft });
+    const ends = fillOffers({ row, run, others, metric: metric(), fmt: said, draft, blockers });
     return ends.length ? { run: run.name, ends } : null;
   } catch (e) {
     console.error("The space left on the run could not be read:", e instanceof Error ? e.message : String(e));

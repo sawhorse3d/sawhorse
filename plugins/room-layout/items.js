@@ -3,11 +3,11 @@
 // key; main.js has the names) and its polygon soup. A raised room (no `sketch` flag: every room
 // saved before the sketch existed) builds what it always did; a sketch builds flat marks for its
 // walls instead. Pure: no app calls.
-import { halfLines, halfPieces, prism, runMark, tops, wallPieces } from "./room.js";
+import { applianceBox, halfLines, halfPieces, prism, runMark, tops, wallPieces } from "./room.js";
 import { sketchMarks } from "./sketch.js";
 
 /** @typedef {import("./room.js").Room} Room */
-/** @typedef {{ name: string, tag: "walls" | "runs" | "tops", mat: "wall" | "wall_run" | "top" | "base" | "tall", positions: import("./room.js").V3[], faces: number[][][] }} Item */
+/** @typedef {{ name: string, tag: "walls" | "runs" | "tops" | "appliances", mat: "wall" | "wall_run" | "top" | "base" | "tall" | "appliance", positions: import("./room.js").V3[], faces: number[][][] }} Item */
 
 /** @param {Room} room @param {import("./room.js").Cab[]} [cabs] the cabinets the tops follow @returns {Item[]} */
 export function roomItems(room, cabs = []) {
@@ -25,6 +25,11 @@ export function roomItems(room, cabs = []) {
     ...room.runs.map((r) => {
       const m = runMark(room, r);
       return { name: `Run ${r.id}`, tag: /** @type {const} */ ("runs"), mat: r.kind === "wall" ? /** @type {const} */ ("wall_run") : r.kind, ...prism(m.poly, m.z0, m.z1) };
+    }),
+    // An appliance is a placeholder box, never cut: its own tag, the room's group is left out of the cut list.
+    ...(room.appliances ?? []).flatMap((a) => {
+      const b = applianceBox(room, a);
+      return b ? [{ name: a.name, tag: /** @type {const} */ ("appliances"), mat: /** @type {const} */ ("appliance"), ...prism(b.box.poly, b.box.z0, b.box.z1) }] : [];
     }),
   ];
 }

@@ -4,6 +4,7 @@
 // spansLeft) and the packet's cabinet entries; nothing is rounded or invented here.
 import { blindOn } from "../../plugins/cabinet-generator/blind.js";
 import { face, halfOf, membership, obstacleCabs, runEnds, spansLeft, wallName, type Room, type Run, type WallKey } from "../../plugins/room-layout/room.js";
+import type { Appliance } from "../../plugins/room-layout/appliancekinds.js";
 import { isMetric } from "../../plugins/cabinet-generator/cabinet.js";
 import { cabinetsOf, roomCabsOf } from "../review/cabinets";
 import type { ReviewInput } from "../review/packet";
@@ -38,6 +39,18 @@ export interface CabItem extends Block {
   openings: (Block & { label: string })[];
   blind: (Block & { side: "left" | "right" }) | null;
 }
+/** A room appliance drawn in the elevation (a placeholder box, never cut): its box, and the space it needs round it (its sides and
+ * the space above). As you face the wall, from the wall's left end: metres. */
+export interface ApplianceItem {
+  name: string;
+  kind: Appliance["kind"];
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+  space: { x0: number; x1: number; z1: number };
+  opens: Appliance["opens"];
+}
 export interface RunItem {
   id: string;
   kind: Run["kind"];
@@ -57,6 +70,8 @@ export interface WallPlan {
   openings: { kind: "door" | "window" | "walkway"; x0: number; x1: number; z0: number; z1: number }[];
   runs: RunItem[];
   cabinets: CabItem[];
+  /** The room's appliances on this wall's runs, when it has any. */
+  appliances?: ApplianceItem[];
   /** Every edge's distance from the wall's left end, ascending, and the wall's own length last. */
   dims: number[];
   /** Heights up the side: the floor, tops of the runs' cabinets, bottoms of wall cabinets, the wall. */
@@ -108,7 +123,8 @@ export function installPlan(input: ReviewInput, f: Facts): InstallPlan {
   const { byRun } = membership(room, rcabs);
   const ours = (id: string) => (byRun.get(id) ?? []).flatMap((m) => (byId.has(m.cab.id) ? [{ m, fact: byId.get(m.cab.id)! }] : []));
   // A wall is in the plan when one of its runs has a cabinet of ours.
-  const used = new Set(room.runs.filter((r) => ours(r.id).length).map((r) => r.wall));
+  // A wall is in the plan too when one of its runs has an appliance (a fridge with no cabinet yet).
+  const used = new Set(room.runs.filter((r) => ours(r.id).length || (room.appliances ?? []).some((a) => a.run === r.id)).map((r) => r.wall));
   const placed = new Set<number>();
   const byWall = new Map<WallKey, WallPlan>();
   for (const r of room.runs) {
@@ -136,6 +152,12 @@ export function installPlan(input: ReviewInput, f: Facts): InstallPlan {
       byWall.set(r.wall, wp);
     }
     const items = mine.map(({ m, fact }) => item(fact, r, runLeft, room, m));
+    // The run's appliances, from the wall's left end (as the cabinets are).
+    const apps = (room.appliances ?? []).filter((a) => a.run === r.id);
+    for (const a of apps) {
+      const x0 = runLeft + a.at;
+      (wp.appliances ??= []).push({ name: a.name, kind: a.kind, x0, x1: x0 + a.width, z0: a.bottom, z1: a.bottom + a.height, space: { x0: x0 - a.clear.left, x1: x0 + a.width + a.clear.right, z1: a.bottom + a.height + a.clear.above }, opens: a.opens });
+    }
     items.forEach((i) => placed.add(i.fact.id));
     wp.cabinets.push(...items);
     // In the run's way: other runs' cabinets in its band, and things the room counts on this run that are
@@ -144,7 +166,7 @@ export function installPlan(input: ReviewInput, f: Facts): InstallPlan {
       ...obstacleCabs(room, r, rcabs, list.map((m) => m.cab)).map((o) => ({ name: o.cab.name, x0: runLeft + o.span[0], x1: runLeft + o.span[1] })),
       ...list.filter((m) => !byId.has(m.cab.id)).map((m) => ({ name: m.cab.name, x0: runLeft + m.t0, x1: runLeft + m.t1 })),
     ];
-    const cuts: [number, number][] = [...items.map((i) => i.span), ...items.flatMap((i) => i.openings.map((o) => [o.x0, o.x1] as [number, number])), ...obst.map((b) => [b.x0, b.x1] as [number, number])];
+    const cuts: [number, number][] = [...items.map((i) => i.span), ...items.flatMap((i) => i.openings.map((o) => [o.x0, o.x1] as [number, number])), ...obst.map((b) => [b.x0, b.x1] as [number, number]), ...apps.map((a) => [runLeft + a.at - a.clear.left, runLeft + a.at + a.width + a.clear.right] as [number, number])];
     // Drawn: the part of an obstacle that is not under one of this run's own cabinets.
     const own = items.map((i) => [i.span[0] - runLeft, i.span[1] - runLeft] as [number, number]);
     const block = obst.flatMap((b) => spansLeft(r.to - r.from, own).flatMap(([a, c]) => (Math.min(c, b.x1 - runLeft) - Math.max(a, b.x0 - runLeft) > E ? [{ name: b.name, x0: runLeft + Math.max(a, b.x0 - runLeft), x1: runLeft + Math.min(c, b.x1 - runLeft) }] : [])));

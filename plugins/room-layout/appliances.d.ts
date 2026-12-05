@@ -1,0 +1,13 @@
+import type { Room, Run, Cab, Finding, Heights } from "./room.js";
+import type { Appliance, ApplianceKind } from "./appliancekinds.js";
+export type Patch = Partial<Omit<Appliance, "clear">> & { clear?: Partial<Appliance["clear"]> };
+export declare const applianceState: { kind: ApplianceKind; run: string; edit: number; overDepth: number };
+export declare function startSize(kind: ApplianceKind): { width: number; height: number; depth: number; clear: { left: number; right: number; above: number }; counter: "over" | "stop" };
+export declare function addAppliance(room: Room, cabs: Cab[], kind: ApplianceKind, runId: string, opt?: { at?: number; bottom?: number }): { room: Room; appliance: Appliance } | { error: string };
+export declare function changeAppliance(room: Room, cabs: Cab[], id: number, patch: Patch): { room: Room } | { error: string };
+export declare function removeAppliance(room: Room, id: number): Room;
+export declare function overAppliance(room: Room, id: number, depth: number, heights: Heights | null): { room: Room; run: Run } | { error: string };
+export declare function applianceFindings(room: Room, cabs: Cab[], fmt: (m: number) => string): Finding[];
+export declare function applianceSection(room: Room, open: boolean): any[];
+export declare function applianceChange(room: Room, cabs: Cab[], id: string, v: unknown, num: number | null): { room?: Room; title?: string; error?: string };
+export declare function applianceAction(room: Room, cabs: Cab[], id: string, heights: Heights | null): { room?: Room; title?: string; error?: string };

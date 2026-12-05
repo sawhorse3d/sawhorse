@@ -1,0 +1,267 @@
+// @ts-check
+// Appliances in a room: placing one on a run, changing its sizes and clearances, removing it, making a cabinet run over
+// it (from above it and its clearance up to the project's upper top), and what the check says about them. Pure: main.js
+// reads the model and makes the change as one undo step. The kinds and their starting sizes are appliancekinds.js.
+import { applianceBox, footprint, freeAt, membership, nextRunId, obstacles, overlaps, readHeights, runEnds, TOL, wallCount } from "./room.js";
+import { KIND_KEYS, KINDS, OPENS } from "./appliancekinds.js";
+
+/** @typedef {import("./room.js").Room} Room */
+/** @typedef {import("./room.js").Run} Run */
+/** @typedef {import("./room.js").Cab} Cab */
+/** @typedef {import("./room.js").Finding} Finding */
+/** @typedef {import("./appliancekinds.js").Appliance} Appliance */
+/** @typedef {import("./appliancekinds.js").ApplianceKind} ApplianceKind */
+/** A change to an appliance: any of its numbers, a side's clearance on its own. @typedef {Partial<Omit<Appliance, "clear">> & { clear?: Partial<Appliance["clear"]> }} Patch */
+
+const IN = 0.0254;
+const RUN_WORD = { base: "base", tall: "tall", wall: "uppers (wall)" };
+
+/** What the panel shows and acts on: the kind of the next appliance, its run, the one being changed (its id, 0 for none),
+ * and the depth of a cabinet run made over one. Kept between panel redraws. */
+export const applianceState = { kind: /** @type {ApplianceKind} */ ("range"), run: "", edit: 0, overDepth: 24 * IN };
+
+/** A kind's starting size and clearances, in metres (the document's unit is only how they are shown).
+ * @param {ApplianceKind} kind */
+export function startSize(kind) {
+  const k = KINDS[kind];
+  return { width: k.width * IN, height: k.height * IN, depth: k.depth * IN, clear: { left: k.left * IN, right: k.right * IN, above: k.above * IN }, counter: k.counter };
+}
+
+/** A name for the next one of a kind: its label, numbered from 2 when one is there already.
+ * @param {Room} room @param {ApplianceKind} kind */
+function nameFor(room, kind) {
+  const label = KINDS[kind].label;
+  const same = (room.appliances ?? []).filter((a) => a.kind === kind).length;
+  return same ? `${label} ${same + 1}` : label;
+}
+
+/** Whether a span (from the run's left end) is free of the run's cabinets and what stands in its way. @param {Room} room @param {Run} r @param {Cab[]} cabs @param {number} t0 @param {number} t1 */
+function spanFree(room, r, cabs, t0, t1) {
+  if (t0 < -TOL || t1 > r.to - r.from + TOL) return false;
+  const list = membership(room, cabs).byRun.get(r.id) ?? [];
+  const taken = [...list.map((m) => /** @type {[number, number]} */ ([m.t0, m.t1])), ...obstacles(room, r, cabs, list.map((m) => m.cab))];
+  return taken.every(([a, b]) => Math.min(b, t1) - Math.max(a, t0) <= TOL);
+}
+
+/** Put an appliance of `kind` on run `runId`: at `opt.at` (its left side from the run's left end) or else the first space
+ * that holds it with its clearances. Refused (with why) when the run does not take the kind, or there is no room.
+ * @param {Room} room @param {Cab[]} cabs @param {ApplianceKind} kind @param {string} runId @param {{ at?: number, bottom?: number }} [opt]
+ * @returns {{ room: Room, appliance: Appliance } | { error: string }} */
+export function addAppliance(room, cabs, kind, runId, opt = {}) {
+  const k = KINDS[kind];
+  if (!k) return { error: "Pick a kind of appliance." };
+  const r = room.runs.find((x) => x.id === runId);
+  if (!r) return { error: "Draw a run first: an appliance goes on one." };
+  if (k.run !== r.kind) return { error: `${k.label} goes on a ${RUN_WORD[k.run]} run, and run ${r.id} is ${RUN_WORD[r.kind]}.` };
+  if (k.run === "wall" && typeof r.wall !== "number") return { error: `Uppers go on the room's walls only: run ${r.id} is on a half wall.` };
+  const s = startSize(kind);
+  const need = s.clear.left + s.width + s.clear.right;
+  const len = r.to - r.from;
+  let at = opt.at;
+  if (at == null) {
+    const list = membership(room, cabs).byRun.get(r.id) ?? [];
+    const free = freeAt(len, list.map((m) => /** @type {[number, number]} */ ([m.t0, m.t1])), obstacles(room, r, cabs, list.map((m) => m.cab)), need);
+    if (free == null) return { error: `No room on run ${r.id} for a ${k.label.toLowerCase()} with its ${fmtIn(s.clear.left)} and ${fmtIn(s.clear.right)} sides.` };
+    at = free + s.clear.left;
+  }
+  if (!spanFree(room, r, cabs, at - s.clear.left, at + s.width + s.clear.right)) return { error: `A ${k.label.toLowerCase()} at that place on run ${r.id} would stand in a cabinet or another appliance.` };
+  const id = Math.max(0, ...(room.appliances ?? []).map((a) => a.id)) + 1;
+  /** @type {Appliance} */
+  const appliance = { id, kind, name: nameFor(room, kind), run: r.id, at, width: s.width, height: s.height, depth: s.depth, bottom: opt.bottom ?? (k.run === "wall" ? r.bottom : 0), clear: s.clear, counter: s.counter, opens: "front" };
+  return { room: { ...room, appliances: [...(room.appliances ?? []), appliance] }, appliance };
+}
+
+/** @param {number} m */
+const fmtIn = (m) => `${Math.round((m / IN) * 8) / 8} in`;
+
+/** Change an appliance's numbers: `patch` takes any of at, width, height, depth, bottom, clear (any of its three sides), counter,
+ * opens. Refused (with why) when it would stick out past its run or stand in a cabinet or another appliance on the run.
+ * @param {Room} room @param {Cab[]} cabs @param {number} id @param {Patch} patch @returns {{ room: Room } | { error: string }} */
+export function changeAppliance(room, cabs, id, patch) {
+  const a = (room.appliances ?? []).find((x) => x.id === id);
+  if (!a) return { error: "That appliance is gone." };
+  const next = { ...a, ...patch, clear: { ...a.clear, ...(patch.clear ?? {}) } };
+  if (!(next.width > 0 && next.height > 0 && next.depth > 0)) return { error: `${a.name}'s width, height and depth must be more than 0.` };
+  const r = room.runs.find((x) => x.id === a.run);
+  if (r) {
+    // Its own old place is not in its way: the check is made without it.
+    const without = { ...room, appliances: (room.appliances ?? []).filter((x) => x.id !== id) };
+    if (!spanFree(without, r, cabs, next.at - next.clear.left, next.at + next.width + next.clear.right)) return { error: `${a.name} would stand in a cabinet or another appliance on run ${r.id}.` };
+  }
+  return { room: { ...room, appliances: (room.appliances ?? []).map((x) => (x.id === id ? next : x)) } };
+}
+
+/** The room with an appliance gone, and the cabinet runs that were made over it (they have nothing to be over now).
+ * @param {Room} room @param {number} id */
+export function removeAppliance(room, id) {
+  return {
+    ...room,
+    appliances: (room.appliances ?? []).filter((a) => a.id !== id),
+    runs: room.runs.filter((r) => r.over !== id),
+  };
+}
+
+/** A cabinet run over an appliance: on the same wall, as wide as the appliance and its side clearances (so the cabinets
+ * either side of it fill the width between them), from above it and its clearance up to the project's upper top, `depth` deep
+ * (a 24 in cabinet over a fridge). Refused (with why) when there is no project height, no room above it, or it is not on a
+ * room wall, or one is made over it already. @param {Room} room @param {number} id @param {number} depth @param {ReturnType<typeof readHeights>} heights
+ * @returns {{ room: Room, run: Run } | { error: string }} */
+export function overAppliance(room, id, depth, heights) {
+  const a = (room.appliances ?? []).find((x) => x.id === id);
+  if (!a) return { error: "Pick the appliance first." };
+  const r = room.runs.find((x) => x.id === a.run);
+  if (!r) return { error: `${a.name} is on run ${a.run}, which is gone: remove it.` };
+  if (typeof r.wall !== "number") return { error: `Uppers go on the room's walls only: ${a.name} is on a half wall.` };
+  if (room.runs.some((x) => x.over === id)) return { error: `A cabinet run is over ${a.name} already.` };
+  if (!heights) return { error: "Set the project's heights first (Project setup): the cabinet over it goes up to the upper top." };
+  if (!(depth > 0)) return { error: "The depth of the cabinet over it must be more than 0." };
+  const bottom = a.bottom + a.height + a.clear.above;
+  if (bottom >= heights.upperTop - TOL) return { error: `There is no room above ${a.name}: its top with its clearance is ${fmtIn(bottom)}, the upper top ${fmtIn(heights.upperTop)}.` };
+  const len = r.to - r.from;
+  const t0 = a.at - a.clear.left;
+  const t1 = a.at + a.width + a.clear.right;
+  if (t0 < -TOL || t1 > len + TOL) return { error: `The space ${a.name} needs goes past run ${r.id}'s end: move it in.` };
+  const { forward } = runEnds(room, r);
+  const from = forward ? r.from + t0 : r.to - t1;
+  const to = forward ? r.from + t1 : r.to - t0;
+  /** @type {Run} */
+  const run = { id: nextRunId(room.runs), wall: r.wall, from, to, kind: "wall", depth, height: heights.upperTop - bottom, bottom, over: id };
+  return { room: { ...room, runs: [...room.runs, run] }, run };
+}
+
+/** What the check says about appliances: past their run's end, higher than the walls, cabinets in them (an error) or in the
+ * space they need (a warning), a run made over one that is gone, and an appliance on a run that is gone. `fmt` writes a length.
+ * @param {Room} room @param {Cab[]} cabs @param {(m: number) => string} fmt @returns {Finding[]} */
+export function applianceFindings(room, cabs, fmt) {
+  /** @type {Finding[]} */
+  const out = [];
+  const byRun = membership(room, cabs).byRun;
+  for (const a of room.appliances ?? []) {
+    const r = room.runs.find((x) => x.id === a.run);
+    if (!r) {
+      out.push({ tone: "error", text: `${a.name} is on run ${a.run}, which is gone: remove it.` });
+      continue;
+    }
+    if (a.at < -TOL || a.at + a.width > r.to - r.from + TOL) out.push({ tone: "error", text: `${a.name} sticks out past run ${r.id}'s end: move it (Change appliance).` });
+    const b = applianceBox(room, a);
+    if (!b) continue;
+    if (wallCount(room.walls) && b.box.z1 > room.walls.height + TOL) out.push({ tone: "error", text: `${a.name} is ${fmt(b.box.z1 - room.walls.height)} higher than the walls (${fmt(room.walls.height)}).` });
+    for (const c of cabs) {
+      const f = footprint(c);
+      if (Math.min(f.z1, b.box.z1) - Math.max(f.z0, b.box.z0) > TOL && overlaps(f.corners, b.box.poly)) {
+        const onRun = (byRun.get(r.id) ?? []).some((m) => m.cab.id === c.id);
+        out.push(onRun ? { tone: "error", text: `${c.name} stands in ${a.name.toLowerCase()}: pack the run round it.`, fix: { kind: "pack", run: r.id } } : { tone: "error", text: `${c.name} stands in ${a.name.toLowerCase()}: move it (Place).`, fix: { kind: "place", cab: c.id } });
+      } else if (Math.min(f.z1, b.space.z1) - Math.max(f.z0, b.space.z0) > TOL && overlaps(f.corners, b.space.poly)) out.push({ tone: "warning", text: `${c.name} is in the space ${a.name.toLowerCase()} needs (${fmt(a.clear.left)} a side, ${fmt(a.clear.above)} above).` });
+    }
+  }
+  for (const r of room.runs) {
+    if (r.over === undefined) continue;
+    const a = (room.appliances ?? []).find((x) => x.id === r.over);
+    if (!a) {
+      out.push({ tone: "error", text: `Run ${r.id} was made over an appliance that is gone: remove it (Change run).`, fix: { kind: "change", run: r.id } });
+      continue;
+    }
+    // Made over where the appliance stood: if it has moved since, the run no longer spans its space.
+    const p = room.runs.find((x) => x.id === a.run);
+    if (!p) continue;
+    const { forward } = runEnds(room, p);
+    const from = forward ? p.from + a.at - a.clear.left : p.to - (a.at + a.width + a.clear.right);
+    const to = forward ? p.from + a.at + a.width + a.clear.right : p.to - (a.at - a.clear.left);
+    if (Math.abs(r.from - from) > TOL || Math.abs(r.to - to) > TOL) out.push({ tone: "warning", text: `Run ${r.id} is over ${a.name.toLowerCase()} but no longer spans the space it needs: remove it and make it again.` });
+  }
+  return out;
+}
+
+/** The panel's appliance group: the list, the next one's kind and run, the one being changed (its sizes, clearances,
+ * counter and doors), and the cabinet run over it. The section's own items, for main.js to add to its panel.
+ * @param {Room} room @param {boolean} open @returns {any[]} */
+export function applianceSection(room, open) {
+  const list = room.appliances ?? [];
+  /** @type {any[]} */
+  const out = [{ type: "section", id: "appliances", label: "2b · Appliances", summary: list.length ? list.map((a) => `${a.name} · run ${a.run}`).join(" · ") : "None yet", value: open }];
+  if (!open) return out;
+  const st = applianceState;
+  out.push({ type: "select", id: "appKind", label: "New", value: st.kind, options: KIND_KEYS.map((k) => ({ value: k, label: KINDS[k].label })) });
+  const onKind = room.runs.filter((r) => r.kind === KINDS[st.kind].run);
+  out.push({ type: "select", id: "appRun", label: "On run", value: st.run, options: [{ value: "", label: "—" }, ...onKind.map((r) => ({ value: r.id, label: `Run ${r.id}` }))] });
+  out.push({ type: "button", id: "appAdd", label: `Add ${KINDS[st.kind].label.toLowerCase()}`, disabled: !onKind.length });
+  out.push({ type: "note", id: "appStart", text: "Starting sizes, not a maker's: type the owner's.", tone: "info" });
+  if (!list.length) return out;
+  out.push({ type: "select", id: "appEdit", label: "Change", value: st.edit ? `${st.edit}` : "", options: [{ value: "", label: "—" }, ...list.map((a) => ({ value: `${a.id}`, label: a.name }))] });
+  const a = list.find((x) => x.id === st.edit);
+  if (!a) return out;
+  const r = room.runs.find((x) => x.id === a.run);
+  out.push({ type: "number", id: "appAt", label: "Starts from the left end", unit: "length", value: a.at, min: 0 });
+  out.push({ type: "number", id: "appWidth", label: "Width", unit: "length", value: a.width, min: 0 });
+  out.push({ type: "number", id: "appHeight", label: "Height", unit: "length", value: a.height, min: 0 });
+  out.push({ type: "number", id: "appDepth", label: "Depth", unit: "length", value: a.depth, min: 0 });
+  if (r?.kind === "wall") out.push({ type: "number", id: "appBottom", label: "Bottom above floor", unit: "length", value: a.bottom, min: 0 });
+  out.push({ type: "number", id: "appLeft", label: "Space on the left", unit: "length", value: a.clear.left, min: 0 });
+  out.push({ type: "number", id: "appRight", label: "Space on the right", unit: "length", value: a.clear.right, min: 0 });
+  out.push({ type: "number", id: "appAbove", label: "Space above", unit: "length", value: a.clear.above, min: 0 });
+  out.push({ type: "select", id: "appCounter", label: "Countertop", value: a.counter, options: [{ value: "stop", label: "Stops at it" }, { value: "over", label: "Passes over it" }] });
+  out.push({ type: "select", id: "appOpens", label: "Door opens", value: a.opens, options: OPENS.map((v) => ({ value: v, label: v === "front" ? "To the room" : `To the ${v}` })) });
+  out.push({ type: "number", id: "appOverDepth", label: "Cabinet over it: depth", unit: "length", value: st.overDepth, min: 0 });
+  out.push({ type: "button", id: "appOver", label: `Add uppers over ${a.name.toLowerCase()}` });
+  out.push({ type: "button", id: "appRemove", label: `Remove ${a.name.toLowerCase()}` });
+  return out;
+}
+
+/** The panel's change for an appliance field: the room with it changed (`room`, with `title` to keep as one undo step), or
+ * `error` to say, or neither (only the state changed). @param {Room} room @param {Cab[]} cabs @param {string} id @param {unknown} v @param {number | null} num
+ * @returns {{ room?: Room, title?: string, error?: string }} */
+export function applianceChange(room, cabs, id, v, num) {
+  const st = applianceState;
+  if (id === "appKind" && typeof v === "string" && v in KINDS) st.kind = /** @type {ApplianceKind} */ (v);
+  else if (id === "appRun" && typeof v === "string") st.run = v;
+  else if (id === "appEdit" && typeof v === "string") st.edit = Number(v) || 0;
+  else if (id === "appOverDepth" && num != null) st.overDepth = num;
+  else if (id === "appCounter" && (v === "over" || v === "stop")) return applianceEdit(room, cabs, { counter: v }, "Countertop");
+  else if (id === "appOpens" && typeof v === "string" && (/** @type {string[]} */ (OPENS)).includes(v)) return applianceEdit(room, cabs, { opens: /** @type {Appliance["opens"]} */ (v) }, "Door");
+  else if (num != null && /^app(At|Width|Height|Depth|Bottom|Left|Right|Above)$/.test(id)) {
+    /** @type {Record<string, Patch>} */
+    const key = {
+      appAt: { at: num }, appWidth: { width: num }, appHeight: { height: num }, appDepth: { depth: num }, appBottom: { bottom: num },
+      appLeft: { clear: { left: num } }, appRight: { clear: { right: num } }, appAbove: { clear: { above: num } },
+    };
+    return applianceEdit(room, cabs, key[id], "Appliance");
+  }
+  return {};
+}
+
+/** A change of one field of the appliance being changed (a clearance patch names one side; the others are kept).
+ * @param {Room} room @param {Cab[]} cabs @param {Patch} patch @param {string} what */
+function applianceEdit(room, cabs, patch, what) {
+  const a = (room.appliances ?? []).find((x) => x.id === applianceState.edit);
+  if (!a) return {};
+  const x = changeAppliance(room, cabs, a.id, patch);
+  return "error" in x ? { error: x.error } : { room: x.room, title: `${what} · ${a.name}` };
+}
+
+/** The panel's buttons for appliances (`appAdd`, `appOver`, `appRemove`): the room with the change and its undo step's title,
+ * or an error. @param {Room} room @param {Cab[]} cabs @param {string} id @param {ReturnType<typeof readHeights>} heights
+ * @returns {{ room?: Room, title?: string, error?: string }} */
+export function applianceAction(room, cabs, id, heights) {
+  const st = applianceState;
+  if (id === "appAdd") {
+    const want = KINDS[st.kind].run;
+    const runId = room.runs.some((r) => r.id === st.run && r.kind === want) ? st.run : (room.runs.find((r) => r.kind === want)?.id ?? "");
+    const x = addAppliance(room, cabs, st.kind, runId);
+    if ("error" in x) return x;
+    st.edit = x.appliance.id;
+    return { room: x.room, title: `Add ${x.appliance.name}` };
+  }
+  const a = (room.appliances ?? []).find((x) => x.id === st.edit);
+  if (!a) return { error: "Pick an appliance first." };
+  if (id === "appRemove") {
+    st.edit = 0;
+    return { room: removeAppliance(room, a.id), title: `Remove ${a.name}` };
+  }
+  if (id === "appOver") {
+    const x = overAppliance(room, a.id, st.overDepth, heights);
+    if ("error" in x) return x;
+    return { room: x.room, title: `Uppers over ${a.name}` };
+  }
+  return {};
+}
+

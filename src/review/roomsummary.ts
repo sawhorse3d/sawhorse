@@ -1,7 +1,7 @@
 // The room, for the review file: found among the nodes as the Room layout plugin finds it (the
 // top-level group the plugin kept a room for), read with its own `readRoom`, and written out with
 // each run's two ends in plan (left and right as you face its wall) and which way it faces.
-import { at, readRoom, runEnds, type Room } from "../../plugins/room-layout/room.js";
+import { applianceBox, at, readRoom, runEnds, type Room } from "../../plugins/room-layout/room.js";
 import type { PacketNode } from "./cabinets";
 
 /** The room that stands in the model: the kept room whose group is there (the newest group). */
@@ -27,5 +27,14 @@ export function roomSection(room: Room) {
     }),
     openings: room.openings.map((o) => ({ id: o.id, kind: o.kind, wall: o.wall, from: o.from, to: o.to, sill: o.sill, top: o.head })),
     countertop: { on: room.top.on, thickness: room.top.thickness, overhang: room.top.overhang },
+    // Only when the room has appliances: a placeholder box (metres, z up) and the space it needs round it, never cut.
+    ...(room.appliances?.length
+      ? {
+          appliances: room.appliances.map((a) => {
+            const b = applianceBox(room, a);
+            return { id: a.id, kind: a.kind, name: a.name, run: a.run, at: a.at, width: a.width, height: a.height, depth: a.depth, bottom: a.bottom, clearance: a.clear, counter: a.counter, opens: a.opens, box: b ? { corners: b.box.poly, z0: b.box.z0, z1: b.box.z1 } : null };
+          }),
+        }
+      : {}),
   };
 }
