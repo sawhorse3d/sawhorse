@@ -18,10 +18,11 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, onStep, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
 import { roomItems } from "./items.js";
 import { applianceAction, applianceChange, applianceFindings, applianceSection } from "./appliances.js";
-import { addWalls, flipWalls, freeEnds, removeWall } from "./walledit.js";
+import { addWalls, flipWalls, removeWall } from "./walledit.js";
+import { CATCH_END_IN, penPoint, ring } from "./pen.js";
 import { closeGap, setWallLength, sketchFindings } from "./closure.js";
 import { runsAlong } from "./runalong.js";
 import { planPicture } from "./plan.js";
@@ -927,12 +928,60 @@ function roomPicture() {
 const reach = () => 12 * IN;
 const near = () => (metric() ? 50 * 0.001 : 2 * IN);
 
+// --- The pen: where a wall's corner goes ---------------------------------------------------
+
+/** Where the eye ray meets the floor. The app's snaps are not used: in a sketch they are the corners of the marks, an
+ * inch to one side of the line. @param {import("sawhorse").ToolEvent} e @returns {V2 | null} */
+function rayFloor(e) {
+  const { origin, dir } = e.ray;
+  if (Math.abs(dir[2]) < 1e-9) return null;
+  const t = -origin[2] / dir[2];
+  return t > 0 ? [origin[0] + dir[0] * t, origin[1] + dir[1] * t] : null;
+}
+/** Every corner and end drawn, and every wall's face, worked out once per room. @type {WeakMap<object, { ends: V2[], faces: [V2, V2][] }>} */
+const penCache = new WeakMap();
+function penTargets() {
+  let c = penCache.get(room);
+  if (!c) {
+    c = { ends: [...chainsOf(room.walls).flatMap((x) => x.pts), ...room.halves.flatMap((h) => [h.a, h.b])], faces: faces(room).map((g) => /** @type {[V2, V2]} */ ([g.a, g.b])) };
+    penCache.set(room, c);
+  }
+  return c;
+}
+/** The pen's point for an event: straight from `from` (square to `prev`), caught by an end, lined up, on a face. Alt: any angle.
+ * @param {import("sawhorse").ToolEvent} e @param {V2 | null} from @param {V2 | null} prev @param {V2[]} drawing corners of what is being drawn
+ * @returns {import("./pen.js").Pen | null} */
+function penAt(e, from, prev, drawing) {
+  const p = rayFloor(e);
+  if (!p) return null;
+  const t = penTargets();
+  return penPoint(p, { from, ends: drawing.length ? [...t.ends, ...drawing] : t.ends, faces: t.faces, prev, step: settings.grid, free: e.alt, catchEnd: metric() ? 0.1 : CATCH_END_IN * IN, catchLine: near() });
+}
+/** The overlay for the pen: a ring on every end it can catch, a larger one on the end it caught, a dashed line to the end a
+ * corner lines up with. @param {import("./pen.js").Pen | null} pen @param {V2[]} drawing */
+function penMarks(pen, drawing) {
+  const r = metric() ? 0.04 : 1.5 * IN;
+  /** @type {any[]} */
+  const out = [...penTargets().ends, ...drawing].map((q) => ({ kind: "loop", points: ring(q, r).map((x) => v3(x, lift)), color: "muted", width: 1 }));
+  if (pen?.end) out.push({ kind: "loop", points: ring(pen.end, 2 * r).map((x) => v3(x, lift)), color: "endpoint", width: 2.5 });
+  if (pen?.guide) out.push({ kind: "segments", points: [v3(pen.guide, lift), v3(pen.p, lift)], color: "from-point", width: 1, dashed: true });
+  return out;
+}
+/** The colour of a wall being drawn: red or green along the floor's axes, as the app's own line tool. @param {import("./pen.js").Pen | null} pen */
+const penColor = (pen) => (pen?.dir && pen.how !== "free" ? (pen.dir[1] === 0 ? "axis-x" : pen.dir[0] === 0 ? "axis-y" : "accent") : "accent");
+/** What the pen caught, for the status line. @param {import("./pen.js").Pen | null} pen */
+const penSays = (pen) => (pen?.how === "end" ? "On an end. " : pen?.how === "lined" ? "In line with an end. " : pen?.how === "face" ? "On a wall. " : "");
+/** The direction of the last wall of a chain, for the next to keep square to it. @param {V2[]} pts @returns {V2 | null} */
+const lastDir = (pts) => (pts.length >= 2 ? [pts[pts.length - 1][0] - pts[pts.length - 2][0], pts[pts.length - 1][1] - pts[pts.length - 2][1]] : null);
+
 // --- Tool: Walls -------------------------------------------------------------------------
 
 /** @type {V2[]} */
 let chain = [];
 /** @type {V2 | null} */
 let cursor = null;
+/** What the pen did for the cursor. @type {import("./pen.js").Pen | null} */
+let wallPen = null;
 
 /** What the view keeps on screen: the last corners (a typed wall may end past the edge), or, with
  * no room yet, 12 ft of floor to draw one on. @returns {V3[]} */
@@ -941,18 +990,21 @@ const wallsInView = () => (chain.length ? chain.slice(-2).map((p) => v3(p)) : ha
 /** @param {import("sawhorse").Tool} tool */
 async function showWalls(tool) {
   const last = chain[chain.length - 1];
-  const pts = cursor ? [...chain, cursor] : chain;
-  const closing = cursor && chain.length >= 3 && Math.hypot(cursor[0] - chain[0][0], cursor[1] - chain[0][1]) < near();
+  const closing = cursor && chain.length >= 3 && Math.hypot(cursor[0] - chain[0][0], cursor[1] - chain[0][1]) <= TOL;
   /** @type {{ at: V3, text: string }[]} */
   const labels = [];
   if (last && cursor) labels.push({ at: v3([(last[0] + cursor[0]) / 2, (last[1] + cursor[1]) / 2]), text: fmt(Math.hypot(cursor[0] - last[0], cursor[1] - last[1])) });
+  /** @type {any[]} */
+  const overlay = penMarks(cursor ? wallPen : null, chain);
+  if (chain.length >= 2) overlay.push({ kind: "strip", points: chain.map((p) => v3(p)), color: closing ? "ok" : "accent", width: 2 });
+  if (last && cursor) overlay.push({ kind: "segments", points: [v3(last), v3(cursor)], color: closing ? "ok" : penColor(wallPen), width: 2 });
   await tool.setView({
-    overlay: pts.length >= 2 ? [{ kind: "strip", points: pts.map((p) => v3(p)), color: closing ? "ok" : "accent", width: 2 }] : [],
+    overlay,
     labels,
     busy: chain.length > 0,
-    status: !chain.length ? (wallCount(room.walls) ? "Click where the next wall starts. An open end joins it. Esc when done." : "Click the room's first inside corner on the floor.") : closing ? "Click to close the room." : chain.length >= 2 ? "Click the next corner, Tab to type a length, click the first corner to close, or press Esc to stop here." : "Click the next corner, or press Tab and type the wall's length.",
+    status: (cursor ? penSays(wallPen) : "") + (!chain.length ? (wallCount(room.walls) ? "Click where the next wall starts. An open end joins it. Esc when done." : "Click the room's first inside corner on the floor.") : closing ? "Click to close the room." : chain.length >= 2 ? "Click the next corner, Tab to type a length, click the first corner to close, or press Esc to stop here." : "Click the next corner, or press Tab and type the wall's length.") + (chain.length ? " Alt: any angle." : ""),
     value: last && cursor ? fmt(Math.hypot(cursor[0] - last[0], cursor[1] - last[1])) : "",
-    inference: { start: last ? v3(last) : null, plane: FLOOR, grid: false },
+    inference: { plane: FLOOR, grid: false },
     inView: wallsInView(),
   });
 }
@@ -979,12 +1031,6 @@ async function finishWalls(closed, tool) {
   await showWalls(tool);
 }
 
-/** A point put on the end of something already drawn when it is that near it. @param {V2} p @returns {V2} */
-const toEnd = (p) => freeEnds(room).find((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < near()) ?? p;
-
-/** Snaps that are a place in the model, kept exactly; the rest of the floor goes by the room's step. */
-const PLACES = new Set(["endpoint", "midpoint", "on-edge", "intersection", "centre", "from-point", "on-guide", "guide-point"]);
-
 /** The walls tool and the sketch tool: the same drawing, the sketch one leaving the walls flat. @param {"walls" | "sketch"} id @returns {import("sawhorse").ToolSpec} */
 const wallsTool = (id) => ({
   id,
@@ -1001,13 +1047,13 @@ const wallsTool = (id) => ({
       cursor = null;
       return showWalls(tool);
     }
-    const on = floorPoint(e);
-    if (!on) return;
-    const end = toEnd(on);
-    const p = end !== on || PLACES.has(e.snap?.kind ?? "") ? end : onStep(on, chain[chain.length - 1] ?? null, settings.grid);
+    const pen = penAt(e, chain[chain.length - 1] ?? null, lastDir(chain), chain.slice(0, -1));
+    if (!pen) return;
+    const p = pen.p;
     cursor = p;
+    wallPen = pen;
     if (e.type === "click") {
-      if (chain.length >= 3 && Math.hypot(p[0] - chain[0][0], p[1] - chain[0][1]) < near()) return finishWalls(true, tool);
+      if (chain.length >= 3 && Math.hypot(p[0] - chain[0][0], p[1] - chain[0][1]) <= TOL) return finishWalls(true, tool);
       const last = chain[chain.length - 1];
       if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > TOL) chain.push(p);
     } else if (e.type === "dblclick") return finishWalls(false, tool);
@@ -1018,7 +1064,8 @@ const wallsTool = (id) => ({
     if (!last) return ui.notify("Click the first corner, then type the wall's length.", { kind: "warning" });
     const r = units.read(text);
     if (!r.ok || r.metres <= 0) return ui.notify(r.ok ? "A wall must be longer than zero." : r.error, { kind: "error" });
-    const dir = cursor ? [cursor[0] - last[0], cursor[1] - last[1]] : [1, 0];
+    // Toward the cursor, along the direction the pen kept it to.
+    const dir = wallPen?.dir ?? (cursor ? [cursor[0] - last[0], cursor[1] - last[1]] : [1, 0]);
     const l = Math.hypot(dir[0], dir[1]) || 1;
     chain.push([last[0] + (dir[0] / l) * r.metres, last[1] + (dir[1] / l) * r.metres]);
     return showWalls(tool);
@@ -1184,12 +1231,8 @@ await ui.registerTool(guarded(spanTool("opening")));
 let halfStart = null;
 /** @type {V2 | null} */
 let halfCursor = null;
-
-/** A point put on a room wall's face when it is that near it: a half wall starts at a wall. @param {V2} p */
-function toWallFace(p) {
-  const hit = nearestWall(room, p, near(), true);
-  return hit && typeof hit.wall === "number" ? at(seg(room.walls, hit.wall), hit.s) : p;
-}
+/** @type {import("./pen.js").Pen | null} */
+let halfPen = null;
 
 /** A half wall's thickness as drawn: none for an invisible wall. @param {boolean} line */
 const drawn = (line) => (line ? 0 : settings.half.thickness);
@@ -1197,6 +1240,7 @@ const drawn = (line) => (line ? 0 : settings.half.thickness);
 /** @param {import("sawhorse").Tool} tool @param {boolean} line */
 async function showHalf(tool, line) {
   const pic = roomPicture();
+  pic.overlay.push(...penMarks(halfCursor ? halfPen : null, []));
   const t = drawn(line);
   if (halfStart && halfCursor) {
     const a = halfStart;
@@ -1206,16 +1250,16 @@ async function showHalf(tool, line) {
       const n = [(-(b[1] - a[1]) / l) * (t / 2), ((b[0] - a[0]) / l) * (t / 2)];
       /** @type {V2[]} */
       const box = [[a[0] + n[0], a[1] + n[1]], [b[0] + n[0], b[1] + n[1]], [b[0] - n[0], b[1] - n[1]], [a[0] - n[0], a[1] - n[1]]];
-      pic.overlay.push({ kind: "loop", points: box.map((p) => v3(p, lift)), color: "accent", width: 2 });
+      pic.overlay.push({ kind: "loop", points: box.map((p) => v3(p, lift)), color: penColor(halfPen), width: 2 });
       pic.labels.push({ at: v3([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], lift), text: fmt(l) });
     }
   }
   await tool.setView({
     ...pic,
     busy: !!halfStart,
-    status: !halfStart ? `Click where the ${line ? "invisible wall" : "half wall"} starts (on a wall's face, or anywhere on the floor).` : "Click where it ends, or type its length. Esc starts over.",
+    status: (halfCursor ? penSays(halfPen) : "") + (!halfStart ? `Click where the ${line ? "invisible wall" : "half wall"} starts (on a wall's face, or anywhere on the floor).` : "Click where it ends, or type its length. Alt: any angle. Esc starts over."),
     value: halfStart && halfCursor ? fmt(Math.hypot(halfCursor[0] - halfStart[0], halfCursor[1] - halfStart[1])) : "",
-    inference: { start: halfStart ? v3(halfStart) : null, plane: FLOOR, grid: true },
+    inference: { plane: FLOOR, grid: false },
   });
 }
 
@@ -1249,9 +1293,10 @@ const halfTool = (id) => {
       halfCursor = null;
       return showHalf(tool, line);
     }
-    const p = floorPoint(e);
-    if (!p) return showHalf(tool, line);
-    halfCursor = toWallFace(p);
+    const pen = penAt(e, halfStart, null, []);
+    if (!pen) return showHalf(tool, line);
+    halfPen = pen;
+    halfCursor = pen.p;
     if (e.type === "click") {
       if (!halfStart) halfStart = halfCursor;
       else {
@@ -1267,7 +1312,7 @@ const halfTool = (id) => {
     const r = units.read(text);
     if (!r.ok || r.metres <= 0) return ui.notify(r.ok ? "A half wall or line must be longer than zero." : r.error, { kind: "error" });
     const a = halfStart;
-    const dir = halfCursor ? [halfCursor[0] - a[0], halfCursor[1] - a[1]] : [1, 0];
+    const dir = halfPen?.dir ?? (halfCursor ? [halfCursor[0] - a[0], halfCursor[1] - a[1]] : [1, 0]);
     const l = Math.hypot(dir[0], dir[1]) || 1;
     halfStart = null;
     await addHalf(a, [a[0] + (dir[0] / l) * r.metres, a[1] + (dir[1] / l) * r.metres], line);

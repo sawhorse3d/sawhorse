@@ -4,6 +4,11 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Room layout: straight walls that meet, 2026-12-05)
+
+- **Walls, half walls and invisible walls are drawn straight.** Each keeps to the floor's axes, a 45 degree diagonal or square to the wall before it; Alt draws at any angle. A wall drawn a little off no longer comes out a little crooked.
+- **They meet the ends already drawn.** A ring marks every corner and end; the cursor is caught by one within 4 in, and a corner lines up with an end across the room or stops on a wall's face. Rooms already drawn are not changed.
+
 ### Changed (Upstream: Sawhorse 0.1.0-alpha.7 and its fixes to 2026-12-02, 2026-12-05)
 
 - **Upstream Sawhorse's fixes since the fork are in.** Parts that touch face to face (a shelf in a dado, boards stacked) combine where they were refused. Push/Pull no longer refuses a board with holes or notches in line, and STL, 3MF and OBJ exports of it are closed. A value typed after Move, Rotate, Scale or Offset changes only that tool's step. A rectangle started on a corner stays on the face under the cursor. A move that would fold a part through itself is refused.
