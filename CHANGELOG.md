@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Nesting: the footer on a sheet with no grain, 2026-12-05)
+
+- **The nesting footer says a part may turn only where a sheet has no grain.** It reads "grain runs along each sheet's and board's length, except a sheet with no grain, where a part may turn" when the nesting has one, and is unchanged otherwise. The kernel test (`src/nesting/nograin.wasm.test.ts`) shows three 24 x 40 in parts on one 4 x 8 sheet with no grain, two with grain along the length.
+
 ### Added (Project setup: no grain on a carcass sheet, 2026-12-05)
 
 - **No grain** beside each carcass sheet in **Project setup > 3 · Stock**. A laminate has no grain, so with the box ticked a part cut from that sheet may turn 90 degrees when nested: fewer sheets. Apply sets the sheet to no grain on the CNC's footprint and on the track saw's 4 x 8. The summary line says "no grain". Plain birch keeps its grain: the box is off to start, and a sheet not ticked keeps the grain it has (one set to none by hand in the Stock dialog stays so). Projects that do not tick it are unchanged.
