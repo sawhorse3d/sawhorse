@@ -2356,7 +2356,8 @@ function build(s, metric) {
           const side = /** @type {[number, number, string][]} */ ([[x0, x0 + ds, "left"], [x0 + outside - ds, x0 + outside, "right"]]).find(([a, b]) => wx + PULL_HEAD > a + 1e-9 && wx - PULL_HEAD < b - 1e-9);
           if (side) {
             const need = side[2] === "left" ? x0 + ds + PULL_HEAD - fb.x0 : fb.x0 + fw - (x0 + outside - ds) + PULL_HEAD;
-            throw new Error(`Drawer ${n}: a pull hole's screw head would land on the drawer box's ${side[2]} side behind the front: keep the pull holes at least ${both(need)} from the front's ${side[2]} edge, or change the pull's spacing.`);
+            // A warning, not a refusal: the hole is cut as it was, so nothing that planned before stops.
+            note("Drawer front", `Drawer ${n}: a pull hole's screw head would land on the drawer box's ${side[2]} side behind the front: keep the pull holes at least ${both(need)} from the front's ${side[2]} edge, or change the pull's spacing`, "-", "-", "Check");
           }
         }
         note("Drawer front", `${c.n === 2 ? "Two pulls, 2 holes" : "Pull, 2 holes"} ${both(s.pullSpacing)} apart${c.n === 2 ? " each" : ""}, ${s.drawerPull === "center" ? (c.n === 2 ? "centred over each half" : "centred") : `${both(s.drawerPullFromTop)} down from the top`}`, fmtMm(s.pullHole), "through", "CNC");

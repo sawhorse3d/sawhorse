@@ -132,12 +132,22 @@ describe("refusals for pulls from the project, in one line", () => {
     expect(p.rows.some((r) => /^Pull, 2 holes/.test(r[1]))).toBe(false);
   });
 
-  it("a drawer pull that would land on a drawer box side is refused in one line, and the project's pulls too", () => {
-    const err = plan(imperial({ layout: "drawers", drawers: 1, width: 30 * IN, pullSpacing: 27 * IN, drawerPull: "center" }), false).error;
-    expect(err).toMatch(/^Drawer 1: a pull hole's screw head would land on the drawer box's (left|right) side behind the front: keep the pull holes at least .* from the front's (left|right) edge, or change the pull's spacing\.$/);
-    expect(err).not.toContain("\n");
-    const fromProject = plan(imperial(pulled({ layout: "drawers", drawers: 1, width: 30 * IN, drawerPull: "center" }, { ...project, drawer: { type: "center", spacing: 27 * IN, fromTop: 1.5 * IN, twoAt: 0 } })), false).error;
-    expect(fromProject).toBe(err);
+  it("a drawer pull that would land on a drawer box side is a Check row naming the drawer and the distance, not a refusal; its holes are cut as before", () => {
+    const sizes = imperial({ layout: "drawers", drawers: 1, width: 30 * IN, pullSpacing: 27 * IN, drawerPull: "center" });
+    const p = plan(sizes, false);
+    expect(p.error).toBeNull();
+    const row = p.rows.find((r) => /would land on the drawer box's (left|right) side/.test(r[1]));
+    expect(row).toBeDefined();
+    expect(row![1]).toMatch(/^Drawer 1: a pull hole's screw head would land on the drawer box's (left|right) side behind the front: keep the pull holes at least .* from the front's (left|right) edge, or change the pull's spacing$/);
+    expect(row![1]).not.toContain("\n");
+    expect(row![row!.length - 1]).toBe("Check");
+    // The two holes are cut where the setting puts them: the planner only warns.
+    expect(rings(named(p.parts, "Drawer front")[0], 1, 0)).toHaveLength(2);
+    // The same cabinet from the project's rule plans the same way, and the Check row is the same.
+    const fromProject = plan(imperial(pulled({ layout: "drawers", drawers: 1, width: 30 * IN, drawerPull: "center" }, { ...project, drawer: { type: "center", spacing: 27 * IN, fromTop: 1.5 * IN, twoAt: 0 } })), false);
+    expect(fromProject.error).toBeNull();
+    expect(JSON.stringify(fromProject.parts)).toBe(JSON.stringify(p.parts));
+    expect(fromProject.rows).toEqual(p.rows);
   });
 
   it("a door pull on a hinge cup is refused in one line, from the project's rule as well", () => {
