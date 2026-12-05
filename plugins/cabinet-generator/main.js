@@ -20,7 +20,7 @@
 import { events, model, storage, ui, units } from "sawhorse";
 import { fitSections, hasBoxes, hasDoors as doorsIn, hasFaces, hasShelves as shelvesIn, MOST_SECTIONS, sectionsOf, sectionsText, takesShelves } from "./sections.js";
 import { apronOn, apronPull, APRONS, SINK, sinkShown } from "./sinkbase.js";
-import { applyPreset, backClearance, BAND, bandList, END_NOTCH, BINS, TRASH_KITS, binRoom, CONFIRMAT, CONFIRMAT_LAYOUT, doorThick, exactThickness, flatImportOp, isMetric, issue, materialsFor, MATERIALS, phrase, plan, normalize, PRESETS, runnerLine, stockMaterial, summary } from "./cabinet.js";
+import { applyPreset, backClearance, BAND, bandList, END_NOTCH, BINS, TRASH_KITS, binRoom, CONFIRMAT, CONFIRMAT_LAYOUT, doorThick, exactThickness, flatImportOp, frontZones, isMetric, issue, materialsFor, MATERIALS, phrase, plan, normalize, PRESETS, runnerLine, stockMaterial, summary } from "./cabinet.js";
 import { BUDGET, describes, keep, keptFor, keptMetric, liveKeysOf, migrateDraft, pack, prune, stampOf, strangers, unpack, validFrame } from "./keep.js";
 import { clearanceText, areaText, fitFromPicks, ladderRecord, liveLadders, partArea, pickOptions, testCut, TEST_TAG, TEST_TITLES, validLadderRecord } from "./testcuts.js";
 import { apply, applyVector, BASE_LUMBER, boxesOf, cncLength, edgesOf, freeName, ladderPicture, nextName, rigid, sawStripDefaults, compose, cutRows, IDENTITY, invert, lineUp, lumberDefaults, normalizeBase, placeNext, planBase, reach, rightOf, rowLayout, rowOf, TOUCH, translation, unturned } from "./row.js";
@@ -34,6 +34,7 @@ import { differences } from "./differ.js";
 import { pullPatch } from "./pulls.js";
 import { facingPatch, heightKind, heightsOf, inFinish, ladderStart, projectHeight, readProject, withoutKick } from "./project.js";
 import { runUnder, solidBlocker, stripBox } from "./runfill.js";
+import { frontLines, obstaclesOf } from "./clearance.js";
 
 const IN = 0.0254;
 const MM = 0.001;
@@ -2037,6 +2038,9 @@ const hasPieces = (row) => row.some((c) => c.ends && (c.ends.left.length || c.en
 
 /** The cabinets that differ from the project, with their lines: as of the last sync. @type {{ id: number, name: string, lines: import("./differ.js").Difference[] }[]} */
 let diffsNow = [];
+/** The doors and drawers that cannot open, per cabinet, as of the last sync (clearance.js): one line per clash or
+ * warning, and the cabinet's hinge side when hinging it the other way would clear its door. */
+let clashesNow = /** @type {{ id: number, name: string, hinge: "left" | "right", lines: import("./clearance.js").Line[] }[]} */ ([]);
 /** The blind-corner fixes for the row the rows panel shows, as of the last sync (a button each). @type {{ id: number, name: string, side: "left" | "right", width: number }[]} */
 let rowFixes = [];
 /** The most cabinets the list names: a kitchen full of them is one change in Project setup, not a wall of buttons. */
@@ -2058,11 +2062,71 @@ function diffFields() {
   return out;
 }
 
+/** The most clashes the list names; the rest are counted. */
+const MOST_CLASHES = 8;
+
+/** The clashes of every cabinet, from clearance.js, on the model as it stands (once per sync; nothing is written). The
+ * room's walls and appliances count when the Room group stands where it was drawn (fillFor's rule); when it is moved they
+ * do not, and a cabinet's front may clash with a wall the check does not see.
+ * @param {Snapshot} snap */
+async function clashesOf(snap) {
+  try {
+    const { list } = await placed(snap);
+    if (!list.length) return [];
+    const room = snap.nodes.find((n) => n.kind === "group" && n.parent == null && (n.name === "Room" || n.label === "Room"));
+    /** @type {{ name: string, min: number[], max: number[] }[]} */
+    const solids = [];
+    if (room) {
+      const home = worldOf(snap.byId, room.id);
+      if (unturned(home) && home.translation.every((v) => Math.abs(v) < 1e-9))
+        for (const x of await model.solids()) if ((x.tag === "Room walls" || x.tag === "Room appliances") && x.parent === room.id) solids.push({ name: x.name ?? (x.tag === "Room walls" ? "a wall" : "an appliance"), min: x.min, max: x.max });
+    }
+    const say = (/** @type {number} */ m) => units.format(m);
+    return list.flatMap((c) => {
+      const zones = frontZones(c.sizes, c.metric);
+      if (!zones) return [];
+      const runner = zones.drawers.length ? planCabinet(c.sizes, c.metric).runner : null;
+      const s = c.sizes;
+      const blind = blindOn(s) ? (s.blind === "right" ? { x0: s.width - s.blindWidth, x1: s.width } : { x0: 0, x1: s.blindWidth }) : null;
+      const lines = frontLines({ name: c.name, zones, travel: runner ? runner.nl * MM : 0, runner: runner ? `${runner.part}, ${runner.nl} mm` : "", blind }, obstaclesOf(c, list, solids), say);
+      const hinge = /** @type {"left" | "right"} */ (s.hingeSide === "left" ? "right" : "left");
+      return lines.length ? [{ id: c.id, name: c.name, hinge, lines }] : [];
+    });
+  } catch (e) {
+    console.error("The doors and drawers could not be checked:", e instanceof Error ? e.message : String(e));
+    return [];
+  }
+}
+
+/** The doors and drawers that cannot open: a line each, its reason under Why?, and one hinge button per cabinet whose
+ * other hinge side clears its door. @returns {Field[]} */
+function clashFields() {
+  /** @type {Field[]} */
+  const out = [];
+  if (!clashesNow.length) return out;
+  out.push(heading("Cannot open"));
+  let shown = 0;
+  let more = 0;
+  for (const d of clashesNow) {
+    let hinged = false;
+    d.lines.forEach((l, i) => {
+      if (shown++ >= MOST_CLASHES) return void more++;
+      out.push({ type: "note", id: `clash_${d.id}_${i}`, text: l.text, ...(l.why ? { more: l.why } : {}), tone: "warning" });
+      if (l.fix === "hinge" && !hinged) {
+        hinged = true;
+        out.push({ type: "button", id: `hinge_${d.id}`, label: `Hinges on the ${d.hinge}` });
+      }
+    });
+  }
+  if (more) out.push(help(`And ${more} more.`));
+  return out;
+}
+
 /** The rows panel for what is selected. @returns {Field[]} */
 function rowsBody() {
   const v = rowView;
   /** @type {Field[]} */
-  const out = [...diffFields()];
+  const out = [...diffFields(), ...clashFields()];
   if (v.kind === "none") {
     out.push({ type: "note", id: "row", text: "Select a cabinet to see its row and plan the base frame it stands on. Select two or more to line them up.", tone: "info" });
     out.push(help("Rows build themselves: Cabinet › Place puts each new cabinet against the last one, its back in line."));
@@ -2085,7 +2149,8 @@ function rowsBody() {
   // One placed cabinet with one hinge side (not two doors, not blind): its hinges on the other side in one step.
   if (v.kind === "row" && v.selected.length === 1) {
     const c = v.selected[0];
-    if (doorsIn(c.sizes) && c.sizes.doors !== "two" && !blindOn(c.sizes)) out.push({ type: "button", id: `hinge_${c.id}`, label: `Hinges on the ${c.sizes.hingeSide === "left" ? "right" : "left"}` });
+    // Not twice: the Cannot open list above may already show this cabinet's hinge button.
+    if (doorsIn(c.sizes) && c.sizes.doors !== "two" && !blindOn(c.sizes) && !out.some((f) => f.id === `hinge_${c.id}`)) out.push({ type: "button", id: `hinge_${c.id}`, label: `Hinges on the ${c.sizes.hingeSide === "left" ? "right" : "left"}` });
   }
   if (v.kind === "row" && v.selected.length > 1 && rowOf(v.selected, v.selected[0].id).length < v.selected.length) {
     out.push({ type: "button", id: "lineUp", label: "Line up the selected cabinets" }, help("The longest row among them stays put; the others butt against its ends in the order they stand, backs in line, on its floor."));
@@ -2296,7 +2361,7 @@ async function pictureOf(layout, length) {
 let rowsShown = "";
 async function rowsRefresh() {
   const b = rowsBody();
-  const ids = idsOf(b) + JSON.stringify(diffsNow);
+  const ids = idsOf(b) + JSON.stringify(diffsNow) + JSON.stringify(clashesNow);
   if (ids !== rowsShown) {
     rowsShown = ids;
     lastSent.delete("rows");
@@ -2364,6 +2429,7 @@ let editingBase = /** @type {number | null} */ (null);
 async function rowsSync(/** @type {Snapshot} */ snap) {
   if (!rowsReady) return;
   diffsNow = await projectDiffs(snap);
+  clashesNow = await clashesOf(snap);
   rowView = await rowFocus(snap);
   rowFixes = rowView.kind === "none" || !rowView.row.length ? [] : blindFixes(rowView.row, (await placed(snap)).list);
   fill = rowView.kind === "row" ? await fillFor(snap, rowView.row) : null;
@@ -2434,7 +2500,7 @@ const rowsPanel = await ui.registerPanel({
       if (id === "previewBase" && (v.kind === "row" || v.kind === "base")) return ui.activateTool("frame");
     }),
 });
-rowsShown = idsOf(rowsBody()) + JSON.stringify(diffsNow);
+rowsShown = idsOf(rowsBody()) + JSON.stringify(diffsNow) + JSON.stringify(clashesNow);
 rowsReady = true;
 
 let baseTimer = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
