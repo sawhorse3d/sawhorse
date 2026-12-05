@@ -13,7 +13,7 @@
 // circle a circle under a similarity and makes a copy a new curve); a curve's point selected
 // on its own is refused before the gesture starts, with the kernel's own words.
 import type { DocState, Entity, KernelOp, MeshData, OpOutcome, V3, Xform } from "../kernel/types";
-import { curveSegments, curveView, onCurve } from "../lib/curves";
+import { curveSegments, curveView, near as nearEnd, onCurve } from "../lib/curves";
 import { objectEdges, objectOf, sketchEdges } from "../lib/entities";
 import { faceOf, regionName, regionOf, solidName } from "../lib/names";
 import { describeNode, graphOf, scopeEntity, solidsIn } from "../lib/scope";
@@ -423,6 +423,10 @@ export function sketchParts(es: Entity[], outlines: Map<string, V3[][]>, state?:
   return [...by.values()];
 }
 
+/** What Move and Rotate say when nothing is selected and nothing they can take is under the
+ * press: the step that comes first. */
+export const PICK_A_SUBJECT = "Click a solid or a sketch shape, or select what to move first.";
+
 /**
  * What to transform: the selected solids, groups and components; or the selected faces,
  * edges and points of ONE solid (part of it); and any sketch points, edges and regions
@@ -485,7 +489,7 @@ export function subjectOf(selection: Entity[], picked: Entity | null, outlines: 
   }
   if (picked && isSketchEntity(picked)) return { kind: "objects", objects: [], sketches: sketchParts([picked], outlines, state) };
   const o = picked ? objectOf(picked) : null;
-  if (o === null) return "Click a solid or a sketch shape, or select what to move first.";
+  if (o === null) return PICK_A_SUBJECT;
   return { kind: "objects", objects: [o] };
 }
 
@@ -792,10 +796,34 @@ function insideRings(p: V3, rings: FlatRing[], u: V3, v: V3): boolean {
   return inside;
 }
 
+/** A solid's edge or point selected. */
+export function isSolidPoint(e: Entity): boolean {
+  return (e.kind === "edge" || e.kind === "vertex") && e.owner.kind === "object";
+}
+
+/**
+ * #110: a solid's edge or point where a move of `subject` by `x` put it: on a solid that
+ * moved whole, every end; on a solid whose points moved (an edge's ends, a face's corners),
+ * the ends among them, so an edge beside them stretches to where its moved end went.
+ * Anything else as it was. The app then keeps it only while the model has it.
+ */
+function movedSolidPoint(e: Entity, subject: Subject, x: Xform): Entity {
+  if (!isSolidPoint(e)) return e;
+  const owner = (e as { owner: { id: number } }).owner.id;
+  const moves = (p: V3): V3 => {
+    if (subject.kind === "objects") return (subject.covered ?? subject.objects).includes(owner) ? applyX(x, p) : p;
+    return subject.object === owner && subject.points.some((q) => nearEnd(p, q)) ? applyX(x, p) : p;
+  };
+  if (e.kind === "vertex") return { ...e, at: moves(e.at) };
+  if (e.kind === "edge") return { ...e, a: moves(e.a), b: moves(e.b) };
+  return e;
+}
+
 /**
  * The selection after a move of `subject` by `x` (lane 22): its sketch points and edges
  * where they went, its regions kept (in their plane) or replaced by the regions they became
- * on the plane they were lifted to. Everything else stays selected as it was.
+ * on the plane they were lifted to; a solid's edges and points where the move put them
+ * (#110, `movedSolidPoint`). Everything else stays selected as it was.
  *
  * #7: within the plane, a move can split a region (a circle moved across a rectangle).
  * With the new scene's `mesh`, the regions selected become the regions the kernel
@@ -837,7 +865,7 @@ export function movedSelection(sel: Entity[], subject: Subject, previews: Sketch
   };
   for (const e of sel) {
     if (!isSketchEntity(e)) {
-      out.push(e);
+      out.push(movedSolidPoint(e, subject, x));
       continue;
     }
     const hit = byId.get(sketchOf(e));

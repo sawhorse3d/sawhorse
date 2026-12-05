@@ -92,6 +92,52 @@ mod tests {
         ));
     }
 
+    /// Lane 105 (#168): a flat triangle (three corners on one line, no area) that meets its
+    /// neighbours can stay in a solid's triangles. It is written as it is, its corners in
+    /// order, with a zero normal (`normalize_or_zero`), never a NaN.
+    #[test]
+    fn a_flat_triangle_is_written_with_a_zero_normal() {
+        let p = [DVec3::ZERO, DVec3::X, DVec3::new(2.0, 0.0, 0.0)];
+        let bytes = write_binary(&ExportMesh {
+            positions: &p,
+            triangles: &[[0, 1, 2]],
+            watertight: true,
+        })
+        .unwrap();
+        assert_eq!(bytes.len(), 84 + 50);
+        let f = |k: usize| f32::from_le_bytes(bytes[84 + 4 * k..88 + 4 * k].try_into().unwrap());
+        assert_eq!([f(0), f(1), f(2)], [0.0; 3]);
+        assert_eq!([f(6), f(9)], [1000.0, 2000.0]);
+    }
+
+    /// Lane 104 (#166): the board with two rectangles drawn in line on its front. The
+    /// front's triangles (`Object::tri_solid`, which 3MF writes too) had a T-junction, so the
+    /// STL was not watertight though the board was: now every edge, by its corners' bytes, is
+    /// matched once the other way.
+    #[test]
+    fn holes_in_line_are_watertight() {
+        let m = fixtures::holes_in_line();
+        let bytes = document(&m, &Scope::visible(&m)).unwrap();
+        let n = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
+        let corner = |t: usize, k: usize| -> [u8; 12] {
+            let at = 84 + 50 * t + 12 + 12 * k;
+            bytes[at..at + 12].try_into().unwrap()
+        };
+        let mut edges: std::collections::BTreeMap<([u8; 12], [u8; 12]), usize> = Default::default();
+        for t in 0..n {
+            for k in 0..3 {
+                *edges
+                    .entry((corner(t, k), corner(t, (k + 1) % 3)))
+                    .or_default() += 1;
+            }
+        }
+        let open = edges
+            .iter()
+            .filter(|&(&(a, b), &c)| c != 1 || edges.get(&(b, a)) != Some(&1))
+            .count();
+        assert_eq!(open, 0);
+    }
+
     #[test]
     fn document_is_every_solid_and_refuses_meshes() {
         let m = fixtures::mixed_model();

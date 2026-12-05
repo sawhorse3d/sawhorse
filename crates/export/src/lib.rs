@@ -274,6 +274,53 @@ pub(crate) mod fixtures {
         m
     }
 
+    /// #166's smallest case (lane 104): a 3 x 3/4 x 3 in board (object 1) with two 1/2 x 1 in
+    /// rectangles drawn on its front (y = 0), their bottom edges in line.
+    pub fn holes_in_line() -> Model {
+        const IN: f64 = 0.0254;
+        let mut m = Model::with_ground_sketch();
+        for op in [
+            Op::AddRectangle {
+                sketch: 1,
+                x: 0.0,
+                y: 0.0,
+                w: 3.0 * IN,
+                h: 0.75 * IN,
+            },
+            Op::Extrude {
+                sketch: 1,
+                region: 1,
+                distance: 3.0 * IN,
+            },
+        ] {
+            m.apply(&op).unwrap();
+        }
+        let o = m.object(1).unwrap();
+        let p = o.brep().to_polys();
+        let front = (0..p.faces.len())
+            .find(|&i| p.plane(i).unwrap().normal.y < -0.999)
+            .and_then(|i| o.face_id_at(i))
+            .unwrap();
+        for [x0, x1] in [[0.5, 1.0], [2.0, 2.5]] {
+            m.apply(&Op::Draw {
+                target: sawhorse_kernel::model::DrawTarget::Face {
+                    object: 1,
+                    face: front,
+                },
+                points: vec![
+                    [x0 * IN, 0.0, IN],
+                    [x1 * IN, 0.0, IN],
+                    [x1 * IN, 0.0, 2.0 * IN],
+                    [x0 * IN, 0.0, 2.0 * IN],
+                ],
+                closed: true,
+                curve: None,
+            })
+            .unwrap();
+        }
+        m
+    }
+
     /// Two named, painted boxes on tags, plus an open (non-solid) imported mesh.
     pub fn mixed_model() -> Model {
         let mut m = box_model();

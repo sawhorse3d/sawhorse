@@ -179,6 +179,48 @@ impl Kids {
     }
 }
 
+thread_local! {
+    /// #142: a test-only measure, not a feature (nothing in the kernel reads it). How many
+    /// times [`Model::kids`] built the tree's child lists on this thread. Each build reads
+    /// every node, solid, mesh and sketch of the model, so an op that builds them once per
+    /// group it meets costs the number of groups times the model. The same number on every
+    /// run and machine for the same ops, so `tests/group_work.rs` holds it without a clock
+    /// ([`crate::testing::kids_builds`]). Per thread, so tests on other threads never add
+    /// to it; one add per build, which reads the whole model, so it costs nothing that can
+    /// be measured.
+    static KIDS_BUILDS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// #142: the child-list builds counted on this thread so far ([`KIDS_BUILDS`]).
+pub(crate) fn kids_builds() -> u64 {
+    KIDS_BUILDS.with(std::cell::Cell::get)
+}
+
+thread_local! {
+    /// #149: set only while [`crate::document::Document::replay_guarded`] runs, for a log an
+    /// older build wrote. The kernel then refuses the first re-derivation whose result would
+    /// differ from the rule before #149 (see `rederive_at`). Not part of any model, hash,
+    /// snapshot or log; a live edit and a plain replay never see it set.
+    static OLDER_RULE_GUARD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with the guard of [`OLDER_RULE_GUARD`] set, putting it back after (also when
+/// `f` panics).
+pub(crate) fn with_older_rule_guard<R>(f: impl FnOnce() -> R) -> R {
+    struct Reset(bool);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            OLDER_RULE_GUARD.with(|c| c.set(self.0));
+        }
+    }
+    let _reset = Reset(OLDER_RULE_GUARD.with(|c| c.replace(true)));
+    f()
+}
+
+fn older_rule_guard() -> bool {
+    OLDER_RULE_GUARD.with(std::cell::Cell::get)
+}
+
 /// The default name a new definition gets.
 pub const DEFAULT_COMPONENT_NAME: &str = "Component";
 
@@ -455,6 +497,7 @@ impl Model {
 
     /// Every container's children (one pass over the model).
     pub(crate) fn kids(&self) -> Kids {
+        KIDS_BUILDS.with(|c| c.set(c.get().wrapping_add(1)));
         let mut k = Kids::default();
         for (n, node) in &self.nodes {
             k.things
@@ -1382,6 +1425,65 @@ impl Model {
         Ok(notes)
     }
 
+    /// Move Into (#117): the items, directly in the open context and unlocked as for Make
+    /// Group, go into the group `into` (`None`: the model). Only each item's parent
+    /// changes. Every solid stays where it is in the world (solids are stored in world
+    /// coordinates; a group's `xform` is metadata, and an instance's maps its definition to
+    /// the world, not to its parent), and what an item holds (solids, sketches, section
+    /// planes) goes with it.
+    ///
+    /// Refused inside an open component instance, where Make Group and Explode are not: an
+    /// item moved out of a definition would keep a slot with no instance round it. A move
+    /// within one definition is left for later.
+    pub(crate) fn move_into(
+        &mut self,
+        items: &[Item],
+        into: Option<u64>,
+    ) -> Result<OpOutcome, KernelError> {
+        let things = self.editable_things(items)?;
+        if self.context.is_some_and(|c| self.instance_of(c).is_some()) {
+            return Err(StructureError::InComponent.into());
+        }
+        let target = match into {
+            None => None,
+            Some(id) => Some(self.node_key(id)?),
+        };
+        if let Some(t) = target {
+            let path = self.path_of(Some(t));
+            if things
+                .iter()
+                .any(|thing| matches!(thing, Thing::Node(n) if path.contains(n)))
+            {
+                return Err(StructureError::IntoItself.into());
+            }
+            if path.iter().any(|&k| self.nodes[k].member.locked) {
+                return Err(StructureError::Locked.into());
+            }
+            if self.instance_of(t).is_some() {
+                return Err(StructureError::IntoComponent.into());
+            }
+        }
+        if things.iter().any(|&t| self.parent_of(t) == target) {
+            return Err(StructureError::AlreadyThere.into());
+        }
+        let (mut objects, mut nodes) = (Vec::new(), Vec::new());
+        for &t in &things {
+            self.membership_mut(t).expect("resolved").parent = target;
+            match t {
+                Thing::Object(k) => objects.push(to_public(k)),
+                Thing::Node(k) => nodes.push(to_public(k)),
+                Thing::Mesh(_) => {}
+            }
+        }
+        self.mark(self.context);
+        self.mark(target);
+        Ok(OpOutcome::MovedInto {
+            into,
+            objects,
+            nodes,
+        })
+    }
+
     /// Remove a thing and everything inside it (sketches in a removed node go with it).
     pub(crate) fn remove_thing(&mut self, kids: &Kids, t: Thing) {
         match t {
@@ -1758,7 +1860,19 @@ impl Model {
 
     /// Move / rotate / scale a node as a unit: its `xform` composes the map; a group's
     /// contents move with it (face ids unchanged); an instance is re-derived.
-    pub(crate) fn transform_node(&mut self, n: NodeId, x: &Xform) -> Result<(), KernelError> {
+    ///
+    /// #142: `kids` is the tree's child lists for the whole op, built the first time a node
+    /// needs them and handed down, so an op builds them once however many groups and
+    /// instances it moves (it built them once per group, and twice per instance). Moving
+    /// changes no item's parent, so the lists stay true; an instance's re-derivation keeps
+    /// them only when it changed none (it reports whether it did), and otherwise they are
+    /// dropped and built again when next needed, as each node built its own before.
+    pub(crate) fn transform_node(
+        &mut self,
+        n: NodeId,
+        x: &Xform,
+        kids: &mut Option<Kids>,
+    ) -> Result<(), KernelError> {
         let node = &mut self.nodes[n];
         node.xform = x.after(&node.xform);
         node.xform.check()?;
@@ -1766,11 +1880,19 @@ impl Model {
         self.mark(parent);
         match self.nodes[n].kind {
             NodeKind::Instance(_) => {
-                self.rederive(n)?;
+                if kids.is_none() {
+                    *kids = Some(self.kids());
+                }
+                if self.rederive_at(n, 0, kids.as_ref().expect("built"))? {
+                    *kids = None;
+                }
                 // Strokes drawn inside the instance (not part of its definition) move too.
-                let kids = self.kids();
+                if kids.is_none() {
+                    *kids = Some(self.kids());
+                }
+                let kids = kids.as_ref().expect("built");
                 let mut inside: Vec<NodeId> = vec![n];
-                inside.extend(self.scope_in(&kids, n).into_iter().filter_map(|t| match t {
+                inside.extend(self.scope_in(kids, n).into_iter().filter_map(|t| match t {
                     Thing::Node(k) if self.nodes[k].kind == NodeKind::Group => Some(k),
                     _ => None,
                 }));
@@ -1785,8 +1907,15 @@ impl Model {
                 Ok(())
             }
             NodeKind::Group => {
-                let kids = self.kids();
-                for t in kids.of(Some(n)).to_vec() {
+                if kids.is_none() {
+                    *kids = Some(self.kids());
+                }
+                let k0 = kids.as_ref().expect("built");
+                // Its children and strokes as the lists give them before any child moves
+                // (as when this group built its own lists here).
+                let things = k0.of(Some(n)).to_vec();
+                let sketches = k0.sketches.get(&Some(n)).cloned().unwrap_or_default();
+                for t in things {
                     match t {
                         Thing::Object(k) => {
                             let o = self.objects[k].transformed(x)?;
@@ -1799,10 +1928,10 @@ impl Model {
                             self.dirty.touched_meshes.insert(k);
                             self.mark(Some(n));
                         }
-                        Thing::Node(k) => self.transform_node(k, x)?,
+                        Thing::Node(k) => self.transform_node(k, x, kids)?,
                     }
                 }
-                for &s in kids.sketches.get(&Some(n)).into_iter().flatten() {
+                for s in sketches {
                     // Strokes inside a moved group move with it.
                     self.sketches[s] = self.sketches[s].mapped(x)?;
                 }
@@ -1815,11 +1944,20 @@ impl Model {
     }
 
     /// A copy of node `n` under `x`, placed in `parent`. Returns the new node.
+    ///
+    /// #142: `kids` is the tree's child lists, built once by the op before it copies
+    /// anything (it built them once per group copied, and once per instance). They stay true
+    /// for what is read from them: the nodes copied are in the open context and the copies
+    /// go into it (or into copies), so no group being copied, nor anything inside one, gains
+    /// or loses a child while the op runs, and each group's children come out in the same
+    /// order. A new instance's re-derivation reads only what is inside it, which is nothing
+    /// in the lists, as in lists built after it was placed.
     pub(crate) fn copy_node(
         &mut self,
         n: NodeId,
         x: &Xform,
         parent: Option<NodeId>,
+        kids: &Kids,
     ) -> Result<NodeId, KernelError> {
         let src = self.nodes[n].clone();
         let copy = self.nodes.insert(Node {
@@ -1840,10 +1978,11 @@ impl Model {
             self.sections.insert(c);
         }
         match src.kind {
-            NodeKind::Instance(_) => self.rederive(copy)?,
+            NodeKind::Instance(_) => {
+                self.rederive_at(copy, 0, kids)?;
+            }
             NodeKind::Group => {
-                let kids = self.kids();
-                for t in kids.of(Some(n)).to_vec() {
+                for &t in kids.of(Some(n)) {
                     match t {
                         Thing::Object(k) => {
                             let mut o = self.objects[k].transformed(x)?;
@@ -1868,7 +2007,7 @@ impl Model {
                             self.mesh_order.push(id);
                         }
                         Thing::Node(k) => {
-                            self.copy_node(k, x, Some(copy))?;
+                            self.copy_node(k, x, Some(copy), kids)?;
                         }
                     }
                 }
@@ -2132,13 +2271,18 @@ impl Model {
         Ok(())
     }
 
-    fn rederive_at(&mut self, i: NodeId, depth: usize, kids: &Kids) -> Result<(), KernelError> {
+    /// One instance's re-derivation ([`Model::rederive_all`]), with `kids` true for the tree
+    /// as it stands. Whether it changed what the child lists hold (an item made or removed,
+    /// an item's or a stroke's parent changed, here or in a nested instance): when it did
+    /// not, `kids` is still true after it (#142, [`Model::transform_node`]).
+    fn rederive_at(&mut self, i: NodeId, depth: usize, kids: &Kids) -> Result<bool, KernelError> {
         if depth > 64 {
             return Err(StructureError::Cycle.into());
         }
         let NodeKind::Instance(d) = self.nodes[i].kind else {
-            return Ok(());
+            return Ok(false);
         };
+        let mut changed = false;
         let x = self.nodes[i].xform;
         let def = self
             .defs
@@ -2158,7 +2302,10 @@ impl Model {
         };
         let mut by_slot: BTreeMap<u32, Thing> = BTreeMap::new();
         let mut stale: Vec<Thing> = Vec::new();
+        // Where each item was, to tell whether its parent changes (#142).
+        let mut was: BTreeMap<Thing, Option<NodeId>> = BTreeMap::new();
         for t in scope {
+            was.insert(t, self.parent_of(t));
             match self.membership(t).and_then(|m| m.slot) {
                 Some(s)
                     if !by_slot.contains_key(&s)
@@ -2193,6 +2340,7 @@ impl Model {
                         _ => {
                             let k = self.insert_object(o);
                             by_slot.insert(s, Thing::Object(k));
+                            changed = true;
                         }
                     }
                 }
@@ -2209,6 +2357,7 @@ impl Model {
                             let k = self.meshes.insert(mesh);
                             self.mesh_order.push(k);
                             by_slot.insert(s, Thing::Mesh(k));
+                            changed = true;
                         }
                     }
                 }
@@ -2236,6 +2385,7 @@ impl Model {
                         _ => {
                             let k = self.nodes.insert(node);
                             by_slot.insert(s, Thing::Node(k));
+                            changed = true;
                             k
                         }
                     };
@@ -2256,24 +2406,90 @@ impl Model {
             };
             let t = by_slot[&s];
             self.membership_mut(t).expect("made").parent = Some(p);
+            if was.get(&t) != Some(&Some(p)) {
+                changed = true;
+            }
         }
         // What the definition no longer has (its kept contents were moved out above).
         if !stale.is_empty() {
-            let kids = self.kids();
+            changed = true;
+            let mut kids = self.kids();
+            // #149: what was drawn or placed in this copy (strokes and section planes: no
+            // definition holds them) inside a vanished group or nested instance stays in
+            // the copy, in the nearest node around it that the definition still has (or
+            // the instance itself). Both are stored in world coordinates, so only their
+            // parent changes: they stay where they were, ids and all, and nothing merges
+            // them with what is already there. Every node that goes is listed first with
+            // that holder: the vanished items and everything below them (the inside of a
+            // vanished nested instance too). Kept items were given their parents above,
+            // so nothing below a vanished item is kept.
+            let gone_here: BTreeSet<NodeId> = stale
+                .iter()
+                .filter_map(|&t| match t {
+                    Thing::Node(n) => Some(n),
+                    _ => None,
+                })
+                .collect();
+            // Read before anything goes: an instance inside a vanished group is removed with
+            // the group, before its own turn in the loop below.
+            let instances: BTreeSet<NodeId> = gone_here
+                .iter()
+                .copied()
+                .filter(|&n| matches!(self.nodes[n].kind, NodeKind::Instance(_)))
+                .collect();
+            let mut holder: BTreeMap<NodeId, NodeId> = BTreeMap::new();
+            for &n in &gone_here {
+                let mut h = self.nodes[n].member.parent.unwrap_or(i);
+                while gone_here.contains(&h) {
+                    h = self.nodes[h].member.parent.unwrap_or(i);
+                }
+                holder.insert(n, h);
+                for t in self.subtree_things(&kids, n) {
+                    if let Thing::Node(k) = t {
+                        holder.insert(k, h);
+                    }
+                }
+            }
+            // A log an older build wrote, replayed guarded: refuse where the rule before
+            // #149 gave another result. It removed every stroke in a node that goes and
+            // every plane inside a vanished nested instance, and moved each vanished item's
+            // own planes to the instance. Anything else here is the same in both.
+            if older_rule_guard()
+                && holder.iter().any(|(&c, &h)| {
+                    kids.sketches.get(&Some(c)).is_some_and(|v| !v.is_empty())
+                        || (!self.sections_in(c).is_empty() && (!gone_here.contains(&c) || h != i))
+                })
+            {
+                return Err(DocumentError::OlderRule.into());
+            }
+            for (&c, &h) in &holder {
+                // Taken off the lists `remove_thing` reads, so it leaves them.
+                for sk in kids.sketches.remove(&Some(c)).unwrap_or_default() {
+                    self.sketches[sk].parent = Some(h);
+                }
+            }
             for t in stale {
                 if let Thing::Node(n) = t {
-                    // Strokes drawn in a vanished nested group stay with the instance.
-                    for &sk in kids.sketches.get(&Some(n)).into_iter().flatten() {
-                        self.sketches[sk].parent = Some(i);
+                    // Section planes in the order today's rule meets them: each vanished
+                    // item's own, as this loop takes them, then those inside a vanished
+                    // nested instance. Where a holder has no active plane, the first
+                    // active one moved in stays active and the others are switched off
+                    // ([`Model::rehome_sections`], lane 12).
+                    let h = holder[&n];
+                    self.rehome_sections(n, Some(h));
+                    if instances.contains(&n) {
+                        for k in self.subtree_things(&kids, n) {
+                            if let Thing::Node(k) = k {
+                                self.rehome_sections(k, Some(h));
+                            }
+                        }
                     }
-                    // And its section planes (lane 12).
-                    self.rehome_sections(n, Some(i));
                 }
                 self.remove_thing(&kids, t);
             }
         }
         for k in nested {
-            self.rederive_at(k, depth + 1, kids)?;
+            changed |= self.rederive_at(k, depth + 1, kids)?;
         }
         // Every derived solid must be a valid solid (a copy scaled so the change folds it,
         // for example): refuse the edit with a typed error rather than commit it.
@@ -2284,7 +2500,7 @@ impl Model {
                     .map_err(|e| invalid(crate::transform::typed(&e).to_string()))?;
             }
         }
-        Ok(())
+        Ok(changed)
     }
 
     /// The definition and slot a node inside an instance stands for.

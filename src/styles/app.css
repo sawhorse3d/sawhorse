@@ -161,6 +161,16 @@ textarea{width:100%;min-height:54px;resize:vertical;border:1px solid var(--line)
 /* ---- Lane 4 additions: status-line actions ("Restore unsaved work?") ---- */
 .vcb .hint .hint-action{margin-left:8px;padding:1px 8px;border:1px solid var(--accent);border-radius:4px;color:var(--accent);background:var(--bg);font:12px var(--body)}
 .vcb .hint .hint-action:hover{background:var(--accent);color:var(--accent-ink)}
+/* #115: the question a start-up file waits for, in the middle of the model area (the sheet
+   area in Sheets mode: the layer takes the same grid area and lets clicks through round it),
+   clear of the chips along the top and the legend along the bottom. */
+.startup-layer{grid-area:vp;position:relative;z-index:6;display:flex;align-items:center;justify-content:center;pointer-events:none;min-width:0}
+.startup-notice{pointer-events:auto;width:min(520px,calc(100% - 32px));padding:12px 14px;background:var(--panel);border:1px solid var(--accent);border-radius:8px;box-shadow:0 8px 24px #0002;font-size:13px;color:var(--fg)}
+.startup-notice.err{border-color:var(--warn)}
+.startup-notice p{margin:0 0 10px;overflow-wrap:anywhere}
+.startup-notice .startup-actions{display:flex;gap:8px;justify-content:flex-end}
+.startup-notice button{padding:3px 12px;border:1px solid var(--accent);border-radius:4px;color:var(--accent);background:var(--bg);font:13px var(--body)}
+.startup-notice button:hover{background:var(--accent);color:var(--accent-ink)}
 /* Scale grips: small squares on the selection's bounding box; the one under the cursor fills. */
 .vp .vlabel.grip{width:9px;height:9px;padding:0;border-radius:2px;border:1.5px solid var(--sel);background:var(--panel);transform:translate(-50%,-50%)}
 .vp .vlabel.grip.hot{background:var(--sel)}
@@ -215,6 +225,11 @@ button.chip:hover{border-color:var(--accent)}
 .tree.outline li,.tree.tags li{cursor:default;min-height:24px;user-select:none}
 .tree.outline li:hover,.tree.tags li:hover{background:color-mix(in srgb,var(--rail) 70%,transparent)}
 .tree.outline li.sel{background:color-mix(in srgb,var(--accent) 18%,transparent);box-shadow:inset 2px 0 0 var(--accent)}
+/* #117: dragging rows onto a group */
+.tree.outline li.dragged{opacity:.5}
+.tree.outline li.drop{outline:1px solid var(--accent);outline-offset:-1px}
+.outliner .drop-model{margin-top:4px;padding:6px 8px;border:1px dashed var(--line);border-radius:4px;font-size:11px;color:var(--muted)}
+.outliner .drop-model.drop{border-color:var(--accent)}
 .tree li.dim .label{opacity:.55}
 .tree.outline.windowed li{height:24px;min-height:0;box-sizing:border-box;overflow:hidden}
 .tree li .label{flex:0 0 auto;max-width:58%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -273,6 +288,13 @@ button.chip:hover{border-color:var(--accent)}
 .name-dialog label{display:flex;flex-direction:column;gap:4px;color:var(--muted);font-size:11px}
 .name-dialog input{font:13px var(--body);padding:5px 7px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--fg)}
 .name-dialog input:focus{outline:2px solid var(--accent);outline-offset:-1px}
+dialog.name-dialog{right:auto;bottom:auto;margin:0;color:var(--fg);max-height:calc(100vh - 32px)}
+dialog.name-dialog:focus-visible{outline:none}
+dialog.name-dialog::backdrop{background:#0003}
+.unsaved-dialog{width:min(400px,calc(100vw - 32px))}
+.unsaved-dialog p{margin:0}
+.unsaved-dialog .question{font-weight:600;overflow-wrap:anywhere}
+.unsaved-dialog .saving{margin-top:8px;color:var(--muted)}
 @media (max-width:860px){ .app{grid-template-rows:auto auto auto 440px auto auto;grid-template-areas:"top" "rail" "scenes" "vp" "vcb" "side"} }
 
 /* ---- Lane 7: the Cut list pane (the mock's table and tiles), grain marks, printing ---- */

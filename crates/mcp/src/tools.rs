@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use sawhorse_kernel::cutlist::{CutList, CutOptions, CutRow};
+use sawhorse_kernel::cutlist::{CutList, CutOptions, CutRow, PartKey};
 use sawhorse_kernel::document::Document;
 use sawhorse_kernel::model::{Model, Op};
 use sawhorse_kernel::nesting::NestOptions;
@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use crate::paths;
 
 /// The tools, in the order `tools/list` gives them.
-pub const NAMES: [&str; 10] = [
+pub const NAMES: [&str; 12] = [
     "new_model",
     "open_model",
     "save_model",
@@ -30,6 +30,8 @@ pub const NAMES: [&str; 10] = [
     "apply_ops",
     "cut_list",
     "nest",
+    "check_clearance",
+    "measure",
     "undo",
     "redo",
 ];
@@ -39,7 +41,9 @@ pub const INSTRUCTIONS: &str = "Sawhorse models furniture as solid parts and rep
 of sheets and boards. Build with add_board (sizes in mm unless units says otherwise), check with summary and \
 cut_list, change anything else with apply_ops (the kernel's ops, lengths in metres), and save with save_model. \
 Every change is one undo step and returns the cut list rows it added, removed or changed. Parts are named; \
-when two share a name, summary lists the name under shared_names.";
+when two share a name, summary lists the name under shared_names. For a part made more than once (slats, \
+legs, shelves), add the first with add_board and component: true, then copy or array its instance through \
+apply_ops (nodes): the cut list reads one row with a quantity, and the copies stay alike.";
 
 /// Largest `.shz` opened, bytes (the reader's own limit on what a file may hold).
 const MAX_FILE: u64 = sawhorse_shz::MAX_TOTAL;
@@ -118,6 +122,14 @@ impl Server {
                     algorithm: a.algorithm,
                 };
                 to_value(&self.doc.model().nest(&opts))
+            }
+            "check_clearance" => {
+                let a: TwoParts = parse(args)?;
+                crate::measure::clearance(self.doc.model(), &a.a, &a.b)
+            }
+            "measure" => {
+                let a: TwoParts = parse(args)?;
+                crate::measure::measure(self.doc.model(), &a.a, &a.b)
             }
             "undo" => {
                 parse::<Empty>(args)?;
@@ -206,16 +218,7 @@ impl Server {
             },
         )
         .map_err(|e| format!("could not write the model: {e}"))?;
-        // Written beside the file, read back and checked, then moved over it: a save that
-        // fails leaves the old file as it was.
-        // The temporary file is one this save made (never one that was there before), and
-        // only that one is removed when the save fails.
-        let tmp =
-            write_new_beside(&place.full, &bytes).map_err(|e| format!("{}: {e}", place.shown))?;
-        if let Err(e) = check_and_move(&tmp, &place.full, model.hash()) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(format!("{}: {e}", place.shown));
-        }
+        save_to(&self.root, &place, &given, &bytes, model.hash())?;
         self.path = Some(place.shown.clone());
         self.saved = model.hash();
         Ok(
@@ -324,6 +327,11 @@ impl Server {
         if let Some(m) = &material {
             ops.push(json!({"op": "set_material", "object": object, "material": m}));
         }
+        // #116: the board wrapped in a component named after it, in the same undo step.
+        let component = b.component.unwrap_or(false).then(|| {
+            ops.push(json!({"op": "make_component", "items": [{"object": object}], "name": name}));
+            ops.len() - 1
+        });
         let mut batch = NamedBatch {
             name: format!("Add board {name}"),
             ops,
@@ -337,9 +345,18 @@ impl Server {
             batch.ops[extrude]["distance"] = json!(-t);
         }
         let mut made = 0;
+        let mut wrapped: Option<(u64, u64)> = None;
         let mut answer = self.change(|doc| {
             let (out, _) = refbatch::apply(doc, &batch).map_err(|e| e.to_string())?;
-            made = outcome_object(&serde_json::to_value(&out).unwrap_or_default(), extrude)?;
+            let out = serde_json::to_value(&out).unwrap_or_default();
+            made = outcome_object(&out, extrude)?;
+            if let Some(i) = component {
+                let c = &out["outcomes"][i];
+                wrapped = c["instance"].as_u64().zip(c["definition"].as_u64());
+                if wrapped.is_none() {
+                    return Err("the board's component was not made".into());
+                }
+            }
             Ok(json!({}))
         })?;
         let model = self.doc.model();
@@ -354,12 +371,21 @@ impl Server {
             "min_mm": lo.to_array().map(mm),
             "max_mm": hi.to_array().map(mm),
         });
+        // What selects the new part: its instance when it is a component, else the solid.
+        let own = match wrapped {
+            Some((instance, definition)) => {
+                answer["board"]["instance"] = json!(instance);
+                answer["board"]["definition"] = json!(definition);
+                Item::Node(instance)
+            }
+            None => Item::Object(made),
+        };
         let list = model.cut_list(&CutOptions::default());
         let others: Vec<Value> = list
             .rows
             .iter()
             .filter(|r| r.name == name)
-            .filter(|r| !r.occurrences.iter().any(|o| o.item == Item::Object(made)))
+            .filter(|r| !r.occurrences.iter().any(|o| o.item == own))
             .map(row)
             .collect();
         answer["shares_name_with"] = Value::Array(others);
@@ -395,7 +421,7 @@ fn outcome_object(out: &Value, index: usize) -> Result<u64, String> {
 
 /// What an agent sees of a cut list row.
 fn row(r: &CutRow) -> Value {
-    json!({
+    let mut v = json!({
         "name": r.name,
         "qty": r.qty,
         "size_mm": r.size.map(mm),
@@ -403,7 +429,12 @@ fn row(r: &CutRow) -> Value {
         "grain": r.grain,
         "target": r.target,
         "items": r.occurrences.iter().map(|o| &o.item).collect::<Vec<_>>(),
-    })
+    });
+    // #116: a component's row names its definition; other rows are as they were.
+    if let PartKey::Definition(d) = r.key {
+        v["definition"] = json!(d);
+    }
+    v
 }
 
 /// The rows of a cut list by part, each as [`row`] gives it.
@@ -471,6 +502,36 @@ fn points_in(v: &Value) -> usize {
     }
 }
 
+/// Save `bytes` (the model, `hash`) at `place`, asked for as `given`, under `root`.
+/// Written beside the file, read back and checked, then moved over it: a save that fails
+/// leaves the old file as it was. The temporary file is one this save made (never one that
+/// was there before), and only that one is removed when the save fails.
+fn save_to(
+    root: &Path,
+    place: &paths::Place,
+    given: &str,
+    bytes: &[u8],
+    hash: u64,
+) -> Result<(), String> {
+    let tmp = write_new_beside(&place.full, bytes).map_err(|e| format!("{}: {e}", place.shown))?;
+    // #118: the file written is checked where it really is, and removed when that is
+    // outside the folder, before anything is moved. When it cannot be removed, the refusal
+    // says so: a file left outside the folder is never left unsaid.
+    if let Err(e) = paths::written_inside(root, &tmp, given) {
+        return Err(match std::fs::remove_file(&tmp) {
+            Err(r) if r.kind() != std::io::ErrorKind::NotFound => {
+                format!("{e} (its temporary file there could not be removed: {r})")
+            }
+            _ => e,
+        });
+    }
+    if let Err(e) = check_and_move(&tmp, &place.full, hash) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("{}: {e}", place.shown));
+    }
+    Ok(())
+}
+
 /// Read the file written at `tmp` back, check it is the model (`hash`), and move it over
 /// `target`.
 fn check_and_move(tmp: &Path, target: &Path, hash: u64) -> Result<(), String> {
@@ -534,6 +595,14 @@ struct NestArgs {
 #[serde(deny_unknown_fields)]
 struct Empty {}
 
+/// Two parts, each an item from `summary`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TwoParts {
+    a: Item,
+    b: Item,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NewArgs {
@@ -591,12 +660,21 @@ struct BoardArgs {
     units: Option<String>,
     #[serde(default)]
     material: Option<String>,
+    /// #116: wrap the board in a component named after it (default false: a loose solid).
+    /// `null` reads as left out, as for the other optional arguments.
+    #[serde(default)]
+    component: Option<bool>,
 }
 
 /// `tools/list`: each tool with its description and the JSON Schema of its arguments.
 pub fn list() -> Value {
     let axis = json!({"type": "string", "enum": ["x", "y", "z"]});
     let none = json!({"type": "object", "properties": {}, "additionalProperties": false});
+    let item = json!({"type": "object", "description": "An item from summary: {\"object\": id} or {\"node\": id}",
+        "minProperties": 1, "maxProperties": 1, "additionalProperties": false, "properties": {
+        "object": {"type": "integer", "minimum": 0}, "node": {"type": "integer", "minimum": 0}}});
+    let two_parts = json!({"type": "object", "additionalProperties": false, "required": ["a", "b"],
+        "properties": {"a": item.clone(), "b": item}});
     let path = |what: &str| {
         json!({"type": "object", "additionalProperties": false, "properties": {
             "path": {"type": "string", "description": what}}})
@@ -614,10 +692,10 @@ pub fn list() -> Value {
          "description": "Save the model as a .shz under the server's folder, the file the app writes. The file is read back and checked before the save is reported. Without a path it saves where the model was opened from or last saved.",
          "inputSchema": path("Relative to the server's folder, ending .shz; its folder must exist")},
         {"name": "summary", "title": "Summary",
-         "description": "Every part: name, quantity, size in mm (thickness, width, length), material, grain, and the items (ids) apply_ops can name. Also the file path, whether there are unsaved changes, the model hash, the materials, and shared_names: names more than one part has.",
+         "description": "Every part: name, quantity, size in mm (thickness, width, length), material, grain, and the items (ids) apply_ops can name; a component's row also names its definition (id). Also the file path, whether there are unsaved changes, the model hash, the materials, and shared_names: names more than one part has.",
          "inputSchema": none},
         {"name": "add_board", "title": "Add board",
-         "description": "Add one solid board: a name, thickness x width x length, the corner nearest the origin (position), which axis its length runs along (default x) and which its thickness (default z, lying flat). Sizes and position in mm unless units says otherwise. material is one in the model or the library (Pine, Red oak, Walnut, Baltic birch ply, MDF, ...). One undo step. Answers the board's object id and box, the cut list changes, and any other parts with the same name.",
+         "description": "Add one solid board: a name, thickness x width x length, the corner nearest the origin (position), which axis its length runs along (default x) and which its thickness (default z, lying flat). Sizes and position in mm unless units says otherwise. material is one in the model or the library (Pine, Red oak, Walnut, Baltic birch ply, MDF, ...). component: true wraps the board in a component named after it (default false: a loose solid); copy or array that instance for the other pieces, and the cut list counts them as one part. A second component board of the same name is a part of its own. One undo step. Answers the board's object id and box (with component, its instance and definition ids too: copy, array and move the instance, in nodes; a batch cannot move, copy, reshape or delete the solid inside it, and its grain and stock are set on the definition), the cut list changes, and any other parts with the same name.",
          "inputSchema": {"type": "object", "additionalProperties": false,
              "required": ["name", "thickness", "width", "length"], "properties": {
              "name": {"type": "string"},
@@ -628,9 +706,10 @@ pub fn list() -> Value {
              "length_axis": axis.clone(),
              "thickness_axis": axis,
              "units": {"type": "string", "enum": ["mm", "cm", "m", "in"]},
-             "material": {"type": "string"}}}},
+             "material": {"type": "string"},
+             "component": {"type": "boolean"}}}},
         {"name": "apply_ops", "title": "Apply ops",
-         "description": "Apply kernel ops as one undo step, all or nothing: the same named batch a plugin sends (docs/PLUGINS.md), lengths in metres, with {\"$ref\": i, \"path\": ...} placeholders for what an earlier op of the batch made. To repeat parts, copy them (op copy: objects, xform) or array them (op array: objects, xform, count) by the ids summary gives, rather than adding each again. Undo, redo, batches and restores are not allowed. Answers each op's outcome and the cut list changes; a refusal says which op and why, and changes nothing.",
+         "description": "Apply kernel ops as one undo step, all or nothing: the same named batch a plugin sends (docs/PLUGINS.md), lengths in metres, with {\"$ref\": i, \"path\": ...} placeholders for what an earlier op of the batch made. To repeat parts, copy them (op copy: objects, nodes, xform) or array them (op array: objects, nodes, xform, count) by the ids summary gives, rather than adding each again: solids in objects, groups and component instances in nodes. Copies of a component instance are instances of its definition. Undo, redo, batches and restores are not allowed. Answers each op's outcome and the cut list changes; a refusal says which op and why, and changes nothing.",
          "inputSchema": {"type": "object", "additionalProperties": false, "required": ["name", "ops"], "properties": {
              "name": {"type": "string", "description": "Names the undo step"},
              "ops": {"type": "array", "items": {"type": "object"}}}}},
@@ -644,6 +723,12 @@ pub fn list() -> Value {
          "inputSchema": {"type": "object", "additionalProperties": false, "properties": {
              "algorithm": {"type": "string", "enum": ["guillotine", "maxrects"]},
              "visible_only": {"type": "boolean"}}}},
+        {"name": "check_clearance", "title": "Check clearance",
+         "description": "How two parts sit against each other, each named by an item from summary ({\"object\": id} or {\"node\": id}; a group or component stands for every solid in it). Answers gap_mm (the shortest distance between their surfaces, exact over their faces; 0 when they touch or overlap) and the closest points, overlap_mm3 and the overlap's box along the world axes in mm, and seated: true when the gap and that box's thinnest side are both within the kernel's merge distance (0.01 mm). When the kernel cannot work out the overlap, overlap_mm3, overlap_size_mm and seated are null (not known, which is not false) and overlap_unknown says why. Says when a part measured is hidden. Changes nothing.",
+         "inputSchema": two_parts.clone()},
+        {"name": "measure", "title": "Measure",
+         "description": "The distance between two parts' faces that face each other: for each pair of parallel flat faces, one from each part, facing each other with some area in common, the distance along their normal in mm and the faces (object and face id), nearest first. Two sides of a shelf give the inside width. Parts as for check_clearance. Changes nothing.",
+         "inputSchema": two_parts},
         {"name": "undo", "title": "Undo",
          "description": "Undo the last change. Answers the cut list changes.",
          "inputSchema": none.clone()},
@@ -687,5 +772,95 @@ mod tests {
         assert_eq!(std::fs::read(&target).unwrap(), bytes);
         assert!(!tmp.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A link at `link` to the folder `target`: a symbolic link on Unix, a junction on
+    /// Windows (`mklink /J`, which needs no privilege).
+    #[cfg(any(unix, windows))]
+    fn link_folder(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let out = std::process::Command::new("cmd")
+                .raw_arg(format!(
+                    "/C mklink /J \"{}\" \"{}\"",
+                    link.display(),
+                    target.display()
+                ))
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "mklink /J {} {}: {}{}",
+                link.display(),
+                target.display(),
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+    }
+
+    /// #118: a folder that resolves inside while the files written in it resolve outside, as
+    /// a link a Samba server follows shows on Windows. A symbolic link on Unix and a junction
+    /// on Windows resolve as a folder too, so `place` would refuse them first: the place is
+    /// made by hand here, to reach the check on the written file. The save is refused, and
+    /// nothing is left outside, whether a file is there or not.
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn a_save_whose_written_file_resolves_outside_is_refused_and_leaves_nothing() {
+        let base = std::env::temp_dir()
+            .join("sawhorse-mcp-tests")
+            .join(format!("escape-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (inside, away) = (base.join("root"), base.join("away"));
+        std::fs::create_dir_all(&inside).unwrap();
+        std::fs::create_dir_all(&away).unwrap();
+        let out = inside.join("out");
+        link_folder(&away, &out);
+        let root = paths::root(&inside).unwrap();
+        let place = paths::Place {
+            full: out.join("Escaped.shz"),
+            shown: "out/Escaped.shz".into(),
+            exists: false,
+        };
+        let doc = Document::with_ground_sketch();
+        let bytes = sawhorse_shz::write(doc.model(), &SaveOptions::default()).unwrap();
+        let e = save_to(&root, &place, "out/Escaped.shz", &bytes, doc.model().hash()).unwrap_err();
+        assert_eq!(e, "out/Escaped.shz: it leads out of the server's folder");
+        assert_eq!(
+            std::fs::read_dir(&away).unwrap().count(),
+            0,
+            "a file was left outside"
+        );
+        // A file already there outside: the save is refused the same way, and that file is
+        // the only one outside, as it was.
+        std::fs::write(away.join("Escaped.shz"), b"the old file").unwrap();
+        let there = paths::Place {
+            exists: true,
+            ..place
+        };
+        let e = save_to(&root, &there, "out/Escaped.shz", &bytes, doc.model().hash()).unwrap_err();
+        assert_eq!(e, "out/Escaped.shz: it leads out of the server's folder");
+        assert_eq!(
+            std::fs::read(away.join("Escaped.shz")).unwrap(),
+            b"the old file"
+        );
+        assert_eq!(
+            std::fs::read_dir(&away).unwrap().count(),
+            1,
+            "a file was left outside"
+        );
+        // The same save to a place really inside goes through.
+        let here = paths::place(&root, "Here.shz").unwrap();
+        save_to(&root, &here, "Here.shz", &bytes, doc.model().hash()).unwrap();
+        assert_eq!(std::fs::read(inside.join("Here.shz")).unwrap(), bytes);
+        // The link is removed as a link before the folder, so nothing is removed through it.
+        #[cfg(unix)]
+        std::fs::remove_file(&out).unwrap();
+        #[cfg(windows)]
+        std::fs::remove_dir(&out).unwrap();
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

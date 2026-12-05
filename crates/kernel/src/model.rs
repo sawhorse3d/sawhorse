@@ -196,6 +196,9 @@ pub enum Op {
     /// to what they touch. A group moves with everything in it; an instance's placement
     /// changes and its solids are re-derived from its definition.
     Transform {
+        /// Empty when absent on reading (#116); always written, so stored logs stay as
+        /// they were.
+        #[serde(default)]
         objects: Vec<u64>,
         xform: Xform,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -207,6 +210,8 @@ pub enum Op {
     /// new group with copies of everything in it; an instance's copy is a new instance of
     /// the same definition.
     Copy {
+        /// Empty when absent on reading, as for `Transform` (#116).
+        #[serde(default)]
         objects: Vec<u64>,
         xform: Xform,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -216,6 +221,8 @@ pub enum Op {
     /// times (x3 after a 36 in move: copies at 36, 72 and 108 in; /4 is the same with a
     /// quarter of the move). Copies are made in order k = 1..=count, solids then nodes.
     Array {
+        /// Empty when absent on reading, as for `Transform` (#116).
+        #[serde(default)]
         objects: Vec<u64>,
         xform: Xform,
         count: u32,
@@ -314,6 +321,15 @@ pub enum Op {
     /// Explode a group or instance: what is inside moves up a level, unchanged.
     Explode {
         node: u64,
+    },
+    /// Move solids, groups and instances directly in the open context into a group, or out
+    /// to the model (`into` absent or `null`) (#117). Only where each sits in the tree
+    /// changes: positions, names, tags, flags, grain, stock, material and an instance's
+    /// definition stay.
+    MoveInto {
+        items: Vec<Item>,
+        #[serde(default)]
+        into: Option<u64>,
     },
     /// Delete a group or instance and everything in it.
     DeleteNode {
@@ -1002,6 +1018,12 @@ pub enum OpOutcome {
         /// words for the status line. Left out when empty.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         notes: Vec<String>,
+    },
+    /// `move_into` (#117): where the items went (`None`: the model), and which they were.
+    MovedInto {
+        into: Option<u64>,
+        objects: Vec<u64>,
+        nodes: Vec<u64>,
     },
     NodeDeleted,
     VisibilitySet,
@@ -2361,8 +2383,10 @@ impl Model {
                     self.objects[k] = next;
                     self.touch(k);
                 }
+                // The tree's child lists, built once for the whole op (#142).
+                let mut kids = None;
                 for &n in &nkeys {
-                    self.transform_node(n, xform)?;
+                    self.transform_node(n, xform, &mut kids)?;
                 }
                 Ok(OpOutcome::Transformed {
                     objects: keys.into_iter().map(to_public).collect(),
@@ -2460,6 +2484,7 @@ impl Model {
             Op::MakeComponent { items, name } => self.make_component(items, name),
             Op::MakeUnique { node } => self.make_unique(*node),
             Op::Explode { node } => self.explode(*node),
+            Op::MoveInto { items, into } => self.move_into(items, *into),
             Op::DeleteNode { node } => self.delete_node(*node),
             Op::Rename { item, name } => self.rename(*item, name.as_deref()),
             Op::RenameDefinition { definition, name } => self.rename_definition(*definition, name),
@@ -3013,13 +3038,19 @@ impl Model {
                 } else {
                     crate::boolean::BoolOp::Difference
                 };
-                let q = crate::boolean::combine(&p, &sw, op, engine.as_ref())?
+                // A result the cancelling of sheets did not save is refused as before it
+                // (see `Combined::build`).
+                let next = crate::boolean::combine_parts(&p, &sw, op, engine.as_ref())?
+                    .build(|q| -> Result<Object, crate::boolean::BooleanError> {
+                        let next = o.rebuilt(q).map_err(|e| {
+                            crate::boolean::BooleanError::InvalidResult(e.to_string())
+                        })?;
+                        next.validate().map_err(|e| {
+                            crate::boolean::BooleanError::InvalidResult(e.to_string())
+                        })?;
+                        Ok(next)
+                    })?
                     .ok_or(crate::error::SweepError::RemovesEverything)?;
-                let next = o
-                    .rebuilt(q)
-                    .map_err(|e| crate::boolean::BooleanError::InvalidResult(e.to_string()))?;
-                next.validate()
-                    .map_err(|e| crate::boolean::BooleanError::InvalidResult(e.to_string()))?;
                 self.objects[k] = next;
                 self.touch(k);
                 let pieces = self.sever(k);
@@ -3327,7 +3358,9 @@ impl Model {
                 made.push(to_public(self.insert_object(copy)));
             }
             for &n in nkeys {
-                made_nodes.push(to_public(self.copy_node(n, &x, self.context)?));
+                // The lists built above serve every copy of every node (#142).
+                let kids = kids.as_ref().expect("built when nodes are copied");
+                made_nodes.push(to_public(self.copy_node(n, &x, self.context, kids)?));
             }
         }
         self.mark(self.context);

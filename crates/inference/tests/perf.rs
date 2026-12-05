@@ -8,6 +8,11 @@
 //! grid are inferred and picked in turn; the median and 95th percentile per query are
 //! printed, best of eleven passes (the scene is built once, as the app caches it between
 //! edits).
+//!
+//! Lane 108 (#156): `scene_after_one_move_on_10000_boxes` times what the first pointer move
+//! after an edit waits for: `Scene::build` over 10,000 boxes, and the scene a
+//! `SceneCache` makes again after one box is moved (medians of five, and how many solids
+//! and tree nodes it copied). Nothing is asserted about the times.
 
 use std::time::Instant;
 
@@ -15,7 +20,7 @@ use glam::DVec3;
 use sawhorse_inference::geom::PixelModel;
 use sawhorse_inference::infer::{InferQuery, infer};
 use sawhorse_inference::pick::{PickQuery, pick};
-use sawhorse_inference::scene::Scene;
+use sawhorse_inference::scene::{Scene, SceneCache};
 use sawhorse_kernel::model::{Model, Op};
 use sawhorse_kernel::transform::Xform;
 
@@ -211,4 +216,73 @@ fn time(name: &str, m: &Model) {
 fn inference_hot_path_on_9600_faces() {
     time("1,600 boxes", &boxes());
     time("368 cylinders", &cylinders());
+}
+
+fn median(v: &mut [f64]) -> f64 {
+    v.sort_by(f64::total_cmp);
+    v[v.len() / 2]
+}
+
+#[test]
+#[ignore]
+fn scene_after_one_move_on_10000_boxes() {
+    let mut m = Model::with_ground_sketch();
+    apply(
+        &mut m,
+        Op::AddRectangle {
+            sketch: 1,
+            x: 0.0,
+            y: 0.0,
+            w: 0.3,
+            h: 0.3,
+        },
+    );
+    apply(
+        &mut m,
+        Op::Extrude {
+            sketch: 1,
+            region: 1,
+            distance: 0.3,
+        },
+    );
+    array(&mut m, 100, 100, 0.5);
+    let mut fresh: Vec<f64> = (0..5)
+        .map(|_| {
+            let t = Instant::now();
+            std::hint::black_box(Scene::build(&m));
+            t.elapsed().as_secs_f64() * 1e3
+        })
+        .collect();
+    let mut cache = SceneCache::default();
+    let _ = cache.scene(&m);
+    let before = cache.stats();
+    let id = m.object_ids()[5050];
+    let mut kept: Vec<f64> = (0..5)
+        .map(|k| {
+            let dx = if k % 2 == 0 { 0.001 } else { -0.001 };
+            apply(
+                &mut m,
+                Op::Transform {
+                    objects: vec![id],
+                    xform: Xform::translation(DVec3::new(dx, 0.0, 0.0)),
+                    nodes: vec![],
+                },
+            );
+            cache.changed();
+            let t = Instant::now();
+            std::hint::black_box(cache.scene(&m));
+            t.elapsed().as_secs_f64() * 1e3
+        })
+        .collect();
+    let st = cache.stats();
+    assert_eq!(*cache.scene(&m), Scene::build(&m));
+    println!(
+        "[perf] 10,000 boxes: Scene::build median {:.1} ms; made again after a one-box move median {:.1} ms ({} solids and sketches copied, {} worked out, {} tree nodes copied, {} made, over five moves)",
+        median(&mut fresh),
+        median(&mut kept),
+        st.kept - before.kept,
+        st.made - before.made,
+        st.nodes_kept - before.nodes_kept,
+        st.nodes_made - before.nodes_made
+    );
 }

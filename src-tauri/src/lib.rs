@@ -6,7 +6,8 @@
 //! plugins), drag-and-drop of files onto the window, the render-credit device key in the
 //! OS secure store (lane 8, ADR-0004, `device-key/`) and opening Stripe Checkout (and,
 //! since lane 67, the Help menu's pages) in the system browser, showing a plugin's folder (lane 11), the question before the window
-//! closes over unsaved changes (lane 35, `close-guard/`), and the file the app was started
+//! closes over unsaved changes (lane 35, `close-guard/`), a Linux desktop's logout held while
+//! there are unsaved changes (#73, `logout-hold/`), and the file the app was started
 //! with (lane 37, `start-file/`): a double-click on a `.shz` in Windows Explorer, where the
 //! installers associate `.shz` with Sawhorse (`tauri.windows.conf.json`), or a path after the
 //! program's name on any system. A second double-click starts a second window, as starting
@@ -14,15 +15,22 @@
 //! argument, so the association is not declared there yet, nor on Linux, where no MIME type
 //! for `.shz` exists for a file manager to match. The window's title bar follows the page's
 //! title, the model's name (lane 39, `window-title/`), so two windows can be told apart.
+//! On Linux the Open and Save dialogs are told which folder to start in (#71, #80,
+//! `dialog-folder/`): GTK's chooser otherwise starts in the working directory or in Recent.
+//! On Linux a window too large for the screens opens maximised (#79, `window-fit/`): KWin
+//! otherwise leaves it larger than the screen, with its title bar's buttons out of reach.
 //!
 //! File access is scoped: the fs plugin may only touch paths the user picked in a dialog
 //! (the dialog plugin adds them to the scope), dropped on the window (added below), or the
 //! one file the app was started with (added by `start_file`, below, when the page asks).
 
+mod logout_hold;
+
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Instant;
 
+use logout_hold::LogoutHold;
 use sawhorse_close_guard::{Guard, Request, Say, Then};
 use sawhorse_device_key::{external_url_allowed, DeviceKey, KeyringStore};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -165,10 +173,15 @@ impl Default for CloseGuard {
 }
 
 impl CloseGuard {
+    /// Milliseconds on the guard's clock.
+    fn now(&self) -> u64 {
+        u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
     /// What to do with a close request. A guard that cannot be read lets the window close:
     /// it is never held open by a fault here.
     fn request(&self) -> Request {
-        let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let now = self.now();
         match self.guard.lock() {
             Ok(mut g) => g.request(now),
             Err(_) => Request::Close,
@@ -178,24 +191,40 @@ impl CloseGuard {
 
 /// The page's side of the close question (lane 35, #44; src/io/closing.ts): "unsaved" and
 /// "saved" as the model changes, then the answer to a `sawhorse://close-requested` event:
-/// "keep" (No), "close" (Yes: the window is destroyed) or "failed" (it could not ask: the
-/// next close request closes at once); "exit" is File > Exit, an ordinary close request.
-/// Whatever the page says or fails to say, a close request two seconds after an unanswered
-/// question closes the window (`sawhorse_close_guard`).
+/// "keep" (Cancel, or a save that was cancelled or failed), "close" (Discard Changes, or Save
+/// once the model is saved: the window is destroyed) or "failed" (it could not ask: the next
+/// close request closes at once); "exit" is File > Exit, an ordinary close request. While a
+/// save chosen at the question is running the page says "saving" several times a second
+/// (#120). Whatever the page says or fails to say, a close request two seconds after an
+/// unanswered question, and after the last "saving", closes the window
+/// (`sawhorse_close_guard`, which holds the whole rule; this command only hands it the word
+/// and the time).
+///
+/// On Linux "unsaved" and "saved" also take and give back a logout inhibitor (#73,
+/// `logout_hold`): GNOME and Cinnamon end a session without closing the window, so its
+/// question never shows there, and their own logout dialog names Sawhorse instead.
 #[tauri::command]
 fn close_guard(
     window: tauri::Window,
     state: State<'_, CloseGuard>,
+    hold: State<'_, LogoutHold>,
     say: String,
 ) -> Result<(), String> {
-    let say = Say::parse(&say).ok_or_else(|| format!("close_guard: no such message {say:?}"))?;
+    let word = say;
+    let say = Say::parse(&word).ok_or_else(|| format!("close_guard: no such message {word:?}"))?;
+    // "unsaved" takes the hold; "saved" and "close" (the window is about to go) give it back;
+    // "saving" leaves it as it is (`sawhorse_logout_hold::word`).
+    if let Some(unsaved) = sawhorse_logout_hold::word(&word) {
+        hold.unsaved(unsaved);
+    }
     // The lock is released at the end of this statement: Window::close raises a close
     // request whose handler takes it again.
+    let now = state.now();
     let then = state
         .guard
         .lock()
         .map_err(|_| "close guard lock poisoned".to_string())?
-        .say(say);
+        .say(say, now);
     match then {
         Then::Nothing => Ok(()),
         Then::Destroy => window.destroy().map_err(|e| e.to_string()),
@@ -251,6 +280,106 @@ fn window_title(window: tauri::Window, title: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// The folder an Open or Save dialog starts in (#71, #80; `sawhorse_dialog_folder`). The page
+/// names the folders it would start in, the model's own first and then the last one it
+/// opened or saved in (src/io/folder.ts). The rule is `sawhorse_dialog_folder::choose`: on
+/// Linux those folders, then the system's Documents folder, then the home folder, and the
+/// answer is the first that is a folder this user can list now, or nothing. GTK's Save
+/// chooser otherwise starts in the working directory, an AppImage's mount, and its Open
+/// chooser in Recent. Windows and macOS are answered nothing, and their dialogs start where
+/// the system starts them, as before.
+///
+/// A candidate is opened to see that it can be listed and closed again; no entry is read,
+/// nothing is added to the fs scope, nothing is written or kept, and the page learns only
+/// which of the folders it named can be used. The check runs on a blocking thread of its
+/// own (`spawn_blocking`), never on the main thread or the async runtime's workers: a folder
+/// on a drive that no longer answers must not stop the window or the other commands, and
+/// the page gives up waiting after a second and a half. Only one check runs at a time
+/// (`CHECKS`): while one has not come back, the next is answered nothing at once, so such a
+/// folder holds one thread and no more. An answer that comes after the page gave up is
+/// dropped by the page and leaves nothing behind here.
+#[tauri::command]
+async fn dialog_folder(app: AppHandle, folders: Vec<String>) -> Option<String> {
+    static CHECKS: sawhorse_dialog_folder::OneAtATime = sawhorse_dialog_folder::OneAtATime::new();
+    let turn = CHECKS.begin()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _turn = turn;
+        sawhorse_dialog_folder::choose(
+            sawhorse_dialog_folder::ON_LINUX,
+            folders,
+            || [app.path().document_dir().ok(), app.path().home_dir().ok()],
+            sawhorse_dialog_folder::usable,
+        )
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// The label of the window `tauri.conf.json` creates at start.
+const MAIN_WINDOW: &str = "main";
+
+/// On Linux, from the setup hook: when the window would not fit the screens at the size
+/// `tauri.conf.json` opens it at, it is maximised, with a smaller size to go back to (#79;
+/// the rule is `sawhorse_window_fit::fit`). KWin leaves a window larger than the screen, so
+/// on a 1280 by 800 screen the title bar's buttons were off it. Tauri's `preventOverflow`
+/// measures a window with no position against the monitor GDK calls primary; in a GTK
+/// script on Debian 13 (GNOME 48.7, Wayland) GDK named none, and on KDE Plasma under
+/// Wayland the setting did nothing (both measured for #79).
+///
+/// Tauri creates the config's windows, shown, just before this hook runs. The size and the
+/// maximise are handed to GTK's main loop and done once the hook has returned, the maximise
+/// from an idle callback (tao), so the window can be on the screen at its first size for
+/// a moment before it is maximised.
+///
+/// The sizes come from the window's own entry in the config, and the screens are every
+/// monitor's work area: which one the window will open on is not known here. Anything that
+/// cannot be read leaves the window as it is. Windows and macOS are left as they were.
+fn fit_window(app: &tauri::App) {
+    use sawhorse_window_fit::{fit, logical, Fit, Size};
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        return;
+    };
+    let Some(config) = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == MAIN_WINDOW)
+    else {
+        return;
+    };
+    let Ok(monitors) = window.available_monitors() else {
+        return;
+    };
+    let screens: Vec<Size> = monitors
+        .iter()
+        .map(|m| {
+            let area = m.work_area().size;
+            Size::new(
+                logical(area.width, m.scale_factor()),
+                logical(area.height, m.scale_factor()),
+            )
+        })
+        .collect();
+    // `as` saturates and takes a NaN as 0: a size the config does not give is no limit.
+    let wanted = Size::new(config.width as u32, config.height as u32);
+    let least = Size::new(
+        config.min_width.unwrap_or(0.0) as u32,
+        config.min_height.unwrap_or(0.0) as u32,
+    );
+    if let Fit::Maximized { restore } = fit(wanted, least, &screens) {
+        let _ = window.set_size(tauri::LogicalSize::new(
+            f64::from(restore.width),
+            f64::from(restore.height),
+        ));
+        let _ = window.maximize();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -259,7 +388,12 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(Device::default())
         .manage(CloseGuard::default())
+        .manage(LogoutHold::default())
         .manage(StartFile::from_args())
+        .setup(|app| {
+            fit_window(app);
+            Ok(())
+        })
         .on_window_event(|window, event| match event {
             // Files dropped on the window: allow exactly those paths, then tell the page,
             // which reads them through the fs plugin (src/io/files.ts, onTauriDrop).
@@ -280,6 +414,12 @@ pub fn run() {
                     Request::Wait => api.prevent_close(),
                     // Kept open only when the question reached the page's event system.
                     Request::Ask => {
+                        // The question is in the page since #120, not a window of its own: a
+                        // minimised Sawhorse comes forward to ask (a logout on KDE Plasma
+                        // would otherwise wait behind a question nobody can see). Neither
+                        // call can keep the window open or stop the question going out.
+                        let _ = window.unminimize();
+                        let _ = window.set_focus();
                         if window.emit("sawhorse://close-requested", ()).is_ok() {
                             api.prevent_close();
                         }
@@ -297,7 +437,8 @@ pub fn run() {
             save_file_atomic,
             close_guard,
             start_file,
-            window_title
+            window_title,
+            dialog_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running Sawhorse");

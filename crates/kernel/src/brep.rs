@@ -202,6 +202,9 @@ pub struct BrepData {
     pub(crate) faces: SlotMap<FaceId, Face>,
     /// The checks, once worked out (dropped on any mutable access, see `DerefMut`).
     checks: OnceLock<BrepChecks>,
+    /// #38: read from a saved file, or mapped whole from a B-rep that was (dropped on any
+    /// mutable access, as the checks are). See [`Brep::mark_as_saved`].
+    as_saved: bool,
 }
 
 /// A B-rep: a shared, copy-on-write handle to its [`BrepData`] (reads go through `Deref`,
@@ -222,6 +225,7 @@ impl std::ops::DerefMut for Brep {
     fn deref_mut(&mut self) -> &mut BrepData {
         let d = Arc::make_mut(&mut self.inner);
         d.checks = OnceLock::new();
+        d.as_saved = false;
         d
     }
 }
@@ -229,6 +233,7 @@ impl std::ops::DerefMut for Brep {
 impl From<BrepData> for Brep {
     fn from(mut d: BrepData) -> Brep {
         d.checks = OnceLock::new();
+        d.as_saved = false;
         Brep { inner: Arc::new(d) }
     }
 }
@@ -238,6 +243,23 @@ impl Brep {
     /// changes. `run` must depend on the B-rep alone.
     pub(crate) fn checks(&self, run: impl FnOnce(&Brep) -> BrepChecks) -> &BrepChecks {
         self.inner.checks.get_or_init(|| run(self))
+    }
+
+    /// #38: whether this B-rep was read from a saved file, or mapped whole (moved, turned,
+    /// scaled, mirrored) from one that was. Such a B-rep is let through check 5 when that is
+    /// the check it fails (`Object::validate`), so a file saved before check 5 existed opens,
+    /// and the solid it holds can be moved, copied and placed as before. Any change to the
+    /// B-rep's data clears it (`DerefMut`), as it clears the checks.
+    pub(crate) fn as_saved(&self) -> bool {
+        self.inner.as_saved
+    }
+
+    /// Mark this B-rep as read from a saved file (see [`Brep::as_saved`]), forgetting any
+    /// checks worked out before.
+    pub(crate) fn mark_as_saved(&mut self) {
+        let d = Arc::make_mut(&mut self.inner);
+        d.checks = OnceLock::new();
+        d.as_saved = true;
     }
 
     /// Whether two handles share one B-rep's data.

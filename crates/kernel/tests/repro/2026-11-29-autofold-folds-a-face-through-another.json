@@ -1,0 +1,176 @@
+{
+  "name": "2026-11-29-autofold-folds-a-face-through-another",
+  "error": "#38, fuzz seed 31415926 (2026-11-09): op 12 TransformGeometry { object: 1, points: [[1.75, 0.250001, 1.75]], xform: translation [-0.5, -0.75, -1.25], autofold: true }: section 1: the kept half is not closed (vector area 0.13258252147247793 of 5.611226000192218 m2; faces bend 1.1e-16, cap 3.039217164772934 m around). Moving the board's top back corner in front of its own front face folded the slope (face 2, on x + z = 1.75) through the front (face 3) along the line between the two corners they share, (1.75, 0, 0) and (0, 0, 1.75), an edge of neither; the self-intersection check (crate::intersect) saw no edge crossing a face, so the move was taken, and a section through the board found a cross-section winding the wrong way round part of the plane. Fixed: check 5 in crate::intersect (faces crossing along a line between two corners they share), so the move is refused as a solid crossing itself and the model is unchanged.",
+  "ops": [
+    {
+      "op": "new_sketch",
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "op": "add_rectangle",
+      "sketch": 1,
+      "x": 0.0,
+      "y": 1e-06,
+      "w": 1.75,
+      "h": 0.25
+    },
+    {
+      "op": "extrude",
+      "sketch": 1,
+      "region": 1,
+      "distance": 1.75
+    },
+    {
+      "op": "make_component",
+      "items": [
+        {
+          "object": 1
+        }
+      ],
+      "name": "Part 0"
+    },
+    {
+      "op": "array",
+      "objects": [],
+      "xform": {
+        "linear": [
+          [
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.25,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.25
+          ]
+        ],
+        "translation": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "count": 2,
+      "nodes": [
+        1
+      ]
+    },
+    {
+      "op": "set_context",
+      "node": 1
+    },
+    {
+      "op": "split_face",
+      "object": 1,
+      "face": 3,
+      "path": [
+        [
+          0.0,
+          1e-06,
+          1.53125
+        ],
+        [
+          0.21875,
+          1e-06,
+          0.0
+        ]
+      ]
+    },
+    {
+      "op": "redo"
+    },
+    {
+      "op": "add_section",
+      "origin": [
+        0.0,
+        1e-06,
+        1.0
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        -1.0
+      ],
+      "active": false
+    },
+    {
+      "op": "new_sketch",
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "op": "push_pull",
+      "object": 1,
+      "face": 7,
+      "distance": 0.25
+    },
+    {
+      "op": "add_guide",
+      "point": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "dir": null
+    },
+    {
+      "op": "transform_geometry",
+      "object": 1,
+      "points": [
+        [
+          1.75,
+          0.250001,
+          1.75
+        ]
+      ],
+      "xform": {
+        "linear": [
+          [
+            1.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "translation": [
+          -0.5,
+          -0.75,
+          -1.25
+        ]
+      },
+      "autofold": true
+    }
+  ]
+}
