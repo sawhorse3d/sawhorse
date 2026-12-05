@@ -127,6 +127,20 @@ describe("inside corner", () => {
     expect(lines[0].why).toContain("2.5 in");
     expect(CLEARANCE / IN).toBeCloseTo(2.5, 12);
   });
+  it("is clear with the app's 3 in corner filler: measured to the turned cabinet's carcass, not its 23/32 in fronts", () => {
+    // Base 4's carcass front is 3 in from this door's edge (x = 21); its fronts stand 23/32 in out of it, to x = 21 - 23/32.
+    const t = 23 / 32;
+    const turned = ob("Base 4", 18 + 3 - t, 30, -30, 0, 0, 60, { cab: true, turned: true, proud: t * IN });
+    expect(frontLines(self({ zones: { leaves: [leaf("left", 0, 18)], drawers: [], doorBands: 1 } }), [turned], say)).toEqual([]);
+  });
+  it("warns with a 2 in filler, and gives the carcass gap", () => {
+    const t = 23 / 32;
+    const turned = ob("Base 4", 18 + 2 - t, 30, -30, 0, 0, 60, { cab: true, turned: true, proud: t * IN });
+    const lines = frontLines(self({ zones: { leaves: [leaf("left", 0, 18)], drawers: [], doorBands: 1 } }), [turned], say);
+    expect(lines).toHaveLength(1);
+    expect(lines[0].text).toBe("Base 2: Base 4 stands at the inside corner, 2 in from its door");
+    expect(lines[0].why).toContain("carcass");
+  });
   it("is not a corner for a cabinet turned across but a wall away", () => {
     const turned = ob("Base 4", 21, 22, -30, 0, 0, 60, { cab: true, turned: true });
     expect(frontLines(self({ zones: { leaves: [leaf("left", 0, 18)], drawers: [], doorBands: 1 } }), [turned], say)).toEqual([]);

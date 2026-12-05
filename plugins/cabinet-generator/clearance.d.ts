@@ -14,6 +14,8 @@ export interface Obstacle {
   z1: number;
   cab: boolean;
   turned: boolean;
+  /** How far its fronts stand out from its carcass: 0 or absent for a wall or an appliance. */
+  proud?: number;
 }
 export interface Front {
   x0: number;

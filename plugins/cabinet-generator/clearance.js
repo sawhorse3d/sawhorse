@@ -25,8 +25,9 @@ const IN = 0.0254;
 export const CLEARANCE = 2.5 * IN;
 
 /** One thing in a cabinet's way, in its own axes. `turned`: its fronts face across this cabinet's front
- * (a cabinet round a corner); `cab`: a cabinet (not a wall or an appliance box).
- * @typedef {{ name: string, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, cab: boolean, turned: boolean }} Obstacle */
+ * (a cabinet round a corner); `cab`: a cabinet (not a wall or an appliance box); `proud`: how far its
+ * fronts stand out from its carcass (0 or absent for a wall or an appliance).
+ * @typedef {{ name: string, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, cab: boolean, turned: boolean, proud?: number }} Obstacle */
 /** @typedef {import("./cabinet.js").Sizes} Sizes */
 /** @typedef {import("./row.js").Cab} Cab */
 /** @typedef {{ hinge: "left" | "right", x0: number, x1: number, z0: number, z1: number, y: number, pair: boolean, blind: boolean, no: number }} Leaf */
@@ -51,10 +52,11 @@ export function obstaclesOf(own, others, solids) {
   const out = [];
   for (const o of others) {
     if (o.id === own.id) continue;
-    const b = boxOf(inv, o, true, o.sizes ? frontProud(o.sizes) : 0);
+    const proud = o.sizes ? frontProud(o.sizes) : 0;
+    const b = boxOf(inv, o, true, proud);
     // Which way its front faces, in this cabinet's axes: across it when it is turned a quarter.
     const fwd = applyVector(inv, applyVector(o.world, [0, -1, 0]));
-    out.push({ name: o.name, ...b, cab: true, turned: Math.abs(fwd[1]) < 0.5 });
+    out.push({ name: o.name, ...b, cab: true, turned: Math.abs(fwd[1]) < 0.5, proud });
   }
   for (const x of solids) out.push({ ...solidBlocker(own.world, x, x.name), cab: false, turned: false });
   return out;
@@ -191,14 +193,17 @@ export function frontLines(self, obstacles, say) {
         why: `The hinges need ${say(CLEARANCE)} at the hinge edge to open clear of ${hinge.ob.name}, which stands deeper than the front (JLC: 2 1/2 in; Sutherland: a filler of at least 1 in).`,
       });
   }
-  // A cabinet turned across the corner from one of the fronts, nearer than the clearance.
+  // A cabinet turned across the corner from one of the fronts, nearer than the clearance. The clearance is a filler's
+  // width (JLC: "a 2 1/2-inch filler strip on each side"), so it is measured to the turned cabinet's carcass: its own
+  // fronts, which stand out toward this one, are added back.
   const fronts = [...z.leaves.map((l) => ({ ...l, label: z.doorBands > 1 ? `door ${l.no}` : "door" })), ...drawers.map((d, i) => ({ ...d, label: `drawer ${i + 1}` }))];
   for (const f of fronts) {
     const corner = sideGap(f, "right", obs, true) ?? sideGap(f, "left", obs, true);
-    if (!corner || corner.gap >= CLEARANCE - TOUCH) continue;
+    const gap = corner ? corner.gap + (corner.ob.proud ?? 0) : Infinity;
+    if (!corner || gap >= CLEARANCE - TOUCH) continue;
     out.push({
-      text: `${self.name}: ${corner.ob.name} stands at the inside corner, ${say(Math.max(0, corner.gap))} from its ${f.label}`,
-      why: `Fronts that meet at a corner need ${say(CLEARANCE)} between them (JLC: 2 1/2 in; Decor: a filler holds the door and handle off the neighbour). Its fronts face across this one's.`,
+      text: `${self.name}: ${corner.ob.name} stands at the inside corner, ${say(Math.max(0, gap))} from its ${f.label}`,
+      why: `Fronts that meet at a corner need ${say(CLEARANCE)} of filler between this ${f.label} and ${corner.ob.name}'s carcass (JLC: a 2 1/2 in filler strip on each side; Decor: a filler holds the door and handle off the neighbour). Its fronts face across this one's.`,
     });
     break;
   }
