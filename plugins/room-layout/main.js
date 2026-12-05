@@ -25,7 +25,8 @@ import { flipWalls, removeWall } from "./walledit.js";
 import { CATCH_END_IN, penPoint, ring } from "./pen.js";
 import { isOpeningKind, isPaintKind, PAINT_KINDS, paintRoom } from "./paint.js";
 /** @typedef {import("./paint.js").PaintKind} PaintKind */
-import { closeGap, setWallLength, sketchFindings } from "./closure.js";
+import { closeGap, lengthChange, sketchFindings } from "./closure.js";
+import { pickFrom } from "./pick.js";
 import { runsAlong } from "./runalong.js";
 import { planPicture } from "./plan.js";
 import { drawPlan } from "./planimage.js";
@@ -681,6 +682,9 @@ const rebuild = async (next, title) => {
   return ok;
 };
 
+/** A length the panel or the Pick tool asked for: rebuilt, or refused with why (one undo step each). @param {ReturnType<typeof lengthChange>} x */
+const applyLength = (x) => ("error" in x ? ui.notify(x.error, { kind: "error" }) : rebuild(x.room, x.title));
+
 panel = await ui.registerPanel({
   id: "room",
   body: body(),
@@ -727,19 +731,16 @@ panel = await ui.registerPanel({
     } else if (id === "alongKey" && typeof v === "string") alongKey = v;
     else if (id === "editWall" && typeof v === "string") editWall = v;
     else if (id === "wallLength" && num && num > 0) {
-      const next = editWall === "" ? null : setWallLength(room, Number(editWall), num);
-      if (!next) return;
-      return rebuild(next, `Wall ${Number(editWall) + 1} ${fmt(num)} long`);
+      const p = pickFrom(room, editWall, "");
+      return p ? applyLength(lengthChange(room, p, num, fmt)) : undefined;
     } else if (id === "editHalf" && typeof v === "string") editHalf = v;
-    else if ((id === "halfEditLength" || id === "halfEditHeight" || id === "halfEditThickness") && num != null && (id === "halfEditThickness" ? num >= 0 : num > 0)) {
+    else if (id === "halfEditLength" && num != null && num > 0) {
+      const p = pickFrom(room, "", editHalf);
+      return p ? applyLength(lengthChange(room, p, num, fmt)) : undefined;
+    } else if ((id === "halfEditHeight" || id === "halfEditThickness") && num != null && (id === "halfEditThickness" ? num >= 0 : num > 0)) {
       const h = room.halves.find((x) => `${x.id}` === editHalf);
       if (!h) return;
-      const l = Math.hypot(h.b[0] - h.a[0], h.b[1] - h.a[1]) || 1;
-      /** @type {V2} */
-      const b = id === "halfEditLength" ? [h.a[0] + ((h.b[0] - h.a[0]) / l) * num, h.a[1] + ((h.b[1] - h.a[1]) / l) * num] : h.b;
-      const next = { ...h, b, height: id === "halfEditHeight" ? num : h.height, thickness: id === "halfEditThickness" ? num : h.thickness };
-      const longest = Math.max(0, ...room.runs.filter((r) => halfOf(room, r.wall)?.half.id === h.id).map((r) => r.to));
-      if (longest > num + TOL && id === "halfEditLength") return ui.notify(`H${h.id}'s runs reach ${fmt(longest)} along it: shorten them first.`, { kind: "error" });
+      const next = { ...h, height: id === "halfEditHeight" ? num : h.height, thickness: id === "halfEditThickness" ? num : h.thickness };
       return rebuild({ ...room, halves: room.halves.map((x) => (x.id === h.id ? next : x)) }, `Change half wall H${h.id}`);
     } else if (id === "topOn" && typeof v === "boolean") return rebuild({ ...room, top: { ...room.top, on: v } }, v ? "Countertops on" : "Countertops off");
     else if ((id === "topThickness" || id === "topOverhang") && num != null && (id === "topOverhang" ? num >= 0 : num > 0)) return rebuild({ ...room, top: { ...room.top, [id === "topThickness" ? "thickness" : "overhang"]: num } }, id === "topThickness" ? "Top thickness" : "Top overhang");

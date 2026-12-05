@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Room layout: one length check, 2026-12-05)
+
+- **A wall's or half wall's length is checked in one place.** The panel's Length fields go through `lengthChange`, which the Pick tool (next) shares. Nothing changes for the user: the same walls move, and a half wall too short for its runs is refused with the same line.
+
 ### Added (Room layout: one wall painter, 2026-12-05)
 
 - **One row paints the room: Wall, Half wall, Invisible, Walkway, Door, Window.** It sits at the top of **1 · Room**, with the chosen kind's sizes under it. Pick another kind while drawing and the line goes on from the last corner.
