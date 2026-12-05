@@ -358,6 +358,28 @@ mod tests {
         );
     }
 
+    /// Lane 104 (#166): a 3 x 3/4 x 3 in board with two 1/2 x 1 in rectangles drawn on its
+    /// front, bottom edges in line. The front's triangles had a T-junction where earcut ran
+    /// an edge through two corners, so the OBJ's faces did not close: now every edge of every
+    /// `f` is matched once the other way.
+    #[test]
+    fn holes_in_line_close() {
+        let m = fixtures::holes_in_line();
+        let text = write(m.object(1).unwrap(), "board").unwrap();
+        let mut edges: std::collections::BTreeMap<(u32, u32), usize> = Default::default();
+        for f in text.lines().filter(|l| l.starts_with("f ")) {
+            let v: Vec<u32> = f[2..].split(' ').map(|i| i.parse().unwrap()).collect();
+            for k in 0..v.len() {
+                *edges.entry((v[k], v[(k + 1) % v.len()])).or_default() += 1;
+            }
+        }
+        let open: Vec<_> = edges
+            .iter()
+            .filter(|&(&(a, b), &n)| n != 1 || edges.get(&(b, a)) != Some(&1))
+            .collect();
+        assert!(open.is_empty(), "{open:?}");
+    }
+
     #[test]
     fn document_groups_per_object_with_materials() {
         let m = fixtures::mixed_model();

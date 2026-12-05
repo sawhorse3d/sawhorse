@@ -50,6 +50,8 @@ fn initialize_names_the_protocol_and_lists_the_tools() {
             "apply_ops",
             "cut_list",
             "nest",
+            "check_clearance",
+            "measure",
             "undo",
             "redo"
         ]
@@ -259,6 +261,518 @@ fn each_change_is_one_undo_step_and_reports_the_cut_list_rows_it_moved() {
     // The library adds Walnut to the model with the board; one undo takes both away.
     let sum = s.ok("summary", json!({}));
     assert_eq!(sum["parts"][0]["material"], "Walnut");
+}
+
+/// #116: copy and array of a component instance by `nodes` alone, as an agent first wrote
+/// them, and a known op with a field missing says which field.
+#[test]
+fn copy_and_array_take_nodes_alone() {
+    let mut s = Session::new(&folder("nodes-alone"));
+    let r = s.ok(
+        "add_board",
+        json!({"name": "Slat", "thickness": 19.0, "width": 70.0, "length": 900.0}),
+    );
+    let slat = r["board"]["object"].clone();
+    let r = s.ok(
+        "apply_ops",
+        json!({"name": "Component", "ops": [{"op": "make_component", "items": [{"object": slat}], "name": "Slat"}]}),
+    );
+    let node = r["outcome"]["outcomes"][0]["instance"].clone();
+    let step = json!({"linear": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "translation": [0, 0.1, 0]});
+    s.ok(
+        "apply_ops",
+        json!({"name": "Copy", "ops": [{"op": "copy", "nodes": [node], "xform": step}]}),
+    );
+    s.ok(
+        "apply_ops",
+        json!({"name": "Array", "ops": [{"op": "array", "nodes": [node], "xform": step, "count": 3}]}),
+    );
+    let parts = s.ok("summary", json!({}))["parts"].clone();
+    assert_eq!(parts.as_array().unwrap().len(), 1, "{parts}");
+    assert_eq!(parts[0]["qty"], 5, "{parts}");
+    let e = s.refused(
+        "apply_ops",
+        json!({"name": "Array", "ops": [{"op": "array", "nodes": [node], "xform": step}]}),
+    );
+    assert!(e.contains("op 0 (array): missing field `count`"), "{e}");
+}
+
+/// #116: `component: true` wraps the board in a component named after it, in the same one
+/// undo step, and answers with the instance and the definition. The board is where and what
+/// it would be without it, and summary names the definition on its row.
+#[test]
+fn add_board_with_component_wraps_the_board_in_a_component_named_after_it() {
+    let args = json!({"name": "Slat", "thickness": 19.0, "width": 70.0, "length": 900.0,
+        "position": [10.0, 20.0, 100.0], "material": "Pine"});
+    let mut plain = Session::new(&folder("component-plain"));
+    let loose = plain.ok("add_board", args.clone())["board"].clone();
+
+    let mut s = Session::new(&folder("component-true"));
+    let empty = s.hash();
+    let mut with = args.clone();
+    with["component"] = json!(true);
+    let out = s.ok("add_board", with);
+    let board = &out["board"];
+    assert!(board["object"].is_u64(), "{out}");
+    let instance = board["instance"].as_u64().expect("an instance id");
+    let definition = board["definition"].as_u64().expect("a definition id");
+    assert_eq!(board["name"], "Slat");
+    assert_eq!(board["material"], "Pine");
+    assert_eq!(board["min_mm"], loose["min_mm"], "{out}");
+    assert_eq!(board["max_mm"], loose["max_mm"], "{out}");
+    // One row added: the component, named after the board, selected by its instance.
+    let added = out["changes"]["added"].as_array().unwrap();
+    assert_eq!(added.len(), 1, "{out}");
+    assert_eq!(added[0]["name"], "Slat");
+    assert_eq!(added[0]["material"], "Pine");
+    assert_eq!(added[0]["items"], json!([{"node": instance}]), "{out}");
+    assert_eq!(added[0]["definition"], definition, "{out}");
+    assert_eq!(out["shares_name_with"], json!([]), "{out}");
+    let parts = s.ok("summary", json!({}))["parts"].clone();
+    assert_eq!(parts.as_array().unwrap().len(), 1, "{parts}");
+    assert_eq!(parts[0]["qty"], 1);
+    assert_eq!(parts[0]["definition"], definition, "{parts}");
+    assert_eq!(parts[0]["size_mm"], json!([19.0, 70.0, 900.0]), "{parts}");
+    // The board, the component and the library's Pine are one undo step.
+    s.ok("undo", json!({}));
+    assert_eq!(s.hash(), empty);
+    // A name at the limit names the component too; one past it is refused, nothing made.
+    let long = "L".repeat(64);
+    let out = s.ok(
+        "add_board",
+        json!({"name": long, "thickness": 19.0, "width": 70.0, "length": 900.0, "component": true}),
+    );
+    assert_eq!(out["changes"]["added"][0]["name"], long, "{out}");
+    let before = s.hash();
+    let e = s.refused(
+        "add_board",
+        json!({"name": "L".repeat(65), "thickness": 19.0, "width": 70.0, "length": 900.0, "component": true}),
+    );
+    assert!(e.contains("1 to 64 characters"), "{e}");
+    assert_eq!(s.hash(), before);
+    // Spaces round a name of 64 are trimmed before the component is named, as the board is.
+    let out = s.ok(
+        "add_board",
+        json!({"name": format!("  {long} "), "thickness": 19.0, "width": 70.0, "length": 900.0, "component": true}),
+    );
+    assert_eq!(out["changes"]["added"][0]["name"], long, "{out}");
+}
+
+/// #116: without `component`, or with it false, add_board makes the loose solid it always
+/// made: the same model, and the same answer, with no instance or definition in it. A loose
+/// board's summary row names no definition.
+#[test]
+fn add_board_without_component_makes_what_it_made() {
+    let args = json!({"name": "Rail", "thickness": 19.0, "width": 50.0, "length": 600.0});
+    let mut a = Session::new(&folder("component-absent"));
+    let left_out = a.ok("add_board", args.clone());
+    let mut b = Session::new(&folder("component-false"));
+    let mut off = args.clone();
+    off["component"] = json!(false);
+    let set_false = b.ok("add_board", off);
+    assert_eq!(left_out, set_false);
+    assert_eq!(a.hash(), b.hash());
+    // `null` reads as left out, as it does for the other optional arguments.
+    let mut c = Session::new(&folder("component-null"));
+    let mut null = args.clone();
+    null["component"] = Value::Null;
+    assert_eq!(c.ok("add_board", null), left_out);
+    assert_eq!(c.hash(), a.hash());
+    let board = left_out["board"].as_object().unwrap();
+    let mut keys: Vec<&str> = board.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        ["material", "max_mm", "min_mm", "name", "object"],
+        "{left_out}"
+    );
+    let parts = a.ok("summary", json!({}))["parts"].clone();
+    assert_eq!(parts[0]["items"], json!([{"object": board["object"]}]));
+    assert!(parts[0].get("definition").is_none(), "{parts}");
+    let e = a.refused(
+        "add_board",
+        json!({"name": "Rail", "thickness": 19.0, "width": 50.0, "length": 600.0, "component": "yes"}),
+    );
+    assert!(e.contains("arguments"), "{e}");
+}
+
+/// #116: copies and an array of a component board are instances of its definition, so the
+/// cut list reads one row with a quantity; a second component board of the same name is a
+/// definition of its own, reported under shares_name_with.
+#[test]
+fn copies_of_a_component_board_are_instances_of_its_definition() {
+    let mut s = Session::new(&folder("component-copies"));
+    let out = s.ok(
+        "add_board",
+        json!({"name": "Slat", "thickness": 19.0, "width": 70.0, "length": 900.0, "component": true}),
+    );
+    let instance = out["board"]["instance"].clone();
+    let definition = out["board"]["definition"].clone();
+    let step = json!({"linear": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "translation": [0, 0.1, 0]});
+    let r = s.ok(
+        "apply_ops",
+        json!({"name": "Slats", "ops": [{"op": "array", "nodes": [instance], "xform": step, "count": 11}]}),
+    );
+    // The row changed: its quantity, not a new row per copy.
+    assert!(r["changes"]["added"].as_array().unwrap().is_empty(), "{r}");
+    assert_eq!(r["changes"]["changed"][0]["after"]["qty"], 12, "{r}");
+    let parts = s.ok("summary", json!({}))["parts"].clone();
+    assert_eq!(parts.as_array().unwrap().len(), 1, "{parts}");
+    assert_eq!(parts[0]["qty"], 12);
+    assert_eq!(parts[0]["definition"], definition);
+    let items = parts[0]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 12);
+    let nodes: std::collections::BTreeSet<u64> =
+        items.iter().map(|i| i["node"].as_u64().unwrap()).collect();
+    assert_eq!(nodes.len(), 12, "{parts}");
+    // A second component board named Slat: its own definition, and the first named beside it.
+    let out = s.ok(
+        "add_board",
+        json!({"name": "Slat", "thickness": 19.0, "width": 70.0, "length": 450.0, "position": [0, 0, 500], "component": true}),
+    );
+    assert_ne!(out["board"]["definition"], definition, "{out}");
+    // Its ids differ now (13 nodes, 2 definitions): each is the one on its own row.
+    let added = &out["changes"]["added"][0];
+    assert_eq!(out["board"]["instance"], added["items"][0]["node"], "{out}");
+    assert_eq!(out["board"]["definition"], added["definition"], "{out}");
+    assert_ne!(
+        out["board"]["instance"], out["board"]["definition"],
+        "{out}"
+    );
+    let others = out["shares_name_with"].as_array().unwrap();
+    assert_eq!(others.len(), 1, "{out}");
+    assert_eq!(others[0]["qty"], 12, "{out}");
+    assert_eq!(others[0]["definition"], definition, "{out}");
+}
+
+/// #116: a component board's object, instance and definition ids are three different ids
+/// here, each the one its use takes: the instance moves through `nodes`, the solid inside is
+/// refused by a batch with the kernel's words, and grain is set on the definition.
+#[test]
+fn a_component_board_is_reached_through_its_instance_and_definition() {
+    let mut s = Session::new(&folder("component-ids"));
+    s.ok("add_board", board("Side", 0.0));
+    let side = s.ok("add_board", board("Back", 100.0))["board"]["object"].clone();
+    s.ok(
+        "apply_ops",
+        json!({"name": "Group", "ops": [{"op": "make_group", "items": [{"object": side}], "name": "Carcass"}]}),
+    );
+    let out = s.ok(
+        "add_board",
+        json!({"name": "Shelf", "thickness": 19.0, "width": 300.0, "length": 600.0, "position": [0, 0, 500], "component": true}),
+    );
+    let b = &out["board"];
+    let (object, instance, definition) = (
+        b["object"].clone(),
+        b["instance"].clone(),
+        b["definition"].clone(),
+    );
+    assert_eq!(
+        (object.as_u64(), instance.as_u64(), definition.as_u64()),
+        (Some(3), Some(2), Some(1)),
+        "{out}"
+    );
+    let row = &out["changes"]["added"][0];
+    assert_eq!(row["items"], json!([{"node": instance}]), "{out}");
+    assert_eq!(row["definition"], definition, "{out}");
+    assert_eq!(row["target"], json!({"definition": definition}), "{out}");
+    let up = json!({"linear": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "translation": [0, 0, 0.1]});
+    s.ok(
+        "apply_ops",
+        json!({"name": "Up", "ops": [{"op": "transform", "nodes": [instance], "xform": up}]}),
+    );
+    for op in [
+        json!({"op": "transform", "objects": [object], "xform": up}),
+        json!({"op": "copy", "objects": [object], "xform": up}),
+        json!({"op": "delete_object", "object": object}),
+    ] {
+        let e = s.refused("apply_ops", json!({"name": "Inside", "ops": [op]}));
+        assert!(e.contains("double-click it to edit inside it"), "{e}");
+    }
+    let r = s.ok(
+        "apply_ops",
+        json!({"name": "Grain", "ops": [{"op": "set_grain", "part": {"definition": definition}, "grain": "width"}]}),
+    );
+    assert_eq!(r["changes"]["changed"][0]["after"]["grain"], "width", "{r}");
+}
+
+/// #116: only a component's own row names a definition. A group's row and the rows of the
+/// parts inside an assembly component (a component holding a group) carry no `definition`,
+/// as before.
+#[test]
+fn only_a_component_s_own_row_names_its_definition() {
+    let mut s = Session::new(&folder("component-rows"));
+    let a = s.ok("add_board", board("Side", 0.0))["board"]["object"].clone();
+    let b = s.ok("add_board", board("Shelf", 100.0))["board"]["object"].clone();
+    let c = s.ok("add_board", board("Back", 200.0))["board"]["object"].clone();
+    let d = s.ok("add_board", board("Top", 300.0))["board"]["object"].clone();
+    // A group of one board: a group's row.
+    let r = s.ok(
+        "apply_ops",
+        json!({"name": "Group", "ops": [{"op": "make_group", "items": [{"object": a}], "name": "Carcass side"}]}),
+    );
+    assert!(r["changes"]["added"][0].get("definition").is_none(), "{r}");
+    // A component holding a group and a board: an assembly, its parts member rows.
+    let r = s.ok(
+        "apply_ops",
+        json!({"name": "Assembly", "ops": [
+            {"op": "make_group", "items": [{"object": b}], "name": "Shelf group"},
+            {"op": "make_component", "items": [{"node": {"$ref": 0, "path": "group"}}, {"object": c}], "name": "Unit"},
+        ]}),
+    );
+    let added = r["changes"]["added"].as_array().unwrap();
+    assert_eq!(added.len(), 2, "{r}");
+    for row in added {
+        assert!(row.get("definition").is_none(), "{r}");
+    }
+    let parts = s.ok("summary", json!({}))["parts"].clone();
+    let named: Vec<&Value> = parts
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p.get("definition").is_some())
+        .collect();
+    assert!(named.is_empty(), "{parts}");
+    // A component of one board does: the only row that names one.
+    let r = s.ok(
+        "apply_ops",
+        json!({"name": "Component", "ops": [{"op": "make_component", "items": [{"object": d}], "name": "Top"}]}),
+    );
+    let def = r["outcome"]["outcomes"][0]["definition"].clone();
+    assert_eq!(r["changes"]["added"][0]["definition"], def, "{r}");
+}
+
+/// #137: unnamed solids directly in a group that holds a component read by the group's name,
+/// so two of them share it and `summary` lists it under `shared_names`.
+#[test]
+fn unnamed_solids_in_an_assembly_group_share_the_group_s_name() {
+    let mut s = Session::new(&folder("assembly-group-names"));
+    let a = s.ok("add_board", board("Back", 0.0))["board"]["object"].clone();
+    let b = s.ok("add_board", board("Base", 100.0))["board"]["object"].clone();
+    let shelf = s.ok(
+        "add_board",
+        json!({"name": "Shelf", "thickness": 19.0, "width": 280.0, "length": 860.0, "position": [0.0, 0.0, 200.0], "component": true}),
+    )["board"]["instance"]
+        .clone();
+    let made = s.ok(
+        "apply_ops",
+        json!({"name": "Carcass", "ops": [
+            {"op": "rename", "item": {"object": a}, "name": null},
+            {"op": "rename", "item": {"object": b}, "name": null},
+            {"op": "make_group", "items": [{"object": a}, {"object": b}, {"node": shelf}], "name": "Carcass"},
+        ]}),
+    );
+    let sum = s.ok("summary", json!({}));
+    let names: Vec<&str> = sum["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        vec!["Shelf", "Carcass · solid", "Carcass · solid"],
+        "{sum}"
+    );
+    assert_eq!(
+        sum["shared_names"],
+        json!([{"name": "Carcass · solid", "parts": 2}]),
+        "{sum}"
+    );
+    // Renaming the group renames both solids' rows: `changes` lists them as changed.
+    let group = made["outcome"]["outcomes"][2]["group"].clone();
+    assert!(group.is_u64(), "{made}");
+    let graph = s.ok(
+        "apply_ops",
+        json!({"name": "Rename", "ops": [{"op": "rename", "item": {"node": group}, "name": "Cabinet"}]}),
+    );
+    let changed = graph["changes"]["changed"].as_array().unwrap();
+    assert_eq!(changed.len(), 2, "{graph}");
+    for c in changed {
+        assert_eq!(c["before"]["name"], "Carcass · solid", "{graph}");
+        assert_eq!(c["after"]["name"], "Cabinet · solid", "{graph}");
+    }
+    assert!(
+        graph["changes"]["added"].as_array().unwrap().is_empty(),
+        "{graph}"
+    );
+}
+
+/// #116: the tool list and the instructions point an agent at components: add_board takes
+/// `component`, and apply_ops names `nodes` beside `objects` for copy and array.
+#[test]
+fn the_tools_say_how_to_make_and_copy_components() {
+    let mut s = Session::new(&folder("component-docs"));
+    let r = s.request("tools/list", json!({}));
+    let tools = r["result"]["tools"].as_array().unwrap();
+    let tool = |name: &str| tools.iter().find(|t| t["name"] == name).unwrap().clone();
+    let add = tool("add_board");
+    assert_eq!(
+        add["inputSchema"]["properties"]["component"]["type"], "boolean",
+        "{add}"
+    );
+    let says = add["description"].as_str().unwrap();
+    assert!(
+        says.contains("component: true wraps the board in a component named after it (default false: a loose solid)"),
+        "{add}"
+    );
+    let ops = tool("apply_ops")["description"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(ops.contains("nodes"), "{ops}");
+    assert!(
+        ops.contains("Copies of a component instance are instances of its definition."),
+        "{ops}"
+    );
+    let summary = tool("summary")["description"].as_str().unwrap().to_string();
+    assert!(
+        summary.contains("a component's row also names its definition (id)"),
+        "{summary}"
+    );
+    let r = s.request(
+        "initialize",
+        json!({"protocolVersion": sawhorse_mcp::PROTOCOL_VERSION, "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}),
+    );
+    let text = r["result"]["instructions"].as_str().unwrap();
+    assert!(
+        text.contains(
+            "add the first with add_board and component: true, then copy or array its instance"
+        ),
+        "{text}"
+    );
+}
+
+/// #116: over a sketch already on the plane facing down, a component board comes out on the
+/// side it was asked for, as the loose board of the same call does: the extrude's direction
+/// is tried on a copy of the whole batch, component included.
+#[test]
+fn a_component_board_over_a_sketch_facing_down_lands_as_the_loose_one_does() {
+    let mut boxes = Vec::new();
+    for component in [false, true] {
+        let mut s = Session::new(&folder(&format!("component-down-{component}")));
+        s.ok(
+            "apply_ops",
+            json!({"name": "Sketch facing down", "ops": [{"op": "new_sketch", "origin": [0.0, 0.0, 0.5], "normal": [0.0, 0.0, -1.0]}]}),
+        );
+        let out = s.ok(
+            "add_board",
+            json!({"name": "Over", "thickness": 19.0, "width": 100.0, "length": 300.0,
+                   "position": [0.0, 2000.0, 500.0], "component": component}),
+        );
+        let b = &out["board"];
+        let rows = s.ok("cut_list", json!({}))["rows"].clone();
+        boxes.push((
+            b["min_mm"].clone(),
+            b["max_mm"].clone(),
+            rows[0]["size"].clone(),
+        ));
+    }
+    assert_eq!(boxes[0], boxes[1]);
+    assert_eq!(boxes[1].0, json!([0.0, 2000.0, 500.0]), "{boxes:?}");
+    assert_eq!(boxes[1].1, json!([300.0, 2100.0, 519.0]), "{boxes:?}");
+}
+
+/// #117: `move_into` through apply_ops moves a top-level board into a group; with no way to
+/// open the group in a batch, taking it out again is refused.
+#[test]
+fn move_into_puts_a_board_in_a_group_and_cannot_take_it_out() {
+    let mut s = Session::new(&folder("move-into"));
+    let a = s.ok(
+        "add_board",
+        json!({"name": "Side", "thickness": 19.0, "width": 300.0, "length": 600.0}),
+    )["board"]["object"]
+        .clone();
+    let b = s.ok(
+        "add_board",
+        json!({"name": "Shelf", "thickness": 19.0, "width": 300.0, "length": 600.0, "position": [0, 0, 100]}),
+    )["board"]["object"]
+        .clone();
+    let r = s.ok(
+        "apply_ops",
+        json!({"name": "Group", "ops": [{"op": "make_group", "items": [{"object": a}], "name": "Carcass"}]}),
+    );
+    let g = r["outcome"]["outcomes"][0]["group"].clone();
+    let r = s.ok(
+        "apply_ops",
+        json!({"name": "Move", "ops": [{"op": "move_into", "items": [{"object": b}], "into": g}]}),
+    );
+    assert_eq!(r["outcome"]["outcomes"][0]["kind"], "moved_into", "{r}");
+    let e = s.refused(
+        "apply_ops",
+        json!({"name": "Out", "ops": [{"op": "move_into", "items": [{"object": b}], "into": null}]}),
+    );
+    assert!(e.contains("not open"), "{e}");
+    let e = s.refused(
+        "apply_ops",
+        json!({"name": "Open", "ops": [{"op": "set_context", "node": g}]}),
+    );
+    assert!(e.contains("cannot be part of a batch"), "{e}");
+}
+
+/// #117: a batch works in the context the model has open, and a `.shz` keeps the group that
+/// was open when it was saved. Opened from such a file, `move_into` with `into: null` takes a
+/// board out of that group: "cannot take one out" holds only while the model is open.
+#[test]
+fn move_into_in_a_file_saved_with_a_group_open_takes_a_board_out() {
+    use sawhorse_kernel::Document;
+    use sawhorse_kernel::model::{DrawTarget, Op, OpOutcome};
+    use sawhorse_kernel::nodes::Item;
+    let root = folder("move-into-open");
+    let mut d = Document::with_ground_sketch();
+    let OpOutcome::Drawn {
+        sketch: Some(sketch),
+        inside: Some(region),
+        ..
+    } = d
+        .apply(&Op::Draw {
+            target: DrawTarget::Plane {
+                origin: [0.0; 3],
+                normal: [0.0, 0.0, 1.0],
+            },
+            points: vec![
+                [0.0, 0.0, 0.0],
+                [0.3, 0.0, 0.0],
+                [0.3, 0.6, 0.0],
+                [0.0, 0.6, 0.0],
+            ],
+            closed: true,
+            curve: None,
+        })
+        .unwrap()
+    else {
+        panic!("not drawn")
+    };
+    let OpOutcome::ObjectCreated { object } = d
+        .apply(&Op::Extrude {
+            sketch,
+            region,
+            distance: 0.019,
+        })
+        .unwrap()
+    else {
+        panic!("not extruded")
+    };
+    let OpOutcome::GroupCreated { group } = d
+        .apply(&Op::MakeGroup {
+            items: vec![Item::Object(object)],
+            name: Some("Carcass".into()),
+        })
+        .unwrap()
+    else {
+        panic!("not grouped")
+    };
+    d.apply(&Op::SetContext { node: Some(group) }).unwrap();
+    let bytes = sawhorse_shz::write(d.model(), &Default::default()).unwrap();
+    std::fs::write(root.join("open.shz"), bytes).unwrap();
+    let mut s = Session::new(&root);
+    s.ok("open_model", json!({"path": "open.shz"}));
+    let r = s.ok(
+        "apply_ops",
+        json!({"name": "Out", "ops": [{"op": "move_into", "items": [{"object": object}], "into": null}]}),
+    );
+    assert_eq!(r["outcome"]["outcomes"][0]["kind"], "moved_into", "{r}");
+    assert_eq!(r["outcome"]["outcomes"][0]["into"], Value::Null, "{r}");
 }
 
 /// A failing apply_ops changes nothing: not the model, not the undo history.
@@ -560,8 +1074,16 @@ fn the_worked_example_in_the_docs_runs() {
         .filter(|l| !l.is_empty())
         .map(|l| serde_json::from_slice(l).unwrap())
         .collect();
-    // Eight requests and one notification.
-    assert_eq!(answers.len(), 8, "{answers:?}");
+    // Ten requests and one notification.
+    assert_eq!(answers.len(), 10, "{answers:?}");
+    // measure between the sides: the inside width.
+    let facing = &answers[7]["result"]["structuredContent"]["facing"];
+    assert_eq!(facing[0]["distance_mm"], 462.0, "{facing}");
+    // check_clearance between the first side and the top shelf: seated.
+    let c = &answers[8]["result"]["structuredContent"];
+    assert_eq!(c["gap_mm"], 0.0, "{c}");
+    assert_eq!(c["overlap_mm3"], 0.0, "{c}");
+    assert_eq!(c["seated"], true, "{c}");
     for a in &answers[1..] {
         assert_eq!(a["result"]["isError"], false, "{a}");
     }

@@ -1,0 +1,10 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc cd0953d190271af3b09b42c1d9c2c2f7f595d91235cbff2e41d87f0a3afa504f # shrinks to w = 18, h = 12, cells = [(6, 4, 1, 1), (1, 4, 1, 1)], scale = 1.0, far = 0.0, turn = 0.0, clockwise = false
+cc 100bbe023eece1fb8d74e71c0f99a096a5c7ef9fa462bf08ee4f30dbb84bfc15 # shrinks to w = 15, h = 20, cells = [(0, 0, 1, 1), (21, 7, 1, 1)], scale = 5.586909221055056, far = 0.0, turn = 0.0, clockwise = false
+cc 9b0c29a693f79de3bae2c8b75519aa98badc9c1d195626fc3b14feeba9f0ffa2 # shrinks to w = 23, h = 11, cells = [(12, 15, 4, 1), (8, 12, 6, 1)], scale = 0.4548127553942842, far = 0.0, turn = 0.0, clockwise = false
+cc 4f1ef9e7cf8782798c9ccf470d8690fe82536741ff191519c382bfcf3dd617c4 # shrinks to w = 6, h = 9, cells = [(13, 15, 1, 1), (9, 15, 1, 1)], scale = 1.0, far = 0.0, turn = 0.0, clockwise = false

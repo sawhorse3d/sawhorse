@@ -3193,16 +3193,21 @@ dependencies = [
 
 [[package]]
 name = "sawhorse-close-guard"
-version = "0.1.0-alpha.6"
+version = "0.1.0-alpha.7"
 
 [[package]]
 name = "sawhorse-desktop"
-version = "0.1.0-alpha.6"
+version = "0.1.0-alpha.7"
 dependencies = [
+ "gio",
+ "glib",
  "sawhorse-close-guard",
  "sawhorse-device-key",
+ "sawhorse-dialog-folder",
+ "sawhorse-logout-hold",
  "sawhorse-safe-save",
  "sawhorse-start-file",
+ "sawhorse-window-fit",
  "sawhorse-window-title",
  "serde",
  "serde_json",
@@ -3215,7 +3220,7 @@ dependencies = [
 
 [[package]]
 name = "sawhorse-device-key"
-version = "0.1.0-alpha.6"
+version = "0.1.0-alpha.7"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -3226,16 +3231,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "sawhorse-dialog-folder"
+version = "0.1.0-alpha.7"
+
+[[package]]
+name = "sawhorse-logout-hold"
+version = "0.1.0-alpha.7"
+
+[[package]]
 name = "sawhorse-safe-save"
-version = "0.1.0-alpha.6"
+version = "0.1.0-alpha.7"
 
 [[package]]
 name = "sawhorse-start-file"
-version = "0.1.0-alpha.6"
+version = "0.1.0-alpha.7"
+
+[[package]]
+name = "sawhorse-window-fit"
+version = "0.1.0-alpha.7"
 
 [[package]]
 name = "sawhorse-window-title"
-version = "0.1.0-alpha.6"
+version = "0.1.0-alpha.7"
 
 [[package]]
 name = "schemars"

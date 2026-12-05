@@ -65,10 +65,14 @@ pub fn start() {
 #[derive(Debug, Clone)]
 pub struct DocCore {
     doc: Document,
-    /// Picking / inference picture of the current state, rebuilt lazily after edits.
-    scene: std::cell::RefCell<Option<std::rc::Rc<sawhorse_inference::scene::Scene>>>,
+    /// Picking / inference picture of the current state, made again lazily after edits.
+    /// Lane 108 (#156): it keeps the last one, and the next copies every solid and sketch
+    /// the edit left as it was (see `sawhorse_inference::scene::SceneCache`). Every path
+    /// that changes `doc` calls `changed()` on it; `open_shz` and the constructors start a
+    /// new one.
+    scene: std::cell::RefCell<sawhorse_inference::scene::SceneCache>,
     /// The last sheet viewport's drawing a snap used (lane 12, `drawings.rs`): a cursor
-    /// moving over a viewport asks again and again between edits. Dropped with `scene`.
+    /// moving over a viewport asks again and again between edits. Dropped at every edit.
     snaps: std::cell::RefCell<Option<drawings::SnapCache>>,
     /// Lane 28, tests only (`fail_for_test("save-differs")`): the next save's read-back
     /// compares its file with another hash than the model's, so it refuses as it would if
@@ -267,7 +271,7 @@ impl DocCore {
     pub fn from_document(doc: Document) -> DocCore {
         DocCore {
             doc,
-            scene: std::cell::RefCell::new(None),
+            scene: std::cell::RefCell::new(Default::default()),
             snaps: std::cell::RefCell::new(None),
             fail_next_save: std::cell::Cell::new(false),
         }
@@ -283,19 +287,38 @@ impl DocCore {
         too_big("an op", op_json, MAX_OP_JSON)?;
         let op: Op = serde_json::from_str(op_json).map_err(|e| format!("bad op: {e}"))?;
         let out = self.doc.apply(&op).map_err(|e| e.to_string())?;
-        self.scene.replace(None);
+        self.scene.borrow_mut().changed();
         self.snaps.replace(None);
         serde_json::to_string(&out).map_err(|e| e.to_string())
     }
 
-    /// The picking / inference scene for the current state (cached until the next edit).
+    /// The picking / inference scene for the current state (kept until the next edit; made
+    /// again then from what the edit did not touch, lane 108).
     pub fn scene(&self) -> std::rc::Rc<sawhorse_inference::scene::Scene> {
-        if let Some(s) = self.scene.borrow().as_ref() {
-            return s.clone();
-        }
-        let s = std::rc::Rc::new(sawhorse_inference::scene::Scene::build(self.doc.model()));
-        self.scene.replace(Some(s.clone()));
-        s
+        self.scene.borrow_mut().scene(self.doc.model())
+    }
+
+    /// Lane 108, for the tests: how often the scene was made, and how many solids and
+    /// sketches it copied or worked out.
+    pub fn scene_stats(&self) -> sawhorse_inference::scene::SceneStats {
+        self.scene.borrow().stats()
+    }
+
+    /// Lane 108, for the tests: solids and sketches the scene holds for the next one.
+    pub fn held_for_scene(&self) -> usize {
+        self.scene.borrow().held()
+    }
+
+    /// Lane 108, for the tests: bytes the scene and what it keeps hold (estimated).
+    pub fn scene_heap_bytes(&self) -> usize {
+        self.scene.borrow().heap_bytes()
+    }
+
+    /// Lane 108, for the tests only (not reachable from JavaScript): keep scenes up to
+    /// `bytes` instead of `sawhorse_inference::scene::KEEP_LIMIT`, from the next one made.
+    #[doc(hidden)]
+    pub fn set_scene_limit_for_test(&self, bytes: usize) {
+        self.scene.borrow_mut().set_limit(bytes);
     }
 
     /// What is under the cursor (see `sawhorse_inference::pick`): JSON in, JSON (or null) out.
@@ -328,7 +351,7 @@ impl DocCore {
             serde_json::from_str(json).map_err(|e| format!("bad batch: {e}"))?;
         let (out, _) =
             sawhorse_kernel::refbatch::apply(&mut self.doc, &batch).map_err(|e| e.to_string())?;
-        self.scene.replace(None);
+        self.scene.borrow_mut().changed();
         self.snaps.replace(None);
         serde_json::to_string(&out).map_err(|e| e.to_string())
     }
@@ -746,7 +769,7 @@ impl DocCore {
         // every imported point at the moment memory peaks).
         let (op, notes) = parsed.into_op();
         let out = self.doc.apply_owned(op).map_err(|e| e.to_string())?;
-        self.scene.replace(None);
+        self.scene.borrow_mut().changed();
         self.snaps.replace(None);
         serde_json::to_string(&serde_json::json!({ "outcome": out, "notes": notes }))
             .map_err(|e| e.to_string())
@@ -966,6 +989,24 @@ pub fn document_replay(ops_json: &str) -> Result<Doc, JsError> {
     too_big("an op log", ops_json, MAX_LOG_JSON).map_err(js)?;
     let ops: Vec<Op> = serde_json::from_str(ops_json).map_err(|e| JsError::new(&e.to_string()))?;
     let doc = Document::replay(&ops).map_err(|(i, e)| JsError::new(&format!("op {i}: {e}")))?;
+    Ok(Doc {
+        core: DocCore::from_document(doc),
+    })
+}
+
+/// [`document_replay`] for unsaved work an older build set aside (#149): refused at the
+/// first step whose result differs in this build ([`Document::replay_guarded`]). That
+/// refusal reads as its own sentence, with no step number; any other is "op N: ...".
+#[wasm_bindgen]
+pub fn document_replay_guarded(ops_json: &str) -> Result<Doc, JsError> {
+    too_big("an op log", ops_json, MAX_LOG_JSON).map_err(js)?;
+    let ops: Vec<Op> = serde_json::from_str(ops_json).map_err(|e| JsError::new(&e.to_string()))?;
+    let doc = Document::replay_guarded(&ops).map_err(|(i, e)| match e {
+        sawhorse_kernel::error::KernelError::Document(
+            sawhorse_kernel::error::DocumentError::OlderRule,
+        ) => JsError::new(&e.to_string()),
+        e => JsError::new(&format!("op {i}: {e}")),
+    })?;
     Ok(Doc {
         core: DocCore::from_document(doc),
     })

@@ -3,10 +3,19 @@ import type { Page } from "@playwright/test";
 // Lane 35: the desktop app's bridge, stood in for in the browser build, so a spec can run the
 // page as it runs inside the desktop shell (src/io/files.ts isTauri: `__TAURI_INTERNALS__`).
 // It answers what the close question needs: the event plugin's listen and unlisten, the
-// dialog plugin's message dialog (the question), and the shell's close_guard command, which
+// dialog plugin's message dialog, and the shell's close_guard command, which
 // it plays the way src-tauri/src/lib.rs does with sawhorse_close_guard (a close request over
 // unsaved changes sends sawhorse://close-requested; "close" ends the window; "exit" is a
 // close request). Every other command is refused, as a shell without it would.
+//
+// #120: the question over unsaved changes is the page's own dialog now, which a spec answers
+// by pressing its buttons (e2e/helpers.ts, answerUnsaved); the message dialog is left for
+// "... already exists. Replace it?". For the Save answer the stand-in has the dialog plugin's
+// Save dialog (`saves`, `saveAs`: the path it answers, null for one dismissed; with `saveHold`
+// it stays up until answerSave()) and the shell's save_file_atomic (`written`; `saveFails`
+// makes it refuse with those words; it writes only a path that is in the fs scope, and the
+// file is then on the stand-in's disk). The "saving" the page says while a save runs is in `said`
+// with every other word; the shell's rule for it is tested in src-tauri/close-guard.
 //
 // Lane 37 (#45): the file the app was started with. The shell's start_file command is played
 // as lib.rs plays it: the first call adds the path to the fs scope and returns it, every later
@@ -26,6 +35,18 @@ import type { Page } from "@playwright/test";
 // sawhorse_device_key::external_url_allowed refuses is refused with the shell's words. The
 // stand-in knows only the help pages' list (HELP below, the same three as HELP_URLS); a
 // checkout address is refused here, which no desktop spec asks for.
+//
+// #71, #80: the folder a dialog starts in. The shell's dialog_folder command is played as
+// lib.rs plays it with sawhorse_dialog_folder: on Linux, the first of the folders the page
+// named, then Documents (DOCUMENTS below), then home (HOME), that is on the stand-in's disk
+// (`folders`); on Windows and macOS, nothing. The dialog plugin's open and save are recorded
+// with the options the page gave (`opens`, `saves`) and answered with `pick` and `saveAs`; a
+// picked path goes into the fs scope, as the plugin puts it. The shell's save_file_atomic is
+// recorded with the path it wrote (`written`) and the last file's bytes
+// (`bytes`). `folderFails` makes dialog_folder throw, as a shell from before it would, and
+// `folderDelay` makes it answer that many ms late, as a folder on a drive that is slow to
+// answer would; `answered` counts the answers it has given, and `answeredAtOpen` how many it
+// had given when each Open dialog opened.
 
 /** How the stand-in's message dialog behaves. */
 export type DialogMode = "answer" | "throw" | "throw-sync" | "never";
@@ -37,7 +58,13 @@ export type DesktopFiles = Record<string, string | null>;
 export interface DesktopStart {
   start?: string | null;
   files?: DesktopFiles;
+  /** The folders on the stand-in's disk, for dialog_folder. */
+  folders?: string[];
 }
+
+/** The stand-in's Documents and home folders (dialog_folder, on Linux). */
+export const DOCUMENTS = "/home/maker/Documents";
+export const HOME = "/home/maker";
 
 export interface TauriMock {
   /** Every command the page invoked, in order. */
@@ -75,6 +102,34 @@ export interface TauriMock {
   openFails: boolean;
   /** Files dropped on the window: allowed in the scope, then sawhorse://dropped, as lib.rs does. */
   drop(paths: string[]): void;
+  /** The folders on the stand-in's disk. */
+  folders: string[];
+  /** The folders the page named to dialog_folder, one list per call (this page load). */
+  named: string[][];
+  /** dialog_folder throws instead of answering, as a shell without it would. */
+  folderFails: boolean;
+  /** dialog_folder answers this many ms late. */
+  folderDelay: number;
+  /** How many answers dialog_folder has given (this page load), late ones included. */
+  answered: number;
+  /** For each Open dialog, how many answers dialog_folder had given when it opened. */
+  answeredAtOpen: number[];
+  /** The options of every Open dialog, and what the next one answers (null: cancelled). */
+  opens: Record<string, unknown>[];
+  pick: string | null;
+  /** The options of every Save dialog, and what the next one answers (null: cancelled). */
+  saves: Record<string, unknown>[];
+  saveAs: string | null;
+  /** The Save dialog stays up until answerSave(), as it does while a person chooses a name. */
+  saveHold: boolean;
+  /** Answer the Save dialog that is up (saveHold) with `saveAs`. */
+  answerSave(): void;
+  /** save_file_atomic refuses with these words (a disk that is full). */
+  saveFails: string | null;
+  /** Every path save_file_atomic wrote, in order (this page load). */
+  written: string[];
+  /** The bytes of the last file save_file_atomic wrote. */
+  bytes: number[];
 }
 
 /** Install the stand-in before the page's scripts run. */
@@ -104,6 +159,8 @@ export async function desktopBridge(page: Page, platform = "Win32", start: Deskt
     keep();
     const files = start.files ?? {};
     const scope = new Set<string>();
+    /** The Save dialog that is up (saveHold), waiting for answerSave(). */
+    let saveUp: ((path: string | null) => void) | null = null;
     /** The bytes of a file in the scope, as the fs plugin would read them. */
     const read = (path: string): Uint8Array => {
       mock.reads.push(path);
@@ -128,6 +185,25 @@ export async function desktopBridge(page: Page, platform = "Win32", start: Deskt
       titleFails: false,
       opened: [],
       openFails: false,
+      folders: start.folders ?? [],
+      named: [],
+      folderFails: false,
+      folderDelay: 0,
+      answered: 0,
+      answeredAtOpen: [],
+      opens: [],
+      pick: null,
+      saves: [],
+      saveAs: null,
+      saveHold: false,
+      answerSave() {
+        const up = saveUp;
+        saveUp = null;
+        up?.(mock.saveAs);
+      },
+      saveFails: null,
+      written: [],
+      bytes: [],
       request() {
         if (mock.unsaved) mock.emit("sawhorse://close-requested", null);
         else mock.ended = "closed";
@@ -167,7 +243,7 @@ export async function desktopBridge(page: Page, platform = "Win32", start: Deskt
         callbacks.delete(id);
       },
       convertFileSrc: (p: string) => p,
-      invoke(cmd: string, args: Record<string, unknown> = {}) {
+      invoke(cmd: string, args: Record<string, unknown> = {}, options: { headers?: Record<string, string> } = {}) {
         mock.log.push(cmd);
         if (cmd === "plugin:dialog|message" && mock.dialog === "throw-sync") throw new TypeError("the dialog plugin is not there");
         return (async () => {
@@ -218,6 +294,49 @@ export async function desktopBridge(page: Page, platform = "Win32", start: Deskt
               if (mock.openFails || !HELP.includes(url)) throw `refusing to open ${url}: only checkout and help pages open from the app`;
               return null;
             }
+            case "dialog_folder": {
+              // lib.rs: on Linux the first folder named (at most four), then Documents, then
+              // home, that is a whole path and a folder now; elsewhere nothing.
+              const folders = (args.folders as string[]).map(String);
+              mock.named.push(folders);
+              if (mock.folderFails) throw new Error("dialog_folder is not in this shell");
+              if (mock.folderDelay) await new Promise((r) => setTimeout(r, mock.folderDelay));
+              mock.answered += 1;
+              if (!platform.startsWith("Linux")) return null;
+              const whole = (f: string) => f.startsWith("/") && !f.split("/").includes("..");
+              return [...folders.slice(0, 4), "/home/maker/Documents", "/home/maker"].find((f) => whole(f) && mock.folders.includes(f)) ?? null;
+            }
+            case "plugin:dialog|open": {
+              mock.opens.push(args.options as Record<string, unknown>);
+              mock.answeredAtOpen.push(mock.answered);
+              // The plugin puts the picked path in the fs scope.
+              if (mock.pick !== null) {
+                scope.add(mock.pick);
+                mock.allowed.push(mock.pick);
+              }
+              return mock.pick;
+            }
+            case "plugin:dialog|save": {
+              // The dialog plugin: the path chosen is added to the fs scope, then returned.
+              mock.saves.push(args.options as Record<string, unknown>);
+              const path = mock.saveHold ? await new Promise<string | null>((r) => (saveUp = r)) : mock.saveAs;
+              if (path !== null) scope.add(path);
+              return path;
+            }
+            case "save_file_atomic": {
+              // lib.rs: the bytes are the body, the path a percent-encoded header; only a path
+              // in the scope (one picked in a Save dialog, or opened) is written.
+              const path = decodeURIComponent(String(options.headers?.["x-path"] ?? ""));
+              if (!scope.has(path)) throw `${path} was not chosen in a Save dialog`;
+              if (mock.saveFails !== null) throw mock.saveFails;
+              const bytes = args as unknown as Uint8Array;
+              mock.written.push(path);
+              mock.bytes = Array.from(bytes);
+              let bin = "";
+              for (const b of bytes) bin += String.fromCharCode(b);
+              files[path] = btoa(bin);
+              return null;
+            }
             case "plugin:fs|stat": {
               const bytes = read(String(args.path));
               const none = { mtime: null, atime: null, birthtime: null, fileAttributes: null, dev: null, ino: null, mode: null, nlink: null, uid: null, gid: null, rdev: null, blksize: null, blocks: null };
@@ -235,21 +354,35 @@ export async function desktopBridge(page: Page, platform = "Win32", start: Deskt
 }
 
 /** The stand-in's record, read from the page. */
-export async function bridge(page: Page): Promise<Pick<TauriMock, "log" | "said" | "asked" | "unsaved" | "ended" | "allowed" | "reads" | "titles" | "opened">> {
+export async function bridge(page: Page): Promise<Pick<TauriMock, "log" | "said" | "asked" | "unsaved" | "ended" | "allowed" | "reads" | "titles" | "opened" | "named" | "opens" | "saves" | "written" | "answered" | "answeredAtOpen">> {
   return page.evaluate(() => {
     const m = (window as unknown as { __tauriMock: TauriMock }).__tauriMock;
-    return { log: [...m.log], said: [...m.said], asked: [...m.asked], unsaved: m.unsaved, ended: m.ended, allowed: [...m.allowed], reads: [...m.reads], titles: [...m.titles], opened: [...m.opened] };
+    return { log: [...m.log], said: [...m.said], asked: [...m.asked], unsaved: m.unsaved, ended: m.ended, allowed: [...m.allowed], reads: [...m.reads], titles: [...m.titles], opened: [...m.opened], named: m.named.map((n) => [...n]), opens: [...m.opens], saves: [...m.saves], written: [...m.written], answered: m.answered, answeredAtOpen: [...m.answeredAtOpen] };
   });
 }
 
+/** The bytes of the last file the page saved through the stand-in. */
+export async function savedBytes(page: Page): Promise<Uint8Array> {
+  return Uint8Array.from(await page.evaluate(() => (window as unknown as { __tauriMock: TauriMock }).__tauriMock.bytes));
+}
+
 /** Change how the stand-in behaves. */
-export async function setBridge(page: Page, over: Partial<Pick<TauriMock, "answer" | "delay" | "dialog" | "failWords" | "titleFails" | "openFails">>): Promise<void> {
+export async function setBridge(page: Page, over: Partial<Pick<TauriMock, "answer" | "delay" | "dialog" | "failWords" | "titleFails" | "openFails" | "folders" | "folderFails" | "folderDelay" | "pick" | "saveAs" | "saveHold" | "saveFails">>): Promise<void> {
   await page.evaluate((o) => Object.assign((window as unknown as { __tauriMock: TauriMock }).__tauriMock, o), over);
 }
 
 /** A close request from the system (the window's X, Alt+F4). */
 export async function closeWindow(page: Page): Promise<void> {
   await page.evaluate(() => (window as unknown as { __tauriMock: TauriMock }).__tauriMock.request());
+}
+
+/** Answer the Save dialog that is up (saveHold): with `path`, or dismissed (null). */
+export async function answerSave(page: Page, path: string | null): Promise<void> {
+  await page.evaluate((p) => {
+    const m = (window as unknown as { __tauriMock: TauriMock }).__tauriMock;
+    m.saveAs = p;
+    m.answerSave();
+  }, path);
 }
 
 /** Files dropped on the window (allowed in the scope, then sawhorse://dropped). */

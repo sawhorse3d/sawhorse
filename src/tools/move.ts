@@ -27,10 +27,12 @@ import { INFERENCE_STYLES } from "../lib/inferenceStyle";
 import { parseVcb } from "../lib/vcb";
 import { dirName, dist, len, mul, sub, unit } from "./draw";
 import { LockState } from "./lock";
+import { noPointWords } from "./dropped";
 import { scopeEntity } from "../lib/scope";
+import { logKey, stillLast } from "../lib/steps";
 import { curveOf } from "../lib/curves";
 import { EMPTY_VIEW, Tool, inferenceLine, markerOf, type InferContext, type Snap, type ToolEvent, type ToolView } from "./tool";
-import { curvePointRefusal, describeSubject, geometryOp, isCopied, isSketchEntity, loadOutlines, movedSelection, targetAfterMove, sketchesAfter, objectsOp, previewSegments, sketchPreviews, sketchSegments, subjectEdges, subjectOf, translation, type SketchPreview, type Subject } from "./xform";
+import { PICK_A_SUBJECT, curvePointRefusal, describeSubject, geometryOp, isCopied, isSketchEntity, isSolidPoint, loadOutlines, movedSelection, targetAfterMove, sketchesAfter, objectsOp, previewSegments, sketchPreviews, sketchSegments, subjectEdges, subjectOf, translation, type SketchPreview, type Subject } from "./xform";
 
 interface Gesture {
   subject: Subject;
@@ -44,6 +46,9 @@ interface Gesture {
 
 /** What the last committed move did, so a typed value or an array can redo it. */
 interface LastMove {
+  /** The step key right after the move (#84: a typed value redoes it only while the model is
+   * still there). */
+  key: string;
   subject: Subject;
   delta: V3;
   copy: boolean;
@@ -204,8 +209,15 @@ export class MoveTool extends Tool {
   /** Pick up the subject at the press. */
   private async start(e: ToolEvent): Promise<void> {
     const h = this.host;
-    if (!e.snap) return;
     const sel = h.selection();
+    if (!e.snap) {
+      // #130: no point under the cursor (no ground, no face) to move from. With nothing
+      // selected the first step is to pick something, which a click on the ground would not
+      // do either, so that is what it says. Nothing happens.
+      this.fresh = false;
+      h.status(sel.length ? noPointWords("move from", null) : PICK_A_SUBJECT, true);
+      return;
+    }
     // Lane 23: a curve's segment under the cursor is the whole curve.
     const picked = curveOf(e.picked?.entity ?? null, h.mesh());
     const outlines = await loadOutlines((t) => h.outline(t), sel, sel.length ? null : curveOf(scopeEntity(picked, h.state()), h.mesh()));
@@ -236,6 +248,8 @@ export class MoveTool extends Tool {
     if (!r.ok) return void h.status(r.error, true);
     const v = r.value;
     const g = this.g;
+    // #84: the last move is ours to change only while no other step came after it.
+    this.last = stillLast(this.last, h.state());
     if (v.kind === "length") {
       if (g) {
         const dir = this.direction();
@@ -303,7 +317,7 @@ export class MoveTool extends Tool {
       return `Moved ${what} ${how}.`;
     });
     if (r) {
-      this.last = { subject, delta, copy: copy && subject.kind === "objects", count, sel, sk };
+      this.last = { key: logKey(h.state()), subject, delta, copy: copy && subject.kind === "objects", count, sel, sk };
       h.showValue(h.fmt(len(delta)));
       // Selected sketch geometry stays selected where it went (lane 22).
       if (!copy && subject.sketches?.length && sel.length) {
@@ -312,6 +326,11 @@ export class MoveTool extends Tool {
         // #7: Push/Pull's target follows a region the move turned into pieces.
         h.setTarget(targetAfterMove(pushed, sel, next, sketchesAfter(subject, r.outcome)));
         // Lane 43 (#7): Undo and Redo of this step put back the selection before and after it.
+        h.rememberSelection?.(sel);
+      } else if (!copy && sel.some(isSolidPoint)) {
+        // #110: a solid's edges and points selected stay selected where they went, and Undo
+        // and Redo put them back as for sketch geometry.
+        h.setSelection(movedSelection(sel, subject, sk, translation(delta), r.outcome, r.scene?.mesh));
         h.rememberSelection?.(sel);
       }
     }

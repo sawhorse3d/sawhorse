@@ -35,9 +35,9 @@ export type KernelOp =
   | { op: "delete_guides" }
   | { op: "add_dimension"; a: [number, number, number]; b: [number, number, number]; offset: [number, number, number] }
   | { op: "erase_dimension"; dimension: number }
-  | { op: "transform"; objects: number[]; xform: Xform; nodes?: number[] }
-  | { op: "copy"; objects: number[]; xform: Xform; nodes?: number[] }
-  | { op: "array"; objects: number[]; xform: Xform; count: number; nodes?: number[] }
+  | { op: "transform"; objects?: number[]; xform: Xform; nodes?: number[] }
+  | { op: "copy"; objects?: number[]; xform: Xform; nodes?: number[] }
+  | { op: "array"; objects?: number[]; xform: Xform; count: number; nodes?: number[] }
   | { op: "transform_geometry"; object: number; points: V3[]; xform: Xform; autofold: boolean }
   /** Lane 22: move, turn or scale sketch points, edges (world ends) and whole regions of one sketch; `copy` (with `count`) copies the edges and regions' rings instead. */
   | { op: "transform_sketch"; sketch: number; points?: V3[]; edges?: [V3, V3][]; regions?: number[]; /** Lane 23: whole curves. */ curves?: number[]; xform: Xform; copy?: boolean; count?: number }
@@ -55,6 +55,8 @@ export type KernelOp =
   | { op: "make_component"; items: Item[]; name: string }
   | { op: "make_unique"; node: number }
   | { op: "explode"; node: number }
+  /** #117: items directly in the open context into a group, or out to the model (`null`). */
+  | { op: "move_into"; items: Item[]; into: number | null }
   | { op: "delete_node"; node: number }
   | { op: "rename"; item: Item; name: string | null }
   | { op: "rename_definition"; definition: number; name: string }
@@ -359,6 +361,7 @@ export type OpOutcome =
   | { kind: "made_unique"; definition: number }
   /** `notes`: where what was said about an exploded part went (its hardware onto a solid). */
   | { kind: "exploded"; objects: number[]; nodes: number[]; notes?: string[] }
+  | { kind: "moved_into"; into: number | null; objects: number[]; nodes: number[] }
   | { kind: "node_deleted" }
   | { kind: "visibility_set" }
   | { kind: "lock_set" }
@@ -892,6 +895,8 @@ export interface WasmModule {
   document_new(): WasmDoc;
   /** A document rebuilt by replaying an op log (JSON). Throws on a refused entry. */
   document_replay(opsJson: string): WasmDoc;
+  /** #149: the same for unsaved work an older build set aside, refused where this build differs. */
+  document_replay_guarded(opsJson: string): WasmDoc;
   kernel_version(): string;
   /** The built-in material library, as JSON. */
   material_library(): string;
@@ -908,9 +913,10 @@ export type RequestBody =
   | { kind: "memory" }
   | { kind: "init" }
   /** An op log to rebuild from: the ops, or (lane 16) their JSON as one text. */
-  | { kind: "replay"; ops?: KernelOp[]; json?: string }
+  | { kind: "replay"; ops?: KernelOp[]; json?: string; guarded?: boolean }
   | { kind: "scene" }
-  | { kind: "apply"; op: KernelOp }
+  /** `stallForTest` (#144, tests only): the worker stays busy this long (ms) before it runs. */
+  | { kind: "apply"; op: KernelOp; stallForTest?: number }
   | { kind: "undo" }
   | { kind: "redo" }
   | { kind: "log" }

@@ -55,22 +55,24 @@ import { PDF_TYPE } from "./cutlist/pdf";
 import type { CutList, CutRow, Grain, Nesting, NestSettings, Placement, Rounding, StockDef, StockLibrary, StockPiece } from "./kernel/types";
 import { ValueBar, type StatusMessage } from "./components/ValueBar";
 import { createKernel, KernelUnavailableError, type EditResult, type EmptySkp, type KernelClient, type RestartInfo } from "./kernel/client";
+import { CancelHandle, RequestDropped } from "./kernel/cancel";
 import { useRenderGate } from "./credits/gate";
 import { SettingsDialog } from "./components/SettingsDialog";
 import type { DocState, Entity, KernelOp, MeshData, SceneData, V3 } from "./kernel/types";
 import { describeTarget, nextTarget, type Target } from "./lib/edit";
-import { entityKey, eraseOps, partsOf, selectionHighlight, selectionLookup, withHover } from "./lib/entities";
+import { entityKey, eraseOps, heldByModel, objectOf, selectionHighlight, selectionLookup, withHover } from "./lib/entities";
 import { thumbnailUrl } from "./lib/thumbnail";
-import { contextTrail, describeNode, entityShown, graphIndex, graphOf, nodeById, objectParent, quoted, scopeEntity, solidsIn } from "./lib/scope";
+import { useBusySeconds } from "./lib/busy";
+import { contextTrail, describeNode, entityShown, graphOf, hidSomething, nodeById, objectParent, quoted, reachableContext, scopeEntity, solidsIn } from "./lib/scope";
 import { meshIndex } from "./lib/meshIndex";
 import { isMac, quitLabel } from "./lib/platform";
-import { describe } from "./tools/select";
+import { contextPick, describe } from "./tools/select";
 import type { OverlayItem } from "./viewport/engine";
 import { startsValueEntry, toolById, toolForKey, type ToolId } from "./lib/tools";
 import { formatLength, formatVolume, M_PER_IN, UNIT_CHOICES, unitInfo, UNIT_SYSTEMS, type UnitSystem } from "./lib/units";
 import type { Projection, ViewId, ViewportEngine } from "./viewport/engine";
 import { gridSpec, projectionForView, VIEWS } from "./viewport/camera";
-import { EMPTY_VIEW, type Tool, type ToolHost, type ToolView } from "./tools/tool";
+import { EMPTY_VIEW, type Tool, type ToolEvent, type ToolHost, type ToolView } from "./tools/tool";
 import { SelectTool } from "./tools/select";
 import { EraseTool } from "./tools/erase";
 import { RectTool } from "./tools/rect";
@@ -85,18 +87,24 @@ import { CircleTool } from "./tools/circle";
 import { ArcTool } from "./tools/arc";
 import { DimensionTool, TapeTool } from "./tools/tape";
 import { annotationView } from "./lib/annotations";
-import { InferenceMemory, kernelResolver, ToolDriver } from "./tools/driver";
+import { InferenceMemory, kernelResolver, ToolDriver, type Resolver } from "./tools/driver";
+import { estimatedLabelSize } from "./lib/dimPick";
+import { menuTarget, ViewMenu, viewMenuItems, type ViewMenuTarget } from "./components/ViewMenu";
+import { noticeMessage, StartupNotice } from "./components/StartupNotice";
 import { friendlyError, setNameSource } from "./lib/names";
+import { stepKey } from "./lib/steps";
 import { explodeOps } from "./lib/curves";
-import { adoptOffered, autosaveEnabled, clearAutosave, clearOffered, describeAutosave, droppedNote, loadOffered, logIsWorth, MAX_AUTOSAVE_BYTES, olderNote, saveAutosave, setAside, takeAutosaves, type Offer } from "./lib/autosave";
-import { ALL_EXTENSIONS, askYesNo, extensionOf, IMPORT_TYPES, isTauri, onTauriDrop, pickFile, readBrowserFile, saveFile, SHZ, stem, takeTauriPaths, zipFiles, type FileHandle, type PickedFile } from "./io/files";
-import { closeHandler, desktopShell, discardQuestion } from "./io/closing";
+import { adoptOffered, autosaveEnabled, clearAutosave, clearOffered, describeAutosave, droppedNote, loadOffered, logIsWorth, MAX_AUTOSAVE_BYTES, olderNote, saveAutosave, setAside, takeAutosaves, unmarked, type Offer } from "./lib/autosave";
+import { ALL_EXTENSIONS, extensionOf, IMPORT_TYPES, isTauri, onTauriDrop, pickFile, readBrowserFile, saveFile, SHZ, stem, takeTauriPaths, zipFiles, type FileHandle, type PickedFile } from "./io/files";
+import { closeHandler, desktopShell } from "./io/closing";
+import { goesAhead, unsavedQuestion, type AskOptions, type SaveResult, type UnsavedOutcome, type UnsavedPrompt } from "./io/unsaved";
 import { notOpenedNote, openLabel, startupOrder, takeStartupFile, waitingNote } from "./io/startup";
 import { showTitle } from "./io/title";
 import { EXPORTS, MTL_TYPE, textureType, type ExportChoice } from "./io/exports";
 import type { ExportOptions, ImportUnit, OpOutcome } from "./kernel/types";
 import { ImportReport, type Report } from "./components/ImportReport";
 import { NameDialog, type NameRequest } from "./components/NameDialog";
+import { UnsavedDialog } from "./components/UnsavedDialog";
 import { SceneTabs } from "./components/SceneTabs";
 import { SheetsWorkspace } from "./sheets/SheetsWorkspace";
 import { ModeSwitch, type WorkMode } from "./sheets/SheetTabs";
@@ -120,6 +128,13 @@ import type { AppBridge } from "./plugins/manager";
 import { SectionTool } from "./tools/section";
 import { isNavTool, leftButtonNav, OrbitTool, PanTool } from "./tools/navigate";
 import { activeSectionHere, describeSection, sceneSectionsOf, sectionById, sliceExportRefused } from "./lib/sections";
+
+/** #117: the one group or component (`null`: the model) that holds every item, or
+ * `undefined` when they are in more than one place. */
+export function oneParent<T>(items: T[], parentOf: (it: T) => number | null): number | null | undefined {
+  const parents = new Set(items.map(parentOf));
+  return parents.size === 1 ? [...parents][0] : undefined;
+}
 
 /** The solids, groups and components a selection stands for (a face or edge stands for its
  * solid), each once, in selection order. */
@@ -342,12 +357,6 @@ function partNames(rows: CutRow[]): string {
 
 type Message = StatusMessage | null;
 
-/** Lane 43 (#7): a document state as undo and redo find it again: its undo depth and model
- * hash (as the named plugin steps are known). */
-function stepKey(st: DocState | null | undefined): string {
-  return st ? `${st.undo_depth}:${st.stats.hash}` : "";
-}
-
 /** The cuts measured for a file of the nesting, once: the cuts in the file's own parts (the
  * router's share for the CNC files), and the track saw's share when it has one. */
 interface NestCuts {
@@ -392,23 +401,53 @@ function shareFinishes(f: Finishes) {
   }
 }
 
+/** The box a dimension's number is drawn in, in pixels (#129): measured from a number the
+ * view shows with the same text (`.vlabel.dim`, src/styles/app.css), else estimated from the
+ * label style. Cached by text, since a label's size depends on nothing else. */
+const dimLabelSizes = new Map<string, [number, number]>();
+function dimLabelSize(text: string): [number, number] {
+  const known = dimLabelSizes.get(text);
+  if (known) return known;
+  for (const el of document.querySelectorAll<HTMLElement>(".vp .vlabel.dim")) {
+    if (el.textContent === text && el.offsetWidth > 0) {
+      const size: [number, number] = [el.offsetWidth, el.offsetHeight];
+      if (dimLabelSizes.size > 500) dimLabelSizes.clear();
+      dimLabelSizes.set(text, size);
+      return size;
+    }
+  }
+  return estimatedLabelSize(text);
+}
+
 export function App() {
   const [toolId, setToolId] = useState<ToolId>("select");
   const tool = toolById(toolId);
   const [units, setUnits] = useState<UnitSystem>(loadUnits);
   const [scene, setScene] = useState<SceneData | null>(null);
   const [kernelState, setKernelState] = useState<KernelState>("loading");
+  // #144: when the request the kernel is working on was sent, and the seconds to show for it.
+  const [busySince, setBusySince] = useState<number | null>(null);
+  const busy = useBusySeconds(busySince);
   const [kernelNote, setKernelNote] = useState<string | null>(null);
   const [vcb, setVcb] = useState("");
   const [message, setMessageRaw] = useState<Message>(null);
   // Every error that reaches the status line is reworded: kernel refusals (and the file,
   // export and import errors that carry them) name things by public id, which people never
   // see (src/lib/names.ts).
-  const setMessage = useCallback((m: Message) => setMessageRaw(m && m.error ? { ...m, text: friendlyError(m.text) } : m), []);
+  /** What the status line was last given (lane 107: an import's line is not put up twice). */
+  const shownRef = useRef<Message>(null);
+  const setMessage = useCallback((m: Message) => {
+    const shown = m && m.error ? { ...m, text: friendlyError(m.text) } : m;
+    shownRef.current = shown;
+    setMessageRaw(shown);
+  }, []);
   /** After undo / redo, when another model takes this one's place (New, Close, Open, the
-   * unsaved work restored), and after Delete erased the selection (#85): the active tool's
-   * gesture is void, what it worked out from the model is stale (#76), and the measurements
-   * box shows its default again. */
+   * unsaved work restored), after Delete erased the selection (#85), and after an edit from
+   * outside the tool that removed or hid something, or changed what is selected (#111: the
+   * Outliner's Delete, Explode Curve, Make Group, Make Component and Explode, and the
+   * Outliner's eye, Edit > Hide, a tag, a scene or Close Group when they hide something or
+   * take something out of the selection): the active tool's gesture is void, what it worked out from the model is stale (#76), and
+   * the measurements box shows its default again. */
   const afterHistoryRef = useRef<() => void>(() => undefined);
   const [selection, setSelection] = useState<Entity[]>([]);
   const [hover, setHover] = useState<Entity | null>(null);
@@ -579,7 +618,8 @@ export function App() {
     // Kernel refusals name things by public id; the status line never shows raw ids.
     const text = friendlyError(raw);
     if (err instanceof KernelUnavailableError) {
-      setKernelState("missing");
+      // #155: a kernel given up on stays "error" (it was loaded, and failed); the note says to reload.
+      setKernelState((s) => (s === "error" ? s : "missing"));
       setKernelNote(text);
     } else {
       setMessage({ text, error: true });
@@ -663,16 +703,13 @@ export function App() {
           const t = op ? nextTarget(op, r.outcome, prev) : exists(prev) ? prev : null;
           live.current.target = t;
           setTarget(t);
-          // Drop selected entities that no longer exist (faces and regions by id, groups and
-          // components by node), that the editing context no longer offers, or that are no
-          // longer drawn (hidden, by the eye, a tag or a scene): Delete must never erase what
-          // nobody can see.
-          const g = r.scene.state.graph;
+          // Drop selected entities the model no longer has (#110: edges, points, curves,
+          // guides and dimensions too, not only faces, regions and groups), that the editing
+          // context no longer offers, or that are no longer drawn (hidden, by the eye, a tag
+          // or a scene): Delete must never erase what nobody can see.
           const sel = (keep ? keep.selection : live.current.selection).filter((e) => {
             if (!entityShown(e, r.scene.state)) return false;
-            if (e.kind === "node") {
-              if (!g || !graphIndex(g).node.has(e.node)) return false;
-            } else if ((e.kind === "face" || e.kind === "region" || e.kind === "object") && partsOf(e, r.scene.mesh).length === 0) return false;
+            if (!heldByModel(e, r.scene.mesh, r.scene.state, r.scene.sections)) return false;
             const s = scopeEntity(e, r.scene.state);
             return !!s && entityKey(s) === entityKey(e);
           });
@@ -684,6 +721,9 @@ export function App() {
           scheduleAutosave();
           return r;
         } catch (err) {
+          // #158, #169: an import or open dropped by its Cancel before it reached the kernel
+          // changed nothing and is said nowhere.
+          if (err instanceof RequestDropped) return null;
           live.current.lastError = friendlyError(err instanceof Error ? err.message : String(err));
           // Refusals by message, for tests and the lane report (tilted-plane boolean refusals).
           const w = window as unknown as { __sawhorse?: { refusals?: Record<string, number> } };
@@ -762,8 +802,11 @@ export function App() {
   // "Restore unsaved work?" (src/io/startup.ts): Restore offers it beside the restored work,
   // Discard opens it. (Lane 64: the offer's text is written when it is shown, so a ref is all.)
   const startupWaitingRef = useRef<string | null>(null);
+  /** #115: the same, for drawing the notice over the model while the file waits. */
+  const [startupWaiting, setStartupWaitingState] = useState<string | null>(null);
   const setStartupWaiting = useCallback((path: string | null) => {
     startupWaitingRef.current = path;
+    setStartupWaitingState(path);
   }, []);
   /** The waiting start-up file, no longer waiting. */
   const takeStartupWaiting = useCallback(() => {
@@ -774,30 +817,38 @@ export function App() {
   /** Opens a start-up file the way a dropped file opens (set below, where that is defined). */
   const openStartupRef = useRef<(path: string) => Promise<void>>(async () => {});
 
+  /** The offer of the front piece of set-aside work (`before` goes first), or null with none. */
+  const offerMessage = useCallback((before = ""): StatusMessage | null => {
+    const list = offersRef.current;
+    const a = list[0];
+    if (!a) return null;
+    const usable = a.state === "ok";
+    const path = startupWaitingRef.current;
+    const notes = [list.length > 1 ? olderNote(list.length - 1) : "", droppedRef.current, path ? waitingNote(path) : ""].filter(Boolean);
+    const after = notes.length ? ` ${notes.join(" ")}` : "";
+    return {
+      text: `${before}${usable ? `Restore unsaved work? ${describeAutosave(a)}.` : `Unsaved work was kept in this browser, but ${describeAutosave(a)}; it is set aside, not loaded.`}${after}`,
+      error: !usable,
+      offer: true,
+      actions: usable
+        ? [
+            { label: "Restore", run: () => restoreRef.current(a) },
+            { label: "Discard", run: () => discardRef.current(a) },
+          ]
+        : [{ label: "Discard", run: () => discardRef.current(a) }],
+    };
+  }, []);
   /** The status line's offer of the front piece of set-aside work (`before` goes first). */
   const showOffer = useCallback(
     (before = "") => {
-      const list = offersRef.current;
-      const a = list[0];
-      if (!a) return;
-      const usable = a.state === "ok";
-      const path = startupWaitingRef.current;
-      const notes = [list.length > 1 ? olderNote(list.length - 1) : "", droppedRef.current, path ? waitingNote(path) : ""].filter(Boolean);
-      const after = notes.length ? ` ${notes.join(" ")}` : "";
-      setMessage({
-        text: `${before}${usable ? `Restore unsaved work? ${describeAutosave(a)}.` : `Unsaved work was kept in this browser, but ${describeAutosave(a)}; it is set aside, not loaded.`}${after}`,
-        error: !usable,
-        offer: true,
-        actions: usable
-          ? [
-              { label: "Restore", run: () => restoreRef.current(a) },
-              { label: "Discard", run: () => discardRef.current(a) },
-            ]
-          : [{ label: "Discard", run: () => discardRef.current(a) }],
-      });
+      const m = offerMessage(before);
+      if (m) setMessage(m);
     },
-    [setMessage],
+    [setMessage, offerMessage],
   );
+
+  /** The question over unsaved changes (#120; made below, with the files): Save, Discard Changes, Cancel. */
+  const askUnsavedRef = useRef<(a?: AskOptions) => Promise<UnsavedOutcome>>(async () => "cancelled");
 
   const restore = useCallback(
     (a: Offer) => {
@@ -823,8 +874,10 @@ export function App() {
         let kept: Offer | null = null;
         if (!clean && logIsWorth(ops)) {
           kept = await setAside(k.logJson(), { savedAt: Date.now(), solids: live.current.scene?.state.stats.objects ?? 0, steps: ops.length, worth: true });
-          // Too large to keep, or storage failed: the question File > Open asks.
-          if (!kept && !(await askYesNo(discardQuestion()))) {
+          // Too large to keep, or storage failed: the question File > Open asks (#120: with
+          // Save; asked from inside the edit queue, and whatever the unsaved mark says, since
+          // it is the log that says there is work here).
+          if (!kept && !goesAhead(await askUnsavedRef.current({ queued: true, always: true }))) {
             setOffers([a, ...offersRef.current]);
             return;
           }
@@ -833,7 +886,8 @@ export function App() {
           // The log goes to the kernel as the text it was kept as (lane 16).
           const json = await loadOffered(a.id);
           if (json === null) throw new Error("the unsaved work kept in this browser cannot be read");
-          const s = await k.replay(json);
+          // #149: unsaved work an older build set aside is replayed guarded.
+          const s = await k.replay(json, { guarded: unmarked(a) });
           // The restored work is this session's now: its offer becomes this session's autosave.
           await adoptOffered(a.id);
           // The sets the Edit menu restores before this model: those it can load (it skips
@@ -860,7 +914,8 @@ export function App() {
           // A start-up file was waiting for this answer: it is offered, not opened, so the
           // restored work stays in front of the person, and opening it asks about the work.
           const waiting = takeStartupWaiting();
-          if (waiting) setMessage({ text: `${restored} ${notOpenedNote(waiting)}`, error: false, actions: [{ label: openLabel(waiting), run: () => void openStartupRef.current(waiting) }] });
+          // #115: shown over the model area too (StartupNotice), as the offer was.
+          if (waiting) setMessage({ text: `${restored} ${notOpenedNote(waiting)}`, error: false, startup: true, actions: [{ label: openLabel(waiting), run: () => void openStartupRef.current(waiting) }] });
           else setMessage({ text: restored, error: false });
           setFitSeq((n) => n + 1);
           scheduleAutosave();
@@ -914,14 +969,37 @@ export function App() {
     void showTitle(`${dirty ? "• " : ""}${docName ? stem(docName) : "Untitled"} - Sawpeoko`);
   }, [dirty, docName]);
 
-  /** True when the model may be replaced: it has no unsaved changes, or the person says so. Awaited: the desktop's question is asynchronous. */
-  const confirmDiscard = useCallback(async () => (dirtyRef.current ? askYesNo(discardQuestion()) : true), []);
+  const closeShell = useMemo(() => (isTauri() ? desktopShell() : null), []);
+
+  // #120: the question over unsaved changes is the app's own dialog, in both builds, with
+  // three answers (src/io/unsaved.ts): Save saves as File > Save does and then carries on,
+  // Discard Changes carries on, Cancel does not. While a save chosen there runs, the desktop
+  // shell is told so ("saving"), so that a close request does not take a person choosing a
+  // file name for a page that has stopped (src-tauri/close-guard).
+  const [unsavedPrompt, setUnsavedPrompt] = useState<UnsavedPrompt | null>(null);
+  const saveRef = useRef<(as: boolean, o?: { signal?: AbortSignal; queued?: boolean }) => Promise<SaveResult>>(async () => "failed");
+  const unsaved = useMemo(
+    () =>
+      unsavedQuestion({
+        unsaved: () => dirtyRef.current,
+        name: () => docNameRef.current,
+        show: setUnsavedPrompt,
+        save: (o) => saveRef.current(false, o),
+        beat: closeShell ? () => void closeShell.say("saving").catch(() => undefined) : undefined,
+      }),
+    [closeShell],
+  );
+  askUnsavedRef.current = unsaved.ask;
+
+  /** True when the model may be replaced: it has no unsaved changes, or the person says so (Discard Changes, or Save and it is saved). `queued`: asked from inside the edit queue. */
+  const confirmDiscard = useCallback(async (queued = false) => goesAhead(await unsaved.ask({ queued })), [unsaved]);
 
   // Lane 35 (#44): in the desktop app the shell asks before the window closes over unsaved
   // changes (src/io/closing.ts): it is told whether there are any, and asks the page when a
-  // close request finds some. The question is the one above, with "and close Sawhorse"; Yes
-  // does to the autosave what File > New does (deletes it) and closes, No keeps everything.
-  const closeShell = useMemo(() => (isTauri() ? desktopShell() : null), []);
+  // close request finds some. The question is the one above, with "before Sawpeoko closes";
+  // Discard Changes does to the autosave what File > New does (deletes it) and closes, Save
+  // saves and closes, Cancel keeps everything. `discard` below runs before the window closes
+  // after a save as well: the save's own delete of the autosave is not waited for.
   useEffect(() => {
     void closeShell?.say(dirty ? "unsaved" : "saved").catch(() => undefined);
   }, [closeShell, dirty]);
@@ -930,6 +1008,7 @@ export function App() {
     const handle = closeHandler({
       shell: closeShell,
       unsaved: () => dirtyRef.current,
+      ask: () => unsaved.ask({ closing: true }),
       discard: async () => {
         if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
         autosaveTimer.current = null;
@@ -947,25 +1026,77 @@ export function App() {
       gone = true;
       off();
     };
-  }, [closeShell, setMessage]);
+  }, [closeShell, setMessage, unsaved]);
+
+  /** Lane 107: the imports and opens picked and not yet ended, each with its line (null when
+   * none was put up: the kernel given up on or absent, #163). */
+  const requestsRef = useRef<{ cancel: CancelHandle; line: StatusMessage | null }[]>([]);
+  /** #158, #169: an import's or an open's own status line, "Importing NAME…" or "Opening
+   * NAME…" (the only place those words are made), with its own Cancel, and the Cancel's
+   * handle for the kernel. The Cancel stops that request alone while the kernel runs it, and
+   * drops it before that; dropped, its line goes: the line of the request the kernel is
+   * running takes its place, or with none, what the status line shows with no message (the
+   * tool's hint, or "Working…" while an edit runs). When the request is handed to the kernel
+   * and its line is not showing (it waited behind another import or open), it is put up
+   * again. `end` when the request has ended. */
+  const requestLine = useCallback(
+    (verb: "Importing" | "Opening", name: string) => {
+      const entry: { cancel: CancelHandle; line: StatusMessage | null } = {
+        cancel: new CancelHandle(() => {
+          if (entry.line && shownRef.current !== entry.line) setMessage(entry.line);
+        }),
+        line: null,
+      };
+      const cancel = entry.cancel;
+      if (kernelRef.current?.givenUp === false) {
+        entry.line = {
+          text: `${verb} ${name}…`,
+          error: false,
+          actions: [
+            {
+              label: "Cancel",
+              run: () => {
+                if (cancel.cancel("cancelled by you") !== "dropped") return;
+                const running = requestsRef.current.find((e) => e !== entry && e.line && e.cancel.state === "running");
+                setMessage(running?.line ?? null);
+              },
+            },
+          ],
+        };
+        setMessage(entry.line);
+      }
+      requestsRef.current.push(entry);
+      return {
+        cancel,
+        end: () => {
+          requestsRef.current = requestsRef.current.filter((e) => e !== entry);
+        },
+      };
+    },
+    [setMessage],
+  );
 
   /** Bring a file into the model as one undo step (`.skp` through openskp, the rest through the kernel's readers). */
   const importBytes = useCallback(
     async (f: PickedFile) => {
       const ext = extensionOf(f.name);
-      // Lane 16: a long import can be stopped (the kernel restarts from the last step).
-      setMessage({ text: `Importing ${f.name}…`, error: false, actions: [{ label: "Cancel", run: () => void kernelRef.current?.cancel("cancelled by you") }] });
+      // Lane 16: a long import can be stopped (the kernel restarts from the last step). #163: a
+      // kernel given up on refuses it at once, and the status line keeps the words to reload;
+      // with no kernel at all (no Web Workers) there is nothing to ask or cancel either.
+      // #158, #169: the Cancel is this import's alone (requestLine).
+      const { cancel, end } = requestLine("Importing", f.name);
       let notes: string[] = [];
       let empty: EmptySkp | null = null;
       const r = await run(
         async (k) => {
-          const res = ext === ".skp" ? await k.importSkp(f.name, f.bytes) : await k.importFile(f.name, f.bytes, { units: importUnits });
+          const res = ext === ".skp" ? await k.importSkp(f.name, f.bytes, cancel) : await k.importFile(f.name, f.bytes, { units: importUnits }, cancel);
           notes = res.notes;
           if (!("empty" in res && res.empty)) return res as EditResult;
           // Lane 15: an empty SketchUp file (a blank template) opens as an empty model in its
           // own units and style, in place of the current one.
           empty = res.empty;
-          if (!(await confirmDiscard())) throw new Error(`${f.name} is an empty model; the current model was kept.`);
+          // Asked from inside the edit queue: a Save chosen here must not wait for it.
+          if (!(await confirmDiscard(true))) throw new Error(`${f.name} is an empty model; the current model was kept.`);
           let n = await k.newDocument();
           const face = res.empty.style?.face;
           if (face) n = await k.apply({ op: "set_style", style: { face } } as KernelOp);
@@ -974,7 +1105,10 @@ export function App() {
         null,
         (res) => (empty ? `Opened ${f.name}: an empty model.` : describeImport(f.name, res.outcome, res.scene.state.graph)),
       );
+      end();
       if (!r) {
+        // Dropped by its Cancel: as if the file had never been picked.
+        if (cancel.state === "dropped") return;
         setReport({ title: `Could not import ${f.name}`, lines: [live.current.lastError ?? "refused"], error: true });
         return;
       }
@@ -1001,25 +1135,29 @@ export function App() {
       w.__sawhorse = { ...(w.__sawhorse ?? {}), lastImport: { name: f.name, outcome: r.outcome, notes: [...notes, ...kernelNotes] } };
       setFitSeq((n) => n + 1);
     },
-    [run, importUnits, confirmDiscard],
+    [run, importUnits, confirmDiscard, requestLine],
   );
 
   /** Open a .shz in place of the current model. */
   const openBytes = useCallback(
     async (f: PickedFile) => {
       if (!(await confirmDiscard())) return;
-      setMessage({ text: `Opening ${f.name}…`, error: false, actions: [{ label: "Cancel", run: () => void kernelRef.current?.cancel("cancelled by you") }] });
+      // #163: as for an import, nothing to cancel when the kernel is given up on or absent.
+      // #158, #169: and the Cancel is this open's alone; dropped, it leaves the document as it is.
+      const { cancel, end } = requestLine("Opening", f.name);
       let info: { notes: string[]; opened: { display_units: string | null } } | null = null;
       const r = await run(
         async (k) => {
-          const res = await k.openShz(f.bytes);
+          const res = await k.openShz(f.bytes, cancel);
           info = res;
           return res;
         },
         null,
         (res) => describeImport(f.name, res.outcome, res.scene.state.graph),
       );
+      end();
       if (!r || !info) {
+        if (cancel.state === "dropped") return;
         setReport({ title: `Could not open ${f.name}`, lines: [live.current.lastError ?? "refused"], error: true });
         return;
       }
@@ -1046,7 +1184,7 @@ export function App() {
       afterHistoryRef.current();
       setFitSeq((n) => n + 1);
     },
-    [run, confirmDiscard, markClean],
+    [run, confirmDiscard, markClean, requestLine],
   );
 
   /** Route files (picked, dropped): a .shz opens, anything else is imported. */
@@ -1085,7 +1223,8 @@ export function App() {
    * (asked first over unsaved changes) and an empty untitled one takes its place. */
   const newDocument = useCallback(async (how: "new" | "close" = "new") => {
     if (!(await confirmDiscard())) return;
-    const closed = docName ? stem(docName) : "Untitled";
+    // By the name it has now: Save at the question may just have given it one.
+    const closed = docNameRef.current ? stem(docNameRef.current) : "Untitled";
     const r = await run((k) => k.newDocument(), null, () => (how === "close" ? `Closed ${closed}.` : "New model."));
     if (r) {
       forgetResults();
@@ -1099,7 +1238,7 @@ export function App() {
       afterHistoryRef.current();
       setView("iso");
     }
-  }, [run, confirmDiscard, markClean, docName]);
+  }, [run, confirmDiscard, markClean]);
 
   const openDialog = useCallback(async () => {
     try {
@@ -1120,31 +1259,52 @@ export function App() {
     }
   }, [takeFiles]);
 
+  /** File > Save and Save As. How it ended, for the question over unsaved changes (#120): `signal` gives up on a save not yet written, and `queued` is a save asked for from inside the edit queue, which waiting for the queue would stop for good. */
   const save = useCallback(
-    async (as: boolean) => {
+    async (as: boolean, o: { signal?: AbortSignal; queued?: boolean } = {}): Promise<SaveResult> => {
       const k = kernelRef.current;
-      if (!k) return;
+      if (!k) return "failed";
       try {
-        await queue.current;
+        if (!o.queued) await queue.current;
         const png = (await engineRef.current?.snapshotThumbnail(512)) ?? new Uint8Array();
         // Plugins' document-scoped stores ride along as plugin-data.json (lane 11), written by
         // the kernel's own writer (lane 16).
         const bytes = await k.saveShz(live.current.units, png, pluginsRef.current?.manager.doc.json() ?? "");
+        // What the file holds: the model as it is now. A change that lands while the Save
+        // dialog is up (a file dropped on the window, a plugin's batch) is not in it, and stays
+        // unsaved (#120: what was waiting on this save does not go ahead over it).
+        const written = live.current.scene?.state;
+        const writtenLen = written?.log_len ?? null;
+        const writtenHash = written?.log_hash ?? null;
         const name = `${docName ? stem(docName) : "Untitled"}.shz`;
-        const res = await saveFile(name, bytes, SHZ, as ? undefined : fileHandle.current);
-        if (!res) return;
+        // Save As starts in the folder of the file the model has (#71).
+        const res = await saveFile(name, bytes, SHZ, as ? undefined : fileHandle.current, as ? { beside: fileHandle.current, signal: o.signal } : { signal: o.signal });
+        if (!res) return "cancelled";
         setDocName(res.name);
+        // At once, not at the next render, for what was waiting on this save (#120): File >
+        // Close after Save says which model it closed, and a close request that waited for
+        // the save finds nothing left unsaved.
+        docNameRef.current = res.name;
+        const now = live.current.scene?.state;
+        const changed = (now?.log_len ?? null) !== writtenLen || (now?.log_hash ?? null) !== writtenHash;
+        dirtyRef.current = changed;
         fileHandle.current = res.handle;
-        setSavedLogLen(live.current.scene?.state.log_len ?? null);
-        // Saved: this session's autosave is not needed to get the work back (lane 16).
-        markClean(live.current.scene?.state.log_hash ?? null);
-        setMessage({ text: `Saved ${res.name} (${(bytes.length / 1024).toFixed(0)} KB).`, error: false });
+        setSavedLogLen(writtenLen);
+        // Saved: this session's autosave is not needed to get the work back (lane 16), unless
+        // the model changed while it was being saved.
+        markClean(writtenHash);
+        if (changed) scheduleAutosave();
+        const saved = `Saved ${res.name} (${(bytes.length / 1024).toFixed(0)} KB).`;
+        setMessage({ text: changed ? `${saved} The model changed while it was being saved, so it is still marked unsaved.` : saved, error: false });
+        return "saved";
       } catch (e) {
         setMessage({ text: `Could not save: ${e instanceof Error ? e.message : String(e)}`, error: true });
+        return "failed";
       }
     },
-    [docName, markClean],
+    [docName, markClean, scheduleAutosave],
   );
+  saveRef.current = save;
 
   /** What an export takes: the selected solids (and what is in selected groups and components), or everything visible. */
   const exportScope = useCallback((): ExportOptions["scope"] => {
@@ -1260,11 +1420,14 @@ export function App() {
           : { text: `The kernel stopped (${friendlyError(info.reason)}) and was restarted from your last step: nothing was lost, and undo works as before.`, error: true },
       );
     };
-    // Tests (?kerneltest=1): make the next import fail inside the kernel, or (lane 28) the next save refuse.
+    // #144: what the kernel is working on, for the status line and the cursor.
+    k.onBusy = setBusySince;
+    // Tests (?kerneltest=1): make the next import fail inside the kernel (or, #162, hang), or (lane 28) the next
+    // save refuse, or (#144) the next edit run long.
     try {
       if (new URLSearchParams(window.location.search).get("kerneltest") === "1") {
         const w = window as unknown as { __sawhorse?: Record<string, unknown> };
-        w.__sawhorse = { ...(w.__sawhorse ?? {}), kernelTest: { failNextImport: (how?: string) => k.failNextImport(how), failNextSave: () => k.failNextSave(), restarts: () => k.restarts, wasmBytes: () => k.wasmBytes() } };
+        w.__sawhorse = { ...(w.__sawhorse ?? {}), kernelTest: { failNextImport: (how?: string) => k.failNextImport(how), failNextSave: () => k.failNextSave(), stallNextEdit: (ms: number) => k.stallNextEditForTest(ms), busySince: () => k.busySince(), restarts: () => k.restarts, wasmBytes: () => k.wasmBytes() } };
       }
     } catch {
       /* no URL */
@@ -1648,9 +1811,11 @@ export function App() {
 
   const driverRef = useRef<ToolDriver | null>(null);
   const memoryRef = useRef(new InferenceMemory());
+  /** What is under a canvas point, as the tools see it (#107: the right-click reads it too). */
+  const resolverRef = useRef<Resolver | null>(null);
   if (!driverRef.current) {
     driverRef.current = new ToolDriver(
-      kernelResolver(
+      (resolverRef.current = kernelResolver(
         () => kernelRef.current,
         () => engineRef.current,
         () => {
@@ -1664,7 +1829,12 @@ export function App() {
             lastInference: inf,
           };
         },
-      ),
+        // #129: the dimensions' numbers and extension lines, picked by Select and Erase.
+        () => {
+          const dims = live.current.scene?.state.dimensions;
+          return dims?.length ? { dims, text: (d) => fmtRef.current(d.length), size: dimLabelSize } : null;
+        },
+      )),
       () => activeRef.current ?? (toolsRef.current!.get("select") as Tool),
     );
   }
@@ -1722,6 +1892,72 @@ export function App() {
     }
     driverRef.current?.pointer(p);
   }, []);
+  /** #107: the 3D view's right-click menu: where it opened, and what it was on. */
+  const [viewMenu, setViewMenu] = useState<{ x: number; y: number; target: ViewMenuTarget; on: { scene: SceneData | null; selection: string; tool: ToolId } } | null>(null);
+  const closeViewMenu = useCallback(() => setViewMenu(null), []);
+  /** The 3D view's canvas: a press or the wheel there that closes the menu goes no further. */
+  const viewCanvas = useCallback(() => document.getElementById("cv"), []);
+  /** #107: a right-click in the view (a right press let go without panning; on macOS a
+   * Control+click). While a tool is part way through a step it does nothing, so it cannot
+   * cancel the step. Otherwise what is under it is read as Select's click reads it; a thing
+   * outside the selection is selected first, as Select would, and a thing inside it keeps the
+   * selection. Empty space keeps the selection too. */
+  const onContextClick = useCallback(
+    async (x: number, y: number, e: PointerEvent, presses: number) => {
+      // A key or a pointer press that came after the right-click (Esc, a right-drag) while
+      // its pick was on its way: the right-click is dropped, so no menu opens after them.
+      const overtaken = () => pressesRef.current !== presses;
+      const tool = activeRef.current;
+      if (!tool || tool.busy() || overtaken()) return;
+      const resolve = resolverRef.current;
+      if (!resolve) return;
+      // Select's own pick context, so a model dimension's number and extension lines take
+      // the right-click as they take Select's click (#129).
+      const r = await resolve(x, y, toolsRef.current!.get("select")!.inferContext(), { shift: false, ctrl: false, alt: false });
+      if (!r || overtaken()) return;
+      const ev: ToolEvent = { type: "click", x, y, shift: false, ctrl: false, alt: false, ray: r.ray, picked: r.picked, snap: r.snap };
+      let hit = contextPick(ev, host);
+      if (!hit.entity && hit.outside) {
+        // Outside the open group or component: close back to where it is, as Select does.
+        const back = await apply({ op: "set_context", node: reachableContext(hit.outside, live.current.scene?.state) });
+        if (!back || overtaken()) return;
+        hit = contextPick(ev, host);
+      }
+      const ent = hit.entity;
+      if (ent) {
+        const sel = live.current.selection;
+        const key = entityKey(ent);
+        const obj = objectOf(ent);
+        const inside = sel.some((s) => entityKey(s) === key || (obj !== null && s.kind === "object" && s.object === obj));
+        if (!inside) {
+          host.setSelection([ent]);
+          host.status(describe(ent, live.current.scene?.state, { mesh: live.current.scene?.mesh ?? null, fmt: (m) => fmtRef.current(m), unit: unitInfo(live.current.units).short }));
+        }
+      }
+      const target: ViewMenuTarget = menuTarget(Boolean(ent), live.current.selection);
+      // What it opened on: when the model, the selection or the tool changes under it (a key
+      // that reached the app, Undo, a file opened), it closes, so no item acts on what is gone.
+      setViewMenu({ x: e.clientX, y: e.clientY, target, on: { scene: live.current.scene, selection: live.current.selection.map(entityKey).join(" "), tool: toolIdRef.current } });
+    },
+    [apply, host],
+  );
+  /** Key presses (not a modifier alone) and pointer presses on the window, counted, so a
+   * right-click can tell that one came after it while its pick was on its way. */
+  const pressesRef = useRef(0);
+  useEffect(() => {
+    const press = (e: Event) => {
+      if (e instanceof KeyboardEvent && ["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
+      pressesRef.current++;
+    };
+    window.addEventListener("keydown", press, true);
+    window.addEventListener("pointerdown", press, true);
+    return () => {
+      window.removeEventListener("keydown", press, true);
+      window.removeEventListener("pointerdown", press, true);
+    };
+  }, []);
+  const onContextClickRef = useRef(onContextClick);
+  onContextClickRef.current = onContextClick;
   /** A tool switch requested by a key and not applied yet (see the keydown handler). */
   const pendingToolRef = useRef<ToolId | null>(null);
 
@@ -2012,6 +2248,34 @@ export function App() {
     return Promise.resolve();
   }, []);
 
+  /** #111: an edit made from outside the active tool that can hide what the tool worked out
+   * from the selection (the Outliner's eye, Edit > Hide, a tag, a scene, Close Group): once it has landed,
+   * and only when it hid something that was drawn or took something out of the selection, the
+   * tool is told, as after Undo and Delete (#85). Showing things, or a scene that only moves
+   * the camera, leaves a step half done alone. Not done in `apply` itself, since a tool's own
+   * steps go through it and telling the tool there would cancel them. */
+  const applyFromOutside = useCallback(
+    (op: KernelOp, describe?: (r: EditResult) => string) => {
+      // Read when the step runs, not when it is queued: an edit queued before it may still
+      // change the model.
+      let before: DocState | undefined;
+      let selected = 0;
+      return run(
+        (k) => {
+          before = live.current.scene?.state;
+          selected = live.current.selection.length;
+          return k.apply(op);
+        },
+        op,
+        describe,
+      ).then((r) => {
+        if (r && (live.current.selection.length < selected || hidSomething(before, r.scene.state))) afterHistoryRef.current();
+        return r;
+      });
+    },
+    [run],
+  );
+
   /** Delete / Backspace: erase the selection as one undo step. */
   const eraseSelection = useCallback(() => {
     const sel = live.current.selection;
@@ -2045,6 +2309,8 @@ export function App() {
         const rest = sel.filter((e) => e.kind !== "curve");
         live.current.selection = rest;
         setSelection(rest);
+        // #111: told with the curves gone from the selection, as Delete does (#85).
+        afterHistoryRef.current();
       }
     });
   }, [apply]);
@@ -2079,7 +2345,11 @@ export function App() {
       if (!items.length) return void setMessage({ text: "Select the solids, groups or components to group first.", error: true });
       if (!(await inContext(parentOfItem(items[0])))) return;
       const r = await apply({ op: "make_group", items }, () => `Grouped ${plural(items.length, "item")}. Double-click the group to edit inside it.`);
-      if (r?.outcome.kind === "group_created") select([{ kind: "node", node: r.outcome.group }]);
+      if (r?.outcome.kind === "group_created") {
+        select([{ kind: "node", node: r.outcome.group }]);
+        // #111: told with the group selected, so Scale's box is the group's, not the solid's.
+        afterHistoryRef.current();
+      }
     },
     [apply, inContext, parentOfItem, select],
   );
@@ -2102,7 +2372,11 @@ export function App() {
           void (async () => {
             if (!(await inContext(parentOfItem(items[0])))) return;
             const r = await apply({ op: "make_component", items, name }, () => `Made component ${quoted(name)}. Copies of it (Move with Ctrl) are instances: edit one, they all change.`);
-            if (r?.outcome.kind === "component_created") select([{ kind: "node", node: r.outcome.instance }]);
+            if (r?.outcome.kind === "component_created") {
+              select([{ kind: "node", node: r.outcome.instance }]);
+              // #111: told with the instance selected, as after Make Group.
+              afterHistoryRef.current();
+            }
           })(),
       });
     },
@@ -2124,6 +2398,8 @@ export function App() {
       if (r) {
         const outs = r.outcome.kind === "batch" ? r.outcome.outcomes : [r.outcome];
         select(outs.flatMap((o) => (o.kind === "exploded" ? [...o.objects.map((object) => ({ kind: "object" as const, object })), ...o.nodes.map((node) => ({ kind: "node" as const, node }))] : [])));
+        // #111: told with what was inside selected; the group the tool worked from is gone.
+        afterHistoryRef.current();
       }
     },
     [apply, inContext, parentOfItem, select],
@@ -2227,7 +2503,7 @@ export function App() {
           return;
         case "hide":
         case "show":
-          void apply({ op: "set_hidden", items, hidden: action === "hide" }, () => `${action === "hide" ? "Hid" : "Showed"} ${plural(items.length, "item")}.`);
+          void applyFromOutside({ op: "set_hidden", items, hidden: action === "hide" }, () => `${action === "hide" ? "Hid" : "Showed"} ${plural(items.length, "item")}.`);
           return;
         case "lock":
         case "unlock":
@@ -2240,13 +2516,66 @@ export function App() {
             if (!(await inContext(parentOfItem(items[0])))) return;
             const ops: KernelOp[] = items.map((it) => ("node" in it ? { op: "delete_node", node: it.node } : { op: "delete_object", object: it.object }));
             const r = await apply(ops.length === 1 ? ops[0] : { op: "batch", ops }, () => `Deleted ${plural(items.length, "item")}.`);
-            if (r) select([]);
+            if (r) {
+              select([]);
+              // #111: told with the selection already empty, as Delete does (#85).
+              afterHistoryRef.current();
+            }
           })();
           return;
         }
       }
     },
-    [apply, makeGroup, makeComponent, explode, inContext, parentOfItem, select],
+    [apply, applyFromOutside, makeGroup, makeComponent, explode, inContext, parentOfItem, select],
+  );
+
+  /** #117: rows dragged in the Outliner onto a group (`into`), or out to the model (`null`).
+   * The kernel moves only what is directly in the open context, so what holds the rows is
+   * opened first, as Make Group and Delete do, and the context the person had open is put
+   * back after. Rows from two places are refused before anything is opened (the switch is no
+   * undo step). A group the move leaves empty goes, as after any step, and the status line
+   * names it, since a section plane in it goes too. */
+  const outlinerMove = useCallback(
+    async (rows: OutlineRow[], into: number | null) => {
+      const items = itemsOf(rows.flatMap((r) => (r.entity ? [r.entity] : [])));
+      if (!items.length) return;
+      const from = oneParent(items, parentOfItem);
+      if (from === undefined) return void setMessage({ text: "Move things from one group or component at a time.", error: true });
+      // A drop beside rows in their own group moves nothing.
+      if (from === into) return;
+      const g0 = graphOf(live.current.scene?.state);
+      const ctx = g0.context ?? null;
+      const where = into === null ? "the model" : describeNode(g0, into);
+      if (!(await inContext(from))) return;
+      // What there is once the rows' parent is open: opening it may itself tidy away a group
+      // left empty earlier, which this move did not do.
+      const groupsBefore = graphOf(live.current.scene?.state)
+        .nodes.filter((n) => n.kind === "group")
+        .map((n) => ({ id: n.id, label: n.label }));
+      const r = await apply({ op: "move_into", items, into }, () => `Moved ${plural(items.length, "item")} into ${where}.`);
+      let state = r?.scene.state;
+      if (r) {
+        select([]);
+        // As after Delete (#85, #111): the active tool's gesture and what it worked out go.
+        afterHistoryRef.current();
+      }
+      // Back to what was open, or to the model when that is gone.
+      const here = graphOf(state ?? live.current.scene?.state);
+      const back = ctx !== null && nodeById(here, ctx) ? ctx : null;
+      if ((here.context ?? null) !== back) {
+        const b = await apply({ op: "set_context", node: back });
+        if (b) state = b.scene.state;
+      }
+      if (!r || !state) return;
+      const g1 = graphOf(state);
+      const gone = groupsBefore.filter((n) => !nodeById(g1, n.id));
+      if (gone.length)
+        setMessage({
+          text: `Moved ${plural(items.length, "item")} into ${where}. ${gone.map((n) => quoted(n.label)).join(", ")} ${gone.length === 1 ? "was" : "were"} left empty and removed, with any section plane in ${gone.length === 1 ? "it" : "them"}.`,
+          error: false,
+        });
+    },
+    [apply, inContext, parentOfItem, select, setMessage],
   );
 
   /** A row clicked in the Outliner: select it, opening what holds it when that is not open. */
@@ -2346,9 +2675,9 @@ export function App() {
       setCamView(null);
       setActiveScene(name);
       const before = live.current.scene?.state.style;
-      void apply({ op: "activate_scene", name }, () => sceneNote(name, sc, before));
+      void applyFromOutside({ op: "activate_scene", name }, () => sceneNote(name, sc, before));
     },
-    [apply],
+    [applyFromOutside],
   );
 
   const addScene = useCallback(() => {
@@ -3469,6 +3798,12 @@ export function App() {
   const [unitPickerOpen, setUnitPickerOpen] = useState(0);
 
   const st = scene?.state;
+  // #115: the question a start-up file waits for, over the model area.
+  const startupNotice = noticeMessage(startupWaiting, message, offerMessage);
+  // #107: the view's menu closes when what it was opened on changes under it.
+  useEffect(() => {
+    if (viewMenu && (viewMenu.on.scene !== scene || viewMenu.on.selection !== selection.map(entityKey).join(" ") || viewMenu.on.tool !== toolId)) setViewMenu(null);
+  }, [viewMenu, scene, selection, toolId]);
   const hud: { text: string; tone?: "ok" | "err" }[] = [];
   if (kernelState === "ready" && st) {
     const s = st.stats;
@@ -3688,13 +4023,22 @@ export function App() {
               r.outcome.kind === "paint_cleared" ? `Paint cleared from ${plural(r.outcome.cleared_faces, "face")} and ${plural(r.outcome.cleared_items, "item")}: what holds them shows now.` : "Paint cleared.",
             ),
         },
-        { label: "Hide", disabled: !selItems.length, onSelect: () => void apply({ op: "set_hidden", items: selItems, hidden: true }, () => `Hid ${plural(selItems.length, "item")} (the Outliner's eye shows them again).`) },
+        { label: "Hide", disabled: !selItems.length, onSelect: () => void applyFromOutside({ op: "set_hidden", items: selItems, hidden: true }, () => `Hid ${plural(selItems.length, "item")} (the Outliner's eye shows them again).`) },
         { label: "Lock", disabled: !selItems.length, onSelect: () => void apply({ op: "set_locked", items: selItems, locked: true }, () => `Locked ${plural(selItems.length, "item")}.`) },
+        {
+          // #107: what a double-click on a group or component does, so the view's right-click
+          // menu holds only menu bar commands. Disabled on a locked one, as the Outliner's Edit
+          // inside is.
+          label: "Edit Group / Component",
+          disabled: !(selection.length === 1 && selection[0].kind === "node" && st?.graph?.nodes.find((n) => n.id === (selection[0] as { node: number }).node)?.locked === false),
+          onSelect: () => selection[0]?.kind === "node" && host.enterGroup(selection[0].node),
+        },
         {
           label: "Close Group / Component",
           keys: "Esc",
           disabled: (st?.graph?.context ?? null) === null,
-          onSelect: () => void apply({ op: "leave_context" }, (r) => `Closed it. Editing ${contextTrail(r.scene.state.graph)}.`),
+          // #111: closing takes what was selected inside out of the selection.
+          onSelect: () => void applyFromOutside({ op: "leave_context" }, (r) => `Closed it. Editing ${contextTrail(r.scene.state.graph)}.`),
         },
         {
           label: "Delete Imported Meshes",
@@ -3782,7 +4126,7 @@ export function App() {
       ),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [st?.can_undo, st?.can_redo, st?.guides?.length, st?.meshes, st?.scenes, st?.graph, st?.style, toolId, apply, undo, redo, zoomExtents, projection, setView, selectAll, eraseSelection, selection, selItems, offers, restore, newDocument, openDialog, save, importDialog, importUnits, exportAs, exportSection, sectionAction, makeGroup, makeComponent, explode, explodeCurves, addScene, goScene, activeScene, plugins.menu, mode, setMode, scene?.sheets, exportSheets, setGrid, units, chooseUnits, closeShell, setMessage, exportPlans, exportReview, openFinishes],
+    [st?.can_undo, st?.can_redo, st?.guides?.length, st?.meshes, st?.scenes, st?.graph, st?.style, toolId, apply, applyFromOutside, undo, redo, zoomExtents, projection, setView, selectAll, eraseSelection, selection, selItems, offers, restore, newDocument, openDialog, save, importDialog, importUnits, exportAs, exportSection, sectionAction, makeGroup, makeComponent, explode, explodeCurves, addScene, goScene, activeScene, plugins.menu, mode, setMode, scene?.sheets, exportSheets, setGrid, units, chooseUnits, closeShell, setMessage, exportPlans, exportReview, openFinishes, host],
   );
 
   const valueLabel = active?.valueLabel() ?? null;
@@ -3845,6 +4189,7 @@ export function App() {
       {report ? <ImportReport report={report} onClose={() => setReport(null)} /> : null}
       {nameRequest ? <NameDialog req={nameRequest} onClose={() => setNameRequest(null)} /> : null}
       {problemRequest ? <NestProblemDialog req={problemRequest} onClose={() => setProblemRequest(null)} /> : null}
+      {unsavedPrompt ? <UnsavedDialog prompt={unsavedPrompt} /> : null}
       {settingsOpen ? <SettingsDialog url={gate.url} status={gate.status} onUrl={gate.setUrl} onRecheck={gate.recheck} onClose={() => setSettingsOpen(false)} /> : null}
       {plugins.dialogs}
       <CutListReport list={printing ? cutList : null} title={cutTitle} />
@@ -3952,6 +4297,7 @@ export function App() {
         labels={labels}
         box={toolView.box}
         cursor={toolView.cursor}
+        busy={busy !== null}
         selectionCount={selection.length}
         hoverKind={hover?.kind}
         onPointer={onPointer}
@@ -3963,9 +4309,22 @@ export function App() {
           engineRef.current = e;
           // Lane 30: the Orbit and Pan tools, and Alt+drag where the tool gives Alt no meaning.
           e?.setLeftButton((mods) => leftButtonNav(activeRef.current, mods));
+          // #107: a right-click (no pan) opens the view's menu, once the clicks already on
+          // their way to the tool have landed, so a tool they made busy ignores it.
+          e?.setContextClick((x, y, ev) => {
+            const presses = pressesRef.current;
+            void afterPointer(() => void onContextClickRef.current(x, y, ev, presses));
+          });
           setEngineObj(e);
         }}
       />
+      {/* #115: over the model area (or the sheet area, in Sheets mode, which hides the 3D view). */}
+      {startupNotice ? (
+        <div className="startup-layer">
+          <StartupNotice message={startupNotice} />
+        </div>
+      ) : null}
+      {viewMenu ? <ViewMenu x={viewMenu.x} y={viewMenu.y} items={viewMenuItems(viewMenu.target, menus, (st?.graph?.context ?? null) !== null)} onClose={closeViewMenu} view={viewCanvas} /> : null}
       <SidePanel
         credits={credits}
         renderOn={renderOn}
@@ -4099,12 +4458,12 @@ export function App() {
             });
           },
         }}
-        outliner={{ state: st ?? null, selection, onSelect: outlinerSelect, onAction: outlinerAction, onRename: outlinerRename, start: { setup: savedSetup, metric: units === "mm" || units === "cm" || units === "m", onProjectSetup: () => setProjectOpen(true), onPlans: () => void exportPlans(), onReview: () => void exportReview() } }}
+        outliner={{ state: st ?? null, selection, onSelect: outlinerSelect, onAction: outlinerAction, onRename: outlinerRename, start: { setup: savedSetup, metric: units === "mm" || units === "cm" || units === "m", onProjectSetup: () => setProjectOpen(true), onPlans: () => void exportPlans(), onReview: () => void exportReview() }, onMove: outlinerMove }}
         tags={{
           state: st ?? null,
           canTag: selItems.length > 0,
           onCreate: () => void createTag(),
-          onVisible: (tag, visible) => void apply({ op: "set_tag_visible", tag, visible }, () => `Tag ${quoted(tag)} ${visible ? "shown" : "hidden"}.`),
+          onVisible: (tag, visible) => void applyFromOutside({ op: "set_tag_visible", tag, visible }, () => `Tag ${quoted(tag)} ${visible ? "shown" : "hidden"}.`),
           onColor: (tag, color) => void apply({ op: "set_tag_color", tag, color: hexToRgb(color) }),
           onRename: (tag, name) => {
             const created = createdTagRef.current === tag;
@@ -4114,7 +4473,8 @@ export function App() {
           onDelete: (tag) => void apply({ op: "delete_tag", tag }, () => `Tag ${quoted(tag)} deleted: what was on it is untagged now.`),
           onAssign: (tag) => {
             const items = itemsOf(live.current.selection);
-            void apply({ op: "tag_items", items, tag }, () => `${plural(items.length, "item")} on ${tag ? `tag ${quoted(tag)}` : "Untagged"}.`);
+            // #111: a hidden tag hides what is put on it.
+            void applyFromOutside({ op: "tag_items", items, tag }, () => `${plural(items.length, "item")} on ${tag ? `tag ${quoted(tag)}` : "Untagged"}.`);
           },
           editing: editingTag,
           onEdited: () => {
@@ -4148,6 +4508,7 @@ export function App() {
         empty={kernelState === "ready" && !!st && st.stats.objects === 0 && st.stats.edges === 0 && !st.meshes?.length}
         firstRunHint={isWebDemo()}
         openPicker={unitPickerOpen}
+        busy={busy}
       />
     </div>
   );

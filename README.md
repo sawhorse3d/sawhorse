@@ -57,7 +57,7 @@ Everything below is Sawhorse's own, and still here. Its site, downloads and guid
 
 **Headless**: From a checkout, in its `crates/` folder (the Rust workspace), `cargo run -p sawhorse-cli -- cutlist Bookshelf.shz` prints the cut list of a saved file as JSON, and `cargo run -p sawhorse-cli -- nest Bookshelf.shz` its nesting, exactly what the app's panes read (`--visible-only`, `--rounding`, `--algorithm guillotine|maxrects`, `--pretty`; what the reader had to do to open the file goes to stderr as `note:` lines; `crates/cli`). For scripts and agents that want the numbers without the app. The installers do not include it yet.
 
-**For AI agents**: `sawhorse-mcp <folder>` is a Model Context Protocol server on the same kernel (`crates/mcp`): an agent builds a model from named boards or the kernel's own ops, reads back its parts, cut list and nesting, undoes, and saves a `.shz` the app opens as it is, all within that one folder. Built from a checkout like `sawhorse-cli` (`cargo build --release -p sawhorse-mcp`, in `crates/`); not in the installers. The tools and a worked example: [`docs/MCP.md`](docs/MCP.md).
+**For AI agents**: `sawhorse-mcp <folder>` is a Model Context Protocol server on the same kernel (`crates/mcp`): an agent builds a model from named boards or the kernel's own ops, reads back its parts, cut list and nesting, checks the gap or overlap between two parts and the distance between their faces, undoes, and saves a `.shz` the app opens as it is, all within that one folder. Built from a checkout like `sawhorse-cli` (`cargo build --release -p sawhorse-mcp`, in `crates/`); not in the installers. The tools and a worked example: [`docs/MCP.md`](docs/MCP.md).
 
 ## Not yet
 
@@ -68,11 +68,10 @@ So nobody finds out the hard way:
 - **Copy and paste in place**.
 - **Text, and radius or diameter dimensions in the model** (linear dimensions only; drawing sheets have radius and diameter).
 - **Weld Edges**: erasing the line that split a circle leaves two arcs.
-- **A right-click menu in the 3D view**: a right-drag pans the view, and the commands are in the menus. The Outliner, the Cut list and the scene tabs have right-click menus.
 - **A metric shop** ([#26](https://github.com/sawhorse3d/sawhorse/issues/26)): with the units on mm the drawing, the dimensions, the cut list's sizes and the view's volume are metric, but the starting stock is a US yard's (4 x 8 and 5 x 5 sheets, 4/4 to 12/4 boards 8 ft long), the cut list's totals are board feet and 4 x 8 sheets, and a sheet part placed on a sheet up to 1/16 in thinner gets no note. Your own stock can be added with the Stock… button.
 - **A question before the browser tab closes**: the desktop app asks before its window closes over unsaved changes, the browser build does not (it keeps your work as you go and offers it back the next time). On a Mac, Quit Sawhorse in the app menu (Cmd+Q) quits without asking; the red button and File > Quit Sawhorse ask.
 - **Double-clicking a `.shz` on a Mac or in a Linux file manager**: on Windows a double-click opens the model in Sawhorse (the installers associate `.shz` files with it). On a Mac and on Linux, open it with File > Open, by dragging it onto the window, or with its path after the program's name on a command line.
-- **Signed installers**: Windows and macOS warn before the first launch. The Mac app is signed ad hoc since alpha.5, so on Apple Silicon macOS gives its usual warning that it could not verify the app, with Open Anyway, where alpha.4 said it was "damaged"; it is not notarised by Apple ([how to get past both](docs/releases/v0.1.0-alpha.6.md#unsigned-installers)).
+- **Signed installers**: Windows and macOS warn before the first launch. The Mac app is signed ad hoc since alpha.5, so on Apple Silicon macOS gives its usual warning that it could not verify the app, with Open Anyway, where alpha.4 said it was "damaged"; it is not notarised by Apple ([how to get past both](docs/releases/v0.1.0-alpha.7.md#unsigned-installers)).
 - **Render credits**: an AI render service exists in the code but is not launched; the app shows nothing about it unless you point it at a service of your own (Edit > Settings).
 
 Known limits (model size, `.skp` versions that do not open): [docs/LIMITS.md](docs/LIMITS.md).

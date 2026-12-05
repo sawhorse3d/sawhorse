@@ -200,7 +200,7 @@ const cut = await model.cutList({ rounding: "sixteenth", visibleOnly: false }); 
 
 ### Changing the model: batches
 
-Every change is a **batch**: collect ops, then `commit()`. The app applies the whole batch through the kernel as **one undo step named after the batch** ("Undone: Generate cabinet"), validated like any edit. If any op is refused, nothing changes and `commit()` rejects with the reason, naming the op ("op 3 (push_pull): no face #12 on this object"). `commit()` needs `model.write`. The kernel's reason names the model, so a plugin with `model.write` but not `model.read` hears only which op was refused ("op 3 was refused; nothing changed ..."); the person still sees the whole reason in the status line. A batch's outcomes (the ids it made) come back either way: placeholders need them.
+Every change is a **batch**: collect ops, then `commit()`. The app applies the whole batch through the kernel as **one undo step named after the batch** ("Undone: Generate cabinet"), validated like any edit. If any op is refused, nothing changes and `commit()` rejects with the reason, naming the op ("op 3 (push_pull): no face #12 on this object"). An op that does not read says why, in serde's words: an op name the kernel does not know gives "op 3: not an op the kernel knows (...)" (an op with no `op`, or one that is not text, is refused before it is sent); a known op with a field missing names it ("op 3 (array): missing field `count`"), and one with a field of the wrong kind names the field when it is the only one wrong or missing ("op 3 (array): field `count`: invalid type: ..."). Fields an op does not have are ignored, so a misspelt optional field reads as left out: `transform`, `copy` or `array` with neither `objects` nor `nodes` is refused with "nothing is selected to transform (`objects` and `nodes` are both empty or left out)". `commit()` needs `model.write`. The kernel's reason names the model, so a plugin with `model.write` but not `model.read` hears only which op was refused ("op 3 was refused; nothing changed ..."); the person still sees the whole reason in the status line. A batch's outcomes (the ids it made) come back either way: placeholders need them.
 
 ```js
 const b = model.batch("Make a shelf");
@@ -259,9 +259,10 @@ Any op of the kernel's op log ([`src/kernel/types.ts`](../src/kernel/types.ts) `
 | `extrude` | `sketch`, `region`, `distance` | `{ object }` |
 | `push_pull`, `push_pull_new_face` | `object`, `face`, `distance` (negative pushes in, through the far side cuts through) | |
 | `import` | `items` (polygon soups), `definitions`, `nodes` (components and groups), `materials` | `{ objects, meshes, groups, sketches, notes }` |
-| `transform`, `copy`, `array` | `objects`, `nodes`, `xform` (and `count`) | `{ objects, nodes }` |
+| `transform`, `copy`, `array` | `objects` and `nodes` (each empty when left out), `xform` (and `count`) | `{ objects, nodes }` |
 | `transform_sketch` | `sketch`; `points` (world), `edges` (pairs of world ends), `regions`; `xform`; `copy` and `count` for copies and arrays (sketch geometry, [ADR-0012](adr/0012-moving-sketch-geometry.md)) | `{ sketch, regions }`, or `{ regions }` for copies: (sketch, region) pairs |
 | `make_group`, `make_component`, `make_unique`, `explode` | `items` / `node`, `name` | `{ group }`, `{ instance, definition }` ... |
+| `move_into` | `items` (directly in the open context), `into`: a group's id, or `null` for the model ([#117](https://github.com/sawhorse3d/sawhorse/issues/117), [ADR-0005](adr/0005-groups-components.md)) | `{ into, objects, nodes }`. A batch cannot open or close a group, so it works on what is directly in the group the person has open: with the model open (as it usually is), a plugin moves top-level items into a group and cannot take one out; with a group open, it can move what is directly in that group into another group or out to the model |
 | `rename`, `rename_definition` | `item` / `definition`, `name` | |
 | `delete_object`, `delete_node` | `object` / `node` | |
 | `set_hidden`, `set_locked`, `tag_items`, `create_tag` | `items`, ... | |
@@ -502,6 +503,8 @@ Under `plugins/` (the samples' rule) a missing `README.md` or `LICENSE` fails th
 | Open folder | shows the folder in your file manager | - |
 | **Uninstall** (an installed plugin) | removes the folder | removes it from this browser |
 | **Remove** (an unpacked folder or a session plugin) | takes it off the list; the folder stays | takes it off the list |
+
+On the desktop an install is put together in `<app data>/plugins-staging/` and then moved into `<app data>/plugins/`, so a failed install leaves the installed version as it was. Most installs leave nothing there. Something can be left when the app is closed in the middle of one, when a folder cannot be removed after the swap or after a failed install, and when a swap fails and the old version cannot be moved back (it then waits there). At the next start and the next install a plugin that had been moved away is put back, and what else the install made is removed once it is ten minutes old (a younger one may belong to an install running in another copy of the app, and waits for a later start). The app follows no link out of that folder; one that leads out of the app's data folder it cannot remove, and it stays ([#159](https://github.com/sawhorse3d/sawhorse/issues/159)).
 
 A zip may hold the folder's contents or the folder itself. Installing a zip whose `id` is already listed replaces that plugin, and the new files are off until they are enabled ([Permissions](#permissions)). The bundled samples are always listed; they cannot be uninstalled, only disabled, and one that a zip with its id replaced comes back when that plugin is uninstalled or removed.
 

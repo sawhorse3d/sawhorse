@@ -129,8 +129,10 @@ ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         break;
       }
       case "replay": {
-        // Build first, swap after: a refused log leaves the current document alone.
-        const next = mod.document_replay(req.json ?? JSON.stringify(req.ops ?? []));
+        // Build first, swap after: a refused log leaves the current document alone. #149: a
+        // log an older build wrote is replayed guarded (refused where this build differs).
+        const json = req.json ?? JSON.stringify(req.ops ?? []);
+        const next = req.guarded ? mod.document_replay_guarded(json) : mod.document_replay(json);
         replaced = true;
         doc?.free();
         doc = next;
@@ -142,6 +144,8 @@ ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         break;
       case "apply": {
         const d = document(mod);
+        // Tests (#144): a long edit, the worker busy as the kernel would be.
+        if (req.stallForTest) for (const end = Date.now() + req.stallForTest; Date.now() < end; );
         const outcome = JSON.parse(d.apply_op(JSON.stringify(req.op)));
         res = { id: req.id, ok: true, outcome, scene: scene(d) };
         break;
@@ -173,6 +177,8 @@ ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         break;
       case "importFile": {
         const d = document(mod);
+        // Tests (#162): a long import, the worker busy until a Cancel or the deadline replaces it.
+        if (req.failForTest === "hang") for (;;);
         if (req.failForTest) d.fail_for_test(req.failForTest);
         const r = JSON.parse(d.import_file(req.name, req.bytes, JSON.stringify(req.options ?? {}))) as { outcome: OpOutcome; notes: string[] };
         res = { id: req.id, ok: true, outcome: r.outcome, notes: r.notes, scene: scene(d) };
