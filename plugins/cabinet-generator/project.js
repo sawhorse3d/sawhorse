@@ -57,6 +57,56 @@ function readHeights(raw, base) {
   return h;
 }
 
+/** The pulls' limits: the hole at most 12 mm (1/2 in); a saved pull or a spacing up to 10 m. */
+const PULL_HOLE_MAX = 12 * MM;
+/** @typedef {{ type: "vertical" | "horizontal" | "none", spacing: number, end: number, edge: number }} DoorPull */
+/** @typedef {{ type: "center" | "top" | "none", spacing: number, fromTop: number, twoAt: number }} DrawerPull */
+/** @typedef {{ hole: number, base: DoorPull, wall: DoorPull, tall: DoorPull, drawer: DrawerPull, saved: { name: string, spacing: number }[] }} ProjectPulls */
+
+/** A length from 0 up to under 10 m, or null. @param {unknown} v */
+const dist = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v < 10 ? v : null);
+/** A spacing: more than 0, under 10 m, or null. @param {unknown} v */
+const spacing = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v < 10 ? v : null);
+
+/** One door's pull as stored, or null. @param {unknown} v @returns {DoorPull | null} */
+function readDoorPull(v) {
+  if (!v || typeof v !== "object") return null;
+  const o = /** @type {Record<string, unknown>} */ (v);
+  const type = o.type === "vertical" || o.type === "horizontal" || o.type === "none" ? o.type : null;
+  const sp = spacing(o.spacing), end = dist(o.end), edge = dist(o.edge);
+  return type && sp !== null && end !== null && edge !== null ? { type, spacing: sp, end, edge } : null;
+}
+
+/** The drawers' pull as stored, or null. @param {unknown} v @returns {DrawerPull | null} */
+function readDrawerPull(v) {
+  if (!v || typeof v !== "object") return null;
+  const o = /** @type {Record<string, unknown>} */ (v);
+  const type = o.type === "center" || o.type === "top" || o.type === "none" ? o.type : null;
+  const sp = spacing(o.spacing), fromTop = dist(o.fromTop), twoAt = dist(o.twoAt);
+  return type && sp !== null && fromTop !== null && twoAt !== null ? { type, spacing: sp, fromTop, twoAt } : null;
+}
+
+/** The project's pulls as stored: all of them good, or null (ignored whole). Saved pulls that are
+ * not usable are dropped; a name is kept once. @param {unknown} raw @returns {ProjectPulls | null} */
+export function readPulls(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const o = /** @type {Record<string, unknown>} */ (raw);
+  const hole = typeof o.hole === "number" && Number.isFinite(o.hole) && o.hole > 0 && o.hole <= PULL_HOLE_MAX + 1e-9 ? o.hole : null;
+  const base = readDoorPull(o.base), wall = readDoorPull(o.wall), tall = readDoorPull(o.tall), drawer = readDrawerPull(o.drawer);
+  if (hole === null || !base || !wall || !tall || !drawer) return null;
+  /** @type {{ name: string, spacing: number }[]} */
+  const saved = [];
+  if (Array.isArray(o.saved)) {
+    for (const x of o.saved.slice(0, 12)) {
+      const r = x && typeof x === "object" ? /** @type {Record<string, unknown>} */ (x) : null;
+      const name = r ? cleanName(r.name) : null;
+      const sp = r ? spacing(r.spacing) : null;
+      if (name && sp !== null && !saved.some((k) => k.name === name)) saved.push({ name, spacing: sp });
+    }
+  }
+  return { hole, base, wall, tall, drawer, saved };
+}
+
 /**
  * The project as the app stored it, or null when it is not one (no object, not version 1).
  * Anything inside that is wrong is dropped, not repaired: a sheet with a bad name or thickness,
@@ -64,7 +114,7 @@ function readHeights(raw, base) {
  * a drawer box or back thickness out of range. Any base but "frame" is "toekick". `heights` is
  * there only when the stored project has some: all of them good, or null (ignored whole).
  * @param {unknown} raw
- * @returns {{ v: 1, stocks: { name: string, thickness: number }[], base: "toekick" | "frame", facing: { thickness: number, name: string } | null, box: number | null, back: number | null, heights?: Heights | null } | null}
+ * @returns {{ v: 1, stocks: { name: string, thickness: number }[], base: "toekick" | "frame", facing: { thickness: number, name: string } | null, box: number | null, back: number | null, heights?: Heights | null, pulls?: ProjectPulls } | null}
  */
 export function readProject(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -86,6 +136,7 @@ export function readProject(raw) {
   const ft = f ? within(f.thickness, FACING_MIN, FACING_MAX) : null;
   const fn = f ? cleanName(f.name) : null;
   const base = o.base === "frame" ? "frame" : "toekick";
+  const pulls = readPulls(o.pulls);
   return {
     v: 1,
     stocks,
@@ -94,6 +145,7 @@ export function readProject(raw) {
     box: (() => { const b = within(o.box, 0, SHEET_MAX); return b !== null && b > 0 ? b : null; })(),
     back: (() => { const b = within(o.back, 0, SHEET_MAX); return b !== null && b > 0 ? b : null; })(),
     ...(o.heights === undefined || o.heights === null ? {} : { heights: readHeights(o.heights, base) }),
+    ...(pulls ? { pulls } : {}),
   };
 }
 

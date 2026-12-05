@@ -145,6 +145,7 @@ export interface Sizes extends TrimSizes, ApronSizes, SectionSizes {
   doorPullEdge: number;
   doorPullSpacing: number;
   pullHole: number;
+  drawerTwoAt: number;
   doors: DoorCount;
   /** The hinge side of a single door; a pair hinges on both. */
   hingeSide: HingeSide;
