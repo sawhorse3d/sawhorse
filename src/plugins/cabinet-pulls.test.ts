@@ -118,6 +118,52 @@ describe("a drawer with two pulls", () => {
   });
 });
 
+describe("refusals for pulls from the project, in one line", () => {
+  const base = { layout: "doors" as const, hardware: true };
+  const pulled = (sizes: Partial<Sizes>, pulls: NonNullable<Parameters<typeof pullPatch>[1]>) => ({ ...sizes, ...pullPatch({ ...imperial(sizes) }, pulls) }) as Partial<Sizes>;
+
+  it("a wide drawer's two pulls on top: four holes, two pulls on the parts list, and the note says two", () => {
+    const s = imperial({ layout: "drawers", drawers: 1, width: 30 * IN, pullSpacing: 3 * IN, drawerPull: "top", drawerPullFromTop: 1.5 * IN, drawerTwoAt: 24 * IN });
+    const p = ok(imperial(s));
+    const front = named(p.parts, "Drawer front")[0];
+    expect(rings(front, 1, 0)).toHaveLength(4);
+    expect(front.bom).toEqual(expect.arrayContaining([expect.objectContaining({ qty: 2 }), expect.objectContaining({ qty: 4 })]));
+    expect(p.rows.some((r) => /^Two pulls, 2 holes .* each, .*down from the top/.test(r[1]))).toBe(true);
+    expect(p.rows.some((r) => /^Pull, 2 holes/.test(r[1]))).toBe(false);
+  });
+
+  it("a drawer pull that would land on a drawer box side is refused in one line, and the project's pulls too", () => {
+    const err = plan(imperial({ layout: "drawers", drawers: 1, width: 30 * IN, pullSpacing: 27 * IN, drawerPull: "center" }), false).error;
+    expect(err).toMatch(/^Drawer 1: a pull hole's screw head would land on the drawer box's (left|right) side behind the front: keep the pull holes at least .* from the front's (left|right) edge, or change the pull's spacing\.$/);
+    expect(err).not.toContain("\n");
+    const fromProject = plan(imperial(pulled({ layout: "drawers", drawers: 1, width: 30 * IN, drawerPull: "center" }, { ...project, drawer: { type: "center", spacing: 27 * IN, fromTop: 1.5 * IN, twoAt: 0 } })), false).error;
+    expect(fromProject).toBe(err);
+  });
+
+  it("a door pull on a hinge cup is refused in one line, from the project's rule as well", () => {
+    const fromProject = plan(imperial(pulled({ ...base, hingeInset: 2.5 * IN }, { ...project, base: { type: "horizontal" as const, spacing: 3 * IN, end: 2.5 * IN, edge: 20 * IN } })), false).error;
+    expect(fromProject).toMatch(/lands on a hinge cup/);
+    expect(fromProject).not.toContain("\n");
+  });
+
+  it("a door pull on its edge (too near the opening edge to hold) is refused in one line, from the project's rule as well", () => {
+    const fromProject = plan(imperial(pulled({ ...base }, { ...project, base: { type: "vertical", spacing: 3 * IN, end: 2.5 * IN, edge: 0.05 * IN } })), false).error;
+    expect(fromProject).toMatch(/lands on a dado, a joint or an edge/);
+    expect(fromProject).not.toContain("\n");
+  });
+});
+
+describe("a project with no pulls builds the same cabinets", () => {
+  it("every preset plans the same with the project's pulls unset: no patch, and the plan is the one made without it", () => {
+    for (const metric of [false, true])
+      for (const id of ["base", "wall", "tall", "mixed", "trash-kit"]) {
+        const s = normalize(applyPreset(defaults(metric), id, metric) as Partial<Sizes> & Record<string, unknown>, metric);
+        expect(pullPatch(s, null)).toEqual({});
+        expect(JSON.stringify(plan({ ...s, ...pullPatch(s, null) }, metric))).toBe(JSON.stringify(plan(s, metric)));
+      }
+  });
+});
+
 describe("a cabinet that does not use the project's pulls is stored as before", () => {
   it("the two-pull setting is kept only when it is set", () => {
     const d = normalize(defaults(false) as Partial<Sizes> & Record<string, unknown>, false);
