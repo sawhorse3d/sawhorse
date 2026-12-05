@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Review file: drawers and doors that cannot open, 2026-12-04)
+
+- **The review checker recomputes drawer travel and door swing.** `review-check.mjs` lists a drawer that hits a cabinet or a box in front of it when pulled out its runner's length, and a door that hits one when opened, with the hinge the other way when it clears. Walls and the room's appliances are not in the review file, so they are not checked there. Files made before read the same.
+
 ### Added (Cabinets: a clearance check for doors and drawers, 2026-12-04)
 
 - **A clearance check finds doors and drawers that would hit a wall, an appliance or a cabinet.** The check is in place and is not shown yet: the Rows and base frames panel lists it in the next change. Cabinets are cut as before.
