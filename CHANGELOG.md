@@ -15,9 +15,6 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Added (Project setup: pulls, 2026-12-04)
 
 - **Pulls are set once in Project setup, under Cabinets.** One hole size, and a rule each for base, wall and tall doors and for drawers (type, hole spacing, where the holes sit). A drawer can take two pulls from a width you type. Saved pulls keep a name and spacing for the next rule. New cabinets take the project's pulls; cabinets made before are not changed, and Rows and base frames lists any that differ, with a button to use the project's pulls.
-
-- **Pulls are kept in Project setup.** One hole size, a rule for base, wall and tall doors and for drawers, and saved pulls with names. Stored with the project for the next one; the cabinets do not use them yet.
-
 ### Added (Room layout: appliances, 2026-12-04)
 
 - **Add an appliance, and uppers over it.** The Room layout panel's 2b group adds an appliance to a run, changes its sizes and clearances and says where its door opens, and makes a cabinet run over it: from above it and its clearance to the project's upper top, between its neighbours, at the depth typed (24 in over a fridge). Starting sizes are labelled as such.
