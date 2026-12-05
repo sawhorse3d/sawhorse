@@ -20,7 +20,7 @@
 //! Everything else, names in any script included, is kept as it is.
 
 /// The title when the page's title has nothing to show: the one the window starts with.
-pub const FALLBACK: &str = "Sawhorse";
+pub const FALLBACK: &str = "Sawpeoko";
 
 /// The most characters the title bar is given. A model's name is at most a file name (255
 /// characters on the common file systems) and title bars show far fewer, so a title longer
@@ -110,13 +110,13 @@ mod tests {
     }
 
     #[test]
-    fn a_blank_title_is_sawhorse() {
+    fn a_blank_title_is_the_app_name() {
         for t in [
             "", " ", "   ", "\n", "\t\r\n", " \u{1b} ", "\u{2028}", "\u{3000}",
         ] {
             assert_eq!(title(t), FALLBACK, "{t:?}");
         }
-        assert_eq!(FALLBACK, "Sawhorse");
+        assert_eq!(FALLBACK, "Sawpeoko");
     }
 
     #[test]

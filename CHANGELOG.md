@@ -4,6 +4,12 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (App: the name Sawpeoko, 2026-12-04)
+
+- **The window, tab and top bar say Sawpeoko.** The page title, the desktop window's title bar and the installed app's name. Files, saved models and settings are not touched: they are named and read as before.
+- **Menus, dialogs and messages say Sawpeoko.** "Quit Sawpeoko" on macOS, the close question, the title of the desktop's confirm dialogs, and the lines that name the app (files it cannot open, the fixed-copy panel, the plugin panel, the render line). What the app writes into a file, and the name of its file formats, are as before.
+
+
 ### Added (Cabinets: doors and drawers that cannot open, 2026-12-05)
 
 - **Rows and base frames lists doors and drawers that cannot open.** A drawer that hits what stands in front of it when pulled out, or a door that hits one when opened, is named with its reason under Why?. A door whose pull side is 2 1/2 in or less from a wall or a deeper neighbour is listed with the hinge fix; a hinge side with the same gap asks for a filler. Cabinets are cut as before, and a kitchen with nothing in the way shows nothing new.

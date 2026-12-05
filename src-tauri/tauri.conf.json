@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Sawhorse",
+  "productName": "Sawpeoko",
   "version": "0.1.0-alpha.6",
   "identifier": "app.sawhorse.desktop",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Sawhorse",
+        "title": "Sawpeoko",
         "width": 1440,
         "height": 900,
         "minWidth": 900,
@@ -30,7 +30,7 @@
     "targets": "all",
     "category": "GraphicsAndDesign",
     "shortDescription": "Free push/pull 3D modeling for woodworkers and makers",
-    "longDescription": "Sawhorse is a free, local-first, open-source push/pull 3D modeler for woodworkers and makers, with a built-in cut list and watertight exports.",
+    "longDescription": "Sawpeoko is a free, local-first, open-source push/pull 3D modeler for woodworkers and makers, with a built-in cut list and watertight exports.",
     "copyright": "Copyright (c) 2026 Sawhorse contributors. MIT.",
     "license": "MIT",
     "icon": [

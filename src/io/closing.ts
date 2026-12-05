@@ -29,7 +29,7 @@ const DISCARD = "Discard the unsaved changes to this model";
  * else happens, "and close Sawhorse".
  */
 export function discardQuestion(closing = false): string {
-  return `${DISCARD}${closing ? " and close Sawhorse" : ""}?`;
+  return `${DISCARD}${closing ? " and close Sawpeoko" : ""}?`;
 }
 
 /** What the page says to the shell (the `close_guard` command; `sawhorse_close_guard::Say`). */
@@ -105,7 +105,7 @@ export function closeHandler(o: CloseOptions): () => Promise<void> {
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       try {
-        o.failed(`Sawhorse could not ask about the unsaved changes (${why}). Close the window again to close it without saving, or save first.`);
+        o.failed(`Sawpeoko could not ask about the unsaved changes (${why}). Close the window again to close it without saving, or save first.`);
       } catch {
         /* the shell is told below either way */
       }

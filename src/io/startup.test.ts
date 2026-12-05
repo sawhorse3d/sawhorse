@@ -106,7 +106,7 @@ describe("reading it, the way a dropped file is read", () => {
     fs.stat.mockResolvedValue({ size: MAX_READ_BYTES.shz + 1 });
     const t = take();
     await takeTauriPaths(["/big.shz"], t.cb, t.no);
-    expect(t.refused).toEqual(["big.shz is 512 MB; Sawhorse reads documents of at most 512 MB"]);
+    expect(t.refused).toEqual(["big.shz is 512 MB; Sawpeoko reads documents of at most 512 MB"]);
     expect(fs.readFile).not.toHaveBeenCalled();
   });
 
