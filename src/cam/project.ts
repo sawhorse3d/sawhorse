@@ -78,6 +78,64 @@ export function heightsOf(h: ProjectHeights, base: "toekick" | "frame") {
   return { cabinetTop, baseBox: cabinetTop - lift, upperTop, upperHeight: upperTop - h.upperBottom, tallBox: upperTop - lift };
 }
 
+/** A door's pull, for one kind of cabinet (base, wall or tall). `end` is from the door's top on a
+ * base cabinet and from its bottom on a wall or tall one: the nearer hole. `edge` is from the
+ * opening edge, away from the hinges. Spacing is centre to centre. */
+export interface DoorPull {
+  type: "vertical" | "horizontal" | "none";
+  spacing: number;
+  end: number;
+  edge: number;
+}
+
+/** A drawer's pull. `fromTop` is the holes' height down from the front's top (centred: unused).
+ * `twoAt` is the front width at or above which a drawer takes two pulls, one centred over each
+ * half of the front; 0 means never. */
+export interface DrawerPull {
+  type: "center" | "top" | "none";
+  spacing: number;
+  fromTop: number;
+  twoAt: number;
+}
+
+/** A pull kept under a name, so the next door or drawer takes its spacing without retyping. */
+export interface SavedPull {
+  name: string;
+  spacing: number;
+}
+
+/** The project's pulls (metres): the hole for every pull, one rule for each kind of door and for
+ * drawers, and the saved pulls. `null` in the setup: the project does not set pulls. */
+export interface ProjectPulls {
+  hole: number;
+  base: DoorPull;
+  wall: DoorPull;
+  tall: DoorPull;
+  drawer: DrawerPull;
+  saved: SavedPull[];
+}
+
+/** Most saved pulls a project keeps. */
+export const SAVED_PULLS_MAX = 12;
+
+/** Starting values when pulls are turned on (inch documents, metric ones). Not from a maker: the
+ * spacing is the 3 in (96 mm) the cabinet panel has always started at, the rest its starting
+ * positions, and a tall door's 30 in (760 mm) from its bottom is the tall pantry preset's. Nothing here is a maker's figure; type the pull you bought. Two pulls on a drawer
+ * start off (twoAt 0): no source gives a width. */
+export function startPulls(metric: boolean): ProjectPulls {
+  const door: DoorPull = metric ? { type: "vertical", spacing: 96 * MM, end: 64 * MM, edge: 38 * MM } : { type: "vertical", spacing: 3 * IN, end: 2.5 * IN, edge: 1.5 * IN };
+  // A tall door's nearer hole is 30 in (760 mm) up from its bottom, as the tall pantry preset has it: 2 1/2 in would sit at the floor.
+  const tall: DoorPull = { ...door, end: metric ? 760 * MM : 30 * IN };
+  return {
+    hole: metric ? 5 * MM : (3 / 16) * IN,
+    base: door,
+    wall: { ...door },
+    tall,
+    drawer: metric ? { type: "center", spacing: 96 * MM, fromTop: 38 * MM, twoAt: 0 } : { type: "center", spacing: 3 * IN, fromTop: 1.5 * IN, twoAt: 0 },
+    saved: [],
+  };
+}
+
 const HEIGHT_KEYS = ["ceiling", "ceilingGap", "counter", "counterThickness", "ladder", "upperBottom"] as const;
 
 export interface ProjectSetup {
@@ -107,6 +165,8 @@ export interface ProjectSetup {
   /** Laminate faced on the plywood edges instead of edge banding: its measured thickness
    * (metres; null: not typed yet) and name. null: each cabinet says how its edges are done. */
   facing: { thickness: number | null; name: string } | null;
+  /** The pulls for doors and drawers (null: not used; each cabinet says). */
+  pulls: ProjectPulls | null;
   /** The bits in hand (tool ids), and the bit for each job. */
   owned: string[];
   profile: string | null;
@@ -182,6 +242,7 @@ export function defaultSetup(): ProjectSetup {
     base: "toekick",
     heights: null,
     facing: null,
+    pulls: null,
     ...defaultBits("router"),
   };
 }
@@ -201,6 +262,51 @@ const nameOf = (v: unknown): string => {
   return n.length <= NAME_MAX ? n : "";
 };
 const idOr = (v: unknown, d: string | null) => (v === null ? null : typeof v === "string" && v.length <= 200 ? v : d);
+
+const PULL_HOLE_MAX = 12 * MM;
+const DOOR_PULL_TYPES = ["vertical", "horizontal", "none"] as const;
+const DRAWER_PULL_TYPES = ["center", "top", "none"] as const;
+/** A distance in a pull's setting: 0 or more, under 10 m (the heights' limit). */
+const dist = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v < 10 ? v : null);
+
+/** One door's pull read back, or null when any of it is not a length or a known type. */
+function readDoorPull(v: unknown): DoorPull | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const spacing = len(o.spacing, 10), end = dist(o.end), edge = dist(o.edge);
+  const type = DOOR_PULL_TYPES.find((t) => t === o.type);
+  return spacing !== null && end !== null && edge !== null && type ? { type, spacing, end, edge } : null;
+}
+
+/** One drawer's pull read back; `twoAt` 0 is never. Null when any of it is not usable. */
+function readDrawerPull(v: unknown): DrawerPull | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const spacing = len(o.spacing, 10), fromTop = dist(o.fromTop), twoAt = dist(o.twoAt);
+  const type = DRAWER_PULL_TYPES.find((t) => t === o.type);
+  return spacing !== null && fromTop !== null && twoAt !== null && type ? { type, spacing, fromTop, twoAt } : null;
+}
+
+/** The project's pulls read back: all of them good, or null (ignored whole). Saved pulls that are
+ * not usable are dropped; a name is kept once. */
+export function readPulls(v: unknown): ProjectPulls | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const hole = len(o.hole, PULL_HOLE_MAX);
+  const base = readDoorPull(o.base), wall = readDoorPull(o.wall), tall = readDoorPull(o.tall), drawer = readDrawerPull(o.drawer);
+  if (hole === null || !base || !wall || !tall || !drawer) return null;
+  const saved: SavedPull[] = [];
+  if (Array.isArray(o.saved)) {
+    for (const x of o.saved) {
+      if (saved.length >= SAVED_PULLS_MAX) break;
+      const r = x && typeof x === "object" ? (x as Record<string, unknown>) : null;
+      const name = r ? nameOf(r.name) : "";
+      const spacing = r ? len(r.spacing, 10) : null;
+      if (name && spacing !== null && !saved.some((s) => s.name === name)) saved.push({ name, spacing });
+    }
+  }
+  return { hole, base, wall, tall, drawer, saved };
+}
 
 const facingThickness = (v: unknown): number | null => (typeof v === "number" && v >= FACING_MIN - 1e-9 && v <= FACING_MAX + 1e-9 ? v : null);
 
@@ -244,6 +350,7 @@ export function readSetup(x: unknown): ProjectSetup {
     base: o.base === "frame" ? "frame" : "toekick",
     heights: readHeights(o.heights),
     facing: o.facing && typeof o.facing === "object" ? { thickness: facingThickness((o.facing as Record<string, unknown>).thickness), name: nameOf((o.facing as Record<string, unknown>).name) || FACING_NAME } : null,
+    pulls: readPulls(o.pulls),
     owned: Array.isArray(o.owned) ? o.owned.filter((v): v is string => typeof v === "string").slice(0, 100) : d.owned,
     profile: idOr(o.profile, d.profile),
     pocket: idOr(o.pocket, d.pocket),
@@ -309,6 +416,7 @@ export function setupProblem(s: ProjectSetup, tools: Tool[]): string | null {
   if (s.facing && !(s.facing.thickness !== null && s.facing.thickness >= FACING_MIN - 1e-9 && s.facing.thickness <= FACING_MAX + 1e-9)) return "Facing: measure it, from 0.1 mm to 1/4 in.";
   const hp = s.heights ? heightsProblem(s.heights, s.base) : null;
   if (hp) return hp;
+  if (s.pulls && !readPulls(s.pulls)) return "Pulls: each hole spacing more than 0, the hole at most 12 mm (1/2 in), each distance 0 or more.";
   if (!s.cnc) return null;
   const owned = (id: string | null) => id !== null && s.owned.includes(id) && tools.some((t) => t.id === id && t.diameter !== null);
   if (!owned(s.profile)) return "Pick a bit you have for the outlines.";
@@ -476,13 +584,15 @@ export interface CabinetProject {
   back: number | null;
   /** The room's heights, null when the project does not use them. */
   heights: ProjectHeights | null;
+  /** The pulls, null when the project does not set them. */
+  pulls: ProjectPulls | null;
 }
 
 /** The project as the cabinet plugin reads it: stored under the key `project` in the plugin's app
  * store (new documents start from it) and its document store (saved in the .shz). Empty `stocks`
  * when the main carcass thickness is not typed; a facing not yet measured is null. */
 export function cabinetProject(s: ProjectSetup): CabinetProject {
-  return { v: 1, stocks: carcassSheets(s), base: s.base, facing: usableFacing(s), box: s.thickness.box, back: s.thickness.back, heights: s.heights ? { ...s.heights } : null };
+  return { v: 1, stocks: carcassSheets(s), base: s.base, facing: usableFacing(s), box: s.thickness.box, back: s.thickness.back, heights: s.heights ? { ...s.heights } : null, pulls: s.pulls ? structuredClone(s.pulls) : null };
 }
 
 /** A setting of the cabinet panel for new cabinets (`sizes` in its app store). */
@@ -491,7 +601,8 @@ export type DraftValue = number | string | boolean;
 /** The cabinet panel's settings for new cabinets: the measured thicknesses, the bit that
  * cuts the dados (its notches and "Change bit" notes read it), and, with a laminate facing, edge
  * banding on with one measured band of that thickness and name on the edges the panel bands by
- * default (band 1 on the doors and fronts, the carcass's front edges and the shelves). */
+ * default (band 1 on the doors and fronts, the carcass's front edges and the shelves). With pulls,
+ * the base door and drawer rules and the hole. */
 export function cabinetDraft(s: ProjectSetup, tools: Tool[]): Record<string, DraftValue> {
   const out: Record<string, DraftValue> = {};
   const t = s.thickness;
@@ -506,6 +617,11 @@ export function cabinetDraft(s: ProjectSetup, tools: Tool[]): Record<string, Dra
   if (s.cnc && bit !== null && bit >= 3 * MM - 1e-9 && bit <= IN / 2) out.bit = bit;
   const facing = usableFacing(s);
   if (facing) Object.assign(out, { band: true, bandCount: 1, band1Size: "custom", band1Thick: facing.thickness, band1Name: facing.name, bandFronts: "1", bandCarcass: "1", bandShelves: "1" });
+  // The pulls for a base cabinet (the panel's starting kind) and for drawers; a wall or tall one takes its rule when the plugin makes it (pulls.js).
+  if (s.pulls) {
+    const p = s.pulls;
+    Object.assign(out, { pullHole: p.hole, doorPull: p.base.type, doorPullFrom: "top", doorPullEnd: p.base.end, doorPullEdge: p.base.edge, doorPullSpacing: p.base.spacing, drawerPull: p.drawer.type, drawerPullFromTop: p.drawer.fromTop, pullSpacing: p.drawer.spacing, drawerTwoAt: p.drawer.twoAt });
+  }
   return out;
 }
 
