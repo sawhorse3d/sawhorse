@@ -119,16 +119,18 @@ export interface ProjectPulls {
 export const SAVED_PULLS_MAX = 12;
 
 /** Starting values when pulls are turned on (inch documents, metric ones). Not from a maker: the
- * spacing is the 3 in (96 mm) the cabinet panel has always started at, and the rest its starting
- * positions. Nothing here is a maker's figure; type the pull you bought. Two pulls on a drawer
+ * spacing is the 3 in (96 mm) the cabinet panel has always started at, the rest its starting
+ * positions, and a tall door's 30 in (760 mm) from its bottom is the tall pantry preset's. Nothing here is a maker's figure; type the pull you bought. Two pulls on a drawer
  * start off (twoAt 0): no source gives a width. */
 export function startPulls(metric: boolean): ProjectPulls {
   const door: DoorPull = metric ? { type: "vertical", spacing: 96 * MM, end: 64 * MM, edge: 38 * MM } : { type: "vertical", spacing: 3 * IN, end: 2.5 * IN, edge: 1.5 * IN };
+  // A tall door's nearer hole is 30 in (760 mm) up from its bottom, as the tall pantry preset has it: 2 1/2 in would sit at the floor.
+  const tall: DoorPull = { ...door, end: metric ? 760 * MM : 30 * IN };
   return {
     hole: metric ? 5 * MM : (3 / 16) * IN,
     base: door,
     wall: { ...door },
-    tall: { ...door },
+    tall,
     drawer: metric ? { type: "center", spacing: 96 * MM, fromTop: 38 * MM, twoAt: 0 } : { type: "center", spacing: 3 * IN, fromTop: 1.5 * IN, twoAt: 0 },
     saved: [],
   };

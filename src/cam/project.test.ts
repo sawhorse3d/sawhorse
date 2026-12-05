@@ -417,6 +417,9 @@ describe("project pulls", () => {
     expect(m.base).toEqual({ type: "vertical", spacing: 96 * MM, end: 64 * MM, edge: 38 * MM });
     expect(m.hole).toBe(5 * MM);
     expect(m.saved).toEqual([]);
+    // A tall door is pulled 30 in (760 mm) up from its bottom, as the tall pantry preset has it: 2 1/2 in is at the floor.
+    expect(i.tall).toEqual({ ...i.base, end: 30 * IN });
+    expect(m.tall.end).toBe(760 * MM);
   });
 
   it("reads back what was stored, and drops what is not usable: a bad hole or type refuses the set, bad saved pulls go", () => {
@@ -435,6 +438,13 @@ describe("project pulls", () => {
     expect(s.pulls).toEqual(startPulls(false));
     const bad = { ...measured(), pulls: { ...startPulls(false), base: { ...startPulls(false).base, spacing: 0 } } } as ProjectSetup;
     expect(setupProblem(bad, [])).toMatch(/Pulls/);
+  });
+
+  it("a project saved without pulls is the same as one with pulls null, for the cabinets and the draft", () => {
+    const none = { ...measured(), pulls: null };
+    expect(readSetup({ version: 1, pulls: null })).toEqual(readSetup({ version: 1 }));
+    expect(cabinetDraft(none, withProjectBits([]))).toEqual(cabinetDraft(measured(), withProjectBits([])));
+    expect(cabinetProject(none)).toEqual({ ...cabinetProject(measured()), pulls: null });
   });
 
   it("cabinetProject carries the pulls as a copy", () => {
