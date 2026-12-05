@@ -5,6 +5,9 @@
 // Every size and clearance here is a STARTING VALUE typed into the panel, not a maker's figure: the owner's models
 // are not known. docs/research/appliance-clearance-sources.md has no figure for a range, refrigerator, dishwasher or
 // wine fridge (its air fryer and coffee notes do not apply to these). Replace them with the owner's own numbers.
+// The wine fridge is the exception: TCL TRW052S3AS, from TCL's manual (docs/research/hardware-sources.md): unit
+// 23.4 x 33.1 x 22.4 in (W x H x D, p. 10) in a cut-out of more than 23.8 W x 33.2 H in (p. 13). That leaves 0.4 in
+// across, 0.2 in a side, and 0.1 in over it: room to slide it out for service, under a countertop that runs over it.
 
 /** @typedef {"range" | "refrigerator" | "dishwasher" | "wine" | "microwave" | "other"} ApplianceKind */
 /** The run kind a kind goes on: base (a floor strip), tall (floor to the upper top) or wall (a microwave in the uppers' band).
@@ -14,8 +17,8 @@ export const KINDS = {
   range: { label: "Range", run: "base", width: 30, height: 36, depth: 25, left: 0, right: 0, above: 0, counter: "stop" },
   refrigerator: { label: "Refrigerator", run: "tall", width: 36, height: 70, depth: 29, left: 0.5, right: 0.5, above: 1, counter: "stop" },
   dishwasher: { label: "Dishwasher", run: "base", width: 24, height: 34, depth: 24, left: 0, right: 0, above: 0, counter: "over" },
-  // Not stated by the owner: a wine fridge is set to stop the countertop, to be changed in the panel.
-  wine: { label: "Wine fridge", run: "base", width: 24, height: 34, depth: 22, left: 0.5, right: 0.5, above: 0, counter: "stop" },
+  // TCL TRW052S3AS (above): it slides in under the countertop, which runs over it.
+  wine: { label: "Wine fridge", run: "base", width: 23.4, height: 33.1, depth: 22.4, left: 0.2, right: 0.2, above: 0.1, counter: "over" },
   microwave: { label: "Microwave over the range", run: "wall", width: 30, height: 17, depth: 16, left: 0, right: 0, above: 1, counter: "stop" },
   other: { label: "Other appliance", run: "base", width: 24, height: 34, depth: 24, left: 0, right: 0, above: 0, counter: "stop" },
 };

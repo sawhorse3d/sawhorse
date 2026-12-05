@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Room layout: the wine fridge, 2026-12-05)
+
+- **A new wine fridge starts at TCL's sizes**: 23.4 x 33.1 x 22.4 in, 0.2 in each side and 0.1 in over it (TCL's 23.8 x 33.2 in cut-out), so it slides out for service. The countertop runs over it. Wine fridges already in a room keep their sizes.
+
 ### Changed (App: the name Sawpeoko, 2026-12-04)
 
 - **The window, tab and top bar say Sawpeoko.** The page title, the desktop window's title bar and the installed app's name. Files, saved models and settings are not touched: they are named and read as before.
