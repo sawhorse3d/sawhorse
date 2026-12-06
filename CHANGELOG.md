@@ -21,6 +21,9 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **A refrigerator in the room is drawn with its doors.** The case, a toe grille, a door or drawer for each front, a gap between them and a handle on each. French door (two doors over a freezer drawer) is drawn for one with no style, as it is now. It is still never cut: its parts are on the appliances tag, and the cut list is the same as with no fridge. Starting values, not a maker's look.
 
+### Changed (Room layout: a tall cabinet stops the countertop, 2026-12-05)
+
+- **A tall cabinet (a pantry) on a base run stops its countertop at its sides** and does not raise the top to its height. A base frame under a cabinet (12 in or less) no longer sets the top's height either. Runs with no tall cabinet and no frame are unchanged.
 
 ### Added (Room layout: a cabinet starts a run on a wall, 2026-12-05)
 

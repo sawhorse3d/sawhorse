@@ -1173,6 +1173,15 @@ export function cutTop(s0, s1, stop, over) {
   return out;
 }
 
+/** The spans along their walls of the tall cabinets on `runs` (a pantry at the end of a base run): a countertop stops at each.
+ * @param {Room} room @param {Run[]} runs @param {Map<string, { cab: Cab, t0: number, t1: number }[]>} byRun */
+function tallCuts(room, runs, byRun) {
+  /** @type {[number, number][]} */
+  const out = [];
+  for (const r of runs) for (const m of byRun.get(r.id) ?? []) if (kindOf(m.cab) === "tall") out.push(sSpan(room, r, m.t0, m.t1));
+  return out;
+}
+
 /** The countertops: one over each base run on a room wall, and one over each half wall with base runs on it, across both
  * faces (front to front) and along all of them: a peninsula's one top. A top follows what stands on its run: from its first
  * cabinet's side to its last's, as far out as the cabinets' fronts and the overhang, on the highest cabinet's top. A run with
@@ -1190,7 +1199,8 @@ export function tops(room, cabs = []) {
   const byRun = cabs.length ? membership(room, cabs).byRun : null;
   /** Where a run's top goes: along the wall (`s0` to `s1`), out to `front`, at height `z`: the drawn run, or its cabinets. @param {Run} r */
   const reach = (r) => {
-    const list = byRun?.get(r.id) ?? [];
+    // A tall cabinet stops the top (`tallCuts`), it does not set its height; a base frame (12 in or less) under one does not either.
+    const list = (byRun?.get(r.id) ?? []).filter((m) => kindOf(m.cab) !== "tall" && footprint(m.cab).z1 > 12 * IN);
     if (!list.length) return { s0: r.from, s1: r.to, front: r.depth, z: r.bottom + r.height };
     const [a, b] = sSpan(room, r, Math.min(...list.map((m) => m.t0)), Math.max(...list.map((m) => m.t1)));
     const as = list.map((m) => alongRun(room, r, m.cab));
@@ -1202,7 +1212,8 @@ export function tops(room, cabs = []) {
     const x = reach(r);
     const front = x.front + oh;
     const { stop, over } = applianceCuts(room, [r]);
-    cutTop(x.s0, x.s1, stop, over).forEach(([s0, s1], k) => {
+    const tall = tallCuts(room, [r], byRun ?? new Map());
+    cutTop(x.s0, x.s1, [...stop, ...tall], over).forEach(([s0, s1], k) => {
       const name = k ? `Top ${r.id} (${k + 1})` : `Top ${r.id}`;
       const poly = [at(g, s0), at(g, s1), at(g, s1, front), at(g, s0, front)];
       const gaps = sinkGaps(g, (byRun?.get(r.id) ?? []).map((m) => m.cab), s0, s1, front);
@@ -1233,7 +1244,8 @@ export function tops(room, cabs = []) {
     const fb = halfFace(h, "b");
     const z = Math.max(...reaches.map((x) => x.z));
     const { stop, over } = applianceCuts(room, on);
-    cutTop(s0, s1, stop, over).forEach(([p0, p1], k) => {
+    const tall = tallCuts(room, on, byRun ?? new Map());
+    cutTop(s0, s1, [...stop, ...tall], over).forEach(([p0, p1], k) => {
       const name = k ? `Top H${h.id} (${k + 1})` : `Top H${h.id}`;
       const poly = [at(fa, p0, out1("a")), at(fa, p1, out1("a")), at(fb, p1, out1("b")), at(fb, p0, out1("b"))];
       /** @param {"a" | "b"} side */
