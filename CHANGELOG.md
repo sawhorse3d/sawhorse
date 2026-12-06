@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Room layout: the appliance beside a cabinet offers only what fits, 2026-12-06)
+
+- **The block beside a cabinet shows only the buttons that work.** A side that cannot take the appliance had a greyed-out button, and with the wall's end and a cabinet both in the way the panel showed two greyed buttons, a three-line note and then the one button that worked. Now a side with no way in has no button, a side that takes a narrower one has its one fit button ("Add a 35 in refrigerator right of Pantry 29"), and the note says why only when no button can go or a press was refused. When no kind can go on either side the block is not shown, and after a refrigerator is added the block no longer keeps greyed buttons for the side it fills.
+
 ### Added (Room layout and Cabinet generator: a new run asks what to fill it with, 2026-12-06)
 
 - **A run drawn while the Cabinet generator was off offers its fill once it is on.** The line "Make a cabinet in the Cabinet panel, then Place it." was kept for that run until its length changed, so enabling the Cabinet generator afterwards changed nothing. No answer is now asked for again on a later redraw (at most once every 2 seconds, never per redraw), the line that is up staying up meanwhile; an answer is still asked for once. The update itself is tested as the shop meets it (`e2e/run-fill-update.spec.ts`): both plugins on before, each asked about at start, two presses, and a run just drawn makes A1 and A2.
