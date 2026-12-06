@@ -91,7 +91,7 @@ import { friendlyError, setNameSource } from "./lib/names";
 import { stepKey } from "./lib/steps";
 import { explodeOps } from "./lib/curves";
 import { adoptOffered, autosaveEnabled, clearAutosave, clearOffered, describeAutosave, droppedNote, loadOffered, logIsWorth, MAX_AUTOSAVE_BYTES, olderNote, saveAutosave, setAside, takeAutosaves, unmarked, type Offer } from "./lib/autosave";
-import { ALL_EXTENSIONS, extensionOf, IMPORT_TYPES, isTauri, onTauriDrop, pickFile, readBrowserFile, saveFile, SHZ, stem, takeTauriPaths, zipFiles, type FileHandle, type PickedFile } from "./io/files";
+import { ALL_EXTENSIONS, extensionOf, IMPORT_TYPES, isTauri, onTauriDrop, pickFile, readBrowserFile, saveFile, saveFileLate, SHZ, stem, takeTauriPaths, zipFiles, type FileHandle, type PickedFile } from "./io/files";
 import { closeHandler, desktopShell } from "./io/closing";
 import { goesAhead, unsavedQuestion, type AskOptions, type SaveResult, type UnsavedOutcome, type UnsavedPrompt } from "./io/unsaved";
 import { notOpenedNote, openLabel, startupOrder, takeStartupFile, waitingNote } from "./io/startup";
@@ -1303,27 +1303,46 @@ export function App() {
     }
   }, [takeFiles]);
 
+  /** Save As in a browser that has no save picker, or would not open it: the file is a download, so its name is asked with the app's own dialog (src/components/NameDialog.tsx). Null: cancelled. */
+  const askSaveName = useCallback(
+    (stem: string) =>
+      new Promise<string | null>((resolve) => {
+        setNameRequest({ title: "Save As", label: "File name", value: stem, ok: "Save", onOk: resolve, onCancel: () => resolve(null) });
+      }),
+    [],
+  );
   /** File > Save and Save As. How it ended, for the question over unsaved changes (#120): `signal` gives up on a save not yet written, and `queued` is a save asked for from inside the edit queue, which waiting for the queue would stop for good. */
   const save = useCallback(
     async (as: boolean, o: { signal?: AbortSignal; queued?: boolean } = {}): Promise<SaveResult> => {
       const k = kernelRef.current;
       if (!k) return "failed";
       try {
-        if (!o.queued) await queue.current;
-        const png = (await engineRef.current?.snapshotThumbnail(512)) ?? new Uint8Array();
-        // Plugins' document-scoped stores ride along as plugin-data.json (lane 11), written by
-        // the kernel's own writer (lane 16).
-        const bytes = await k.saveShz(live.current.units, png, pluginsRef.current?.manager.doc.json() ?? "");
-        // What the file holds: the model as it is now. A change that lands while the Save
-        // dialog is up (a file dropped on the window, a plugin's batch) is not in it, and stays
-        // unsaved (#120: what was waiting on this save does not go ahead over it).
-        const written = live.current.scene?.state;
+        const untitled = !docNameRef.current;
+        const name = `${docNameRef.current ? stem(docNameRef.current) : "Untitled"}.shz`;
+        // What the file holds: the model as it is when it is serialised. A change that lands
+        // while the save is on its way (a file dropped on the window, a plugin's batch) is not
+        // in it, and stays unsaved (#120: what was waiting on this save does not go ahead over it).
+        let written = live.current.scene?.state;
+        let size = 0;
+        // In a browser, where the file goes is picked first, on the person's click: its save
+        // picker does not open once the click is too long ago, and the thumbnail and the model
+        // take a moment. Then the bytes are made and written. On the desktop the bytes come
+        // first and the dialog after, as before (saveFileLate). Save As starts in the folder of
+        // the file the model has (#71); in a browser with no picker it asks the name (never a
+        // download under a name nobody chose).
+        const res = await saveFileLate(name, SHZ, as ? undefined : fileHandle.current, { beside: as ? fileHandle.current : undefined, signal: o.signal, askName: as ? askSaveName : undefined }, async () => {
+          if (!o.queued) await queue.current;
+          const png = (await engineRef.current?.snapshotThumbnail(512)) ?? new Uint8Array();
+          // Plugins' document-scoped stores ride along as plugin-data.json (lane 11), written by
+          // the kernel's own writer (lane 16).
+          const bytes = await k.saveShz(live.current.units, png, pluginsRef.current?.manager.doc.json() ?? "");
+          written = live.current.scene?.state;
+          size = bytes.length;
+          return bytes;
+        });
+        if (!res) return "cancelled";
         const writtenLen = written?.log_len ?? null;
         const writtenHash = written?.log_hash ?? null;
-        const name = `${docName ? stem(docName) : "Untitled"}.shz`;
-        // Save As starts in the folder of the file the model has (#71).
-        const res = await saveFile(name, bytes, SHZ, as ? undefined : fileHandle.current, as ? { beside: fileHandle.current, signal: o.signal } : { signal: o.signal });
-        if (!res) return "cancelled";
         setDocName(res.name);
         // At once, not at the next render, for what was waiting on this save (#120): File >
         // Close after Save says which model it closed, and a close request that waited for
@@ -1338,7 +1357,9 @@ export function App() {
         // the model changed while it was being saved.
         markClean(writtenHash);
         if (changed) scheduleAutosave();
-        const saved = `Saved ${res.name} (${(bytes.length / 1024).toFixed(0)} KB).`;
+        const kb = `${(size / 1024).toFixed(0)} KB`;
+        // A download says where it went: no dialog of the system's showed it going.
+        const saved = res.downloaded ? `Saved ${res.name} to your browser's downloads (${kb}): this browser cannot ask where to put it.${untitled && !as ? " Save As names it." : ""}` : `Saved ${res.name} (${kb}).`;
         setMessage({ text: changed ? `${saved} The model changed while it was being saved, so it is still marked unsaved.` : saved, error: false });
         return "saved";
       } catch (e) {
@@ -1346,7 +1367,7 @@ export function App() {
         return "failed";
       }
     },
-    [docName, markClean, scheduleAutosave],
+    [askSaveName, markClean, scheduleAutosave],
   );
   saveRef.current = save;
 

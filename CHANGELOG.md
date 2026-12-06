@@ -4,6 +4,9 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Files: Save As asks for a name in every browser, 2026-12-05)
+
+- **Save As always asks where the file goes.** In a browser with its own save dialog (Chrome, Edge) the dialog opens on the click itself, before the model is serialised, so it is never refused for coming too late. In a browser with no such dialog (Firefox, Safari), or when the dialog is refused, Save As asks the file's name in the app's own dialog and downloads it under that name; Escape cancels. Before, these cases downloaded the file at once under the name it had, with no question. File > Save still downloads at once there, and the status line now says the file went to the browser's downloads and that Save As names it. The desktop app is unchanged.
 ### Fixed (Cabinet generator: a base frame stays with its cabinet, 2026-12-06)
 
 - **A frame goes with a cabinet that sits a little off its seat.** A cabinet counted as standing on its frame only when its bottom was on the frame's top to half a millimetre and square to a millionth of a degree: one set down by hand, or carried off its seat by a tool that kept a click's height, was treated as standing elsewhere, so a move left the frame behind and made a new one (the owner's trash cabinet lost its ladder this way). Now a cabinet within 1/8 in of the frame's top and back line, turned within half a degree, stands on it (`follow.js` SEAT and SEAT_TURN, placement tolerances, not cut dimensions). Cut geometry keeps its own tolerance.

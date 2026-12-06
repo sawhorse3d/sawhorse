@@ -270,7 +270,8 @@ export interface SaveOptions {
   /**
    * Lane 17: asked before the browser fallback hands the file to the browser's downloads
    * (no save dialog of the system's here, so nobody would see the file go otherwise);
-   * false cancels the save. Plugins' saves always pass one.
+   * false cancels the save. Plugins' saves always pass one. Not asked when `askName` named
+   * the file: the person has just said where it goes.
    */
   confirmDownload?: () => Promise<boolean>;
   /** Aborted before the file is written: nothing is written (null). */
@@ -280,37 +281,94 @@ export interface SaveOptions {
    * folder, before the folder of the last file opened or saved.
    */
   beside?: FileHandle;
+  /**
+   * A browser with no save picker (Firefox, Safari, `?io=basic`), or one that refused to
+   * open it (the click is too long ago): the file is a download, so the name is asked here,
+   * the current name's stem offered. Null cancels the save. Without it the download takes
+   * `name` as it is.
+   */
+  askName?: (stem: string) => Promise<string | null>;
 }
 
 /**
- * Save `bytes` as `name`. With `handle` (Save, not Save As) writes back to that file
- * without asking. Returns where it went, or null when cancelled.
+ * Where a save goes, picked before the bytes exist (`pickSaveTarget`), so a browser's save
+ * picker opens on the person's click and not after the model is serialised, when the click
+ * is too long ago for the browser to allow it.
  */
-export async function saveFile(name: string, bytes: Uint8Array, type: FileType, handle?: FileHandle, opts: SaveOptions = {}): Promise<{ name: string; handle?: FileHandle } | null> {
+export type SaveTarget =
+  /** The desktop: a path from the dialog, or the handle's own (`again`: saving to the file this handle made). */
+  | { kind: "tauri"; path: string; chosen?: string; again: boolean }
+  /** A browser with the File System Access API: the file the picker gave, or the handle's own. */
+  | { kind: "fsa"; handle: FsaFileHandle }
+  /** Everything else: the browser's downloads, under `name`. */
+  | { kind: "download"; name: string };
+
+/**
+ * Where to save `name` (Save As, or Save with no `handle`), or where `handle` is (Save).
+ * Null when the person cancels. Asks nothing on the desktop beyond its dialog; in a browser
+ * asks the picker first, then `askName` or `confirmDownload` when the file is a download.
+ */
+export async function pickSaveTarget(name: string, type: FileType, handle?: FileHandle, opts: SaveOptions = {}): Promise<SaveTarget | null> {
   const { signal } = opts;
   if (signal?.aborted) return null;
   if (isTauri()) {
-    let path: string;
-    let chosen: string | undefined;
-    const again = handle?.kind === "tauri";
-    if (handle?.kind === "tauri") {
-      path = handle.path;
-      chosen = handle.chosen;
-    } else {
-      const { save } = await import("@tauri-apps/plugin-dialog");
-      // The name in the folder to start in; a name that is itself a path goes as it is.
-      const folder = /[\\/]/.test(name) ? null : await startFolder(opts.beside?.kind === "tauri" ? opts.beside.path : undefined);
-      if (signal?.aborted) return null;
-      const picked = await save({ defaultPath: folder ? inFolder(folder, name) : name, filters: [{ name: type.description, extensions: type.extensions.map((e) => e.slice(1)) }] });
-      if (!picked || signal?.aborted) return null;
-      rememberFolder(picked);
-      // GTK's chooser hands the name back as typed (Windows and macOS add the filter's
-      // extension): a name without one of the type's gets the type's first, and the dialog's
-      // own path travels with the save so the shell can see the file is the person's
-      // (src-tauri/src/lib.rs, save_file_atomic; sawhorse-safe-save, decide).
-      path = withExtension(picked, type);
-      if (path !== picked) chosen = picked;
+    if (handle?.kind === "tauri") return { kind: "tauri", path: handle.path, chosen: handle.chosen, again: true };
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    // The name in the folder to start in; a name that is itself a path goes as it is.
+    const folder = /[\\/]/.test(name) ? null : await startFolder(opts.beside?.kind === "tauri" ? opts.beside.path : undefined);
+    if (signal?.aborted) return null;
+    const picked = await save({ defaultPath: folder ? inFolder(folder, name) : name, filters: [{ name: type.description, extensions: type.extensions.map((e) => e.slice(1)) }] });
+    if (!picked || signal?.aborted) return null;
+    rememberFolder(picked);
+    // GTK's chooser hands the name back as typed (Windows and macOS add the filter's
+    // extension): a name without one of the type's gets the type's first, and the dialog's
+    // own path travels with the save so the shell can see the file is the person's
+    // (src-tauri/src/lib.rs, save_file_atomic; sawhorse-safe-save, decide).
+    const path = withExtension(picked, type);
+    return { kind: "tauri", path, chosen: path !== picked ? picked : undefined, again: false };
+  }
+  if (handle?.kind === "fsa") return { kind: "fsa", handle: handle.handle };
+  const api = fsa();
+  if (api) {
+    try {
+      return { kind: "fsa", handle: await api.showSaveFilePicker({ suggestedName: name, types: fsaTypes([type]) }) };
+    } catch (e) {
+      if (isAbort(e)) return null;
+      // Not allowed here (the click is too long ago, or the page may not): a download, asked about below.
     }
+  }
+  return downloadTarget(name, type, opts);
+}
+
+/** A download as the save: named by the person when `askName` is given, else `name`, asked about by `confirmDownload`. */
+async function downloadTarget(name: string, type: FileType, opts: SaveOptions): Promise<SaveTarget | null> {
+  if (opts.askName) {
+    const typed = await opts.askName(stem(name));
+    if (opts.signal?.aborted || typed === null) return null;
+    const clean = typed.trim().replace(/[\\/]+/g, "-");
+    return { kind: "download", name: withExtension(clean || stem(name), type) };
+  }
+  if (opts.confirmDownload && !(await opts.confirmDownload())) return null;
+  if (opts.signal?.aborted) return null;
+  return { kind: "download", name };
+}
+
+/** What a save came to: the file's name, how to save to it again (not for a download), and `downloaded` when it went to the browser's downloads. */
+export interface Saved {
+  name: string;
+  handle?: FileHandle;
+  downloaded?: true;
+}
+
+/**
+ * Write `bytes` to `target`. Null when the person cancels (the desktop's question over a file
+ * of the same name, or the save given up before it is written).
+ */
+export async function writeSaveTarget(target: SaveTarget, bytes: Uint8Array, type: FileType, opts: SaveOptions = {}): Promise<Saved | null> {
+  const { signal } = opts;
+  if (signal?.aborted) return null;
+  if (target.kind === "tauri") {
+    const { path, chosen, again } = target;
     // Lane 16: written beside, synced, read back, then renamed over the file (the previous
     // one kept as .bak), never truncated in place (src-tauri/safe-save).
     const { invoke } = await import("@tauri-apps/api/core");
@@ -333,24 +391,49 @@ export async function saveFile(name: string, bytes: Uint8Array, type: FileType, 
     }
     return { name: baseName(path), handle: chosen ? { kind: "tauri", path, chosen } : { kind: "tauri", path } };
   }
-  const api = fsa();
-  if (api) {
+  let name = target.kind === "download" ? target.name : "";
+  if (target.kind === "fsa") {
+    const h = target.handle;
     try {
-      const h = handle?.kind === "fsa" ? handle.handle : await api.showSaveFilePicker({ suggestedName: name, types: fsaTypes([type]) });
-      if (signal?.aborted) return null;
       const w = await h.createWritable();
       await w.write(bytes as BufferSource);
       await w.close();
       return { name: h.name, handle: { kind: "fsa", handle: h } };
     } catch (e) {
       if (isAbort(e)) return null;
-      // Not allowed here: fall back to a download.
+      // The file cannot be written (its folder is gone, or the page may not): a download instead, under its name.
+      const t = await downloadTarget(h.name, type, { ...opts, askName: undefined });
+      if (!t || t.kind !== "download") return null;
+      name = t.name;
     }
   }
-  if (opts.confirmDownload && !(await opts.confirmDownload())) return null;
-  if (signal?.aborted) return null;
   download(name, bytes, type.mime);
-  return { name };
+  return { name, downloaded: true };
+}
+
+/**
+ * Save `bytes` as `name`. With `handle` (Save, not Save As) writes back to that file
+ * without asking. Returns where it went, or null when cancelled.
+ */
+export async function saveFile(name: string, bytes: Uint8Array, type: FileType, handle?: FileHandle, opts: SaveOptions = {}): Promise<Saved | null> {
+  const target = await pickSaveTarget(name, type, handle, opts);
+  return target ? writeSaveTarget(target, bytes, type, opts) : null;
+}
+
+/**
+ * Save a file whose bytes take a moment to make (the model serialised, a thumbnail drawn).
+ * In a browser, where it goes is picked first, on the person's click (the save picker does
+ * not open once the click is too long ago), then `bytes` is made, then written: the file
+ * holds the model as it is when the picker closes. On the desktop the bytes are made first
+ * and then the dialog opens, as before (#120): the file holds the model as it was at the
+ * click, and a change that lands while the dialog is up stays unsaved. Null when cancelled.
+ */
+export async function saveFileLate(name: string, type: FileType, handle: FileHandle | undefined, opts: SaveOptions, bytes: () => Promise<Uint8Array>): Promise<Saved | null> {
+  if (isTauri()) return saveFile(name, await bytes(), type, handle, opts);
+  const target = await pickSaveTarget(name, type, handle, opts);
+  if (!target) return null;
+  const b = await bytes();
+  return writeSaveTarget(target, b, type, opts);
 }
 
 /** Downloads go one after another, a moment apart: a browser handed several at once keeps one
