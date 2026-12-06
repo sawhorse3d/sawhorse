@@ -19,7 +19,7 @@ The design behind it is [ADR-0009](adr/0009-plugin-api.md).
 - [The manifest](#the-manifest)
 - [Permissions](#permissions)
 - [Lifecycle](#lifecycle)
-- [The API](#the-api): [model](#sawhorsemodel), [batches](#changing-the-model-batches), [ui](#sawhorseui), [panels](#panels), [tools](#tools), [units](#sawhorseunits), [geometry](#sawhorsegeometry), [events](#sawhorseevents), [storage](#sawhorsestorage), [file](#sawhorsefile), [net](#sawhorsenet), [log](#log-and-the-developer-console)
+- [The API](#the-api): [model](#sawhorsemodel), [batches](#changing-the-model-batches), [ui](#sawhorseui), [panels](#panels), [tools](#tools), [units](#sawhorseunits), [geometry](#sawhorsegeometry), [following a transform](#following-a-transform), [asking another plugin](#asking-another-plugin), [events](#sawhorseevents), [storage](#sawhorsestorage), [file](#sawhorsefile), [net](#sawhorsenet), [log](#log-and-the-developer-console)
 - [Ops a batch can hold](#ops-a-batch-can-hold)
 - [What a plugin cannot do](#what-a-plugin-cannot-do)
 - [Checking, packing, installing](#checking-packing-installing)
@@ -175,7 +175,7 @@ Every call, answer, callback and event is one message, serialized once by its se
 | One message | 4 MB. `file.save` and the answer to `file.open`: 34 MB (a 32 MB file). `net.fetch`: 12 MB (a 10 MB body or answer). A plugin's modules at start: 24 MB in all. |
 | Values | strings up to 4 M characters, byte arrays up to 32 MB (a `Uint8Array` that views part of a larger buffer sends only its own bytes; one over a `SharedArrayBuffer` or a resizable buffer is refused), 1,000,000 values, nested 64 deep, object keys up to 256 characters, no `__proto__` key, lists without holes or extra properties. |
 | Rate | 300 messages a second (bursts of 100); above that requests are refused with `"busy"`, and ten seconds' worth in one second stops the plugin. The time the app spends on a plugin's messages is measured too: more than a quarter of every second for five seconds stops it. |
-| Waiting at once | 64 requests; 4 batches; 4 `net.fetch`; one `file.save` or `file.open`; one `ui.prompt` or `ui.confirm`. Stopping a plugin drops its queued batches, closes its dialog and cancels its downloads. |
+| Waiting at once | 64 requests; 4 batches; 4 `net.fetch`; 4 `plugin.ask`; one `file.save` or `file.open`; one `ui.prompt` or `ui.confirm`. Stopping a plugin drops its queued batches, closes its dialog and cancels its downloads. |
 
 A call over the budget rejects with `code: "too_large"` and sends nothing; an answer the app cannot fit in the budget (a `model.solids()` of a huge model, say) rejects the call the same way, so your promise always settles. An event too large to deliver is dropped with a line in your console.
 
@@ -255,6 +255,49 @@ b.setTag([{ object: 7 }], "Shelves");
 A plugin whose parts must move with others (a base frame that goes with its cabinet) listens before a transform is committed, not after: `model.followTransforms(handler)` (`model.write`). When the person moves, turns or otherwise transforms instances (the Move, Rotate and other tools that commit a transform of nodes), the app asks each follower, with `(move, batch)`: `move.nodes` are the instances, `move.transform` is the transform (in each node's parent's axes, as the `transform` op takes it). The handler adds ops to `batch` (`batch.op(...)`, the same kinds as above, placeholders included) and may return a function that hears the outcome, `(result) => ...`, with `result.value(p)` for its own placeholders. Its ops are applied in the same batch as the transform, after it: **one undo step** undoes the move and the follower's change together, the file's log is ordinary ops, and a refusal anywhere changes nothing. A follower that adds nothing leaves the transform as it was. A follower that throws refuses the transform (the status line says why). Another plugin's `model.batch` that holds one `transform` of nodes (the room's Place, Add to run or Pack) asks the followers the same way: their ops ride in that batch, and a refusal refuses the batch (the plugin hears `not moved: …`, with the reason when it may read the model). A plugin does not follow its own batch: what it moves, it moves whole.
 
 The handler runs as the transform is about to be committed, so it should answer quickly: it reads the model (`model.nodes()` and so on) and returns; it may not commit anything itself (`batch.commit` is not there). Copies (Copy, Array) and sketch geometry do not ask followers. A plugin with no follower costs nothing: the app checks for followers before it asks.
+
+### Asking another plugin
+
+A plugin can ask another to do something it offers, through the app. Both sides say so in their manifests and the person sees both lists before enabling either (the permission is `plugins`, "Work with other plugins").
+
+```json
+// The plugin that answers:
+"permissions": ["plugins"],
+"contributes": { "requests": [{ "id": "make-on-run", "title": "Make cabinets on a run" }] }
+
+// The plugin that asks:
+"permissions": ["plugins"],
+"asks": [{ "plugin": "com.sawhorse3d.cabinet-generator", "request": "make-on-run" }]
+```
+
+```js
+import { plugin } from "sawhorse";
+
+// The asking plugin:
+const answer = await plugin.ask("com.sawhorse3d.cabinet-generator", "make-on-run", { run: "B", count: 2 });
+
+// The answering plugin, at the top level (as registerCommand is):
+await plugin.answer("make-on-run", async (data, from) => {
+  // from: { id, name } of the asking plugin, as the app knows it (not as the asker says)
+  return { made: 2 };
+});
+```
+
+`plugin.ask(pluginId, requestId, data?)` resolves to the answer: plain data, or `null` when the handler returns nothing. `plugin.answer(requestId, handler)` rejects with `"permission"` without `plugins` and with `"invalid"` for an id `contributes.requests` does not declare; registering the same id again replaces the handler. When a plugin stops, its answers go with it (a plugin that comes back registers them again).
+
+**What an ask rejects with** (a `PluginApiError`; `e.code`):
+
+| Code | When |
+|---|---|
+| `"permission"` | The asker's manifest has no `plugins` permission, or does not list this pair under `asks`. |
+| `"not_found"` | No running plugin has that id, or it does not declare the request, or it has not registered an answer for it yet. One code; the message says which. An ask is not an event: a plugin that is not running is never started by one. |
+| `"refused"` | The handler threw. The message is the handler's error message, cut like the others, after the answering plugin's name ("Cabinet generator: no room on run B"). |
+| `"stopped"` | The answering plugin stopped (or crashed) while the ask waited. |
+| `"too_large"`, `"invalid"` | The data or the answer is over the message budget (4 MB) or is not plain data. An answer a handler returns that cannot be sent is a `"refused"` that says so (the answering plugin's own side could not send it). |
+| `"busy"` | Four asks of this plugin are already waiting, or more than the request rate (300 a second). Two plugins that ask each other in a circle meet this limit: the fifth ask of either is refused. |
+| `"timeout"` | No answer in 5 minutes, the time a dialog is given. **After a timeout the answering plugin may still finish what it was doing**: the ask is given up, not undone, and its late answer is dropped. |
+
+**What crosses.** Plain data only, in both directions: the same values as any message (see [The message budget](#the-message-budget)), nothing else. The app adds nothing to the data or the answer, and nothing about the model. The asking plugin gets none of the answering plugin's permissions: what the answering plugin does, it does under its own, as its own batch (its own undo step, its own name in the status line), and it decides what it tells back. The time the answering plugin takes is its own: the asker is charged only for the app's work on the messages, as for any request. The person sees what each plugin asks of others, and what each answers, in the enable dialog ("Ask <plugin id>: <request id>", "Answer: <title>"), and a plugin that later lists an ask the grant does not hold is off until enabled again.
 
 ### Ops a batch can hold
 
@@ -480,6 +523,7 @@ So a plugin cannot:
 - **Keep data elsewhere.** IndexedDB, Cache Storage, the origin private file system, the older sandboxed file systems (`webkitRequestFileSystem` and its synchronous form), storage buckets and Web Locks are removed; use `storage`.
 - **Talk to other pages or start workers.** `BroadcastChannel`, `MessageChannel`, `Worker`, `SharedWorker` and raw `postMessage` are removed.
 - **Use devices.** `navigator` keeps only facts about the browser (`language`, `languages`, `hardwareConcurrency`, `onLine`, `platform`, `userAgent` and the like); USB, HID, serial, Bluetooth, permissions and the GPU are not there.
+- **Reach another plugin** except by `plugin.ask`, to a request that plugin declares and answers, listed in its own `asks` and shown to the person ([Asking another plugin](#asking-another-plugin)). There is no event between plugins, no shared storage and no way to start another plugin.
 - **Run on someone else's grant.** A grant belongs to the files the person enabled ([Permissions](#permissions)).
 - **Freeze the app.** It runs in its own thread; the watchdog stops it when it stops answering, and the app stops it when it sends too much, too fast, or keeps the app busy ([The message budget](#the-message-budget)). **Stop** in the Plugins pane ends it at any time.
 - **Exhaust the app's memory through messages.** Every message is measured before it is read, against the budget above; nothing a plugin claims (a list's length, a buffer's size) is allocated before the bytes show it is really there.
