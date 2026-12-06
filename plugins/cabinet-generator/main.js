@@ -17,7 +17,7 @@
 // for the shopping list.
 //
 // Sizes are metres inside; the panel shows and reads them in the document's units.
-import { events, model, storage, ui, units } from "sawhorse";
+import { events, model, plugin, storage, ui, units } from "sawhorse";
 import { fitSections, hasBoxes, hasDoors as doorsIn, hasFaces, hasShelves as shelvesIn, MOST_SECTIONS, sectionsOf, sectionsText, takesShelves } from "./sections.js";
 import { apronOn, apronPull, APRONS, SINK, sinkShown } from "./sinkbase.js";
 import { applyPreset, backClearance, BAND, bandList, END_NOTCH, BINS, TRASH_KITS, binRoom, CONFIRMAT, CONFIRMAT_LAYOUT, doorThick, exactThickness, flatImportOp, frontZones, isMetric, issue, materialsFor, MATERIALS, phrase, plan, normalize, PRESETS, runnerLine, stockMaterial, summary } from "./cabinet.js";
@@ -43,6 +43,7 @@ import { facingPatch, heightKind, heightsOf, inFinish, ladderStart, projectHeigh
 import { runUnder, solidBlocker, stripBox } from "./runfill.js";
 import { frameOver, overFridgeSpace } from "./overfridge.js";
 import { overRowOffer } from "./overrowplan.js";
+import { planMake, runOffers } from "./runmake.js";
 import { frontLines, obstaclesOf } from "./clearance.js";
 
 const IN = 0.0254;
@@ -2139,6 +2140,62 @@ async function overRowNow(mode) {
   await ui.notify(o.done);
 }
 
+// --- a run's cabinets, for the Room layout plugin ------------------------------------------------
+//
+// Two requests the room asks (plugin.json `contributes.requests`; runmake.js works them out and checks everything it is sent):
+// "run-offers", what widths of a cabinet fit a run (nothing is changed), and "make-on-run", the cabinets at the places the
+// room worked out, named by its labels, in one batch (one undo step). On a ladder project a base or tall row is then put on a
+// ladder base as "Put the row on a ladder base" does: its own batch, so a second undo step. A refusal throws one line.
+
+/** "make-on-run". @param {unknown} data @returns {Promise<{ ids: number[], names: string[], ladder: string | null }>} */
+function makeOnRun(data) {
+  return exclusive(async () => {
+    const snap = await snapshot();
+    const { list } = await placed(snap);
+    const run = planMake(data, { draft, project: snap.project, metric: metric(), others: list, taken: new Set(list.map((c) => c.name)) });
+    // Made in the open context, a new cabinet inside one of ours would go with it at its next rebuild.
+    const holder = openPath(snap).find((n) => focusOf(snap, n) || baseOf(snap, n));
+    if (holder) throw new Error(`Leave ${holder.name ?? holder.label} first (Esc): a new cabinet cannot be made inside a cabinet or a base frame.`);
+    const batch = model.batch(run.title);
+    const add = await materialsToAdd();
+    const ctx = invert(await contextFrame());
+    const refs = run.made.map((m) => {
+      const frame = compose(ctx, m.frame);
+      const items = addParts(batch, [...m.planned.parts, ...sinkShown(m.sizes)], frame, add(sheetsOf(m.sizes)));
+      const ref = batch.makeComponent(items, `${m.sizes.name} ${f(m.sizes.width)} x ${f(m.sizes.height)} x ${f(m.sizes.depth)}`);
+      batch.rename({ node: ref.node }, m.name);
+      return { m, frame, ref };
+    });
+    /** @type {import("sawhorse").BatchResult} */
+    let result;
+    try {
+      result = await batch.commit();
+    } catch (e) {
+      await syncOnce();
+      throw new Error(`Could not make the cabinets: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    const ids = refs.map((r) => /** @type {number} */ (result.value(r.ref.node)));
+    const kids = childrenOf(await model.nodes());
+    await rememberOrWarn(refs.map((r) => r.m.sizes.name).join(", "), refs.map((r, i) => /** @type {[number, Kept]} */ ([ids[i], entry(r.m.sizes, metric(), r.frame, kids.get(ids[i]) ?? [])])));
+    await model.select(ids.map((id) => ({ kind: "instance", id })));
+    const ladder = run.ladder ? await ladderUnder(ids) : null;
+    await syncOnce();
+    return { ids, names: refs.map((r) => r.m.name), ladder };
+  });
+}
+
+/** The row the cabinets just made stand in, on a ladder base: made as "Put the row on a ladder base" makes it, or, when the row
+ * already stands on one, fitted to it as Generate fits it. The frame's name, or null when none was made (its own line says why).
+ * Inside the exclusive section. @param {number[]} ids @returns {Promise<string | null>} */
+async function ladderUnder(ids) {
+  const snap = await snapshot();
+  const v = await rowFocus(snap);
+  if (v.kind !== "row") return null;
+  if (!v.base) return (await buildBaseNow({ kind: "make", sizes: baseDraft }))?.name ?? null;
+  await fitLadderToNew(ids[0]);
+  return v.base.node.name ?? null;
+}
+
 // --- rows and base frames -------------------------------------------------------------------
 //
 // A second panel. Select a cabinet: it names the row the cabinet stands in (cabinets side by
@@ -3201,6 +3258,9 @@ async function buildBaseNow(job) {
   if (!old) await ui.notify(`Made ${name} under ${row.length} ${row.length === 1 ? "cabinet" : "cabinets"}: ${p.ladders} ${p.ladders === 1 ? "ladder" : "ladders"}, ${p.sleepers} sleepers. It is selected: its cut list is in Rows and base frames, and changes apply to it.`);
   return { name, count: row.length };
 }
+
+await plugin.answer("run-offers", async (data) => runOffers(data, { draft, project: await projectNow(), metric: metric() }));
+await plugin.answer("make-on-run", (data) => makeOnRun(data));
 
 await ui.registerCommand({
   id: "generate",

@@ -35,6 +35,9 @@ async function sayYes(page: Page) {
 
 const row = (page: Page, id: string) => page.locator(`.plugin-row[data-plugin="${id}"]`);
 
+/** The Cabinet generator asks to work with the Room layout (it answers its requests) as well. */
+const CABINET_PERMS = ["model.read", "model.write", "ui", "storage", "plugins"];
+
 /** Enable a sample from the Plugins pane, through the permission dialog. */
 async function enable(page: Page, id: string, name: string, permissions: string[]) {
   await page.getByRole("tab", { name: "Kitchen" }).click();
@@ -76,7 +79,7 @@ test("the samples are listed, disabled, with their permissions", async ({ page }
   await start(page);
   await page.getByRole("tab", { name: "Kitchen" }).click();
   for (const [id, perms] of [
-    [CABINET, ["model.read", "model.write", "ui", "storage"]],
+    [CABINET, CABINET_PERMS],
     [PINS, ["model.read", "model.write", "ui", "storage"]],
     [REPORT, ["model.read", "ui", "file", "storage"]],
   ] as const) {
@@ -93,7 +96,7 @@ test("the samples are listed, disabled, with their permissions", async ({ page }
 
 test("cabinet generator: a 30 x 72 x 12 in cabinet with 3 shelves; the Outliner names the parts and the Cut list lists them", async ({ page }) => {
   await start(page);
-  await enable(page, CABINET, "Cabinet generator", ["model.read", "model.write", "ui", "storage"]);
+  await enable(page, CABINET, "Cabinet generator", CABINET_PERMS);
   const panel = `${CABINET}/cabinet`;
   await expect(page.locator(`[data-panel="${panel}"] summary`)).toContainText("Cabinet generator");
   await field(page, panel, "width", "30");
@@ -146,7 +149,7 @@ test("cabinet generator: a 30 x 72 x 12 in cabinet with 3 shelves; the Outliner 
 
 test("cabinet generator: a drawer cabinet and a door cabinet", async ({ page }) => {
   await start(page);
-  await enable(page, CABINET, "Cabinet generator", ["model.read", "model.write", "ui", "storage"]);
+  await enable(page, CABINET, "Cabinet generator", CABINET_PERMS);
   const panel = `${CABINET}/cabinet`;
   await choose(page, panel, "layout", "drawers");
   await field(page, panel, "drawers", "2");
@@ -173,7 +176,7 @@ test("cabinet generator: a drawer cabinet and a door cabinet", async ({ page }) 
 
 test("cabinet generator: the selected cabinet changes as its settings do, in place, one undo step each; empty space starts a new one", async ({ page }) => {
   await start(page);
-  await enable(page, CABINET, "Cabinet generator", ["model.read", "model.write", "ui", "storage"]);
+  await enable(page, CABINET, "Cabinet generator", CABINET_PERMS);
   const panel = `${CABINET}/cabinet`;
   const status = page.locator(`[data-panel="${panel}"] [data-note="status"]`);
   await page.locator(`[data-panel="${panel}"] [data-action="generate"]`).click();
@@ -204,7 +207,7 @@ test("cabinet generator: the selected cabinet changes as its settings do, in pla
 
 test("cabinet generator: new cabinets stand in a row; the row goes on a base frame with its own cut list, toe kicks off", async ({ page }) => {
   await start(page);
-  await enable(page, CABINET, "Cabinet generator", ["model.read", "model.write", "ui", "storage"]);
+  await enable(page, CABINET, "Cabinet generator", CABINET_PERMS);
   const panel = `${CABINET}/cabinet`;
   const rows = `${CABINET}/rows`;
   const vp = (await page.locator("main.vp").boundingBox())!;
@@ -278,7 +281,7 @@ async function downloads(page: Page, count: number, click: () => Promise<void>):
 test("mixed CNC and track saw: a pantry too tall for a 4 x 4 goes to the saw, the CNC files are the router's, its dados are hand work", async ({ page }) => {
   test.setTimeout(120_000);
   await start(page);
-  await enable(page, CABINET, "Cabinet generator", ["model.read", "model.write", "ui", "storage"]);
+  await enable(page, CABINET, "Cabinet generator", CABINET_PERMS);
   const panel = `${CABINET}/cabinet`;
   await page.locator(`[data-panel="${panel}"] [data-field="preset"]`).selectOption("tall");
   await page.locator(`[data-panel="${panel}"] [data-action="generate"]`).click();
@@ -333,7 +336,7 @@ test("mixed CNC and track saw: a pantry too tall for a 4 x 4 goes to the saw, th
 /** A cabinet from a starting point, then the Cut list's Nesting section on 4 x 4 plywood. */
 async function nestedOnFourByFour(page: Page, presets: string[], before?: (panel: string) => Promise<void>) {
   await start(page);
-  await enable(page, CABINET, "Cabinet generator", ["model.read", "model.write", "ui", "storage"]);
+  await enable(page, CABINET, "Cabinet generator", CABINET_PERMS);
   const panel = `${CABINET}/cabinet`;
   if (before) await before(panel);
   for (const preset of presets) {
@@ -547,7 +550,7 @@ test("a cabinet drawn at a thickness its sheets are not blocks every CNC file un
 test("base frame: drawn dimensioned in the panel and in the model before it is made, a click makes it, the Cut list groups it, long rails on the track saw", async ({ page }) => {
   test.setTimeout(120_000);
   await start(page);
-  await enable(page, CABINET, "Cabinet generator", ["model.read", "model.write", "ui", "storage"]);
+  await enable(page, CABINET, "Cabinet generator", CABINET_PERMS);
   const panel = `${CABINET}/cabinet`;
   const rows = `${CABINET}/rows`;
   const vp = (await page.locator("main.vp").boundingBox())!;
@@ -598,7 +601,7 @@ test("base frame: drawn dimensioned in the panel and in the model before it is m
 
 test("cabinet generator: a wider cabinet moves its row along; Line up butts cabinets together; a cabinet turns the corner", async ({ page }) => {
   await start(page);
-  await enable(page, CABINET, "Cabinet generator", ["model.read", "model.write", "ui", "storage"]);
+  await enable(page, CABINET, "Cabinet generator", CABINET_PERMS);
   const panel = `${CABINET}/cabinet`;
   const rows = `${CABINET}/rows`;
   const vp = (await page.locator("main.vp").boundingBox())!;
@@ -680,7 +683,7 @@ async function saveAndReopen(page: Page) {
 
 test("cabinet generator: a cabinet updated in place saves and opens as the same model, and Update still finds it (#34)", async ({ page }) => {
   await start(page);
-  await enable(page, CABINET, "Cabinet generator", ["model.read", "model.write", "ui", "storage"]);
+  await enable(page, CABINET, "Cabinet generator", CABINET_PERMS);
   const panel = `${CABINET}/cabinet`;
   const generate = page.locator(`[data-panel="${panel}"] [data-action="generate"]`);
   await generate.click();
@@ -703,7 +706,7 @@ test("cabinet generator: a cabinet updated in place saves and opens as the same 
 
 test("cabinet generator: a cabinet exploded and its parts grouped saves and opens as the same model (#21)", async ({ page }) => {
   await start(page);
-  await enable(page, CABINET, "Cabinet generator", ["model.read", "model.write", "ui", "storage"]);
+  await enable(page, CABINET, "Cabinet generator", CABINET_PERMS);
   await page.locator(`[data-panel="${CABINET}/cabinet"] [data-action="generate"]`).click();
   await expect(page.locator("#hint")).toContainText("Made Cabinet 1");
   // The new cabinet is selected: Ctrl+Shift+G explodes it into its parts.
@@ -750,7 +753,7 @@ test("shelf pin holes: hover a face, see the column, click to drill it; one undo
 test("model report: live counts that match the model, and an export as Markdown and CSV", async ({ page }) => {
   await start(page);
   await enable(page, REPORT, "Model report", ["model.read", "ui", "file", "storage"]);
-  await enable(page, CABINET, "Cabinet generator", ["model.read", "model.write", "ui", "storage"]);
+  await enable(page, CABINET, "Cabinet generator", CABINET_PERMS);
   const report = page.locator(`[data-panel="${REPORT}/report"]`);
   const counts = async () => Object.fromEntries(await report.locator('table[data-table="counts"] tbody tr').evaluateAll((trs) => trs.map((tr) => [tr.children[0].textContent, Number(tr.children[1].textContent)])));
   await expect.poll(counts).toMatchObject({ Solids: 0, Faces: 0 });
@@ -834,7 +837,7 @@ test("a plugin claiming an enabled sample's id does not run on the sample's gran
 test("cabinet generator: 45 changes in a row keep the cabinet editable; a row on its base frame saves and opens as one", async ({ page }) => {
   test.setTimeout(180_000);
   await start(page);
-  await enable(page, CABINET, "Cabinet generator", ["model.read", "model.write", "ui", "storage"]);
+  await enable(page, CABINET, "Cabinet generator", CABINET_PERMS);
   const panel = `${CABINET}/cabinet`;
   const rows = `${CABINET}/rows`;
   const status = page.locator(`[data-panel="${panel}"] [data-note="status"]`);

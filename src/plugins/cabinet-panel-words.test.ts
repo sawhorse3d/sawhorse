@@ -19,7 +19,9 @@ vi.mock("sawhorse", () => {
           }
         : any(),
   });
-  return { events: any(), model: any(), storage: { app: store, document: store }, ui, units: { system: () => "frac-in", format: (m: number) => `${(m / 0.0254).toFixed(3)} in` } };
+  // The plugin answers the Room layout's requests at the top level (plugin.answer); nothing here asks.
+  const plugin = { answer: async () => {} };
+  return { plugin, events: any(), model: any(), storage: { app: store, document: store }, ui, units: { system: () => "frac-in", format: (m: number) => `${(m / 0.0254).toFixed(3)} in` } };
 });
 
 const INPUTS = ["text", "number", "select", "checkbox", "section"];

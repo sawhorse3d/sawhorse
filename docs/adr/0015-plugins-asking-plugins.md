@@ -39,6 +39,6 @@ A grant records the asks the person saw, as it records `net` hosts: files that l
 
 ## Consequences
 
-- A new public API (`plugin.ask`, `plugin.answer`, the `plugins` permission, `asks`, `contributes.requests`, the `not_found` refusal code) is part of plugin API version 1. It only adds: a manifest without the new fields reads exactly as before (the two lists empty), and no bundled plugin uses them yet.
+- A new public API (`plugin.ask`, `plugin.answer`, the `plugins` permission, `asks`, `contributes.requests`, the `not_found` refusal code) is part of plugin API version 1. It only adds: a manifest without the new fields reads exactly as before (the two lists empty), and the first bundled use is the Room layout asking the Cabinet generator what fills a run and to make those cabinets (`run-offers`, `make-on-run`).
 - A plugin that answers is a small API of its own: its request ids and data shapes are for its authors to keep stable. The app does not check them.
 - The grant format gains an optional `asks` list; a grant from before reads as having none.

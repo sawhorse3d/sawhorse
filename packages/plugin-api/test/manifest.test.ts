@@ -302,7 +302,8 @@ describe("plugins: asks and requests", () => {
       if (!r.ok) continue;
       // What the validator filled in before this change, written out from the file itself.
       const before = { id: raw.id, name: raw.name, version: raw.version, api: 1, description: raw.description, author: raw.author, license: raw.license, permissions: raw.permissions, net: raw.net ?? [], contributes: { commands: [], panels: [], tools: [], menus: [], shortcuts: [], ...raw.contributes }, entry: raw.entry ?? "main.js", ...(raw.homepage ? { homepage: raw.homepage } : {}) };
-      expect(r.manifest, d.name).toEqual({ ...before, asks: [], contributes: { ...before.contributes, requests: [] } });
+      // A bundled plugin that answers or asks (the Cabinet generator and the Room layout) keeps its own lists; the others read as empty.
+      expect(r.manifest, d.name).toEqual({ ...before, asks: raw.asks ?? [], contributes: { ...before.contributes, requests: raw.contributes?.requests ?? [] } });
     }
   });
 

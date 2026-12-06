@@ -34,8 +34,8 @@ describe("bundled samples", () => {
   it("ask only for what they use", async () => {
     const perms = Object.fromEntries(Object.entries(all).map(([d, f]) => [d, JSON.parse(f["plugin.json"]).permissions]));
     expect(perms["model-report"]).not.toContain("model.write");
-    expect(perms["cabinet-generator"]).toEqual(["model.read", "model.write", "ui", "storage"]);
-    expect(perms["room-layout"]).toEqual(["model.read", "model.write", "ui", "storage"]);
+    expect(perms["cabinet-generator"]).toEqual(["model.read", "model.write", "ui", "storage", "plugins"]);
+    expect(perms["room-layout"]).toEqual(["model.read", "model.write", "ui", "storage", "plugins"]);
     for (const p of Object.values(perms)) expect(p).not.toContain("net");
   });
 });

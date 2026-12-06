@@ -10,4 +10,4 @@ export function noRoomLine(width: string, name: string): string;
 export function placeLabel(name: string): string;
 export const NO_WALL_TO_PLACE: string;
 export function placeMore(n: number): string;
-export function afterRun(o: { cabinets: number; loose: number }): string;
+export function afterRun(several?: boolean): string;

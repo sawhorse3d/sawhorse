@@ -7,7 +7,7 @@
   "description": "A frameless cabinet for a CNC router: shelves, doors, Blum TANDEM or MOVENTO drawers, or both, with dado, dowel or Confirmat joints and hardware holes, cut to the measured stock thickness, and edge banding that cuts each banded edge short by its band. Each part is a named component on a plywood material, so the cut list nests it. Each new cabinet goes against the last, so rows (and corners) build themselves; a row can stand on a base frame of plywood strips or lumber, with its own cut list.",
   "author": "Sawhorse",
   "license": "MIT",
-  "permissions": ["model.read", "model.write", "ui", "storage"],
+  "permissions": ["model.read", "model.write", "ui", "storage", "plugins"],
   "contributes": {
     "panels": [{ "id": "cabinet", "title": "Cabinet" }, { "id": "rows", "title": "Rows and base frames" }],
     "tools": [
@@ -20,7 +20,11 @@
     ],
     "commands": [{ "id": "generate", "title": "Generate Cabinet" }],
     "menus": [{ "command": "generate" }],
-    "shortcuts": [{ "command": "generate", "key": "Alt+Shift+C" }]
+    "shortcuts": [{ "command": "generate", "key": "Alt+Shift+C" }],
+    "requests": [
+      { "id": "run-offers", "title": "Say what fills a run" },
+      { "id": "make-on-run", "title": "Make cabinets on a run" }
+    ]
   },
   "entry": "main.js"
 }
