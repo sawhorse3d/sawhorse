@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Room layout: a placed cabinet stands on the floor or its base frame, 2026-12-05)
+
+- **Place, Add to run and Pack put a cabinet on the floor, or on a base frame.** The floor is 0, or the top of a base frame standing there, or the height of the frame the cabinet stands on now. Before, a cabinet 12 in up or less kept whatever height it had, so one left an inch off the floor by a move put every cabinet placed after it an inch up too. Wall runs keep their bottom. A cabinet already on the floor or on its frame places exactly as before.
+
 ### Fixed (Mate keeps a part's height, 2026-12-05)
 
 - **Mate (G) no longer moves a part up or down.** Two upright faces meet in plan: the point you clicked lands on the point you clicked on the wall, but at the part's own height. Before, the height difference of the two clicks moved the cabinet with it, so a cabinet mated to a wall could float an inch off its base frame or sink below the floor, and every cabinet then placed beside it inherited that height. Level faces (a bottom onto a frame's top) move as before.
