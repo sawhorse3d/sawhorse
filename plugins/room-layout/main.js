@@ -18,7 +18,7 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, plugin, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frameUnder, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, movedBox, nearestWall, nextRunId, packPlan, readHeights, runLeft, readRoom, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frameUnder, halfOf, halvesAcross, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, movedBox, nearestWall, nextRunId, packPlan, readHeights, runLeft, readRoom, runEnds, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain } from "./room.js";
 import { MOST, tips } from "./tips.js";
 import { aimHeight, faceLines, wallUnderRay } from "./aim.js";
 import { LOW_TAG, lowItems, lowWall } from "./lowwall.js";
@@ -517,12 +517,19 @@ async function putOnTallRun(id) {
 async function shortenRun(id) {
   const r = room.runs.find((x) => x.id === id);
   if (!r) return;
-  const doors = room.openings.filter((o) => o.wall === r.wall && o.kind !== "window").map((o) => /** @type {[number, number]} */ ([o.from - r.from, o.to - r.from]));
-  const pieces = spansLeft(r.to - r.from, doors);
+  // Everything the run may not pass: a door or walkway under a base or tall run, and a half wall standing in its strip.
+  const doors = r.kind === "wall" ? [] : room.openings.filter((o) => o.wall === r.wall && o.kind !== "window").map((o) => /** @type {[number, number]} */ ([o.from - r.from, o.to - r.from]));
+  const halves = halvesAcross(room, r).map((h) => /** @type {[number, number]} */ ([h.from - r.from, h.to - r.from]));
+  // A piece under the shortest run is dropped, unless a cabinet stands on it (t is from the run's left end, a piece from the wall's).
+  const { forward, length } = runEnds(room, r);
+  const on = (membership(room, lastCabs).byRun.get(id) ?? []).map((m) => (forward ? [m.t0, m.t1] : [length - m.t1, length - m.t0]));
+  const pieces = spansLeft(length, [...doors, ...halves]).filter(([a, b]) => b - a >= MIN_RUN - TOL || on.some(([t0, t1]) => t1 > a + TOL && t0 < b - TOL));
   /** @type {Run[]} */
   const runs = room.runs.filter((x) => x.id !== id);
   pieces.forEach(([a, b], k) => runs.push({ ...r, id: k === 0 ? r.id : nextRunId(runs), from: r.from + a, to: r.from + b }));
-  await build({ ...room, runs }, pieces.length > 1 ? `Split run ${id} at the door` : `Shorten run ${id} to the door`);
+  const what = halves.length && doors.some(([a, b]) => b > TOL && a < r.to - r.from - TOL) ? "the door and the half wall" : halves.length ? "the half wall" : "the door";
+  if (await build({ ...room, runs }, pieces.length > 1 ? `Split run ${id} at ${what}` : pieces.length ? `Shorten run ${id} to ${what}` : `Remove run ${id}: ${what} takes all of it`))
+    await ui.notify(pieces.length > 1 ? `Run ${id} is split at ${what}: ${runs.slice(-pieces.length).map((x) => `run ${x.id} ${fmtU(x.to - x.from)}`).join(", ")}.` : pieces.length ? `Run ${id} stops at ${what}: ${fmtU(pieces[0][1] - pieces[0][0])} now.` : `Run ${id} is removed: ${what} took all of it.`);
 }
 
 // --- The panel ---------------------------------------------------------------------------
@@ -644,7 +651,7 @@ function body() {
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
     if (f.fill) out.push({ type: "button", id: `gap${k}`, label: `Fill the ${fmtU(f.fill.b - f.fill.a)}` });
-    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmtU(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs and top to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : f.fix.kind === "run" ? `Make run ${f.fix.run} for them` : f.fix.kind === "floor" ? (f.fix.what === "frame" ? "Put it on its base frame" : "Put it on the floor") : f.fix.kind === "depth" ? `Make run ${f.fix.run} ${fmtU(f.fix.to ?? 0)} deep` : f.fix.kind === "tall" ? tallButton(f.fix.what ?? "it") : "Label cabinets", primary: f.tone === "error" });
+    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? (f.fix.half != null ? `Stop run ${f.fix.run} at half wall H${f.fix.half}` : `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}`) : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmtU(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs and top to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : f.fix.kind === "run" ? `Make run ${f.fix.run} for them` : f.fix.kind === "floor" ? (f.fix.what === "frame" ? "Put it on its base frame" : "Put it on the floor") : f.fix.kind === "depth" ? `Make run ${f.fix.run} ${fmtU(f.fix.to ?? 0)} deep` : f.fix.kind === "tall" ? tallButton(f.fix.what ?? "it") : "Label cabinets", primary: f.tone === "error" });
   });
   if (settings.tipsOn && hasPlan()) {
     out.push({ type: "note", id: "tipsHead", text: !tipList.length ? "Tips: none for this room." : tipList.length > MOST ? `Tips (first ${MOST} of ${tipList.length})` : "Tips", tone: "info" });

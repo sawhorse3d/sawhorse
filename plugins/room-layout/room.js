@@ -1161,6 +1161,42 @@ export function nextRunId(runs) {
   return "ZZ";
 }
 
+/**
+ * The half walls that stand in a run's strip (from its wall's face out to its depth, as high as the run's bottom or more), each
+ * with the span it takes along the run's wall, measured as the run's own `from` and `to` are. A run stops at a half wall: its
+ * cabinets and its countertop would pass through it. Not the half wall the run is on, nor a peninsula line (nothing stands in
+ * one), nor one that only touches the strip's edge.
+ * @param {Room} room @param {Run} r @returns {{ half: number, from: number, to: number }[]}
+ */
+export function halvesAcross(room, r) {
+  const g = face(room, r.wall);
+  const own = halfOf(room, r.wall)?.half.id;
+  /** @type {{ half: number, from: number, to: number }[]} */
+  const out = [];
+  for (const h of halfPieces(room)) {
+    if (h.half === own || h.z1 <= (r.kind === "wall" ? r.bottom : 0) + TOL) continue;
+    // The half wall's outline as [along the wall, out from it], cut to the strip's depth.
+    let poly = h.poly.map((p) => /** @type {V2} */ ([dot(sub(p, g.a), g.dir), dot(sub(p, g.a), g.n)]));
+    for (const [lo, bound] of /** @type {[boolean, number][]} */ ([[true, 0], [false, r.depth]])) {
+      /** @type {V2[]} */
+      const cut = [];
+      poly.forEach((p, i) => {
+        const q = poly[(i + 1) % poly.length];
+        const pin = lo ? p[1] >= bound : p[1] <= bound;
+        const qin = lo ? q[1] >= bound : q[1] <= bound;
+        if (pin) cut.push(p);
+        if (pin !== qin) cut.push([p[0] + ((q[0] - p[0]) * (bound - p[1])) / (q[1] - p[1]), bound]);
+      });
+      poly = cut;
+    }
+    if (poly.length < 3 || Math.max(...poly.map((p) => p[1])) - Math.min(...poly.map((p) => p[1])) <= TOL) continue;
+    const from = Math.min(...poly.map((p) => p[0]));
+    const to = Math.max(...poly.map((p) => p[0]));
+    if (Math.min(to, r.to) - Math.max(from, r.from) > TOL) out.push({ half: h.half, from, to });
+  }
+  return out;
+}
+
 /** A base or tall run trimmed so it does not cross a door or walkway on its wall: the piece the
  * run's first point (`keep`) is on. Null when nothing is left. @param {Room} room @param {Run} r @param {number} keep */
 export function clearOfDoors(room, r, keep) {
@@ -1546,6 +1582,8 @@ export function check(room, cabs, fmt, project = null, frames = []) {
       const doors = room.openings.filter((o) => o.wall === r.wall && o.kind !== "window" && o.from < r.to - TOL && o.to > r.from + TOL);
       for (const o of doors) out.push({ tone: "error", text: `Run ${r.id} crosses the ${o.kind} on wall ${wallName(r.wall)}.`, fix: { kind: "shorten", run: r.id, what: o.kind } });
     }
+    // One fix cuts the run at everything in its way, so the button is on the first line only when a door has not offered it.
+    halvesAcross(room, r).forEach((h, k) => out.push({ tone: "error", text: `Run ${r.id} runs through half wall H${h.half}.`, ...(k === 0 ? { fix: { kind: /** @type {const} */ ("shorten"), run: r.id, half: h.half } } : {}) }));
   }
   // Runs and openings that do not make sense: past the wall's end, or in each other.
   for (const r of room.runs) if (r.from < -TOL || r.to > face(room, r.wall).len + TOL) out.push({ tone: "error", text: `Run ${r.id} is longer than ${wallLabel(r.wall)}: shorten it.`, fix: { kind: "change", run: r.id } });

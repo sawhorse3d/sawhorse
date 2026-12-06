@@ -4,6 +4,12 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Room layout: a run through a half wall is said, with the button that stops it there, 2026-12-06)
+
+- **Stop run B at half wall H2.** A run drawn along a wall could pass straight through a half wall standing out from that wall, and nothing said so until a cabinet was put there ("B2 would stand in half wall H2"). The check now says "Run B runs through half wall H2." as an error, with one button that cuts the run at the half wall the way **Stop run A at the door** does at a door: the run stops at the half wall's face, or is split in two when there is room for a run on both sides, and the line under the toolbar says what it is now ("Run B stops at the half wall: 31 in now."). One undo step. A half wall the run is on (a peninsula's own) is not counted, and uppers are only stopped by a half wall that reaches up to them.
+- A piece of a run left under 9 in (the shortest run) by this button or by **Stop run A at the door** is dropped unless a cabinet stands on it: it was kept as a run of its own that nothing fits on.
+- Nothing changes for a room with no run through a half wall: the same lines, and a test says so.
+
 ### Added (Room layout and Cabinet generator: a run is offered in the shop's standard widths, 2026-12-06)
 
 - **36 in + 21 in, before 3 × 19 in.** A run was offered only in equal widths: a 55 in run in 55, 27 1/2 or 18 5/16 in cabinets, none a width anyone builds on purpose. The fill now offers the run in standard widths first: as many 36 in (then 30 in) cabinets as fit from the run's left end, and what is left as a last cabinet when it is 9 in or more, else added to the last one. A 57 in run: **36 in + 21 in**, **30 in + 27 in**, then the equal widths as before. A 96 in run: **2 × 36 in + 24 in**, **2 × 30 in + 36 in**. Uppers are offered the same widths, so filled the same way their joints stand over the base cabinets' joints. A tall run is offered 25 in pantries.
