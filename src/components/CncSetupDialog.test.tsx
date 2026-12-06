@@ -26,15 +26,15 @@ describe("CNC setup: push", () => {
     const feed = () => Number(screen.getByTestId("feeds-summary").textContent!.match(/Feed(\d+) IPM/)![1]);
     const start = feed();
     expect(screen.getByTestId("push-value").textContent).toBe("100%");
-    fireEvent.click(screen.getByRole("button", { name: "Push more" }));
-    fireEvent.click(screen.getByRole("button", { name: "Push more" }));
+    fireEvent.click(screen.getByRole("button", { name: "Feed boost more" }));
+    fireEvent.click(screen.getByRole("button", { name: "Feed boost more" }));
     expect(screen.getByTestId("push-value").textContent).toBe("110%");
     expect(feed()).toBe(Math.round(start * 1.1));
     expect(loadShop().push).toEqual({ "seed-downcut": { "baltic-birch": 1.1 } });
     expect(screen.getByTestId("push").textContent).toContain("9% less cutting time");
     // Up to the top: the + stops where the 200 IPM limit is.
     for (let k = 0; k < 40; k++) {
-      const more = screen.getByRole("button", { name: "Push more" }) as HTMLButtonElement;
+      const more = screen.getByRole("button", { name: "Feed boost more" }) as HTMLButtonElement;
       if (more.disabled) break;
       fireEvent.click(more);
     }
@@ -288,7 +288,7 @@ describe("CNC setup: controls and the answer first", () => {
   it("a source chip is only ever inside a folded section, on every tab and in the bit editor", () => {
     const outside = () => [...document.querySelectorAll(".cam-src")].filter((el) => !el.closest("details.cam-more")).length;
     render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="machine" />);
-    for (const tab of ["Machine", "Bits", "Feeds", "Job sheet"]) {
+    for (const tab of ["Machine", "Bits", "Feeds", "Files and labels"]) {
       fireEvent.click(screen.getByRole("tab", { name: tab }));
       expect(outside()).toBe(0);
     }
@@ -345,7 +345,7 @@ describe("CNC setup: controls and the answer first", () => {
 describe("the Nesting section opens CNC setup", () => {
   it("keeps ownership and compatible collets explicitly, and clears ownership after editing a bit", () => {
     render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="tools" />);
-    const owned = screen.getByRole("checkbox", { name: "I own: Amana 46170, 1/4 in compression" });
+    const owned = screen.getByRole("checkbox", { name: "In hand: Amana 46170, 1/4 in compression" });
     expect((owned as HTMLInputElement).checked).toBe(false);
     fireEvent.click(owned);
     fireEvent.click(screen.getByRole("tab", { name: "Machine" }));
@@ -363,7 +363,7 @@ describe("the Nesting section opens CNC setup", () => {
 
   it("offers legacy CNC layer names", () => {
     render(<CncSetupDialog units="mm" onClose={vi.fn()} tab="tools" />);
-    fireEvent.click(screen.getByRole("tab", { name: "Job sheet" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Files and labels" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Tool details in CNC layer names" }));
     expect(loadShop().jobs.toolLayers).toBe(false);
   });

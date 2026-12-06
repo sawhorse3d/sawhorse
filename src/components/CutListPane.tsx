@@ -293,9 +293,9 @@ function Notes({ notes }: { notes: string[] }) {
 export const CUT_ROWS_SHOWN = 500;
 
 const GRAIN_CHOICES: { grain: Grain; label: string }[] = [
-  { grain: "length", label: "Grain along the length" },
-  { grain: "width", label: "Grain across (along the width)" },
-  { grain: "none", label: "No grain (MDF, painted)" },
+  { grain: "length", label: "Along the length" },
+  { grain: "width", label: "Across the width" },
+  { grain: "none", label: "No grain (free to turn)" },
 ];
 
 export function CutListPane(p: CutListPaneProps) {
@@ -576,7 +576,7 @@ export function CutListPane(p: CutListPaneProps) {
           <span>Visible only</span>
         </label>
         {p.onByAssembly ? (
-          <label className="check" title="A heading for each cabinet and base frame, with its parts under it">
+          <label className="check" title="A heading for each cabinet and ladder base, with its parts under it">
             <input type="checkbox" checked={!!p.byAssembly} onChange={(e) => p.onByAssembly?.(e.currentTarget.checked)} data-field="byAssembly" />
             <span>By assembly</span>
           </label>
@@ -731,7 +731,7 @@ export function CutListPane(p: CutListPaneProps) {
         ) : null}
       </div>
       <p className="note" data-testid="cutlist-note">
-        {scopeNote(r, anyBanded(list))} Sizes in {sizeUnit(r)}.
+        {scopeNote(r, anyBanded(list), "Cabinets panel")} Sizes in {sizeUnit(r)}.
       </p>
       {p.nesting}
       {p.shopping}

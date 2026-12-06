@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (the main screens say one thing one way, 2026-12-05)
+
+- **One name for one thing on the main screens.** Project setup says "Upper doors" and "tall" (not "Wall doors" and "pantries"), the cut list's grouping tooltip says "ladder base", and the cabinet tool is "the Cabinets panel". CNC setup says "In hand" for bits you own, "Which bit cuts what" in both places, "Feed boost" for the push stepper, and its last tab is "Files and labels". The problem box says "No outline bit chosen" and its buttons read "CNC setup…" and "Stock…". Grain reads "Along the length", "Across the width" and "No grain (free to turn)" in the cut list, Nesting and Stock. The plugin file type says "Plugin (.zip)" and the Carbide Create check says "Sawpeoko". Screen text only: saved files, cut files, job sheets and DXF layer names are unchanged.
+
 ### Fixed (plugins: a base frame goes where another plugin moves its cabinet, 2026-12-05)
 
 - **A plugin's move is followed like the person's.** When the room's Place, Add to run, Pack or Put on the floor moves a cabinet, the plugins that follow transforms (the cabinet generator, for a base frame) are asked the same way the Move tool asks them: the frame goes with the cabinet, in the same undo step. Before, only the app's own tools asked, and the frame was left behind. A plugin never follows its own batch. A follower's refusal refuses the batch, in one line.

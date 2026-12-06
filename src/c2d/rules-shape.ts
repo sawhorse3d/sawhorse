@@ -70,7 +70,7 @@ export function shapeRules(m: C2dModel, k: Link): { problems: C2dProblem[]; warn
   }
   if (stock && sized) {
     const moved = Math.max(Math.abs(stock.minX), Math.abs(stock.minY), Math.abs(stock.maxX - m.width!), Math.abs(stock.maxY - m.height!));
-    if (moved > STOCK_SLACK) warnings.push({ layer: "STOCK", text: `outline moved ${mm(moved)} mm: the parts no longer sit where Sawhorse nested them on the sheet`, fix: "Check they're on your real sheet" });
+    if (moved > STOCK_SLACK) warnings.push({ layer: "STOCK", text: `outline moved ${mm(moved)} mm: the parts no longer sit where Sawpeoko nested them on the sheet`, fix: "Check they're on your real sheet" });
   }
   return { problems, warnings };
 }

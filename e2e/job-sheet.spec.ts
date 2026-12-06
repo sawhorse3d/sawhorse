@@ -57,13 +57,13 @@ test("a router sheet's job sheet in the Nesting section, and one file of job she
   await expect(row).not.toHaveAttribute("data-blocked", "true");
 
   // CNC setup: the compression bit cuts the outlines, the pockets get the down-cut (both on
-  // Bits), and the hold-down width is Sawhorse's default (Job sheet).
+  // Bits), and the hold-down width is Sawhorse's default (Files and labels).
   await section.locator('[data-action="cnc-setup"]').click();
   const setup = page.getByRole("dialog", { name: "CNC setup" });
   await setup.getByRole("tab", { name: "Bits" }).click();
   await setup.getByRole("combobox", { name: "Outlines" }).selectOption("seed-compression");
   await expect(setup.locator('[data-field="job-pocket"]')).toHaveValue("seed-downcut");
-  await setup.getByRole("tab", { name: "Job sheet" }).click();
+  await setup.getByRole("tab", { name: "Files and labels" }).click();
   await expect(setup.getByTestId("hold-down-note")).toContainText("not a standard");
   await setup.getByRole("button", { name: "Done" }).click();
 
@@ -98,7 +98,7 @@ test("a router sheet's job sheet in the Nesting section, and one file of job she
     const warning = page.getByRole("dialog", { name: "The nesting has problems" });
     await expect(warning).toContainText("confirm you own");
     await expect(warning).toContainText("cutting length");
-    await expect(warning.getByRole("button", { name: "Open CNC setup..." })).toBeVisible();
+    await expect(warning.getByRole("button", { name: "CNC setup…" })).toBeVisible();
     // The sheets' thickness is asked once, with the bit warnings: "Yes, cut" saves.
     await expect(warning).toContainText("4 x 4 sheet, 3/4 = 0.719 in");
     await expect(warning.getByRole("button", { name: /anyway/ })).toHaveCount(0);

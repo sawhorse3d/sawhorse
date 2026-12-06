@@ -96,8 +96,8 @@ describe("Cut list pane", () => {
     expect(names(p.onSelectRows)).toEqual([]);
     fireEvent.contextMenu(screen.getByText("Top").closest("tr")!);
     const menu = screen.getByRole("menu", { name: "Cut list: Top" });
-    expect(within(menu).getByRole("menuitemradio", { name: /across/ }).getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(within(menu).getByRole("menuitemradio", { name: /along the length/ }));
+    expect(within(menu).getByRole("menuitemradio", { name: /across the width/i }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: /along the length/i }));
     expect(p.onGrain).toHaveBeenLastCalledWith([expect.objectContaining({ name: "Top" })], "length");
     // Stock: a dialog with the name and how it is counted.
     fireEvent.contextMenu(screen.getByText("Back panel").closest("tr")!);

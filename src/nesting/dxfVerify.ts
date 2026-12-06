@@ -489,7 +489,7 @@ export function checkSheetDxf(text: string, o: SheetCheckOptions): SheetProblem[
         if (d < need - tol) {
           add(
             "spacing",
-            `Part outlines ${i + 1} (layer ${A.layer}) and ${j + 1} (layer ${B.layer}) are ${mm(d)} apart at their nearest point, but they need ${mm(need)} (the ${mm(bit)} profile bit plus ${mm(web)} of wood between cuts). An outside profile cut on one runs into the other whenever the gap is under the ${mm(bit)} bit.`,
+            `Part outlines ${i + 1} (layer ${A.layer}) and ${j + 1} (layer ${B.layer}) are ${mm(d)} apart at their nearest point, but they need ${mm(need)} (the ${mm(bit)} outline bit plus ${mm(web)} of wood between cuts). An outside profile cut on one runs into the other whenever the gap is under the ${mm(bit)} bit.`,
           );
         }
       }
