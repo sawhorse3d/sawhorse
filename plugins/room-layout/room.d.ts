@@ -82,10 +82,18 @@ export interface Cab {
   /** A farmhouse sink drawn in it, in the model. */
   sink?: { min: V3; max: V3 };
 }
+/** A base frame (ladder) standing in the model: its box in its own axes and where it stands. */
+export interface FrameBox {
+  id: number;
+  name: string;
+  min: V3;
+  max: V3;
+  world: Frame;
+}
 export interface Finding {
   tone: "error" | "warning" | "info";
   text: string;
-  fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops"; run?: string; half?: number; to?: number; cab?: number; what?: string };
+  fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor"; run?: string; half?: number; to?: number; cab?: number; what?: string };
 }
 type Sizes = { depth: number; height: number; bottom: number };
 type Hole = { width: number; sill: number; head: number };
@@ -129,7 +137,10 @@ export function freeAt(length: number, taken: [number, number][], block: [number
 export function runTakes(r: Run, c: Cab): boolean;
 export function isPlain(w: Frame): boolean;
 export function whyNot(room: Room, r: Run, moved: Cab, others: Cab[]): string;
-export function addSpot(room: Room, r: Run, c: Cab, cabs: Cab[]): { t: number; frame: Frame } | null;
+export function addSpot(room: Room, r: Run, c: Cab, cabs: Cab[], frames?: FrameBox[]): { t: number; frame: Frame } | null;
+export const ON_FRAME: number;
+export function floorFor(c: Cab, frames: FrameBox[], target?: Frame | null): number;
+export function floorMoves(c: Cab, frames: FrameBox[]): { id: number; dz: number }[];
 export function frontLine(room: Room, r: Run, cabs: Cab[]): number;
 export function halfPieces(room: Room): { half: number; poly: V2[]; z0: number; z1: number }[];
 export function runRect(room: Room, r: Run): V2[];
@@ -170,7 +181,7 @@ export function nextRunId(runs: Run[]): string;
 export function clearOfDoors(room: Room, r: Run, keep: number): Run | null;
 export function uppersOver(room: Room, under: Run[], sz: Sizes): Run[];
 export function tops(room: Room, cabs?: Cab[]): { name: string; poly: V2[]; z0: number; z1: number; shape?: V2[]; solid?: string }[];
-export function check(room: Room, cabs: Cab[], fmt: (m: number) => string, project?: unknown): Finding[];
+export function check(room: Room, cabs: Cab[], fmt: (m: number) => string, project?: unknown, frames?: FrameBox[]): Finding[];
 export interface Heights {
   ceiling: number;
   ceilingGap: number;

@@ -11,13 +11,15 @@ const norm = (a: V3): V3 => {
   return [a[0] / l, a[1] / l, a[2] / l];
 };
 
-/** Independent check of a fit: the moving point lands on the target point, the moving face's
- * normal turns to face the target's back, and every point of the moving face ends on the
- * target plane. The face's own points are taken from two directions across it. */
+/** Independent check of a fit: the moving point lands on the target point (in plan for two
+ * upright faces, which keep the part's height), the moving face's normal turns to face the
+ * target's back, and every point of the moving face ends on the target plane. The face's own
+ * points are taken from two directions across it. */
 function check(a: V3, n1: V3, b: V3, n2: V3, x: ReturnType<typeof mateFit>) {
   if (!x.ok) throw new Error(x.why);
   const m = x.xform;
-  close(applyX(m, a), b);
+  const upright = Math.abs(norm(n1)[2]) < 1e-9 && Math.abs(norm(n2)[2]) < 1e-9;
+  close(applyX(m, a), upright ? [b[0], b[1], a[2]] : b);
   const turned = mulVec(m.linear, norm(n1));
   close(turned, norm(n2).map((c) => -c) as V3);
   // Two vectors lying in the moving face's plane (both square to n1).
@@ -48,7 +50,7 @@ describe("mateFit", () => {
     expect(x.xform.linear[1][2]).toBeCloseTo(0, 12);
   });
 
-  it("an upright face already facing the target's back is only moved", () => {
+  it("an upright face already facing the target's back is only moved, in plan", () => {
     const x = mateFit([0, 0, 0], [0, 1, 0], [3, 3, 3], [0, -1, 0]);
     if (!x.ok) throw new Error(x.why);
     expect(x.xform.linear).toEqual([
@@ -56,7 +58,22 @@ describe("mateFit", () => {
       [0, 1, 0],
       [0, 0, 1],
     ]);
-    close(applyX(x.xform, [0, 0, 0]), [3, 3, 3]);
+    close(applyX(x.xform, [0, 0, 0]), [3, 3, 0]);
+  });
+
+  it("two upright faces clicked at different heights: the part keeps its height", () => {
+    // A cabinet's back clicked 0.3 up, the wall clicked 0.4 up: the back meets the wall, the
+    // cabinet's bottom stays where it was (on its floor or its base frame).
+    const x = mateFit([0.5, 0.2, 0.3], [0, 1, 0], [2, 4, 0.4], [0, -1, 0]);
+    if (!x.ok) throw new Error(x.why);
+    expect(x.xform.translation[2]).toBe(0);
+    close(applyX(x.xform, [0.5, 0.2, 0.3]), [2, 4, 0.3]);
+    close(applyX(x.xform, [0.5, 0.2, 0]), [2, 4, 0]);
+    // The same with a turn: the blue-axis rotation adds no height either.
+    const y = mateFit([0.5, 0.2, 0.3], [1, 0, 0], [2, 4, 1.9], [0, -1, 0]);
+    if (!y.ok) throw new Error(y.why);
+    expect(y.xform.translation[2]).toBeCloseTo(0, 12);
+    expect(applyX(y.xform, [0.5, 0.2, 0.3])[2]).toBeCloseTo(0.3, 12);
   });
 
   it("two faces both facing +x: the part turns a half turn (its back to the wall)", () => {
@@ -91,7 +108,7 @@ describe("mateFit", () => {
     expect(mateFit([0, 0, 0], [0, 0, -1], [0, 0, 0], [0, 1, 0])).toEqual({ ok: false, why: MATE_REFUSAL });
   });
 
-  it("is exact for any upright pair: the moving point lands on the target point", () => {
+  it("is exact for any upright pair: the moving point lands on the target point in plan, at its own height", () => {
     let seed = 7;
     const rnd = () => {
       seed = (seed * 16807) % 2147483647;
