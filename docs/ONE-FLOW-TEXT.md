@@ -9,7 +9,7 @@ The rewrites are proposals. A builder changing a line checks the browser spec th
 1. Say what to click next, not only what went wrong. "Click on a wall, not on open floor." beats "Doors and windows go on the room's walls."
 2. Name a control as its button reads. If the button is "Place it", the line says "Place it", not "Place".
 3. Every length carries the document's unit. `said()` in the cabinet plugin and `fmt()` plus the unit in the room plugin; no hard-coded "mm" or "in".
-4. No repo paths, plugin names, source names or code citations on screen. "docs/research/...", "this plugin", "Decor's guide", "NEC 725.121(B)" go to the long guide.
+4. No repo paths, plugin names, research keys or code citations on screen. "docs/research/...", "this plugin", "NEC 725.121(B)" go to the long guide. A source is named in full with what it is ("the Journal of Light Construction, a builders' trade magazine"), never by a bare name like "JLC" or "Decor's guide"; [DESIGN-TIPS.md](DESIGN-TIPS.md) explains each one.
 5. "Why?" holds reasons. An instruction or a refusal under it moves up to the line.
 6. No undefined words: component, group, tag, Outliner, carcass, overlay, scribe, sleeper, "upper top", "top out", "one undo step". Say the thing, or define it in the same line.
 
@@ -113,7 +113,7 @@ The rewrites are proposals. A builder changing a line checks the browser spec th
 | "Typed below" (Sheet) and "Typed above" (Fronts sheet) | main.js | Two directions for one idea | "Typed by hand" |
 | "Choose a cabinet..." after a preset is picked | main.js, Start from | The select forgets what it applied | Show the preset's name |
 | "...hinge side is 0 from X: add a filler" with the button "Hinges on the right" | clearance.js | The text names one fix, the button another | Name the button's fix in the line |
-| "JLC", "Decor", "Sutherland", "AWS" in Why? text | clearance.js, main.js | Sources by first word | "(source: JLC, 2 1/2 in)" or the long guide |
+| "JLC", "Decor", "Sutherland", "AWS" in Why? text | clearance.js, main.js | Sources by first word | Fixed: the full name and what it is, e.g. "The Journal of Light Construction, a builders' trade magazine, gives 2 1/2 in" |
 
 ## Main app screens
 
