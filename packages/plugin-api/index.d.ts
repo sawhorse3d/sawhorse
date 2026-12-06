@@ -445,6 +445,20 @@ declare module "sawhorse" {
     picked: { entity: SelectionItem | null; point: Vec3; surface: SurfaceHit | null } | null;
   }
 
+  /**
+   * What a command is told when it was chosen from the 3D view's right-click menu (a `menus` entry
+   * with `"where": "view"`): `undefined` from the Plugins menu or a shortcut. `ray`, `snap` and
+   * `picked` are what a tool's click event carries for that point; `selection` is what was
+   * selected before the right-click (a right-click on something outside the selection selects it
+   * first, so `model.selection()` is no longer that).
+   */
+  export interface ViewClick {
+    ray: { origin: Vec3; dir: Vec3 };
+    snap: ToolEvent["snap"];
+    picked: ToolEvent["picked"];
+    selection: SelectionItem[];
+  }
+
   /** A face (or sketch region) under the cursor with its plane frame. */
   export interface SurfaceHit {
     at: { kind: "face"; solid: number; face: number } | { kind: "region"; sketch: number; region: number };
@@ -488,7 +502,7 @@ declare module "sawhorse" {
 
   export const ui: {
     /** ui. Declared in contributes.commands; shown in the Plugins menu. */
-    registerCommand(spec: { id: string; run(): unknown }): Promise<void>;
+    registerCommand(spec: { id: string; run(at?: ViewClick): unknown }): Promise<void>;
     /** ui. Declared in contributes.panels; shown in the Plugins pane under the plugin's name. */
     registerPanel(spec: PanelSpec): Promise<Panel>;
     /** ui. Declared in contributes.tools; shown in the rail's plugin group. */

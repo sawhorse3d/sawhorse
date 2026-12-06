@@ -220,6 +220,20 @@ describe("callbacks", () => {
     expect(sent.some((m) => m.t === "log" && m.level === "error" && m.text.includes('no command "missing"'))).toBe(true);
   });
 
+  it("a command is called with what the host adds from the view's menu, and with nothing from any other path", async () => {
+    const { rt, api, answer } = setup();
+    const seen: unknown[][] = [];
+    void api.ui.registerCommand({ id: "go", run: (...a: unknown[]) => void seen.push(a) });
+    answer(null);
+    const at = { ray: { origin: [0, 0, 1], dir: [0, 0, -1] }, snap: null, picked: null, selection: [{ kind: "solid", id: 7 }] };
+    rt.receive({ t: "call", id: 60, fn: "command", args: ["go"] });
+    rt.receive({ t: "call", id: 61, fn: "command", args: ["go", at as never] });
+    await new Promise((r) => setTimeout(r, 0));
+    // No argument at all (not undefined) from the Plugins menu or a shortcut.
+    expect(seen).toEqual([[], [at]]);
+    expect(seen[0]).toHaveLength(0);
+  });
+
   it("answer pings and deliver events to listeners, subscribing once per event", () => {
     const { rt, api, sent } = setup();
     const got: unknown[] = [];

@@ -91,7 +91,16 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["command"],
-            "properties": { "command": { "$ref": "#/$defs/cid" }, "group": { "type": "string", "minLength": 1, "maxLength": 32 } }
+            "properties": {
+              "command": { "$ref": "#/$defs/cid" },
+              "group": { "description": "Group in the plugin's submenu of the Plugins menu; not with where view", "type": "string", "minLength": 1, "maxLength": 32 },
+              "where": { "description": "plugins (default): the Plugins menu; view: the 3D view's right-click menu (needs model.read; at most 8 lines)", "enum": ["plugins", "view"] },
+              "on": { "description": "Only with where view: face (the right-click landed on a face of a solid) or any (default)", "enum": ["face", "any"] }
+            },
+            "dependentSchemas": {
+              "on": { "required": ["where"], "properties": { "where": { "const": "view" } } },
+              "group": { "not": { "required": ["where"], "properties": { "where": { "const": "view" } } } }
+            }
           }
         },
         "shortcuts": {
