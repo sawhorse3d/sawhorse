@@ -974,19 +974,63 @@ export function addSpot(room, r, c, cabs) {
 }
 
 /** Where a run point snaps on its wall (from the wall's first point): the wall's ends, openings'
- * and other runs' ends within `near`, else the grid. @param {Room} room @param {WallKey} wall @param {number} s @param {number} grid @param {number} near @param {string} [kind] the run kind being drawn: only its kind's runs count */
-export function snapOnWall(room, wall, s, grid, near, kind) {
+ * and other runs' ends within `near`, else the grid. @param {Room} room @param {WallKey} wall @param {number} s @param {number} grid @param {number} near @param {string} [kind] the run kind being drawn: only its kind's runs count
+ * @param {boolean} [halfEnds] a cabinet's side: also the plane of a half wall's end that stands at this wall (drawing a run leaves it off) */
+export function snapOnWall(room, wall, s, grid, near, kind, halfEnds = false) {
   const g = face(room, wall);
   const cands = [0, g.len];
   const back = backOf(wall);
   for (const o of room.openings) if (o.wall === wall) cands.push(o.from, o.to);
   // A half wall's other face too: back-to-back runs line up.
   for (const r of room.runs) if ((r.wall === wall || r.wall === back) && (!kind || r.kind === kind)) cands.push(r.from, r.to);
+  if (halfEnds)
+    for (const h of room.halves)
+      for (const e of [h.a, h.b]) {
+        const q = project(g, e);
+        if (Math.abs(q.d) <= h.thickness / 2 + ON_WALL) cands.push(q.s);
+      }
   let best = null;
   for (const c of cands) if (Math.abs(c - s) <= near && (best == null || Math.abs(c - s) < Math.abs(best - s))) best = c;
   if (best != null) return { s: best, snapped: true };
   const v = grid > 0 ? Math.round(s / grid) * grid : s;
   return { s: Math.min(Math.max(v, 0), g.len), snapped: false };
+}
+
+/** A cabinet dropped over no run, on the face the cursor is against: it starts a run there (its back on the face), or joins
+ * the run of its kind that it touches end to end. Its ends are caught as a run's are (`snapOnWall`, with a half wall's end too).
+ * `why` says what to change when it cannot go there, empty when it can. `t` is its left side from the run's left end.
+ * @param {Room} room @param {Cab} c @param {V2} p the cursor on the floor @param {number} reach @param {number} grid @param {number} near
+ * @returns {{ wall: WallKey, run: Run, t: number, joins: boolean, why: string } | null} null when no face is near */
+export function startOn(room, c, p, reach, grid, near) {
+  const w = c.max[0] - c.min[0];
+  const depth = c.max[1] - c.min[1];
+  const hit = nearestWall(room, p, Math.max(reach, depth + 12 * IN));
+  if (!hit) return null;
+  const wall = hit.wall;
+  const g = face(room, wall);
+  const kind = kindOf(c);
+  const want = project(g, p).s - w / 2;
+  const L = snapOnWall(room, wall, want, grid, near, kind, true);
+  const R = snapOnWall(room, wall, want + w, grid, near, kind, true);
+  let a = L.snapped && (!R.snapped || Math.abs(L.s - want) <= Math.abs(R.s - w - want)) ? L.s : R.snapped ? R.s - w : L.s;
+  a = Math.min(Math.max(a, 0), Math.max(g.len - w, 0));
+  const b = a + w;
+  const same = room.runs.filter((r) => r.wall === wall && r.kind === kind);
+  const J = same.find((r) => Math.abs(r.to - a) <= TOL || Math.abs(r.from - b) <= TOL);
+  const joins = !!J;
+  const bottom = footprint(c).z0;
+  /** @type {Run} */
+  let run = J
+    ? Math.abs(J.to - a) <= TOL ? { ...J, to: b } : { ...J, from: a }
+    : { id: nextRunId(room.runs), wall, from: a, to: b, kind, depth, height: c.max[2] - c.min[2], bottom: kind === "wall" ? bottom : 0 };
+  let why = "";
+  if (g.len + TOL < w) why = `wider than wall ${wallName(wall)}`;
+  else if (kind === "wall" && halfOf(room, wall)) why = `on half wall H${halfOf(room, wall)?.half.id}: uppers hang on a full wall`;
+  else if (same.some((r) => r !== J && a < r.to - TOL && b > r.from + TOL)) why = `over run ${same.find((r) => r !== J && a < r.to - TOL && b > r.from + TOL)?.id}`;
+  else if (kind !== "wall" && room.openings.some((o) => o.wall === wall && o.kind !== "window" && o.from < b - TOL && o.to > a + TOL)) why = "in a door or walkway";
+  const { forward } = runEnds(room, run);
+  const t = forward ? a - run.from : run.to - b;
+  return { wall, run, t, joins, why };
 }
 
 /** The next run's letter: A, B ... Z, then AA, AB. @param {Run[]} runs */
