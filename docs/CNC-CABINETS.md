@@ -437,6 +437,16 @@ Widening or narrowing a cabinet moves the cabinets right of it along, in the sam
 
 The longest row among them stays where it is. The others butt against its ends in the order they stand, turned its way, backs in line, on its floor. It is one undo step.
 
+### Uppers over a row
+
+Select a cabinet of a row of base cabinets, and **Rows and base frames** says what the uppers would be: "Uppers over this row: 72 in, 12 in deep, 39 in high, from 54 in." Click **Uppers over it** and one wall cabinet is made per base cabinet, the same width over the same place, so the joints line up, its back on the row's back line. The height and the bottom are the project's heights (**Shop > Project setup…**, **Cabinets**, **Set the heights**: the bottom is where the uppers start, the top the ceiling less its gap). **Uppers depth** is a starting value, the wall cabinet's own 12 in (300 mm), kept for next time. The cabinets are named **Wall 1**, **Wall 2** and take the project's sheet, edge facing and pulls as any new cabinet does. It is one undo step.
+
+- A base cabinet narrower than 9 in (229 mm) shares an upper with the cabinet it touches. A pantry in the row is named and left out ("Pantry 2 reaches the uppers: it is left out."), and so is any filler, end panel or appliance opening: nothing is made over them.
+- It stops, in one line and before anything is made, when the project has no heights ("Set the heights in Project setup first."), the row is turned off the room's axes, a cabinet is already where an upper would go, or the planner refuses an upper's width.
+- **The cabinet side cannot see windows.** An upper made over a window is flagged by the room's check afterwards ("… covers the window on wall 2"); move or narrow it then.
+- Select a row of uppers and the same place offers **Base under it**: one base cabinet per upper, the project's base height, on the floor. A ladder base is then made from **Rows and base frames** as for any row (**Put the row on a base frame**); it is not built here.
+- The new cabinets stand against a wall on no run, and the **Room layout** panel says so: "3 uppers on wall 2 have no run." **Make run C for them** makes the one run spanning exactly those cabinets and labels them in the same undo step. On a half wall it refuses ("Uppers hang on a full wall."): a wall cabinet hangs on a full wall.
+
 ## Lay out the whole kitchen
 
 Draw the room first, then put every cabinet in it. You see that it all fits before anything is cut, and you nest the whole kitchen at once. Turn on the **Room layout** plugin (Plugins pane); its reference is [plugins/room-layout/README.md](../plugins/room-layout/README.md).
