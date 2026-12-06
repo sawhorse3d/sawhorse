@@ -10,7 +10,9 @@ import { alongRun, applianceRunSpans, floorFor, footprint, frameOnRun, frameUnde
 /** @typedef {import("./room.js").Run} Run */
 /** @typedef {import("./room.js").Cab} Cab */
 /** @typedef {import("./room.js").Frame} Frame */
-/** What the Cabinet generator offers for a count: the width, depth and height of each cabinet. @typedef {{ count: number, width: number, depth: number, height: number }} Offer */
+/** What the Cabinet generator offers: for a count, the width, depth and height of each cabinet; for a pack of the shop's standard
+ * widths, `widths` too, each cabinet's from the run's left end (`count` is how many, `width` the first).
+ * @typedef {{ count: number, width: number, depth: number, height: number, widths?: number[] }} Offer */
 
 /** The plugin that answers, and what the room asks of it (its plugin.json `contributes.requests`). */
 export const CABINETS = "com.sawhorse3d.cabinet-generator";
@@ -18,8 +20,12 @@ export const OFFERS = "run-offers";
 export const MAKE = "make-on-run";
 /** How many cabinets a run is offered to be filled with. */
 export const COUNTS = [1, 2, 3];
-/** The button that puts the block away; the others are `fillRun_<count>`. */
+/** The button that puts the block away; the others are `fillRun_<count>`, and `fillRun_p<n>` for the nth pack of standard widths. */
 export const LEAVE_ID = "fillRun_0";
+/** The most cabinets a pack makes (the Cabinet generator's own limit, runmake.js MOST_MADE). */
+export const PACK_MOST = 8;
+/** A pack's button. @param {number} k its place in the list */
+export const packId = (k) => `fillRun_p${k}`;
 
 /** A length as the document shows it with its unit after it, for a line that stands alone ("57 in", "1450 mm"): `units.format` writes a number with no unit, and feet and inches carry their own marks. Same rule as the Cabinet panel's (cabinet-generator unitsay.js). @param {string} shown units.format's text @param {string} system units.system() @param {string} short units.short() */
 export const withUnit = (shown, system, short) => (system === "ft-in" || !short ? shown : `${shown} ${short}`);
@@ -61,12 +67,14 @@ const WHY_MAX = 300;
  * The Cabinet generator's answer to "run-offers", checked (it is another plugin's data): each offer a whole count of the ones asked
  * with a width, depth and height that are finite and more than 0 and whose count of widths is the run's length. Anything else is
  * left out; an answer that is not a list of offers at all is no answer (`offers` null, as when the plugin does not answer).
+ * `packs`: the run in the shop's standard widths, each kept only when it is 1 to 8 widths, all finite and more than 0, that add
+ * up to the run's length, with a depth and height; none when the answer has none.
  * @param {unknown} answer @param {number} length the run's, in metres
- * @returns {{ offers: Offer[] | null, why: string }}
+ * @returns {{ offers: Offer[] | null, packs: Offer[], why: string }}
  */
 export function readOffers(answer, length) {
-  const a = answer && typeof answer === "object" ? /** @type {{ offers?: unknown, why?: unknown }} */ (answer) : {};
-  if (!Array.isArray(a.offers)) return { offers: null, why: "" };
+  const a = answer && typeof answer === "object" ? /** @type {{ offers?: unknown, packs?: unknown, why?: unknown }} */ (answer) : {};
+  if (!Array.isArray(a.offers)) return { offers: null, packs: [], why: "" };
   const num = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v) && v > 0;
   /** @type {Offer[]} */
   const offers = [];
@@ -75,7 +83,14 @@ export function readOffers(answer, length) {
     if (num(o.width) && num(o.depth) && num(o.height) && Math.abs(o.width * o.count - length) < 1e-6) offers.push({ count: o.count, width: o.width, depth: o.depth, height: o.height });
   }
   offers.sort((x, y) => x.count - y.count);
-  return { offers, why: typeof a.why === "string" ? a.why.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim().slice(0, WHY_MAX) : "" };
+  /** @type {Offer[]} */
+  const packs = [];
+  for (const p of Array.isArray(a.packs) ? a.packs : []) {
+    const ws = p && typeof p === "object" ? p.widths : null;
+    if (!Array.isArray(ws) || ws.length < 1 || ws.length > PACK_MOST || !ws.every(num) || !num(p.depth) || !num(p.height)) continue;
+    if (Math.abs(ws.reduce((s, w) => s + w, 0) - length) < 1e-6) packs.push({ count: ws.length, width: ws[0], depth: p.depth, height: p.height, widths: [...ws] });
+  }
+  return { offers, packs, why: typeof a.why === "string" ? a.why.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim().slice(0, WHY_MAX) : "" };
 }
 
 /** The name of the ladder base the Cabinet generator says it put the row on, or null (it is shown, never used). @param {unknown} answer */
@@ -84,13 +99,28 @@ export function ladderOf(answer) {
   return typeof l === "string" && l.trim() ? l.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim().slice(0, 60) : null;
 }
 
-/** The buttons under the note: one for each offer ("2 × 28 1/2 in"), then "Leave it empty". @param {Offer[]} offers @param {(m: number) => string} fmt */
-export function fillButtons(offers, fmt) {
-  return [...offers.map((o) => ({ id: `fillRun_${o.count}`, label: `${o.count} × ${fmt(o.width)}` })), { id: LEAVE_ID, label: "Leave it empty" }];
+/** A pack's widths as a button says them, the same ones side by side counted: "2 × 36 in + 24 in", "36 in + 21 in". @param {number[]} widths @param {(m: number) => string} fmt */
+export function packLabel(widths, fmt) {
+  /** @type {[number, number][]} */
+  const groups = [];
+  for (const w of widths) {
+    const last = groups[groups.length - 1];
+    if (last && Math.abs(last[0] - w) < 1e-6) last[1]++;
+    else groups.push([w, 1]);
+  }
+  return groups.map(([w, n]) => (n > 1 ? `${n} × ${fmt(w)}` : fmt(w))).join(" + ");
+}
+
+/** The buttons under the note: the packs of standard widths first ("36 in + 21 in"), one for each equal width ("2 × 28 1/2 in"), then "Leave it empty". @param {Offer[]} offers @param {(m: number) => string} fmt @param {Offer[]} [packs] */
+export function fillButtons(offers, fmt, packs = []) {
+  return [...packs.map((p, k) => ({ id: packId(k), label: packLabel(p.widths ?? [], fmt) })), ...offers.map((o) => ({ id: `fillRun_${o.count}`, label: `${o.count} × ${fmt(o.width)}` })), { id: LEAVE_ID, label: "Leave it empty" }];
 }
 
 /** The status after a fill: "Run B: 2 cabinets, 28 1/2 in each, on Base frame 1." @param {string} id @param {number} count @param {string} width @param {string | null} ladder */
 export const doneLine = (id, count, width, ladder) => `Run ${id}: ${count} ${count === 1 ? "cabinet" : "cabinets"}, ${width}${count === 1 ? "" : " each"}${ladder ? `, on ${ladder}` : ""}.`;
+
+/** The status after a pack: "Run B: 3 cabinets, 2 × 36 in + 24 in, on Base frame 1." @param {string} id @param {number} count @param {string} widths as the button said them @param {string | null} ladder */
+export const packDoneLine = (id, count, widths, ladder) => `Run ${id}: ${count} ${count === 1 ? "cabinet" : "cabinets"}, ${widths}${ladder ? `, on ${ladder}` : ""}.`;
 
 /**
  * The space to fill on each run with no cabinet on it, 9 in or more (the smallest run): the whole run (`where` ""), or, with an
@@ -146,7 +176,7 @@ const refusal = (label, why) => (why.startsWith("past ") ? `${label} would stick
  * ladder; else on the floor.
  * @param {Room} room @param {Run} r @param {Offer} offer @param {Cab[]} cabs every cabinet in the model @param {Span} [span]
  * @param {{ frames: import("./room.js").FrameBox[], ladder: boolean }} [floor]
- * @returns {{ error: string } | { error?: undefined, data: { kind: string, count: number, width: number, frames: Frame[], labels: string[], title: string }, cabs: Cab[] }}
+ * @returns {{ error: string } | { error?: undefined, data: { kind: string, count: number, width: number, widths?: number[], frames: Frame[], labels: string[], title: string }, cabs: Cab[] }}
  */
 export function fillPlan(room, r, offer, cabs, span, floor = { frames: [], ladder: false }) {
   const on = membership(room, cabs).byRun.get(r.id) ?? [];
@@ -157,21 +187,24 @@ export function fillPlan(room, r, offer, cabs, span, floor = { frames: [], ladde
   if (past) return { error: `${past.cab.name} sticks out past run ${r.id}'s end: put that right first.` };
   const { count, width, depth, height } = offer;
   const from = span ? span.a : 0;
-  /** @type {{ min: [number, number, number], max: [number, number, number] }} */
-  const box = { min: [0, 0, 0], max: [width, depth, height] };
-  const place = (/** @type {number} */ z) => Array.from({ length: count }, (_, i) => frameOnRun(room, r, box, from + i * width, z));
+  // Each cabinet's width (a pack's own, else the one width) and where its left side is from the run's left end.
+  const ws = offer.widths ?? /** @type {number[]} */ (Array(count).fill(width));
+  const at = ws.map((_, i) => from + ws.slice(0, i).reduce((s, w) => s + w, 0));
+  const end = from + ws.reduce((s, w) => s + w, 0);
+  const boxes = ws.map((w) => /** @type {{ min: [number, number, number], max: [number, number, number] }} */ ({ min: [0, 0, 0], max: [w, depth, height] }));
+  const place = (/** @type {number} */ z) => boxes.map((box, i) => frameOnRun(room, r, box, at[i], z));
   let z0 = r.kind === "wall" ? r.bottom : 0;
   if (r.kind !== "wall" && floor.frames.length) {
-    const under = place(0).map((world) => floorFor({ id: 0, name: "", ...box, world }, floor.frames)).filter((z) => z > TOL);
+    const under = place(0).map((world, i) => floorFor({ id: 0, name: "", ...boxes[i], world }, floor.frames)).filter((z) => z > TOL);
     const beside = new Set(floor.ladder && span ? on.filter((m) => Math.abs(m.t1 - span.a) <= TOL || Math.abs(m.t0 - span.b) <= TOL).flatMap((m) => frameUnder(m.cab, floor.frames) ?? []) : []);
     z0 = under.length ? Math.max(...under) : beside.size === 1 ? footprint([...beside][0]).z1 : 0;
   }
   const frames = place(z0);
   // Its place among the run's cabinets, counted from the left end: the ones left of it, then the new ones before it.
-  const labels = frames.map((_, i) => `${r.id}${on.filter((m) => m.t0 < from + i * width - TOL).length + i + 1}`);
-  const stands = applianceRunSpans(room, r).find(([p, q]) => q > from + TOL && p < from + count * width - TOL);
+  const labels = frames.map((_, i) => `${r.id}${on.filter((m) => m.t0 < at[i] - TOL).length + i + 1}`);
+  const stands = applianceRunSpans(room, r).find(([p, q]) => q > from + TOL && p < end - TOL);
   if (stands) return { error: `Run ${r.id} has an appliance in that space: fill the space beside it.` };
-  const made = frames.map((world, i) => /** @type {Cab} */ ({ id: -(i + 1), name: labels[i], min: [0, 0, 0], max: [width, depth, height], world }));
+  const made = frames.map((world, i) => /** @type {Cab} */ ({ id: -(i + 1), name: labels[i], ...boxes[i], world }));
   const { forward } = runEnds(room, r);
   for (const c of made) {
     const why = whyNot(room, r, c, [...cabs, ...made.filter((x) => x !== c && x.id > c.id)]);
@@ -186,5 +219,5 @@ export function fillPlan(room, r, offer, cabs, span, floor = { frames: [], ladde
       if (o.kind !== "window" ? a.z0 < o.head - TOL : a.z1 > o.sill + TOL && a.z0 < o.head - TOL) return { error: `${c.name} would ${o.kind === "window" ? "cover" : "stand in"} the ${o.kind} on wall ${wallName(r.wall)}: pick another fill, or shorten run ${r.id}.` };
     }
   }
-  return { data: { kind: r.kind, count, width, frames, labels, title: `Fill run ${r.id} with ${count} ${count === 1 ? "cabinet" : "cabinets"}` }, cabs: made };
+  return { data: { kind: r.kind, count, width, ...(offer.widths ? { widths: ws } : {}), frames, labels, title: `Fill run ${r.id} with ${count} ${count === 1 ? "cabinet" : "cabinets"}` }, cabs: made };
 }

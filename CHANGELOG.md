@@ -4,6 +4,17 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout and Cabinet generator: a run is offered in the shop's standard widths, 2026-12-06)
+
+- **36 in + 21 in, before 3 × 19 in.** A run was offered only in equal widths: a 55 in run in 55, 27 1/2 or 18 5/16 in cabinets, none a width anyone builds on purpose. The fill now offers the run in standard widths first: as many 36 in (then 30 in) cabinets as fit from the run's left end, and what is left as a last cabinet when it is 9 in or more, else added to the last one. A 57 in run: **36 in + 21 in**, **30 in + 27 in**, then the equal widths as before. A 96 in run: **2 × 36 in + 24 in**, **2 × 30 in + 36 in**. Uppers are offered the same widths, so filled the same way their joints stand over the base cabinets' joints. A tall run is offered 25 in pantries.
+- **The widths are starting values:** bases and uppers 36 and 30 in and pantries 25 in are the ones written down for this shop in the plan (docs/ONE-FLOW.md, F2). They are in one place (the Cabinet generator's `STANDARD`) until Project setup holds them. A metric document has none and is offered equal widths only.
+- Every width in a pack is planned by the Cabinet generator before it is offered and again when it is made, as an equal width is; a pack of more than 8 cabinets is not offered. The free space on a run (**Fill the 55 in**) is offered the same way.
+- Nothing changes for an equal-width fill: the same request, places, names and undo steps, and a test says so.
+
+### Added (Room layout: a filled base run asks about uppers in the same place, 2026-12-06)
+
+- **Uppers over it?** A wall of base and wall cabinets was: draw the run, fill it, open **2 · Runs**, find **Add uppers over the base runs**, then fill. Once a base run is filled, the top of the Room panel now asks "Run A is filled. Uppers over it?" with **Add uppers over run A** and **No uppers**. The first makes the uppers run and asks what to fill it with, so the whole wall is four presses in one place. It is asked only where uppers can go over the run (not on a half wall, not where uppers already are), never for an uppers or tall run, and not again once answered. The buttons in **2 · Runs** are as they were.
+
 ### Fixed (Cabinet generator: a ladder made for the project is the project's height, 2026-12-06)
 
 - **Generate on a ladder project, and a run the Room layout fills, make the ladder at the project's ladder height.** The ladder was made from the frame settings last used in the Rows panel. Opening a file whose project has a 3 1/2 in ladder in a session whose settings said 4 in put the new cabinets' tops 1/2 in over the project's height, and the room then said "B2's top is at 35 13/16 in, the project's base cabinets stop at 35 5/16 in." with no button. The project's cabinets are sized to stand on its ladder, so that is the height used. **Put the row on a ladder base** in the Rows panel still makes what its fields show. Nothing changes without a project with heights and a ladder base, or when the two heights agree.

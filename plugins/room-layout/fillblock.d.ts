@@ -1,6 +1,8 @@
 import type { Cab, FrameBox, Room } from "./room.js";
 
 export const ASK_AGAIN_MS: number;
+export const UPPERS_ID: string;
+export const NO_UPPERS_ID: string;
 
 export function createFill(host: {
   ask: (plugin: string, request: string, data: unknown) => Promise<unknown>;
@@ -9,6 +11,7 @@ export function createFill(host: {
   redraw: () => unknown;
   now?: () => number;
   after?: (run: string) => Promise<string>;
+  uppers?: { can: (room: Room, run: string) => boolean; add: (run: string) => unknown };
 }): {
   drawn(id: string): void;
   gap(run: string, a: number, b: number, where: string): void;

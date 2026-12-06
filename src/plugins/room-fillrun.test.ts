@@ -3,7 +3,7 @@
 // is the bottom, wall 2 the right, wall 3 the top, wall 4 the left) and checked again by reading each cabinet back with
 // alongRun, the way the room finds a cabinet on a run.
 import { describe, expect, it } from "vitest";
-import { COUNTS, doneLine, emptyLine, emptySpans, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, offersAsk, readOffers, runNeeds, spanFree, withUnit, type Offer } from "../../plugins/room-layout/fillrun.js";
+import { COUNTS, doneLine, emptyLine, emptySpans, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, offersAsk, packDoneLine, packId, packLabel, readOffers, runNeeds, spanFree, withUnit, type Offer } from "../../plugins/room-layout/fillrun.js";
 import { alongRun, apply, emptyRoom, frameOnRun, membership, runEnds, type Cab, type FrameBox, type Room, type Run } from "../../plugins/room-layout/room.js";
 
 const IN = 0.0254;
@@ -179,17 +179,17 @@ describe("what the Cabinet generator answers is checked before it is used", () =
   const length = 57 * IN;
   const good = [1, 2, 3].map((count) => ({ count, width: length / count, depth: 23.25 * IN, height: 34.8189 * IN }));
   it("a good answer is read as it is, in order of count", () => {
-    expect(readOffers({ offers: [good[2], good[0], good[1]] }, length)).toEqual({ offers: good, why: "" });
+    expect(readOffers({ offers: [good[2], good[0], good[1]] }, length)).toEqual({ offers: good, packs: [], why: "" });
   });
   it("an offer that is not a count asked, is twice, or whose widths do not make the run is left out", () => {
     const bad = [{ ...good[0], count: 4 }, { ...good[0], count: 1.5 }, { ...good[0], count: "1" }, { ...good[1], width: good[1].width * 1.5 }, { ...good[2], depth: 0 }, { ...good[2], height: NaN }, { ...good[2], width: Infinity }, null, 5, "x", [], { count: 1 }];
     expect(readOffers({ offers: [...bad, good[0], good[0]] }, length).offers).toEqual([good[0]]);
   });
   it("not a list of offers at all is no answer", () => {
-    for (const a of [null, undefined, 5, "x", [], {}, { offers: "x" }, { offers: { 0: good[0] } }]) expect(readOffers(a, length)).toEqual({ offers: null, why: "" });
+    for (const a of [null, undefined, 5, "x", [], {}, { offers: "x" }, { offers: { 0: good[0] } }]) expect(readOffers(a, length)).toEqual({ offers: null, packs: [], why: "" });
   });
   it("an empty list says why, as one clipped line", () => {
-    expect(readOffers({ offers: [], why: "A door sags.\nMake it narrower." }, length)).toEqual({ offers: [], why: "A door sags. Make it narrower." });
+    expect(readOffers({ offers: [], why: "A door sags.\nMake it narrower." }, length)).toEqual({ offers: [], packs: [], why: "A door sags. Make it narrower." });
     expect(readOffers({ offers: [], why: "x".repeat(500) }, length).why.length).toBe(300);
     expect(readOffers({ offers: [], why: 7 }, length).why).toBe("");
   });
@@ -197,6 +197,65 @@ describe("what the Cabinet generator answers is checked before it is used", () =
     expect(ladderOf({ ids: [1], names: ["B1"], ladder: "Base frame 1" })).toBe("Base frame 1");
     for (const a of [null, 5, {}, { ladder: null }, { ladder: "  " }, { ladder: 4 }, { ladder: {} }]) expect(ladderOf(a)).toBeNull();
     expect(ladderOf({ ladder: "a\nb" })).toBe("a b");
+  });
+});
+
+describe("a run in the shop's standard widths", () => {
+  const length = 57 * IN;
+  const pack = (...w: number[]) => ({ widths: w.map((x) => x * IN), depth: 23.25 * IN, height: 34.8189 * IN });
+  const asOffer = (...w: number[]): Offer => ({ count: w.length, width: w[0] * IN, depth: 23.25 * IN, height: 34.8189 * IN, widths: w.map((x) => x * IN) });
+  it("packs are read with the offers: their widths add up to the run", () => {
+    const got = readOffers({ offers: [], packs: [pack(36, 21), pack(30, 27)] }, length);
+    expect(got.packs).toEqual([asOffer(36, 21), asOffer(30, 27)]);
+  });
+  it("a pack that does not add up, has a bad width, none or more than 8, or no depth or height, is left out; packs that are not a list are none", () => {
+    const bad = [pack(36, 20), pack(36, -21, 42), { ...pack(36, 21), widths: [] }, pack(...Array(9).fill(57 / 9)), { ...pack(36, 21), depth: 0 }, { ...pack(36, 21), height: NaN }, { ...pack(36, 21), widths: "36,21" }, null, 5];
+    expect(readOffers({ offers: [], packs: [...bad, pack(36, 21)] }, length).packs).toEqual([asOffer(36, 21)]);
+    for (const packs of [undefined, null, "x", { 0: pack(36, 21) }]) expect(readOffers({ offers: [], packs }, length).packs).toEqual([]);
+  });
+  it("the buttons: packs first, the same widths side by side counted, then the equal widths, then Leave it empty", () => {
+    expect(packLabel([36 * IN, 21 * IN], say)).toBe("36 in + 21 in");
+    expect(packLabel([36 * IN, 36 * IN, 24 * IN], say)).toBe("2 × 36 in + 24 in");
+    expect(packLabel([30 * IN, 30 * IN, 30 * IN], say)).toBe("3 × 30 in");
+    expect(packLabel([30 * IN, 36 * IN, 30 * IN], say)).toBe("30 in + 36 in + 30 in");
+    expect(fillButtons([offer(2, 57)], say, [asOffer(36, 21), asOffer(30, 27)])).toEqual([
+      { id: "fillRun_p0", label: "36 in + 21 in" },
+      { id: "fillRun_p1", label: "30 in + 27 in" },
+      { id: "fillRun_2", label: "2 × 28 1/2 in" },
+      { id: "fillRun_0", label: "Leave it empty" },
+    ]);
+    expect(packId(1)).toBe("fillRun_p1");
+  });
+  it("36 in then 21 in on a 57 in run on wall 1 (x 10 to 67): the 36 from the left end, the 21 beside it, backs on the wall", () => {
+    const p = planned(room(), run(0, 10, 67), asOffer(36, 21));
+    expect(p.cabs.map(boxOf)).toEqual([
+      [[31, 67], [0, 23.25], [0, 34.8189]],
+      [[10, 31], [0, 23.25], [0, 34.8189]],
+    ]);
+    expect(p.data.labels).toEqual(["B1", "B2"]);
+    expect(p.data.count).toBe(2);
+    expect(p.data.widths?.map(inch)).toEqual([36, 21]);
+    expect(p.data.title).toBe("Fill run B with 2 cabinets");
+  });
+  it("equal widths send no list of widths: the request is what it was", () => {
+    expect("widths" in planned(room(), run(0, 10, 67), offer(2, 57)).data).toBe(false);
+  });
+  it("a pack in free space starts at the space, is labelled after what is left of it, and is refused through an appliance", () => {
+    const x = run(0, 10, 106);
+    const rm = room({}, x);
+    const b1 = { ...planned(room(), x, offer(1, 24)).cabs[0], id: 5, name: "B1 · Base 1" };
+    const p = fillPlan(rm, x, asOffer(36, 36), [b1], { a: 24 * IN, b: 96 * IN });
+    if (p.error !== undefined) throw new Error(p.error);
+    expect(p.cabs.map((c) => [inch(alongRun(rm, x, c).t0), inch(alongRun(rm, x, c).t1)])).toEqual([[24, 60], [60, 96]]);
+    expect(p.data.labels).toEqual(["B2", "B3"]);
+    const range = { run: "B", at: 70 * IN, width: 20 * IN, clear: { left: 0, right: 0 } } as unknown as NonNullable<Room["appliances"]>[number];
+    // The range stands 70 to 90 in from the left end: 36 + 36 + 24 reaches it, 36 + 21 does not.
+    expect(fillPlan({ ...rm, appliances: [range] }, x, asOffer(36, 36, 24), [])).toEqual({ error: "Run B has an appliance in that space: fill the space beside it." });
+    expect(fillPlan({ ...rm, appliances: [range] }, x, asOffer(36, 21), [], { a: 0, b: 57 * IN }).error).toBeUndefined();
+  });
+  it("the status after a pack", () => {
+    expect(packDoneLine("B", 3, "2 × 36 in + 24 in", "Base frame 1")).toBe("Run B: 3 cabinets, 2 × 36 in + 24 in, on Base frame 1.");
+    expect(packDoneLine("B", 2, "36 in + 21 in", null)).toBe("Run B: 2 cabinets, 36 in + 21 in.");
   });
 });
 

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { applyPreset, defaults, plan, type Sizes } from "../../plugins/cabinet-generator/cabinet.js";
 import { projectHeight, readProject, withoutKick } from "../../plugins/cabinet-generator/project.js";
 import { pullPatch } from "../../plugins/cabinet-generator/pulls.js";
-import { planMake, readMake, readOffers, runOffers } from "../../plugins/cabinet-generator/runmake.js";
+import { MOST_MADE, NARROWEST, planMake, readMake, readOffers, runOffers, STANDARD, standardPacks } from "../../plugins/cabinet-generator/runmake.js";
 import { IDENTITY, type Frame } from "../../plugins/cabinet-generator/row.js";
 import { planCabinet } from "../../plugins/cabinet-generator/trim.js";
 
@@ -82,6 +82,60 @@ describe("run-offers", () => {
       expect(line).not.toContain("\n");
     }
     expect(readOffers({ kind: "wall", length: 2, counts: [3, 1] })).toEqual({ kind: "wall", length: 2, counts: [1, 3] });
+  });
+});
+
+describe("a run in the shop's standard widths", () => {
+  const packs = (length: number, widths: number[]) => standardPacks(length * IN, widths.map((w) => w * IN)).map((p) => p.map(inch));
+  it("the widths: bases and uppers 36 and 30 in, pantries 25 in; a pack never ends under 9 in", () => {
+    expect(STANDARD.base.map(inch)).toEqual([36, 30]);
+    expect(STANDARD.wall.map(inch)).toEqual([36, 30]);
+    expect(STANDARD.tall.map(inch)).toEqual([25]);
+    expect(inch(NARROWEST)).toBe(9);
+  });
+  it("by hand: 57 in is 36 + 21 and 30 + 27; 96 in is 36 + 36 + 24 and 30 + 30 + 36; 72 in is 2 x 36 and 30 + 30 + 12", () => {
+    expect(packs(57, [36, 30])).toEqual([[36, 21], [30, 27]]);
+    // 96 - 3 x 30 = 6, under 9: added to the last 30.
+    expect(packs(96, [36, 30])).toEqual([[36, 36, 24], [30, 30, 36]]);
+    expect(packs(72, [36, 30])).toEqual([[36, 36], [30, 30, 12]]);
+  });
+  it("what is left under 9 in goes on the last cabinet; a run shorter than a width has no pack of it; the same pack is not said twice", () => {
+    // 40 - 36 = 4: one 40 in cabinet. 40 - 30 = 10: 30 + 10.
+    expect(packs(40, [36, 30])).toEqual([[40], [30, 10]]);
+    expect(packs(32, [36, 30])).toEqual([[32]]);
+    expect(packs(20, [36, 30])).toEqual([]);
+    expect(packs(36, [36, 36])).toEqual([[36]]);
+    // Pantries: 55 in is 25 + 25 + 5, the 5 on the last: 25 + 30.
+    expect(packs(55, [25])).toEqual([[25, 30]]);
+  });
+  it("every pack adds up to the run", () => {
+    for (const length of [20, 36, 45, 57, 60, 72, 88.5, 96, 120, 144.25]) for (const p of packs(length, [36, 30])) expect(p.reduce((s, w) => s + w, 0)).toBeCloseTo(length, 6);
+  });
+  it("run-offers: a 57 in base run is offered 36 + 21 and 30 + 27 beside its equal widths, at the same depth and height", () => {
+    const o = runOffers({ kind: "base", length: 57 * IN, counts: [1, 2, 3] }, at());
+    expect(o.packs?.map((p) => p.widths.map(inch))).toEqual([[36, 21], [30, 27]]);
+    expect(o.packs?.every((p) => p.depth === o.offers[0].depth && p.height === o.offers[0].height)).toBe(true);
+  });
+  it("run-offers: a pack that is one of the equal widths is not offered twice, and a metric document has no packs", () => {
+    // 72 in: 2 x 36 is the count of 2; 30 + 30 + 12 is its own.
+    const o = runOffers({ kind: "base", length: 72 * IN, counts: [1, 2, 3] }, at());
+    expect(o.offers.some((x) => x.count === 2 && inch(x.width) === 36)).toBe(true);
+    expect(o.packs?.map((p) => p.widths.map(inch))).toEqual([[30, 30, 12]]);
+    expect("packs" in runOffers({ kind: "base", length: 57 * IN, counts: [1, 2, 3] }, at({ metric: true, draft: defaults(true) }))).toBe(false);
+  });
+  it("run-offers: more cabinets than one request makes is not offered", () => {
+    // 300 in of 30s is 10 cabinets; of 36s, 8 and 12 in more: 9.
+    const o = runOffers({ kind: "wall", length: 300 * IN, counts: [1, 2, 3] }, at());
+    expect(MOST_MADE).toBe(8);
+    expect(o.packs ?? []).toEqual([]);
+  });
+  it("make-on-run: each cabinet is planned at its own width, and widths that are not one for each cabinet are refused", () => {
+    const data = { ...ask("base", 2, 36 * IN), widths: [36 * IN, 21 * IN], frames: [frame(0), frame(36)] };
+    expect(readMake(data).widths.map(inch)).toEqual([36, 21]);
+    expect(planMake(data, at()).made.map((m) => inch(m.sizes.width))).toEqual([36, 21]);
+    // No list: the one width for each, as before.
+    expect(readMake(ask()).widths.map(inch)).toEqual([28.5, 28.5]);
+    for (const widths of [[36 * IN], [36 * IN, 0], [36 * IN, NaN], "36,21", [36 * IN, 21 * IN, 9 * IN]]) expect(thrown(() => readMake({ ...data, widths }))).toBe("Give each cabinet a width more than 0.");
   });
 });
 
