@@ -48,7 +48,7 @@ test("right-click a wall's face: the selected cabinet's back goes on it at that 
   await page.locator('button.tool[data-tool="select"]').click();
   await rightClick(page, onWall);
   await expect.poll(() => names(page)).toContain("A1 · Cabinet 1");
-  await expect(hint(page)).toContainText("Run A: 24 on wall 3.");
+  await expect(hint(page)).toContainText("Run A: 24 in on wall 3.");
   await expect.poll(async () => (await top(page))?.min[0]).toBeCloseTo(36, 2);
   const t = (await top(page))!;
   expect(t.max[0]).toBeCloseTo(60, 2);
@@ -81,7 +81,7 @@ test("right-click the side of a cabinet on a run: the selected cabinet stands be
   // Cabinet 1's side at x = 48, 12 in from the wall, 17 in up.
   await rightClick(page, [48, 12, 17]);
   await expect.poll(async () => (await names(page)).some((n) => /^A\d · Cabinet 2$/.test(n))).toBe(true);
-  await expect(hint(page)).toContainText("Run A: 48 on wall 1.");
+  await expect(hint(page)).toContainText("Run A: 48 in on wall 1.");
   // Side to side: the cabinets' top runs 24 to 72 in along the wall, its back on the wall.
   await expect.poll(async () => (await top(page))?.max[0]).toBeCloseTo(72, 2);
   const t = (await top(page))!;
@@ -109,7 +109,7 @@ test("with the walls Low, a right-click on a stand-in's face works as the wall's
   await rightClick(page, [48, 60, 3]);
   await expect.poll(() => names(page)).toContain("A1 · Cabinet 1");
   await expect.poll(async () => (await top(page))?.min[0]).toBeCloseTo(36, 2);
-  await expect(hint(page)).toContainText("Run A: 24 on wall 3.");
+  await expect(hint(page)).toContainText("Run A: 24 in on wall 3.");
 
   // Hidden: nothing there to click, so a right-click in the air has no line of the room's.
   await fld(page, roomPanel, "walls").selectOption("hidden");

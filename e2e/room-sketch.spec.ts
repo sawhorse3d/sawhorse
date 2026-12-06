@@ -76,7 +76,7 @@ test("sketch a room, an invisible wall and runs, read the countertop area, raise
   await roomAction(page, "runAlong").click();
   await expect(table.locator("tbody tr")).toHaveCount(3);
   const rowsText = await table.locator("tbody tr").allInnerTexts();
-  expect(rowsText.map((r) => r.replace(/\s+/g, " "))).toEqual(["A Base 1 42 0 42", "B Base 2 18 0 18", "C Base H1b 16 0 16"]);
+  expect(rowsText.map((r) => r.replace(/\s+/g, " "))).toEqual(["A Base 1 42 in 0 42 in", "B Base 2 18 in 0 18 in", "C Base H1b 16 in 0 16 in"]);
 
   // The countertop area: a line per top, the total counting the corner once.
   await openRoomSection(page, "tops");

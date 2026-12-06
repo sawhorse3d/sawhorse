@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Room layout and Cabinet generator: every length is written with its unit, 2026-12-06)
+
+- **Every length the Room panel writes carries its unit.** Before, a status line or a note said "The walls do not close: the last corner is 128 from the first." and "B1's top is at 93". Now it says "128 in from the first" and "B1's top is at 93 in". A metric document gets "mm", a feet-and-inches one keeps its own marks, and the measurement boxes and length fields stay bare.
+
 ### Added (Room layout and Cabinet generator: a new run asks what to fill it with, 2026-12-06)
 
 - **A run drawn while the Cabinet generator was off offers its fill once it is on.** The line "Make a cabinet in the Cabinet panel, then Place it." was kept for that run until its length changed, so enabling the Cabinet generator afterwards changed nothing. No answer is now asked for again on a later redraw (at most once every 2 seconds, never per redraw), the line that is up staying up meanwhile; an answer is still asked for once. The update itself is tested as the shop meets it (`e2e/run-fill-update.spec.ts`): both plugins on before, each asked about at start, two presses, and a run just drawn makes A1 and A2.

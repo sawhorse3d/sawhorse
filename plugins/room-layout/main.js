@@ -81,8 +81,8 @@ const KIND_LABEL = { base: "Base", wall: "Uppers", tall: "Tall", door: "Door", w
 const metric = () => ["mm", "cm", "m"].includes(units.system());
 /** A length as the document writes it, without the "~" of a rounded one. @param {number} m */
 const fmt = (m) => units.format(m).replace(/^~\s*/, "");
-/** A length with its unit ("37 in"), for the lines of the appliance beside a cabinet. @param {number} m */
-const fmtU = (m) => `${fmt(m)} ${units.short()}`;
+/** A length as a person reads it, with the document's unit ("37 in", "940 mm"; feet and inches already say theirs). @param {number} m */
+const fmtU = (m) => withUnit(fmt(m), units.system(), units.short());
 /** Whether anything is drawn to put runs on: walls, or half and invisible walls (a sketch may start with those). @param {Room} [r] */
 const hasPlan = (r = room) => wallCount(r.walls) > 0 || r.halves.length > 0;
 
@@ -361,7 +361,7 @@ async function packRun(id) {
   if (!list.length) return;
   // Around what stands in the run's way, and never moving a cabinet that is in another run's way (a corner cabinet).
   const p = plan;
-  if (!p.fits) return void (await ui.notify(`Run ${id}: its cabinets do not fit around the others, ${fmt(p.short)} short: make one narrower.`, { kind: "error" }));
+  if (!p.fits) return void (await ui.notify(`Run ${id}: its cabinets do not fit around the others, ${fmtU(p.short)} short: make one narrower.`, { kind: "error" }));
   if (!p.moves) return void (await ui.notify(`Run ${id}: nothing to pack.`));
   /** @type {Map<number, import("./room.js").Frame>} */
   const moves = new Map();
@@ -379,7 +379,7 @@ async function packRun(id) {
   relabel(b, movedCabs(cabs, moves), room);
   try {
     await b.commit();
-    await ui.notify(p.anyHeld ? `Run ${id} packed against its corner cabinet.` : `Run ${id} packed: ${fmt(p.left)} left at its right end.`);
+    await ui.notify(p.anyHeld ? `Run ${id} packed against its corner cabinet.` : `Run ${id} packed: ${fmtU(p.left)} left at its right end.`);
   } catch (e) {
     await ui.notify(`Pack run ${id}: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
   }
@@ -444,7 +444,7 @@ async function makeRunFor(wall, ids) {
   if ("error" in made) return void (await ui.notify(made.error, { kind: "warning" }));
   const next = { ...room, runs: [...room.runs, made.run] };
   const ok = await build(next, `Make run ${made.run.id} for ${mine.length} ${mine.length === 1 ? "cabinet" : "cabinets"}`, (b) => void relabel(b, cabs, next), cabs);
-  if (ok) await ui.notify(`Run ${made.run.id}: ${fmt(made.run.to - made.run.from)} on wall ${wallName(wall)}, with ${mine.length} ${mine.length === 1 ? "cabinet" : "cabinets"}.`);
+  if (ok) await ui.notify(`Run ${made.run.id}: ${fmtU(made.run.to - made.run.from)} on wall ${wallName(wall)}, with ${mine.length} ${mine.length === 1 ? "cabinet" : "cabinets"}.`);
 }
 
 /** Split a base or tall run around the doors and walkways it crosses: the first piece keeps its letter. @param {string} id */
@@ -473,7 +473,7 @@ let picking = false;
 let open = /** @type {"room" | "runs" | "appliances" | "openings" | "cabinets" | "tops" | "lights" | null} */ ("room");
 let editRun = "";
 /** The block at the top of the panel that asks what to fill an empty run with (fillblock.js). */
-const fill = createFill({ ask: (id, request, data) => plugin.ask(id, request, data), notify: (text, kind) => ui.notify(text, kind ? { kind } : undefined), fmt: (m) => withUnit(fmt(m), units.system(), units.short()), redraw: () => refresh() });
+const fill = createFill({ ask: (id, request, data) => plugin.ask(id, request, data), notify: (text, kind) => ui.notify(text, kind ? { kind } : undefined), fmt: fmtU, redraw: () => refresh() });
 /** What the Walls control says, as the model has it (refresh reads it back): Full is the walls' tag shown, Low the tag hidden
  * with short stand-ins (lowwall.js) shown in their place, Hidden neither. @typedef {"full" | "low" | "hidden"} WallsMode
  * @type {WallsMode} */
@@ -487,7 +487,7 @@ let alongKey = "";
 /** A face as the panel names it. @param {import("./room.js").Seg} g */
 function faceLabel(g) {
   const h = halfOf(room, g.i);
-  return `${h ? `${isLine(h.half) ? "Invisible wall" : "Half wall"} H${h.half.id}, side ${h.side}` : `Wall ${wallName(g.i)}`} · ${fmt(g.len)}`;
+  return `${h ? `${isLine(h.half) ? "Invisible wall" : "Half wall"} H${h.half.id}, side ${h.side}` : `Wall ${wallName(g.i)}`} · ${fmtU(g.len)}`;
 }
 /** The check's findings, as last shown (the fix buttons act on them). @type {import("./room.js").Finding[]} */
 let findings = [];
@@ -526,7 +526,7 @@ function roomSummary() {
   const pts = all.flatMap((c) => c.pts);
   const xs = pts.map((p) => p[0]);
   const ys = pts.map((p) => p[1]);
-  return `${tag}${n} wall${n === 1 ? "" : "s"}${all.length > 1 ? `, ${all.length} pieces` : room.walls.closed ? "" : ", open"} · ${fmt(Math.max(...xs) - Math.min(...xs))} × ${fmt(Math.max(...ys) - Math.min(...ys))} · ${fmt(room.walls.height)} high`;
+  return `${tag}${n} wall${n === 1 ? "" : "s"}${all.length > 1 ? `, ${all.length} pieces` : room.walls.closed ? "" : ", open"} · ${fmtU(Math.max(...xs) - Math.min(...xs))} × ${fmtU(Math.max(...ys) - Math.min(...ys))} · ${fmtU(room.walls.height)} high`;
 }
 
 /** The plan's picture, as last drawn, by what it shows (not drawn again when nothing changed). */
@@ -576,7 +576,7 @@ function body() {
   if (planNow) out.push({ type: "image", id: "plan", src: planNow, alt: "The room from above: walls solid, half walls dotted, invisible walls dashed, runs filled", width: 276 });
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
-    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs and top to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : f.fix.kind === "run" ? `Make run ${f.fix.run} for them` : f.fix.kind === "floor" ? (f.fix.what === "frame" ? "Put it on its base frame" : "Put it on the floor") : "Label cabinets", primary: f.tone === "error" });
+    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmtU(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs and top to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : f.fix.kind === "run" ? `Make run ${f.fix.run} for them` : f.fix.kind === "floor" ? (f.fix.what === "frame" ? "Put it on its base frame" : "Put it on the floor") : "Label cabinets", primary: f.tone === "error" });
   });
   if (settings.tipsOn && hasPlan()) {
     out.push({ type: "note", id: "tipsHead", text: !tipList.length ? "Tips: none for this room." : tipList.length > MOST ? `Tips (first ${MOST} of ${tipList.length})` : "Tips", tone: "info" });
@@ -612,8 +612,8 @@ function body() {
     if (hasPlan()) out.push({ type: "button", id: "clearRoom", label: "Remove the room" });
     if (walled) {
       const walls = segs(room.walls);
-      out.push({ type: "table", id: "wallTable", columns: ["Wall", "Length"], rows: walls.map((g) => [`${wallName(g.i)}`, fmt(g.len)]), align: ["left", "right"] });
-      out.push({ type: "select", id: "editWall", label: "Change wall", value: editWall, options: [{ value: "", label: "—" }, ...walls.map((g) => ({ value: `${g.i}`, label: `Wall ${wallName(g.i)} · ${fmt(g.len)}` }))] });
+      out.push({ type: "table", id: "wallTable", columns: ["Wall", "Length"], rows: walls.map((g) => [`${wallName(g.i)}`, fmtU(g.len)]), align: ["left", "right"] });
+      out.push({ type: "select", id: "editWall", label: "Change wall", value: editWall, options: [{ value: "", label: "—" }, ...walls.map((g) => ({ value: `${g.i}`, label: `Wall ${wallName(g.i)} · ${fmtU(g.len)}` }))] });
       const g = walls.find((x) => `${x.i}` === editWall);
       if (g) {
         out.push(length("wallLength", "Length", g.len), { type: "button", id: "deleteWall", label: `Remove wall ${wallName(g.i)}` });
@@ -621,7 +621,7 @@ function body() {
       }
     }
     if (room.halves.length) {
-      out.push({ type: "select", id: "editHalf", label: "Change half wall", value: editHalf, options: [{ value: "", label: "—" }, ...room.halves.map((h) => ({ value: `${h.id}`, label: `H${h.id} · ${fmt(Math.hypot(h.b[0] - h.a[0], h.b[1] - h.a[1]))}${isLine(h) ? " · invisible" : ""}` }))] });
+      out.push({ type: "select", id: "editHalf", label: "Change half wall", value: editHalf, options: [{ value: "", label: "—" }, ...room.halves.map((h) => ({ value: `${h.id}`, label: `H${h.id} · ${fmtU(Math.hypot(h.b[0] - h.a[0], h.b[1] - h.a[1]))}${isLine(h) ? " · invisible" : ""}` }))] });
       const h = room.halves.find((x) => `${x.id}` === editHalf);
       if (h) {
         const n = room.runs.filter((r) => halfOf(room, r.wall)?.half.id === h.id).length;
@@ -633,9 +633,9 @@ function body() {
   const runRows = room.runs.map((r) => {
     const list = byRun.get(r.id) ?? [];
     const used = list.reduce((s, m) => s + (m.t1 - m.t0), 0);
-    return [r.id, KIND_LABEL[r.kind], wallName(r.wall), fmt(r.to - r.from), `${list.length}`, fmt(r.to - r.from - used)];
+    return [r.id, KIND_LABEL[r.kind], wallName(r.wall), fmtU(r.to - r.from), `${list.length}`, fmtU(r.to - r.from - used)];
   });
-  out.push(section("runs", "2 · Runs", room.runs.length ? room.runs.map((r) => `${r.id} ${fmt(r.to - r.from)}`).join(" · ") : "None yet", open === "runs"));
+  out.push(section("runs", "2 · Runs", room.runs.length ? room.runs.map((r) => `${r.id} ${fmtU(r.to - r.from)}`).join(" · ") : "None yet", open === "runs"));
   if (open === "runs") {
     const k = settings.runKind;
     out.push({ type: "select", id: "runKind", label: "New run", value: k, options: [{ value: "base", label: "Base" }, { value: "wall", label: "Uppers" }, { value: "tall", label: "Tall" }] });
@@ -646,7 +646,7 @@ function body() {
     if (along) out.push({ type: "select", id: "alongKey", label: "Wall to fill", value: `${along.i}`, options: sides.map((g) => ({ value: `${g.i}`, label: faceLabel(g) })) }, { type: "button", id: "runAlong", label: `Fill ${faceLabel(along).split(" · ")[0].toLowerCase()} with a run` });
     out.push({ type: "button", id: "drawRun", label: "Draw a run", primary: hasPlan() && !room.runs.length, disabled: !hasPlan() });
     const free = uppersOver(room, room.runs, settings.wall);
-    if (free.length) out.push({ type: "button", id: "addUppers", label: `Add uppers over the base runs (${free.map((r) => fmt(r.to - r.from)).join(", ")})` });
+    if (free.length) out.push({ type: "button", id: "addUppers", label: `Add uppers over the base runs (${free.map((r) => fmtU(r.to - r.from)).join(", ")})` });
     if (room.runs.length) {
       out.push({ type: "table", id: "runTable", columns: ["Run", "Kind", "Wall", "Length", "Cabs", "Left"], rows: runRows, align: ["left", "left", "right", "right", "right", "right"] });
       out.push({ type: "select", id: "editRun", label: "Change run", value: editRun, options: [{ value: "", label: "—" }, ...room.runs.map((r) => ({ value: r.id, label: `Run ${r.id}` }))] });
@@ -661,7 +661,7 @@ function body() {
 
   out.push(...applianceSection(room, open === "appliances", lastCabs, readHeights(proj)));
 
-  out.push(section("openings", "3 · Doors and windows", room.openings.length ? room.openings.map((o) => `${KIND_LABEL[o.kind]} ${fmt(o.to - o.from)}`).join(" · ") : "None yet", open === "openings"));
+  out.push(section("openings", "3 · Doors and windows", room.openings.length ? room.openings.map((o) => `${KIND_LABEL[o.kind]} ${fmtU(o.to - o.from)}`).join(" · ") : "None yet", open === "openings"));
   if (open === "openings") {
     const k = settings.openKind;
     out.push({ type: "select", id: "openKind", label: "Kind", value: k, options: [{ value: "door", label: "Door" }, { value: "window", label: "Window" }, { value: "walkway", label: "Walkway" }] });
@@ -669,7 +669,7 @@ function body() {
     out.push(length("openHead", "Top above floor", settings[k].head));
     out.push({ type: "button", id: "drawOpening", label: `Mark a ${k}`, disabled: !wallCount(room.walls) });
     if (room.openings.length) {
-      out.push({ type: "table", id: "openingTable", columns: ["#", "Kind", "Wall", "Width", "Height"], rows: room.openings.map((o) => [`${o.id}`, KIND_LABEL[o.kind], `${o.wall + 1}`, fmt(o.to - o.from), o.kind === "window" ? `${fmt(o.sill)} to ${fmt(o.head)}` : fmt(o.head)]), align: ["right", "left", "right", "right", "right"] });
+      out.push({ type: "table", id: "openingTable", columns: ["#", "Kind", "Wall", "Width", "Height"], rows: room.openings.map((o) => [`${o.id}`, KIND_LABEL[o.kind], `${o.wall + 1}`, fmtU(o.to - o.from), o.kind === "window" ? `${fmtU(o.sill)} to ${fmtU(o.head)}` : fmtU(o.head)]), align: ["right", "left", "right", "right", "right"] });
       out.push({ type: "select", id: "editOpening", label: "Change", value: editOpening, options: [{ value: "", label: "—" }, ...room.openings.map((o) => ({ value: `${o.id}`, label: `${KIND_LABEL[o.kind]} ${o.id}` }))] });
       const o = room.openings.find((x) => `${x.id}` === editOpening);
       if (o) {
@@ -689,11 +689,11 @@ function body() {
         type: "table",
         id: "cabinetTable",
         columns: ["Label", "Cabinet", "Width", "Depth"],
-        rows: [...placed.map((m) => [m.label, bareName(m.cab.name), fmt(m.cab.max[0] - m.cab.min[0]), fmt(m.cab.max[1] - m.cab.min[1])]), ...loose.map((c) => ["—", bareName(c.name), fmt(c.max[0] - c.min[0]), fmt(c.max[1] - c.min[1])])],
+        rows: [...placed.map((m) => [m.label, bareName(m.cab.name), fmtU(m.cab.max[0] - m.cab.min[0]), fmtU(m.cab.max[1] - m.cab.min[1])]), ...loose.map((c) => ["—", bareName(c.name), fmtU(c.max[0] - c.min[0]), fmtU(c.max[1] - c.min[1])])],
         align: ["left", "left", "right", "right"],
       });
     for (const o of adds.offers) out.push({ type: "button", id: `add_${o.cab.id}_${o.run.id}`, label: `Add ${bareName(o.cab.name)} to run ${o.run.id}` });
-    for (const c of adds.none) if (room.runs.length) out.push({ type: "note", id: `addNone${c.id}`, text: noRoomLine(fmt(c.max[0] - c.min[0]), bareName(c.name)), tone: "info" });
+    for (const c of adds.none) if (room.runs.length) out.push({ type: "note", id: `addNone${c.id}`, text: noRoomLine(fmtU(c.max[0] - c.min[0]), bareName(c.name)), tone: "info" });
     if (placed.length) out.push({ type: "button", id: "relabel", label: "Label cabinets" });
     out.push({ type: "note", id: "nestNote", text: "The walls are not cut. Every cabinet is.", tone: "info" });
   }
@@ -748,7 +748,7 @@ function lightsBody(out, byRun) {
     type: "table",
     id: "lightTable",
     columns: ["Length", "Cabinets", "Strip", "Watts", "Feeds", "Wire"],
-    rows: p.lit.map((l) => [l.id, `${l.labels[0]}${l.labels.length > 1 ? `–${l.labels[l.labels.length - 1]}` : ""}`, l.error ? "—" : fmt(l.strip), l.error ? "—" : `${l.watts.toFixed(1)}`, l.error ? "refused" : `${l.sections.length}${l.parts > 1 ? ` on ${l.parts} drivers` : ""} · ${l.feedEnd === "both" ? "both ends" : `${l.feedEnd} end`}`, l.error ? "—" : wires(l)]),
+    rows: p.lit.map((l) => [l.id, `${l.labels[0]}${l.labels.length > 1 ? `–${l.labels[l.labels.length - 1]}` : ""}`, l.error ? "—" : fmtU(l.strip), l.error ? "—" : `${l.watts.toFixed(1)}`, l.error ? "refused" : `${l.sections.length}${l.parts > 1 ? ` on ${l.parts} drivers` : ""} · ${l.feedEnd === "both" ? "both ends" : `${l.feedEnd} end`}`, l.error ? "—" : wires(l)]),
     align: ["left", "left", "right", "right", "right", "left"],
   });
   p.lit.forEach((l, k) => {
@@ -756,7 +756,7 @@ function lightsBody(out, byRun) {
     l.warnings.forEach((w, j) => out.push({ type: "note", id: `lightW${k}_${j}`, text: w, ...(/each on its own driver/.test(w) ? { more: TIED_WHY } : {}), tone: "warning" }));
   });
   if (p.drivers.length) out.push({ type: "note", id: "lightDrivers", text: `${p.drivers.length} × ${strip.volts} V ${p.driverWatts} W Class 2 driver${p.drivers.length > 1 ? "s" : ""}: ${p.drivers.map((d) => `${d.load.toFixed(1)} W (${Math.round((100 * d.load) / d.watts)}%)`).join(", ")}.${p.drivers.length > 1 ? ` Keep them apart: no wire joins two drivers' outputs${strip.data ? ", and each has its own controller" : ""}.` : ""}`, ...(p.drivers.length > 1 ? { more: TIED_WHY } : {}), tone: "info" });
-  const gaps = [...new Map(p.lit.map((l) => [l.run, l])).values()].map((l) => `${l.run}: ${l.overCounter == null ? "" : `${fmt(l.overCounter)} over the counter, `}${fmt(l.underCeiling)} under the ceiling`);
+  const gaps = [...new Map(p.lit.map((l) => [l.run, l])).values()].map((l) => `${l.run}: ${l.overCounter == null ? "" : `${fmtU(l.overCounter)} over the counter, `}${fmtU(l.underCeiling)} under the ceiling`);
   out.push({ type: "note", id: "lightGaps", text: gaps.join(" · "), tone: "info" });
   if (p.buy.length) out.push({ type: "table", id: "lightBuy", columns: ["Buy", "How much"], rows: p.buy.map((b) => [b.item, b.qty]), align: ["left", "right"] });
   out.push({ type: "note", id: "lightHow", text: "Put the power supply in a cabinet you can open, on a lighting circuit.", more: "Not a counter outlet. Use CL2-rated cable in the wall, out just under each cabinet at its feed end.", tone: "info" });
@@ -776,12 +776,12 @@ function refresh() {
       const solids = await model.solids();
       const walls = solids.filter((x) => x.tag === WALLS_TAG);
       wallsMode = !walls.length || walls.some((x) => x.visible) ? "full" : solids.some((x) => x.tag === LOW_TAG && x.visible) ? "low" : "hidden";
-      findings = [...sketchFindings(room, fmt), ...check(room, lastCabs, fmt, proj, lastFrames), ...applianceFindings(room, lastCabs, fmt)];
+      findings = [...sketchFindings(room, fmtU), ...check(room, lastCabs, fmtU, proj, lastFrames), ...applianceFindings(room, lastCabs, fmtU)];
       // Tips are only a help: one that cannot be worked out must not stop the check from showing.
       tipList = [];
       if (settings.tipsOn)
         try {
-          tipList = tips(room, lastCabs, fmt, proj);
+          tipList = tips(room, lastCabs, fmtU, proj);
         } catch (e) {
           console.error("Room layout: the design tips could not be worked out:", e instanceof Error ? e.message : String(e));
         }
@@ -904,11 +904,11 @@ panel = await ui.registerPanel({
     else if (id === "editWall" && typeof v === "string") editWall = v;
     else if (id === "wallLength" && num && num > 0) {
       const p = pickFrom(room, editWall, "");
-      return p ? applyLength(lengthChange(room, p, num, fmt)) : undefined;
+      return p ? applyLength(lengthChange(room, p, num, fmtU)) : undefined;
     } else if (id === "editHalf" && typeof v === "string") editHalf = v;
     else if (id === "halfEditLength" && num != null && num > 0) {
       const p = pickFrom(room, "", editHalf);
-      return p ? applyLength(lengthChange(room, p, num, fmt)) : undefined;
+      return p ? applyLength(lengthChange(room, p, num, fmtU)) : undefined;
     } else if ((id === "halfEditHeight" || id === "halfEditThickness") && num != null && (id === "halfEditThickness" ? num >= 0 : num > 0)) {
       const h = room.halves.find((x) => `${x.id}` === editHalf);
       if (!h) return;
@@ -945,7 +945,7 @@ panel = await ui.registerPanel({
       else if (id === "runLength") next = { ...r, to: r.from + num };
       else next = { ...r, depth: num };
       if (!(next.depth > 0)) return ui.notify(`Run ${r.id}'s depth must be more than 0.`, { kind: "error" });
-      if (next.from < -TOL || next.to > len + TOL || next.to - next.from <= TOL) return ui.notify(`Run ${r.id} must stay on wall ${wallName(r.wall)} (${fmt(len)} long).`, { kind: "error" });
+      if (next.from < -TOL || next.to > len + TOL || next.to - next.from <= TOL) return ui.notify(`Run ${r.id} must stay on wall ${wallName(r.wall)} (${fmtU(len)} long).`, { kind: "error" });
       return rebuild({ ...room, runs: room.runs.map((x) => (x.id === r.id ? next : x)) }, `Change run ${r.id}`);
     } else if ((id === "openFrom" || id === "openWidth" || id === "openEditSill" || id === "openEditHead") && num != null) {
       const o = room.openings.find((x) => `${x.id}` === editOpening);
@@ -1023,14 +1023,14 @@ panel = await ui.registerPanel({
       const { runs, why } = runsAlong(room, g.i, k, settings[k]);
       if (!runs.length) return ui.notify(`${faceLabel(g)}: ${why}`, { kind: "error" });
       if (runs.length === 1) fill.drawn(runs[0].id);
-      if (await rebuild({ ...room, runs: [...room.runs, ...runs] }, `Run ${runs.map((r) => r.id).join(", ")}`)) await ui.notify(`Run ${runs.map((r) => `${r.id} ${fmt(r.to - r.from)}`).join(", ")} on ${faceLabel(g).split(" · ")[0].toLowerCase()}. ${afterRun(runs.length > 1)}`);
+      if (await rebuild({ ...room, runs: [...room.runs, ...runs] }, `Run ${runs.map((r) => r.id).join(", ")}`)) await ui.notify(`Run ${runs.map((r) => `${r.id} ${fmtU(r.to - r.from)}`).join(", ")} on ${faceLabel(g).split(" · ")[0].toLowerCase()}. ${afterRun(runs.length > 1)}`);
       return;
     }
     if (id === "drawOpening") return ui.activateTool("opening");
     if (id === "addUppers" || id === "addUppersOne") {
       const under = id === "addUppers" ? room.runs : room.runs.filter((r) => r.id === editRun);
       const ups = uppersOver(room, under, settings.wall);
-      if (!ups.length) return ui.notify(`No uppers fit: each base run's free span is under ${fmt(MIN_RUN)}, or a window or tall run is there.`);
+      if (!ups.length) return ui.notify(`No uppers fit: each base run's free span is under ${fmtU(MIN_RUN)}, or a window or tall run is there.`);
       return rebuild({ ...room, runs: [...room.runs, ...ups] }, `Uppers ${ups.map((r) => r.id).join(", ")}`);
     }
     if (id === "deleteHalf") {
@@ -1144,7 +1144,7 @@ function roomPicture() {
     const rect = runRect(room, r);
     overlay.push({ kind: "loop", points: rect.map((p) => v3(p, z)), color: "muted", width: 1 });
     const mid = at(face(room, r.wall), (r.from + r.to) / 2, r.depth / 2);
-    labels.push({ at: v3(mid, z), text: `${r.id} · ${fmt(r.to - r.from)}` });
+    labels.push({ at: v3(mid, z), text: `${r.id} · ${fmtU(r.to - r.from)}` });
   }
   return { overlay, labels };
 }
@@ -1265,12 +1265,12 @@ async function showSpan(tool, which) {
       const b = at(g, sp[1], 1 * MARK);
       pic.overlay.push({ kind: "loop", points: [v3(a, sill), v3(b, sill), v3(b, head), v3(a, head)], color: "accent", width: 2 });
     }
-    pic.labels.push({ at: v3(at(g, (sp[0] + sp[1]) / 2, 3 * IN), lift), text: fmt(sp[1] - sp[0]) });
+    pic.labels.push({ at: v3(at(g, (sp[0] + sp[1]) / 2, 3 * IN), lift), text: fmtU(sp[1] - sp[0]) });
   }
   await tool.setView({
     ...pic,
     busy: !!first,
-    status: spanStatus({ walls: !(!faces(room).length || (which === "opening" && !wallCount(room.walls))), first: !!first, kindName, plural: kindName === "uppers", missed, reach: fmt(reach()) }),
+    status: spanStatus({ walls: !(!faces(room).length || (which === "opening" && !wallCount(room.walls))), first: !!first, kindName, plural: kindName === "uppers", missed, reach: fmtU(reach()) }),
     value: sp ? fmt(sp[1] - sp[0]) : "",
     inference: { plane: FLOOR, grid: true },
   });
@@ -1287,12 +1287,12 @@ async function addSpan(which, wall, a, b, keep) {
   if (b - a <= TOL) return;
   if (which === "run") {
     const h = halfOf(room, wall);
-    if (h && settings.runKind === "wall") return ui.notify(`Uppers hang on a full wall, not on half wall H${h.half.id} (${fmt(h.half.height)} high).`, { kind: "error" });
+    if (h && settings.runKind === "wall") return ui.notify(`Uppers hang on a full wall, not on half wall H${h.half.id} (${fmtU(h.half.height)} high).`, { kind: "error" });
     const r = clearOfDoors(room, draftRun(wall, a, b), keep);
     if (!r) return ui.notify("Start the run past the door or walkway: base and tall runs stop at them.", { kind: "error" });
     const cut = r.to - r.from < b - a - TOL;
     fill.drawn(r.id);
-    if (await rebuild({ ...room, runs: [...room.runs, r] }, `Run ${r.id}`)) await ui.notify(`Run ${r.id}: ${fmt(r.to - r.from)} on wall ${wallName(wall)}${cut ? ", stopped at the door" : ""}. ${afterRun()}`);
+    if (await rebuild({ ...room, runs: [...room.runs, r] }, `Run ${r.id}`)) await ui.notify(`Run ${r.id}: ${fmtU(r.to - r.from)} on wall ${wallName(wall)}${cut ? ", stopped at the door" : ""}. ${afterRun()}`);
     return;
   }
   const k = settings.openKind;
@@ -1303,7 +1303,7 @@ async function addSpan(which, wall, a, b, keep) {
   const sill = k === "window" ? settings.window.sill : 0;
   if (head <= sill) return ui.notify("Raise the top, or lower the sill.", { kind: "error" });
   const id = room.openings.reduce((m, o) => Math.max(m, o.id), 0) + 1;
-  if (await rebuild({ ...room, openings: [...room.openings, { id, wall, from: a, to: b, kind: k, sill, head }] }, `Mark a ${k}`) && head < settings[k].head) await ui.notify(topSetLine(fmt(head)));
+  if (await rebuild({ ...room, openings: [...room.openings, { id, wall, from: a, to: b, kind: k, sill, head }] }, `Mark a ${k}`) && head < settings[k].head) await ui.notify(topSetLine(fmtU(head)));
 }
 
 /** @param {"run" | "opening"} which */
@@ -1349,7 +1349,7 @@ function spanTool(which) {
       const b = back ? first.s : Math.min(g.len, first.s + r.metres);
       const f = first;
       first = null;
-      if (b - a < r.metres - TOL) await ui.notify(onlyLeftLine(fmt(b - a), wallName(f.wall), which === "run" ? "run" : settings.openKind), { kind: "warning" });
+      if (b - a < r.metres - TOL) await ui.notify(onlyLeftLine(fmtU(b - a), wallName(f.wall), which === "run" ? "run" : settings.openKind), { kind: "warning" });
       await addSpan(which, f.wall, a, b, f.s);
       return showSpan(tool, which);
     },
@@ -1401,7 +1401,7 @@ async function showWalls(tool) {
   }
   if (last && cursor) {
     overlay.push(stretch(last, cursor, paintKind, closing ? "ok" : penColor(wallPen)));
-    labels.push({ at: v3([(last[0] + cursor[0]) / 2, (last[1] + cursor[1]) / 2]), text: `${KIND_NAME[paintKind]} · ${fmt(Math.hypot(cursor[0] - last[0], cursor[1] - last[1]))}` });
+    labels.push({ at: v3([(last[0] + cursor[0]) / 2, (last[1] + cursor[1]) / 2]), text: `${KIND_NAME[paintKind]} · ${fmtU(Math.hypot(cursor[0] - last[0], cursor[1] - last[1]))}` });
   }
   const what = KIND_NAME[paintKind];
   await tool.setView({
@@ -1453,7 +1453,7 @@ async function keepWalls(closed) {
   const halfName = h && isLine(h) ? "Invisible wall" : "Half wall";
   const title = onlyHalves ? `${halfName} H${x.halves.join(", H")}` : sketchy ? "Sketch the walls" : closed ? "Draw the room" : "Draw walls";
   if (!(await rebuild(x.room, title))) return;
-  if (x.clamped !== null) await ui.notify(topSetLine(fmt(x.clamped)));
+  if (x.clamped !== null) await ui.notify(topSetLine(fmtU(x.clamped)));
   if (onlyHalves) await ui.notify(`${halfName} H${x.halves.join(", H")}. Draw a base run on each face for a peninsula; one top covers both.`);
   else await ui.notify(sketchy ? `${n} walls sketched. Check the lengths in the plan, add runs, then Raise the walls.` : `${n} walls drawn. Next: Run, along a wall.`);
 }
@@ -1597,7 +1597,7 @@ async function showPlace(tool) {
     pic.overlay.push({ kind: "loop", points: fp.corners.map((p) => v3(p, fp.z1)), color: spot.ok ? "ok" : "warning", width: 1, dashed: true });
     const cx = fp.corners.reduce((s, p) => s + p[0], 0) / 4;
     const cy = fp.corners.reduce((s, p) => s + p[1], 0) / 4;
-    if (!spot.refused) pic.labels.push({ at: [cx, cy, fp.z1], text: `${spot.run.id} · ${fmt(spot.t)} from its left${spot.ok ? "" : ` · ${spot.why}`}` });
+    if (!spot.refused) pic.labels.push({ at: [cx, cy, fp.z1], text: `${spot.run.id} · ${fmtU(spot.t)} from its left${spot.ok ? "" : ` · ${spot.why}`}` });
   }
   await tool.setView({
     ...pic,
@@ -1621,7 +1621,7 @@ async function drop(c, s) {
       b.transform([{ node: c.id }], /** @type {import("sawhorse").Transform} */ (moveTo(IDENTITY, me.world, s.frame)));
       relabel(b, movedCabs(cabs, moves), next);
     }, movedCabs(cabs, moves));
-    if (ok) await ui.notify(`Run ${s.run.id}: ${fmt(s.run.to - s.run.from)} on wall ${wallName(s.run.wall)}.`);
+    if (ok) await ui.notify(`Run ${s.run.id}: ${fmtU(s.run.to - s.run.from)} on wall ${wallName(s.run.wall)}.`);
     await refresh();
     return;
   }
@@ -1771,7 +1771,7 @@ const pickTool = guarded({
     if (!p) return ui.notify("Click a wall first, then type its length.", { kind: "warning" });
     const r = units.read(text);
     if (!r.ok || r.metres <= 0) return ui.notify(r.ok ? "It must be longer than zero." : r.error, { kind: "error" });
-    await applyLength(lengthChange(room, p, r.metres, fmt));
+    await applyLength(lengthChange(room, p, r.metres, fmtU));
     return showPick(tool);
   },
   onCancel(tool) {
