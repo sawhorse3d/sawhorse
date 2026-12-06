@@ -35,7 +35,7 @@ export interface PlannedFollow {
 /**
  * The one transform of instances in a batch's ops, the move the followers are asked about: the
  * plain Move, or the transform in a batch with sections or sketch geometry along. Null when the
- * ops hold none, or two or more (no tool builds such a batch today; those are not followed).
+ * ops hold none, or two or more (no tool builds such a batch today: xform.ts makes one; those are not followed).
  */
 export function movingIn(ops: unknown[]): { nodes: number[]; transform: unknown } | null {
   const moves = ops.filter((o) => isObj(o) && o.op === "transform" && Array.isArray(o.nodes) && o.nodes.length > 0);
