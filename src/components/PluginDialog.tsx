@@ -14,7 +14,7 @@ export type PluginDialogState =
       description: string;
       /** The bundled sample it takes the place of (same id), by name. */
       replaces?: string;
-      lines: { permission: string; title: string; detail: string }[];
+      lines: { permission: string; title: string; detail: string; items?: string[] }[];
       resolve: (ok: boolean) => void;
     }
   | { kind: "plugin"; req: DialogRequest; resolve: (v: string | boolean | null) => void };
@@ -61,6 +61,11 @@ export function PluginDialog({ state, onClose }: { state: PluginDialogState; onC
                 <li key={l.permission} data-permission={l.permission}>
                   <b>{l.title}</b> <code>{l.permission}</code>
                   <span>{l.detail}</span>
+                  {l.items?.map((item, i) => (
+                    <span key={i} data-item="">
+                      {item}
+                    </span>
+                  ))}
                 </li>
               ))}
             </ul>

@@ -8,6 +8,7 @@ Everything a Sawhorse plugin is written against, plugin API version 1:
 | `sawhorse.js` | The runtime shim: inside a plugin's sandbox it hands out the API the app built |
 | `manifest.schema.json` | JSON Schema for `plugin.json` (editors can validate against it with `"$schema"`) |
 | `src/manifest.ts` | The manifest validator the app and `npm run plugin:check` use |
+| `src/asks.ts` | How an ask of another plugin and a request a plugin answers read in the enable dialog and in a grant |
 | `src/source.ts` | What plugin code may import and contain (each module parsed with acorn and checked before it runs) |
 | `src/rpc.ts` | The message protocol between the app and a plugin's Web Worker |
 | `src/runtime.ts` | The plugin side of the API (batches with placeholders, callbacks, events) |
