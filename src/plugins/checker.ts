@@ -79,7 +79,7 @@ function inWorker(w: Worker, files: Record<string, string>, entry: string | null
 export async function preparePackage(files: Record<string, string>, source: PluginSource, location?: string): Promise<Prepared> {
   const w = size(files) > CHECK_IN_WORKER ? checkWorker() : null;
   if (!w) {
-    const result = loadPackage(files, source, location);
+    const result = await loadPackage(files, source, location);
     return { result, digest: result.ok ? packageDigest(result.pkg.files) : "" };
   }
   // The manifest is small and read here; the modules are parsed in the worker.
@@ -87,6 +87,6 @@ export async function preparePackage(files: Record<string, string>, source: Plug
   const m = raw === undefined ? null : parseManifest(raw);
   const entry = m?.ok ? m.manifest.entry : null;
   const { check, digest } = await inWorker(w, files, entry);
-  const result = loadPackage(files, source, location, check ?? undefined);
+  const result = await loadPackage(files, source, location, check ?? undefined);
   return { result, digest: result.ok ? digest : "" };
 }

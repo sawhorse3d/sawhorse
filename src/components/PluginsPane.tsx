@@ -149,6 +149,7 @@ export function PluginsPane(props: PluginsPaneProps) {
       ))}
       <div className="plugin-manage">
         <h4>Installed</h4>
+        {manager.samplesPending() ? <p className="note">Loading the sample plugins…</p> : null}
         <ul className="plugin-list">
           {entries.map((e) => (
             <Row key={e.id} e={e} props={props} />

@@ -213,7 +213,7 @@ describe("rates and work in flight", () => {
 });
 
 describe("storage", () => {
-  it("measures a value without stringifying it; byte arrays and over-quota values are refused at once", () => {
+  it("measures a value without stringifying it; byte arrays and over-quota values are refused at once", async () => {
     const s = new AppStore("org.example.a");
     const t0 = performance.now();
     expect(() => s.set("k", new Uint8Array(32 * 1024 * 1024))).toThrow(/not byte arrays/);
@@ -224,7 +224,7 @@ describe("storage", () => {
     expect(jsonSize({ a: [1, "x\"y", null, true] }, 1e9)).toBe(JSON.stringify({ a: [1, 'x"y', null, true] }).length);
   });
 
-  it("caps every plugin's stores together, app and document", () => {
+  it("caps every plugin's stores together, app and document", async () => {
     for (let i = 0; i < 4; i++) new AppStore(`org.example.p${i}`).set("k", "x".repeat(250 * 1024));
     expect(() => new AppStore("org.example.p9").set("k", "x".repeat(250 * 1024))).toThrow(/together would be over 1024 KB/);
     expect(APP_TOTAL).toBe(1024 * 1024);
@@ -234,7 +234,7 @@ describe("storage", () => {
     expect(DOC_TOTAL).toBe(1024 * 1024);
   });
 
-  it("a __proto__ key in a document's plugin data is a key, not a prototype", () => {
+  it("a __proto__ key in a document's plugin data is a key, not a prototype", async () => {
     const d = new DocStore();
     d.load(JSON.parse('{"org.example.a": {"__proto__": {"polluted": true}, "k": 1}, "__proto__": {"x": {}}}'));
     expect(d.get("org.example.a", "k")).toBe(1);
@@ -291,7 +291,7 @@ describe("the network", () => {
 describe("panels and tool views", () => {
   const ui = { permissions: ["ui"], contributes: { panels: [{ id: "p", title: "P" }], tools: [{ id: "t", title: "T" }], commands: [{ id: "go", title: "Go" }] } };
 
-  it("a panel has a budget in all: cells, text, images; a panel of 10,000 controls is refused before any is read", () => {
+  it("a panel has a budget in all: cells, text, images; a panel of 10,000 controls is refused before any is read", async () => {
     const t0 = performance.now();
     expect(() => checkBody(Array.from({ length: 10_000 }, (_, i) => ({ type: "button", id: `b${i}`, label: "x" })))).toThrow(/at most 100 fields/);
     expect(performance.now() - t0).toBeLessThan(20);
@@ -306,7 +306,7 @@ describe("panels and tool views", () => {
     expect(() => checkBody(note(2000))).toThrow(/characters of text in all/);
   });
 
-  it("images: SVG is refused, and a header bigger than 2048 px a side is refused before the browser decodes it", () => {
+  it("images: SVG is refused, and a header bigger than 2048 px a side is refused before the browser decodes it", async () => {
     const png = (w: number, h: number) => {
       const b = new Uint8Array(33);
       b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
@@ -350,7 +350,7 @@ describe("panels and tool views", () => {
 });
 
 describe("model reads stay linear", () => {
-  it("bounds of 10,000 targets naming one group of 20,000 solids, and every solid's record, in well under a second", () => {
+  it("bounds of 10,000 targets naming one group of 20,000 solids, and every solid's record, in well under a second", async () => {
     const n = 20_000;
     const objects = Array.from({ length: n }, (_, i) => ({ id: i + 1, parent: 1, hidden: false, locked: false, visible: true, in_component: false }));
     const big = {
@@ -370,7 +370,7 @@ describe("model reads stay linear", () => {
 });
 
 describe("plugin packages", () => {
-  it("a module of 100,000 forbidden names is checked in well under a second, with at most 20 problems listed", () => {
+  it("a module of 100,000 forbidden names is checked in well under a second, with at most 20 problems listed", async () => {
     const src = "importScripts;\n".repeat(100_000);
     const t0 = performance.now();
     const r = checkPackage({ "main.js": src }, "main.js");
@@ -379,12 +379,12 @@ describe("plugin packages", () => {
     expect(r.problems.at(-1)).toMatch(/and 99980 more problems like these/);
   });
 
-  it("a module over 4 MB of code is refused without being parsed", () => {
+  it("a module over 4 MB of code is refused without being parsed", async () => {
     const r = checkPackage({ "main.js": `// ${"x".repeat(4 * 1024 * 1024)}` }, "main.js");
     expect(r.problems[0]).toMatch(/larger than 4 MB of code/);
   });
 
-  it("encodes as the sandbox does (the codec is the one the tests use)", () => {
+  it("encodes as the sandbox does (the codec is the one the tests use)", async () => {
     expect(encodePluginMessage({ t: "ready" }).byteLength).toBe(15);
   });
 });
