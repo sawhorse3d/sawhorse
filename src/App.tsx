@@ -749,6 +749,7 @@ export function App() {
     async (op: KernelOp, describe?: (r: EditResult) => string): Promise<EditResult | null> => {
       // The transform (alone, or the one in a batch with sections or sketch geometry along).
       const xf = op.op === "transform" ? op : op.op === "batch" ? op.ops.filter((o) => o.op === "transform" && o.nodes?.length) : [];
+      // Two or more transforms of nodes in one batch are not followed (no tool builds such a batch today: xform.ts makes one).
       const moving = Array.isArray(xf) ? (xf.length === 1 ? xf[0] : undefined) : xf;
       if (!moving || moving.op !== "transform") return run((k) => k.apply(op), op, describe);
       const ops = op.op === "batch" ? op.ops : [op];
