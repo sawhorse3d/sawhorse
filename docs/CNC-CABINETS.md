@@ -295,7 +295,7 @@ Click a group's title to open it; a closed group shows a one-line summary. Field
 
 - **Change the one you just made:** it is selected and the panel edits it. Every change rebuilds it in place, with one undo step (Ctrl+Z) per change and no button to press.
 - **Edit an older one:** click it (or click it in the Outliner, or double-click into it). The panel shows that cabinet's own settings.
-- **Start a new one:** press **New cabinet** at the top of the panel (or click empty space). The panel goes back to a new cabinet, numbered on (Base 2).
+- **Start a new one:** press **New cabinet** at the top of the panel (or click empty space). The panel goes back to a new cabinet, numbered on (Base 2). It starts from Project setup (its sheet and thicknesses, ladder base with no toe kick, the height for its kind, pulls and facing) and keeps the last cabinet's width, height, depth, layout, shelves, drawers, doors and hinge side. End pieces, fillers, appliance openings, a blind corner, a sink and a microwave do not carry over. A width you typed stays when you pick a **Start from**.
 - **Copy one:** **Add another like this** makes a copy of the cabinet being edited, placed as **Place** says, and named on (it skips a name already in use). A copy made with **Move** and Ctrl is that cabinet too: select it to edit it, and only that copy is rebuilt. It keeps the original's name until you change it.
 - **Undo** (Ctrl+Z) puts the cabinet back, and the panel shows it as it is after the undo, also inside an open cabinet.
 - **Typed a change, then clicked another cabinet?** The change goes to the cabinet you typed it for, and the panel then shows the one you clicked.

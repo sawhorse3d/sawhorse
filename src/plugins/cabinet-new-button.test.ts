@@ -180,4 +180,28 @@ describe("the New cabinet button", () => {
     expect(status()).toMatch(/^Adds Drawer base 2:/);
     expect(button("newCabinet")).toBeUndefined();
   });
+
+  it("a width typed before a Start from pick stays, and the next pick sets its own", async () => {
+    vi.resetModules();
+    host.nodes = [];
+    host.selection = [];
+    host.body = [];
+    host.fields = {};
+    // @ts-expect-error the plugin entry has no declaration file (it is a script, not a module others import)
+    await import("../../plugins/cabinet-generator/main.js");
+    await settle();
+    const cfg = host.cfg!;
+    await cfg.onChange("secSize", { ...values(), secSize: true });
+    // The panel sends every field's current value with each change, a typed width included.
+    const typed = { ...values(), width: 0.5 };
+    await cfg.onChange("width", typed);
+    await cfg.onChange("preset", { ...typed, preset: "drawers" });
+    await settle();
+    expect(values().width).toBe(0.5);
+    expect(values().name).toMatch(/^Drawer base/);
+    // The width was kept once: another pick sets the preset's own.
+    await cfg.onChange("preset", { ...values(), preset: "base" });
+    await settle();
+    expect(values().width).not.toBe(0.5);
+  });
 });

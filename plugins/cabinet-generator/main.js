@@ -31,6 +31,7 @@ import { blindFixes, checksAround, cornerPlace, stripDefault } from "./blindrow.
 import { deadCorner, deadSide } from "./deadcorner.js";
 import { fillOffers, withUnit } from "./filloffers.js";
 import { withNext } from "./nextstep.js";
+import { nextDraft } from "./nextdraft.js";
 import { differences } from "./differ.js";
 import { pullPatch } from "./pulls.js";
 import { facingPatch, heightKind, heightsOf, inFinish, ladderStart, projectHeight, readProject, withoutKick } from "./project.js";
@@ -65,6 +66,8 @@ let editing = /** @type {number | null} */ (null);
 /** The entry the panel was filled from ("n12|40": its key and first part): when an Undo brings
  * back an earlier state of the same instance, this changes and the panel is filled again. */
 let editingKey = /** @type {string | null} */ (null);
+/** Whether the width was typed since the last Start from pick: a pick then keeps it. */
+let typedWidth = false;
 /** The edited cabinet's settings as built (null when they were never kept), and its units. */
 let kept = /** @type {Sizes | null} */ (null);
 let keptUnits = false;
@@ -1126,7 +1129,11 @@ const panel = await ui.registerPanel({
       const p = String(values.preset ?? "");
       if (!p) return;
       // On a ladder base (the project's) a cabinet starts with no toe kick, its box the kick shorter: the base frame's own arithmetic.
-      const started = applyPreset(read(values), p, metric());
+      const typed = read(values);
+      let started = applyPreset(typed, p, metric());
+      // A width typed before the pick stays: the pick sets the rest.
+      if (typedWidth) started = { ...started, width: typed.width };
+      typedWidth = false;
       sizes = project?.base === "frame" ? withoutKick(started) : started;
       // With the project's heights, it starts at the height the project gives its kind (wall, tall or base); the planner then takes or refuses it as always.
       const h = projectHeight(project, heightKind(started));
@@ -1137,6 +1144,7 @@ const panel = await ui.registerPanel({
       shown = "";
     } else {
       sizes = read(values);
+      if (id === "width") typedWidth = true;
       // A sheet of the project: its thickness for the carcass and the drawer faces, and its name on the materials.
       if (id === "sheet") {
         const x = project?.stocks[Number(values.sheet)];
@@ -1423,6 +1431,7 @@ async function syncOnce() {
     if (pending && pending.id !== id) void flushEdit();
     editing = id;
     editingKey = key;
+    typedWidth = false;
     kept = f?.sizes ?? null;
     keptUnits = f ? f.metric : metric();
     why = f ? whyNot(f, snap) : null;
@@ -1594,6 +1603,7 @@ async function startNew() {
   if (editing !== null) {
     editing = null;
     editingKey = null;
+    typedWidth = false;
     kept = null;
     why = null;
     replace = null;
@@ -1897,10 +1907,12 @@ async function generateNow(mode, s, target = null, force = false, extra = null, 
     await storage.document.set(LAST, id);
   } else {
     // The next new cabinet gets the next number ("Base 1", then "Base 2"), and goes against this one.
-    // The next cabinet starts from what was typed, not from the strip this one took.
+    // It starts from the project, with this one's size, layout and doors carried (nextdraft.js), not from the strip this one took
+    // nor from its end pieces, openings, blind corner or sink.
     // A cabinet over the refrigerator leaves the next new cabinet's settings as they were.
     if (!over) {
-      draft = { ...typed, name: nextName(name, new Set([...list.map((c) => c.name), name])) };
+      draft = { ...nextDraft(typed, project, m), name: nextName(name, new Set([...list.map((c) => c.name), name])) };
+      typedWidth = false;
       void storage.app.set("sizes", draft);
     }
     lastId = id;

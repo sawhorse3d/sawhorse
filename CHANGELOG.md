@@ -8,6 +8,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **New cabinet, one button.** While a cabinet is selected, the Cabinet panel edits it and starts with a "New cabinet" button: press it and the panel leaves that cabinet (a change still waiting is built on it first), clears the selection and shows the next cabinet, numbered on, with the status "New cabinet: Base 2. Generate adds it." Picking a Start from then changes nothing in the model. Clicking empty space still does the same. The status while editing now reads "Base 1 is selected: this panel edits it. New cabinet starts the next one." (it said "Editing Base 1: changes apply as you make them"; every change still applies as you make it, with one undo step each).
 
+### Changed (Cabinet generator: a new cabinet starts from the project, 2026-12-06)
+
+- **A new cabinet starts from Project setup, not from the last cabinet.** After **Generate**, the next cabinet takes the project's sheet and its name, the drawer box and back thicknesses, a ladder base's no-toe-kick box, the height for its kind (base, wall or tall), the pulls and the laminate facing. From the cabinet before it keeps only the width, height, depth, layout, shelves, drawers, doors and hinge side. Its end pieces, fillers, appliance openings, blind corner, sink and microwave start over, so a sink base's sink or a blind corner no longer turns up on the next cabinet. A width typed before a **Start from** pick now stays. With no project, and for the first cabinet, nothing changes: a test plans every starting point as before. Project setup now also passes the main sheet's name (when it has one) to new cabinets.
+
 ### Changed (docs: the kitchen in one flow, 2026-12-05)
 
 - **The layout plan.** [docs/ONE-FLOW.md](docs/ONE-FLOW.md) says how the room and cabinet tools become one flow: click a wall for a run with its cabinets, ladders and top; click a cabinet's side to add a cabinet, an appliance or a filler; a snap switch and catch distance; one list of checks. With what else to streamline after it. The roadmap's "Next" table points to it.
