@@ -122,8 +122,8 @@ test("an invisible wall, back to back runs, and a deep cabinet that passes the l
   await expect.poll(async () => (await topNames(page)).join("; ")).toBe("A1 · Drawer base 4; A2 · Drawer base 5; B1 · Base 1; B2 · Base 2; B3 · Base 3");
 
   // The check shows no problem: no error, nothing deeper than its run, nothing in a wall.
-  await expect(room(page)).toContainText(/Fits\. 5 cabinets on 2 runs/);
-  await expect(room(page)).not.toContainText(/deeper than|in wall|stands in|in each other|not square/);
+  await expect(room(page)).toContainText(/No problems\. 5 cabinets on 2 runs/);
+  await expect(room(page)).not.toContainText(/deeper than|in wall|stands in|in each other|overlap: move one|not square/);
 
   const ss = await parts(page);
   const inY = (lo: number, hi: number) => ss.filter((s) => s.min[1] >= lo - 0.01 && s.max[1] <= hi + 0.01);

@@ -57,7 +57,7 @@ test("a kernel panic during an import leaves the open document intact: a fresh k
   await page.getByTestId("file-input").setInputFiles({ name: "box.stl", mimeType: "model/stl", buffer: stlBox() });
 
   const hint = page.locator("#hint");
-  await expect(hint).toContainText("The kernel stopped", { timeout: 30_000 });
+  await expect(hint).toContainText("The modeller stopped", { timeout: 30_000 });
   await expect(hint).toContainText("restarted from your last step: nothing was lost");
   expect(await hook(page)).toBe(1);
   const restart = await page.evaluate(() => (window as unknown as { __sawhorse: Hook }).__sawhorse.lastRestart);
@@ -108,7 +108,7 @@ test("a kernel given up on leaves the status line saying to reload the page (#15
   // The HUD over the model gives the give-up words themselves, not "Kernel error:" and the
   // status line's message.
   const hud = page.locator(".vp .hud span.err").first();
-  const giveUp = /^The kernel failed 4 times in half a minute \(.+\); reload the page\.$/;
+  const giveUp = /^The modeller failed 4 times in half a minute \(.+\); reload the page\.$/;
   await expect(hud).toHaveText(giveUp);
   // A later request (an Undo) is refused the same way: the kernel stays `error`, the status
   // line still says to reload, and no busy mark is left on.
@@ -147,7 +147,7 @@ test("four Cancels of a long import within half a minute leave the kernel workin
     await hint.getByRole("button", { name: "Cancel" }).click();
     await expect.poll(async () => (await sawhorse(page)).restarts).toBe(i);
     // The import is refused and the model rebuilt from its log: the app says so last.
-    await expect(hint).toContainText("The kernel stopped (cancelled by you) and was restarted from your last step: nothing was lost");
+    await expect(hint).toContainText("The modeller stopped (cancelled by you) and was restarted from your last step: nothing was lost");
     expect((await sawhorse(page)).last).toEqual({ reason: "cancelled by you", error: null, rebuilt: true });
     expect((await sawhorse(page)).busySince).toBeNull();
     await expect(vp).toHaveAttribute("data-kernel", "ready");
@@ -179,7 +179,7 @@ for (const [what, name, report] of [
       await expect.poll(async () => (await sawhorse(page)).refused, { timeout: 30_000 }).toBe(i);
     }
     await expect(vp).toHaveAttribute("data-kernel", "error");
-    const giveUp = /^Can't do that\. The kernel stopped \(.+\) and the model could not be rebuilt: The kernel failed 4 times in half a minute \(.+\); reload the page\.$/;
+    const giveUp = /^Can't do that\. The modeller stopped \(.+\) and the model could not be rebuilt: The modeller failed 4 times in half a minute \(.+\); reload the page\.$/;
     await expect(hint).toHaveText(giveUp);
     const words = await hint.innerText();
     // File > Import or File > Open takes a file (through the page's file input, ?io=basic).
@@ -252,7 +252,7 @@ const told = (page: Page) =>
   });
 const stallNextEdit = (page: Page, ms: number) => page.evaluate((m) => (window as unknown as { __sawhorse: Told }).__sawhorse.kernelTest.stallNextEdit(m), ms);
 const pickFile = (page: Page, name: string, buffer: Buffer) => page.getByTestId("file-input").setInputFiles({ name, mimeType: "application/octet-stream", buffer });
-const RESTARTED = "The kernel stopped (cancelled by you) and was restarted from your last step: nothing was lost, and undo works as before.";
+const RESTARTED = "The modeller stopped (cancelled by you) and was restarted from your last step: nothing was lost, and undo works as before.";
 
 /** A model that takes a few seconds to rebuild (a sphere of 32,768 triangles), then a hung
  * import cancelled while the kernel runs it: the model is being rebuilt when this returns. */

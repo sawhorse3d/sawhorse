@@ -113,7 +113,7 @@ The shop now buys 3/4 in sheets laminated on both sides and plain 3/4 in Baltic 
 | Step | What you get | Status |
 |---|---|---|
 | Project heights | The ceiling, the gap below it, the counter, the countertop, the ladder and where the uppers start, in Project setup; base boxes, uppers and pantries start at what follows. | Built |
-| The room at those heights | New runs start at them; **Set runs to the project's heights**; cabinets above the upper bound are listed. | Built |
+| The room at those heights | New runs start at them; **Set runs to the project's heights**; cabinets above the upper top are listed. | Built |
 | Sources for the starting values | The 3 cm slab, the 2x4's 3 1/2 in, 18 in over the counter, the gap to the ceiling: `docs/research/kitchen-heights-sources.md`. | Done; still starting values |
 | A real folder in the desktop app | The owner agreed to the `fs:allow-mkdir` permission; it needs a desktop build to confirm. | Next |
 
@@ -167,7 +167,7 @@ Ordered in December 2026: 70 Blum 71B3550 hinges and 70 173L8100 plates, 18 pair
 | Sketch the room | The painter draws the walls as flat marks (a wall solid, a half wall dotted, an invisible wall dashed) with a plan in the panel; it says whether the walls close and flags opposite walls that disagree; **Change wall** types a length. **Raise the walls** makes them solid. Rooms saved before are raised. | Built |
 | One wall painter, straight | **1 · Room** has one row: Wall, Half wall, Invisible, Walkway, Door, Window. The kind changes as you go without lifting the pen; a door in line with a wall is a hole in that wall. Walls keep to the axes, 45 degrees or square to the last; rings mark the ends and catch the cursor within 4 in. Alt draws at any angle. | Built |
 | Pick a wall to change its length | **Pick**, at the end of the painter row: hover a wall, half wall or invisible wall to see its length, click it, type the new length and press Enter (one undo step, as the panel's Length field). Esc clears. | Built |
-| Runs along a wall | **Run along it** puts a run along a whole wall, half wall or invisible wall, stopping at doors, windows (uppers) and other runs at corners. | Built |
+| Runs along a wall | **Fill wall 2 with a run** (under **Wall to fill**) puts a run along a whole wall, half wall or invisible wall, stopping at doors, windows (uppers) and other runs at corners. | Built |
 | Countertops on the cabinets, and their area | A top follows the cabinets placed under it (a run with none keeps its drawn size); **5 · Countertops** gives a rough area in sq ft or m² (a corner counted once, cut-outs not deducted). | Built |
 | Add a cabinet to a run | A cabinet built anywhere gets **Add … to run A**: the first free space that fits, back on the wall, labelled. | Built |
 | Uppers over a row, base under one | Select a row of base cabinets: **Uppers over it** makes one upper per cabinet, the same widths, at the project's upper bottom and height (a pantry is left out, a narrow base shares one); **Base under it** is the mirror. The room then offers **Make run B for them** for the cabinets on no run. The cabinet side cannot see windows: the room check flags an upper in one after. | Built |

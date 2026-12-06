@@ -15,7 +15,7 @@ const bitFree = (w: string[]) => w.filter((x) => !x.includes("planned for a down
 const check = (f: string, o: Partial<CheckOptions> = {}) => checkC2d(new Uint8Array(readFileSync(path.join(dir, `${f}.c2d`))), { ...DEFAULT_OPTIONS, ...o });
 const up = (layer: string, n: string) => `${layer}: the #${n} is an up-cut bit, which lifts and chips this sheet's top face. Use a down-cut or compression bit.`;
 const noTabs = "PROFILE_THRU: no part has tabs, so nothing in the file holds them when the last pass frees them.";
-const moved = (n: string) => `STOCK: outline moved ${n} mm: the parts no longer sit where Sawhorse nested them on the sheet. Check they're on your real sheet.`;
+const moved = (n: string) => `STOCK: outline moved ${n} mm: the parts no longer sit where Sawpeoko nested them on the sheet. Check they're on your real sheet.`;
 
 describe("chips on the real files", () => {
   it("test-3-4-01: the planned-bit warning on the outline and both pockets, and chips adds the #102 on both hole layers", () => {

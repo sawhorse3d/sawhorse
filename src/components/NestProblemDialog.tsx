@@ -22,7 +22,7 @@ export interface NestProblemRequest {
 function heading(problems: NestProblem[]): string {
   const kinds = new Set(problems.map((p) => p.kind));
   if (kinds.has("measure")) return "Measured with calipers?";
-  if (kinds.has("nobit")) return "No profile bit chosen";
+  if (kinds.has("nobit")) return "No outline bit chosen";
   if (kinds.has("spacing")) return problems.every((p) => p.kind !== "spacing" || p.text === MARGIN_TEXT) ? "No sheet margin" : problems.every((p) => p.kind !== "spacing" || p.name === MARGIN_NAME) ? "Sheet margin too small" : "Parts too close for the bit";
   if (kinds.has("sheetcheck")) return "A file failed its check";
   if ([...kinds].every((k) => k === "toolfit")) return "Check your bits";
@@ -68,7 +68,7 @@ export function NestProblemDialog({ req, onClose }: { req: NestProblemRequest; o
             CNC setup…
           </button>
         ) : null}
-        {req.onCnc && kinds.has("toolfit") ? <button type="button" className="btn" onClick={() => { onClose(); req.onCnc?.(); }}>Open CNC setup...</button> : null}
+        {req.onCnc && kinds.has("toolfit") && !needBit ? <button type="button" className="btn" onClick={() => { onClose(); req.onCnc?.(); }}>CNC setup…</button> : null}
         {fixes.map((f, i) => (
           <button
             key={f.label}
@@ -94,7 +94,7 @@ export function NestProblemDialog({ req, onClose }: { req: NestProblemRequest; o
               req.onStock();
             }}
           >
-            {kinds.has("measure") ? "Edit stock…" : "Open Stock..."}
+            Stock…
           </button>
         ) : null}
         {blocking ? null : (

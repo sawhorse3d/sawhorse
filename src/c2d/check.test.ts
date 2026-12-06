@@ -91,8 +91,8 @@ describe("C2D checker: toolpaths", () => {
   it("a toolpath on STOCK or LABELS would cut them", () => {
     expect(lines((m) => tp(m, 2).layers.push("{STOCK}"))).toEqual(["STOCK: has a toolpath, so the sheet outline or labels get cut. Unlink the toolpath from this layer."]);
   });
-  it("a layer Sawhorse did not name cannot be checked", () => {
-    expect(lines((m) => m.shapes.push(rect("SHEET-01", 0, 0, 10, 10)))).toEqual(["SHEET-01: 1 shape on a layer Sawhorse did not name, so it cannot be checked. Rename the layer as in the DXF, or delete the shapes."]);
+  it("a layer Sawpeoko did not name cannot be checked", () => {
+    expect(lines((m) => m.shapes.push(rect("SHEET-01", 0, 0, 10, 10)))).toEqual(["SHEET-01: 1 shape on a layer Sawpeoko did not name, so it cannot be checked. Rename the layer as in the DXF, or delete the shapes."]);
   });
   it("things the reader could not understand are problems", () => {
     expect(lines((m) => m.unreadable.push("item 9 (toolpath) cannot be read"))).toEqual(["item 9 (toolpath) cannot be read. Save the file again in Carbide Create."]);
@@ -166,7 +166,7 @@ describe("C2D checker: shapes", () => {
     m.shapes[0].position = [177.8, 0];
     const r = checkModel(m);
     expect(r.ready).toBe(true);
-    expect(r.warnings.map(problemLine)).toEqual(["STOCK: outline moved 177.8 mm: the parts no longer sit where Sawhorse nested them on the sheet. Check they're on your real sheet."]);
+    expect(r.warnings.map(problemLine)).toEqual(["STOCK: outline moved 177.8 mm: the parts no longer sit where Sawpeoko nested them on the sheet. Check they're on your real sheet."]);
     m.shapes[0].position = [0.4, -0.3];
     expect(checkModel(m).warnings).toEqual([]);
   });

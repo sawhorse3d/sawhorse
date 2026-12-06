@@ -70,7 +70,7 @@ function Src({ id, conf }: { id: SourceId; conf?: Confidence }) {
         {c} · {s.maker}
       </summary>
       <span className="cam-src-doc">
-        {s.maker}, {s.document}. {s.where}. <span className="cam-src-url">{s.url}</span> (research {s.report})
+        {s.maker}, {s.document}. {s.where}. <span className="cam-src-url">{s.url}</span>
       </span>
     </details>
   );
@@ -605,7 +605,7 @@ function ToolsTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; un
         {usable.map((t) => (
           <option key={t.id} value={t.id}>
             {t.name}
-            {t.confirmedOwned ? "" : " (not owned)"}
+            {t.confirmedOwned ? "" : " (not in hand)"}
           </option>
         ))}
       </select>
@@ -619,7 +619,7 @@ function ToolsTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; un
         <thead>
           <tr>
             <th>Bit</th>
-            <th title="Check the bits you actually own: CNC files only use bits you have">Have it</th>
+            <th title="Check the bits you have in hand: CNC files only use those">In hand</th>
             <th />
           </tr>
         </thead>
@@ -634,7 +634,7 @@ function ToolsTab({ shop, set, units }: { shop: Shop; set: (s: Shop) => void; un
                   {spec.missing.length ? <small className="cam-measure">Measure: {spec.missing.join(", ")}</small> : null}
                 </td>
                 <td>
-                  <input type="checkbox" aria-label={`I own: ${t.name}`} checked={t.confirmedOwned === true} onChange={(e) => set({ ...shop, tools: shop.tools.map((x) => (x.id === t.id ? { ...x, confirmedOwned: e.currentTarget.checked } : x)) })} />
+                  <input type="checkbox" aria-label={`In hand: ${t.name}`} checked={t.confirmedOwned === true} onChange={(e) => set({ ...shop, tools: shop.tools.map((x) => (x.id === t.id ? { ...x, confirmedOwned: e.currentTarget.checked } : x)) })} />
                 </td>
                 <td className="act">
                   <button type="button" className="linkish" onClick={() => setOpen(open === t.id ? null : t.id)} aria-label={`Edit ${t.name}`}>
@@ -703,12 +703,12 @@ function PushRow({ push, asked, onPush }: { push: NonNullable<FeedsResult["push"
   const note = push.limit === "none" ? "No maker figure to push against" : held ? `Held at ${pct(push.used)}: ${push.capWhy}` : `Max ${pct(push.max)}`;
   return (
     <div className="cam-push" data-testid="push">
-      <span title="Your test cuts' number, saved for this bit in this material. It never goes past the bit maker's figure or the machine's limit.">Push</span>
-      <button type="button" className="btn" aria-label="Push less" disabled={push.used <= PUSH_MIN + 1e-9} onClick={() => onPush(Math.max(PUSH_MIN, Math.min(asked, push.used) - 0.05))}>
+      <span title="Your test cuts' number, saved for this bit in this material. It never goes past the bit maker's figure or the machine's limit.">Feed boost</span>
+      <button type="button" className="btn" aria-label="Feed boost less" disabled={push.used <= PUSH_MIN + 1e-9} onClick={() => onPush(Math.max(PUSH_MIN, Math.min(asked, push.used) - 0.05))}>
         −
       </button>
       <b data-testid="push-value">{pct(push.used)}</b>
-      <button type="button" className="btn" aria-label="Push more" disabled={top} onClick={() => onPush(Math.min(push.max, push.used + 0.05))}>
+      <button type="button" className="btn" aria-label="Feed boost more" disabled={top} onClick={() => onPush(Math.min(push.max, push.used + 0.05))}>
         +
       </button>
       <small title={held ? push.capWhy : `Held by ${push.maxWhy}`}>
@@ -1060,7 +1060,7 @@ function JobsTab({ shop, set, units, stocks = [] }: { shop: Shop; set: (s: Shop)
     </option>
   ));
   return (
-    <div role="tabpanel" aria-label="Job sheet" className="cam-panel">
+    <div role="tabpanel" aria-label="Files and labels" className="cam-panel">
       <h5>Material</h5>
       <div className="cam-form">
         <label title="Feeds on each job sheet are worked out for this">
@@ -1146,7 +1146,7 @@ export function CncSetupDialog(p: CncSetupDialogProps) {
     ["machine", "Machine"],
     ["tools", "Bits"],
     ["feeds", "Feeds"],
-    ["jobs", "Job sheet"],
+    ["jobs", "Files and labels"],
   ];
   return (
     <section

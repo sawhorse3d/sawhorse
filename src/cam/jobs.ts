@@ -10,7 +10,7 @@ import type { Tool } from "./tools";
 export type JobKind = "cutout" | "pocket" | "narrow" | "hole";
 
 export const JOB_KINDS: { id: JobKind; label: string; title: string }[] = [
-  { id: "cutout", label: "Cutouts (CUTOUT_THRU)", title: "Openings through a part, cut as an inside profile. Same as the profile bit unless you pick another." },
+  { id: "cutout", label: "Cutouts (CUTOUT_THRU)", title: "Openings through a part, cut as an inside profile. Same as the outline bit unless you pick another." },
   { id: "pocket", label: "Pockets (POCKET_…)", title: "Dados, grooves and rabbets" },
   { id: "narrow", label: "Narrow grooves", title: "A pocket layer with a shape narrower than the pocket bit is cut with this bit instead" },
   { id: "hole", label: "Holes (DRILL_…)", title: "Each circle pocketed with an end mill smaller than the hole" },

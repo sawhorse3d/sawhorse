@@ -282,6 +282,8 @@ export const faces = (room) => [...segs(room.walls), ...room.halves.flatMap((h) 
 
 /** A wall's name as the panel writes it: "2", "H1a". @param {WallKey} key */
 export const wallName = (key) => (typeof key === "number" ? `${key + 1}` : `H${key.slice(1)}`);
+/** A wall as a sentence names it: "wall 2", "half wall H1a". @param {WallKey} key */
+export const wallLabel = (key) => `${typeof key === "number" ? "wall" : "half wall"} ${wallName(key)}`;
 
 /** The other face of the same half wall ("h1a" for "h1b"), or null for a room wall. @param {WallKey} key */
 export const backOf = (key) => (typeof key === "string" ? key.replace(/[ab]$/, (c) => (c === "a" ? "b" : "a")) : null);
@@ -951,19 +953,27 @@ export function packPlan(room, r, cabs, byRun, held = heldIds(room, cabs, byRun)
   return { list, block, held, ...p };
 }
 
+/** What a snap caught, for the status line: a `wall` (its end, a door's or window's edge, a half wall's end), a `cabinet`'s side, a
+ * `runEnd`, the `grid`, or nothing (`free`). `name` as a person reads it: "wall 2", "run A", "Pantry 17".
+ * @typedef {{ kind: "wall" | "cabinet" | "runEnd" | "grid" | "free", name?: string }} Caught */
+
 /** Where a cabinet `w` wide snaps on a run, for the cursor at `want` (its left side, from the
  * run's left end): against a neighbour's side or the run's ends when within `near`, else on the
- * grid from the run's left end. `taken`: the other cabinets' spans on the run.
- * @param {number} want @param {number} w @param {number} length @param {[number, number][]} taken @param {number} grid @param {number} near
- * @returns {{ t: number, kind: "end" | "neighbour" | "grid" }} */
-export function snapAlong(want, w, length, taken, grid, near) {
-  /** @type {{ t: number, kind: "end" | "neighbour" }[]} */
-  const cands = [{ t: 0, kind: "end" }, { t: length - w, kind: "end" }];
-  for (const [a, b] of taken) cands.push({ t: b, kind: "neighbour" }, { t: a - w, kind: "neighbour" });
+ * grid from the run's left end (`grid` 0: where it is, `free`). `taken`: the other cabinets' spans on the run, each with
+ * its name when known. `runId`: the run's letter, for `caught`.
+ * @param {number} want @param {number} w @param {number} length @param {[number, number, string?][]} taken @param {number} grid @param {number} near @param {string} [runId]
+ * @returns {{ t: number, kind: "end" | "neighbour" | "grid", caught: Caught }} */
+export function snapAlong(want, w, length, taken, grid, near, runId) {
+  /** @type {{ t: number, kind: "end" | "neighbour", caught: Caught }[]} */
+  const cands = [0, length - w].map((t) => ({ t, kind: /** @type {const} */ ("end"), caught: { kind: /** @type {const} */ ("runEnd"), ...(runId ? { name: `run ${runId}` } : {}) } }));
+  for (const [a, b, name] of taken) {
+    const caught = { kind: /** @type {const} */ ("cabinet"), ...(name ? { name } : {}) };
+    cands.push({ t: b, kind: "neighbour", caught }, { t: a - w, kind: "neighbour", caught });
+  }
   let best = null;
   for (const c of cands) if (Math.abs(c.t - want) <= near && (!best || Math.abs(c.t - want) < Math.abs(best.t - want))) best = c;
   if (best) return best;
-  return { t: grid > 0 ? Math.round(want / grid) * grid : want, kind: "grid" };
+  return { t: grid > 0 ? Math.round(want / grid) * grid : want, kind: "grid", caught: { kind: grid > 0 ? "grid" : "free" } };
 }
 
 /** The first space along a run, left to right, that a cabinet `w` wide fits in: the run's `length` less the spans
@@ -980,6 +990,18 @@ export function freeAt(length, taken, block, w) {
  * goes on a base run too.
  * @param {Run} r @param {Cab} c */
 export const runTakes = (r, c) => (kindOf(c) === "wall" ? r.kind === "wall" || (r.kind === "base" && Math.abs(c.max[2] - c.min[2] - r.height) <= 1 * IN) : r.kind !== "wall");
+
+/** A run's kind as the screen says it: base, tall, uppers. @type {Record<Run["kind"], string>} */
+export const KIND_WORD = { base: "base", tall: "tall", wall: "uppers" };
+
+/** Why a run does not take a cabinet by kind, in one line for the status ("Run B is uppers: a base cabinet does not go on it."),
+ * or "" when it does (`runTakes`). A cabinet dropped on the wrong kind of run would stand at that run's height, so Place says this
+ * instead of placing it. @param {Run} r @param {Cab} c */
+export function wrongKind(r, c) {
+  if (runTakes(r, c)) return "";
+  const k = kindOf(c);
+  return `Run ${r.id} is ${KIND_WORD[r.kind]}: ${k === "wall" ? "an uppers" : `a ${KIND_WORD[k]}`} cabinet does not go on it.`;
+}
 
 /** Standing upright and unscaled: its axes unit length, z up. @param {Frame} w */
 export const isPlain = (w) => {
@@ -1033,33 +1055,39 @@ export function addSpot(room, r, c, cabs, frames = []) {
 }
 
 /** Where a run point snaps on its wall (from the wall's first point): the wall's ends, openings'
- * and other runs' ends within `near`, else the grid. @param {Room} room @param {WallKey} wall @param {number} s @param {number} grid @param {number} near @param {string} [kind] the run kind being drawn: only its kind's runs count
- * @param {boolean} [halfEnds] a cabinet's side: also the plane of a half wall's end that stands at this wall (drawing a run leaves it off) */
+ * and other runs' ends within `near`, else the grid (`grid` 0: where it is). `caught` says which, for the status line.
+ * @param {Room} room @param {WallKey} wall @param {number} s @param {number} grid @param {number} near @param {string} [kind] the run kind being drawn: only its kind's runs count
+ * @param {boolean} [halfEnds] a cabinet's side: also the plane of a half wall's end that stands at this wall (drawing a run leaves it off)
+ * @returns {{ s: number, snapped: boolean, caught: Caught }} */
 export function snapOnWall(room, wall, s, grid, near, kind, halfEnds = false) {
   const g = face(room, wall);
-  const cands = [0, g.len];
+  /** @type {Caught} */
+  const onWall = { kind: "wall", name: wallLabel(wall) };
+  /** @type {{ s: number, caught: Caught }[]} */
+  const cands = [0, g.len].map((x) => ({ s: x, caught: onWall }));
   const back = backOf(wall);
-  for (const o of room.openings) if (o.wall === wall) cands.push(o.from, o.to);
+  for (const o of room.openings) if (o.wall === wall) cands.push({ s: o.from, caught: onWall }, { s: o.to, caught: onWall });
   // A half wall's other face too: back-to-back runs line up.
-  for (const r of room.runs) if ((r.wall === wall || r.wall === back) && (!kind || r.kind === kind)) cands.push(r.from, r.to);
+  for (const r of room.runs) if ((r.wall === wall || r.wall === back) && (!kind || r.kind === kind)) cands.push({ s: r.from, caught: { kind: "runEnd", name: `run ${r.id}` } }, { s: r.to, caught: { kind: "runEnd", name: `run ${r.id}` } });
   if (halfEnds)
     for (const h of room.halves)
       for (const e of [h.a, h.b]) {
         const q = project(g, e);
-        if (Math.abs(q.d) <= h.thickness / 2 + ON_WALL) cands.push(q.s);
+        if (Math.abs(q.d) <= h.thickness / 2 + ON_WALL) cands.push({ s: q.s, caught: onWall });
       }
   let best = null;
-  for (const c of cands) if (Math.abs(c - s) <= near && (best == null || Math.abs(c - s) < Math.abs(best - s))) best = c;
-  if (best != null) return { s: best, snapped: true };
+  for (const c of cands) if (Math.abs(c.s - s) <= near && (best == null || Math.abs(c.s - s) < Math.abs(best.s - s))) best = c;
+  if (best) return { s: best.s, snapped: true, caught: best.caught };
   const v = grid > 0 ? Math.round(s / grid) * grid : s;
-  return { s: Math.min(Math.max(v, 0), g.len), snapped: false };
+  return { s: Math.min(Math.max(v, 0), g.len), snapped: false, caught: { kind: grid > 0 ? "grid" : "free" } };
 }
 
 /** A cabinet dropped over no run, on the face the cursor is against: it starts a run there (its back on the face), or joins
  * the run of its kind that it touches end to end. Its ends are caught as a run's are (`snapOnWall`, with a half wall's end too).
  * `why` says what to change when it cannot go there, empty when it can. `t` is its left side from the run's left end.
  * @param {Room} room @param {Cab} c @param {V2} p the cursor on the floor @param {number} reach @param {number} grid @param {number} near
- * @returns {{ wall: WallKey, run: Run, t: number, joins: boolean, why: string } | null} null when no face is near */
+ * `caught`: what its side caught, for the status line (the wall, the run it joins, the grid, or nothing when `grid` and `near` are 0).
+ * @returns {{ wall: WallKey, run: Run, t: number, joins: boolean, why: string, caught: Caught } | null} null when no face is near */
 export function startOn(room, c, p, reach, grid, near) {
   const w = c.max[0] - c.min[0];
   const depth = c.max[1] - c.min[1];
@@ -1071,12 +1099,17 @@ export function startOn(room, c, p, reach, grid, near) {
   const want = project(g, p).s - w / 2;
   const L = snapOnWall(room, wall, want, grid, near, kind, true);
   const R = snapOnWall(room, wall, want + w, grid, near, kind, true);
-  let a = L.snapped && (!R.snapped || Math.abs(L.s - want) <= Math.abs(R.s - w - want)) ? L.s : R.snapped ? R.s - w : L.s;
-  a = Math.min(Math.max(a, 0), Math.max(g.len - w, 0));
+  const useL = L.snapped && (!R.snapped || Math.abs(L.s - want) <= Math.abs(R.s - w - want));
+  let a = useL ? L.s : R.snapped ? R.s - w : L.s;
+  let caught = useL || !R.snapped ? L.caught : R.caught;
+  const fit = Math.min(Math.max(a, 0), Math.max(g.len - w, 0));
+  if (Math.abs(fit - a) > TOL) caught = { kind: "wall", name: wallLabel(wall) };
+  a = fit;
   const b = a + w;
   const same = room.runs.filter((r) => r.wall === wall && r.kind === kind);
   const J = same.find((r) => Math.abs(r.to - a) <= TOL || Math.abs(r.from - b) <= TOL);
   const joins = !!J;
+  if (J) caught = { kind: "runEnd", name: `run ${J.id}` };
   const bottom = footprint(c).z0;
   /** @type {Run} */
   let run = J
@@ -1089,7 +1122,7 @@ export function startOn(room, c, p, reach, grid, near) {
   else if (kind !== "wall" && room.openings.some((o) => o.wall === wall && o.kind !== "window" && o.from < b - TOL && o.to > a + TOL)) why = "in a door or walkway";
   const { forward } = runEnds(room, run);
   const t = forward ? a - run.from : run.to - b;
-  return { wall, run, t, joins, why };
+  return { wall, run, t, joins, why, caught };
 }
 
 /** The next run's letter: A, B ... Z, then AA, AB. @param {Run[]} runs */
@@ -1445,7 +1478,7 @@ export function check(room, cabs, fmt, project = null, frames = []) {
     const { held, block, ...p } = packPlan(room, r, cabs, byRun, heldAll);
     if (!p.fits) {
       const taken = block.reduce((s, [a, b]) => s + (b - a), 0);
-      out.push({ tone: "error", text: `Run ${r.id} is ${fmt(p.short)} short for its cabinets (${fmt(sum)} of cabinets on ${fmt(length)}${taken > TOL ? `, ${fmt(taken)} of it taken by other cabinets` : ""}): make one narrower or take one off.` });
+      out.push({ tone: "error", text: `Run ${r.id} is ${fmt(p.short)} short: its cabinets are ${fmt(sum)} on ${fmt(length)}${taken > TOL ? `, ${fmt(taken)} of it taken by other cabinets` : ""}. Make one narrower, or take one off.` });
     } else if (past.length) out.push({ tone: "error", text: `${past.map((m) => m.label).join(", ")} ${past.length === 1 ? "sticks" : "stick"} out past run ${r.id}'s end.`, ...(past.some((m) => held.has(m.cab.id)) ? {} : { fix: { kind: /** @type {const} */ ("pack"), run: r.id } }) });
     else if (list.length) {
       // What is free: the run less its cabinets and what stands in its way. Pack is offered once, on
@@ -1456,7 +1489,7 @@ export function check(room, cabs, fmt, project = null, frames = []) {
         const fix = p.moves && !atEnd && !offered ? { fix: { kind: /** @type {const} */ ("pack"), run: r.id } } : {};
         if (fix.fix) offered = true;
         const room2 = lineDepth(room, r, [a, b], byRun);
-        out.push({ tone: "info", text: `Run ${r.id}: ${fmt(b - a)} left over ${spaceAt(a, b, length, list, block)}${room2 ? `, up to ${fmt(room2.depth)} deep here, through to run ${room2.run}'s fronts` : ""} (fill it from the Cabinet panel: Rows and base frames).`, ...fix });
+        out.push({ tone: "info", text: `Run ${r.id}: ${fmt(b - a)} left over ${spaceAt(a, b, length, list, block)}${room2 ? `, up to ${fmt(room2.depth)} deep here, through to run ${room2.run}'s fronts` : ""} (select a cabinet of that row: its checks offer what fills the gap).`, ...fix });
       }
     }
     for (const m of list) {
@@ -1470,7 +1503,7 @@ export function check(room, cabs, fmt, project = null, frames = []) {
     }
   }
   // Runs and openings that do not make sense: past the wall's end, or in each other.
-  for (const r of room.runs) if (r.from < -TOL || r.to > face(room, r.wall).len + TOL) out.push({ tone: "error", text: `Run ${r.id} runs past the end of wall ${wallName(r.wall)}: change it (Change run).`, fix: { kind: "change", run: r.id } });
+  for (const r of room.runs) if (r.from < -TOL || r.to > face(room, r.wall).len + TOL) out.push({ tone: "error", text: `Run ${r.id} is longer than ${wallLabel(r.wall)}: shorten it.`, fix: { kind: "change", run: r.id } });
   const cross = (/** @type {{ from: number, to: number }} */ a, /** @type {{ from: number, to: number }} */ b) => a.from < b.to - TOL && b.from < a.to - TOL;
   // Base and tall runs share the floor, wall and tall runs the wall above; a base run under a wall run is as meant.
   const share = (/** @type {Run} */ a, /** @type {Run} */ b) => a.kind === b.kind || a.kind === "tall" || b.kind === "tall";
@@ -1513,7 +1546,7 @@ export function check(room, cabs, fmt, project = null, frames = []) {
       const a = fps[i];
       const b = fps[j];
       if (Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) <= TOL) continue;
-      if (overlaps(a.corners, b.corners)) out.push({ tone: "error", text: `${a.c.name} and ${b.c.name} are in each other: move one (Place).` });
+      if (overlaps(a.corners, b.corners)) out.push({ tone: "error", text: `${a.c.name} and ${b.c.name} overlap: move one (Place it).` });
     }
   // Doors, walkways and windows.
   for (const r of room.runs)
@@ -1543,21 +1576,22 @@ export function check(room, cabs, fmt, project = null, frames = []) {
   // The project's heights: runs off them (one fix), and cabinets against the bounds.
   if (heights) {
     const off = runsOff(room, heights);
-    if (off.length) out.push({ tone: "info", text: `${off.length === 1 ? "Run" : "Runs"} ${off.map((r) => r.id).join(", ")} ${off.length === 1 ? "is" : "are"} not at the project's heights.`, fix: { kind: "heights" } });
-    else if (topOff(room, heights)) out.push({ tone: "info", text: `The countertop is ${fmt(room.top.thickness)} thick, the project's ${fmt(heights.counterThickness)}.`, fix: { kind: "heights" } });
+    const topToo = topOff(room, heights);
+    if (off.length) out.push({ tone: "info", text: `${off.length === 1 ? "Run" : "Runs"} ${off.map((r) => r.id).join(", ")}${topToo ? " and the countertop" : ""} ${off.length === 1 && !topToo ? "is" : "are"} not at the project's heights.`, fix: { kind: "heights" } });
+    else if (topToo) out.push({ tone: "info", text: `The countertop is ${fmt(room.top.thickness)} thick, the project's ${fmt(heights.counterThickness)}.`, fix: { kind: "heights" } });
     for (const r of room.runs)
       for (const m of byRun.get(r.id) ?? []) {
         const a = alongRun(room, r, m.cab);
-        if (r.kind !== "base" && a.z1 > heights.upperTop + TOL) out.push({ tone: "warning", text: `${m.label} is ${fmt(a.z1 - heights.upperTop)} above the project's upper bound (${fmt(heights.upperTop)}).` });
+        if (r.kind !== "base" && a.z1 > heights.upperTop + TOL) out.push({ tone: "warning", text: `${m.label} is ${fmt(a.z1 - heights.upperTop)} above the project's upper top (${fmt(heights.upperTop)}, where the uppers stop).` });
         if (r.kind === "wall" && Math.abs(a.z0 - heights.upperBottom) > TOL) out.push({ tone: "warning", text: `${m.label}'s bottom is at ${fmt(a.z0)}, the project's uppers start at ${fmt(heights.upperBottom)}.` });
-        if (r.kind === "base" && Math.abs(a.z1 - heights.cabinetTop) > TOL) out.push({ tone: "warning", text: `${m.label}'s top is at ${fmt(a.z1)}, the project's base cabinets top out at ${fmt(heights.cabinetTop)}.` });
+        if (r.kind === "base" && Math.abs(a.z1 - heights.cabinetTop) > TOL) out.push({ tone: "warning", text: `${m.label}'s top is at ${fmt(a.z1)}, the project's base cabinets stop at ${fmt(heights.cabinetTop)}.` });
       }
   }
   // Labels.
   const stale = [];
   for (const list of byRun.values()) for (const m of list) if (!m.cab.name.startsWith(`${m.label} · `)) stale.push(m.label);
   for (const c of loose) if (LABEL.test(c.name)) stale.push(bareName(c.name));
-  if (stale.length) out.push({ tone: "warning", text: `Labels out of date: ${stale.slice(0, 6).join(", ")}${stale.length > 6 ? ` and ${stale.length - 6} more` : ""}.`, fix: { kind: "relabel" } });
+  if (stale.length) out.push({ tone: "warning", text: `Cabinet labels are out of date: ${stale.slice(0, 6).join(", ")}${stale.length > 6 ? ` and ${stale.length - 6} more` : ""}.`, fix: { kind: "relabel" } });
   if (loose.length && room.runs.length) out.push({ tone: "info", text: `Not on a run: ${loose.slice(0, 6).map((c) => c.name).join(", ")}${loose.length > 6 ? ` and ${loose.length - 6} more` : ""}. Place puts one on a run.` });
   return out;
 }

@@ -287,7 +287,7 @@ export function StockDialog(p: StockDialogProps) {
           <span>Grain</span>
           <select aria-label="Grain" value={draft.grain} onChange={(e) => setDraft({ ...draft, grain: e.currentTarget.value as StockGrain })}>
             <option value="length">Along the length</option>
-            <option value="none">None (MDF)</option>
+            <option value="none">No grain (free to turn)</option>
           </select>
         </label>
       </div>

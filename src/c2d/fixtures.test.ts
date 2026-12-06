@@ -13,7 +13,7 @@ const lines = (f: string) => check(f).problems.map(problemLine);
 const PLANNED = "Carbide Create has the up-cut #201 picked, but this cut was planned for a down-cut or compression bit. Pick the bit you planned, and check which one is in the router.";
 const planned = (f: string) => check(f).warnings.map(problemLine).filter((w) => w.endsWith(PLANNED)).map((w) => w.slice(0, w.indexOf(":")));
 const warns = (f: string) => check(f).warnings.map(problemLine).filter((w) => !w.endsWith(PLANNED));
-const moved = (n: string) => `STOCK: outline moved ${n} mm: the parts no longer sit where Sawhorse nested them on the sheet. Check they're on your real sheet.`;
+const moved = (n: string) => `STOCK: outline moved ${n} mm: the parts no longer sit where Sawpeoko nested them on the sheet. Check they're on your real sheet.`;
 
 const loose = "PROFILE_THRU: no part has tabs, so nothing in the file holds them when the last pass frees them. Add tabs, or hold the parts with tape, screws or vacuum.";
 const skin = (d: string, fix: string) => `PROFILE_THRU: depth ${d} mm only reaches the bottom, so parts may not cut free and a thin skin tears the edge. Cut ${fix} mm deep.`;
