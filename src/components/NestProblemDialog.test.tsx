@@ -18,7 +18,7 @@ describe("nest problem dialog", () => {
     expect(onSave).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Save the CNC files anyway" }));
     expect(onSave).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Open Stock..." }));
+    fireEvent.click(screen.getByRole("button", { name: "Stock…" }));
     expect(onStock).toHaveBeenCalledTimes(1);
   });
 });
@@ -28,7 +28,7 @@ describe("nest problem dialog with a fix", () => {
     const onSave = vi.fn();
     const view = render(<NestProblemDialog req={{ what: "the DXF", problems: [{ kind: "toolfit", tag: "1", name: "Side", text: "POCKET_7.94MM: check cutter size in CAM" }], onSave, onStock: () => {} }} onClose={() => {}} />);
     expect(view.container.textContent).toContain("Check your bits");
-    expect(within(view.container).queryByRole("button", { name: "Open Stock..." })).toBeNull();
+    expect(within(view.container).queryByRole("button", { name: "Stock…" })).toBeNull();
     expect(onSave).not.toHaveBeenCalled();
     fireEvent.click(within(view.container).getByRole("button", { name: "Save the DXF anyway" }));
     expect(onSave).toHaveBeenCalledTimes(1);
@@ -43,7 +43,7 @@ describe("nest problem dialog with a fix", () => {
       />,
     );
     const mine = within(container);
-    expect(mine.queryByRole("button", { name: "Open Stock..." })).toBeNull();
+    expect(mine.queryByRole("button", { name: "Stock…" })).toBeNull();
     expect([...container.querySelectorAll("button")].map((x) => x.textContent)).toEqual(["Re-nest for my bit", "Cancel"]);
     expect(mine.queryByRole("button", { name: /anyway/ })).toBeNull();
     fireEvent.click(mine.getByRole("button", { name: "Re-nest for my bit" }));
@@ -54,9 +54,9 @@ describe("nest problem dialog with a fix", () => {
   it("no profile bit is blocking: CNC setup and Cancel", () => {
     const onCnc = vi.fn();
     const { container } = render(
-      <NestProblemDialog req={{ what: "the CNC files", problems: [{ kind: "nobit", tag: "", name: "Profile bit", text: "choose the bit that cuts the outlines." }], onSave: () => {}, onStock: () => {}, onCnc }} onClose={() => {}} />,
+      <NestProblemDialog req={{ what: "the CNC files", problems: [{ kind: "nobit", tag: "", name: "Outline bit", text: "choose the bit that cuts the outlines." }], onSave: () => {}, onStock: () => {}, onCnc }} onClose={() => {}} />,
     );
-    expect(container.querySelector("header")?.textContent).toBe("No profile bit chosen");
+    expect(container.querySelector("header")?.textContent).toBe("No outline bit chosen");
     expect([...container.querySelectorAll("button")].map((x) => x.textContent)).toEqual(["CNC setup…", "Cancel"]);
     fireEvent.click(within(container).getByRole("button", { name: "CNC setup…" }));
     expect(onCnc).toHaveBeenCalledTimes(1);
@@ -69,7 +69,7 @@ describe("nest problem dialog with a fix", () => {
         onClose={() => {}}
       />,
     );
-    expect([...container.querySelectorAll("button")].map((x) => x.textContent)).toEqual(["My sheets are as drawn", "Open Stock...", "Cancel"]);
+    expect([...container.querySelectorAll("button")].map((x) => x.textContent)).toEqual(["My sheets are as drawn", "Stock…", "Cancel"]);
   });
 
   it("a file that failed its check, with a spacing line, is blocking and offers the re-nest", () => {
@@ -82,15 +82,15 @@ describe("nest problem dialog with a fix", () => {
     expect([...container.querySelectorAll("button")].map((x) => x.textContent)).toEqual(["Re-nest for my bit", "Cancel"]);
   });
 
-  it("the caliper question: Yes, cut and Edit stock, no Save anyway", () => {
+  it("the caliper question: Yes, cut and Stock, no Save anyway", () => {
     const yes = vi.fn();
     const onStock = vi.fn();
     const { container } = render(
       <NestProblemDialog req={{ what: "the CNC files", problems: [{ kind: "measure", tag: "", name: "Cut from", text: "3/4 sheet = 0.719 in" }], onSave: () => {}, onStock, fixes: [{ label: "Yes, cut", run: yes }] }} onClose={() => {}} />,
     );
     expect(container.querySelector("header")?.textContent).toBe("Measured with calipers?");
-    expect([...container.querySelectorAll("button")].map((x) => x.textContent)).toEqual(["Yes, cut", "Edit stock…", "Cancel"]);
-    fireEvent.click(within(container).getByRole("button", { name: "Edit stock…" }));
+    expect([...container.querySelectorAll("button")].map((x) => x.textContent)).toEqual(["Yes, cut", "Stock…", "Cancel"]);
+    fireEvent.click(within(container).getByRole("button", { name: "Stock…" }));
     expect(onStock).toHaveBeenCalledTimes(1);
   });
 });
@@ -129,14 +129,14 @@ describe("nest problem dialog for cuts that would be wrong", () => {
     const mine = within(first.container);
     expect(first.container.textContent).toContain("Some parts will not be cut as drawn");
     expect(first.container.textContent).toContain("Left side");
-    expect(mine.queryByRole("button", { name: "Open Stock..." })).toBeNull();
+    expect(mine.queryByRole("button", { name: "Stock…" })).toBeNull();
     expect(onSave).not.toHaveBeenCalled();
     fireEvent.click(mine.getByRole("button", { name: "Save the CNC files anyway" }));
     expect(onSave).toHaveBeenCalledTimes(1);
     first.unmount();
     const thick = [{ kind: "thickness" as const, tag: "", name: "Door", text: "drawn 3/4 in thick but nested on 4 x 4 sheet, 3/4 (23/32 in)" }];
     const second = render(<NestProblemDialog req={{ what: "the CNC files", problems: thick, onSave, onStock: () => {} }} onClose={() => {}} />);
-    expect(within(second.container).getByRole("button", { name: "Open Stock..." })).toBeTruthy();
+    expect(within(second.container).getByRole("button", { name: "Stock…" })).toBeTruthy();
     expect(within(second.container).queryByRole("button", { name: /anyway/ })).toBeNull();
   });
 
@@ -145,7 +145,7 @@ describe("nest problem dialog for cuts that would be wrong", () => {
     const first = render(<NestProblemDialog req={{ what: "the CNC files", problems: sheet, onSave: () => {}, onStock: () => {} }} onClose={() => {}} />);
     // One line, three parts on it: never "1 part".
     expect(first.container.querySelector("header")?.textContent).toBe("Some parts will not be cut as drawn");
-    expect(within(first.container).getByRole("button", { name: "Open Stock..." })).toBeTruthy();
+    expect(within(first.container).getByRole("button", { name: "Stock…" })).toBeTruthy();
     first.unmount();
     const mixed = [
       { kind: "unplaced" as const, tag: "3", name: "Top", text: "too large" },

@@ -4,6 +4,12 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (the main screens say one thing one way, 2026-12-05)
+
+- **One name for one thing on the main screens.** Project setup says "Upper doors" and "tall" (not "Wall doors" and "pantries"), the cut list's grouping tooltip says "ladder base", and the cabinet tool is "the Cabinets panel". CNC setup says "In hand" for bits you own, "Which bit cuts what" in both places, "Feed boost" for the push stepper, and its last tab is "Files and labels". The problem box says "No outline bit chosen" and its buttons read "CNC setup…" and "Stock…". Grain reads "Along the length", "Across the width" and "No grain (free to turn)" in the cut list, Nesting and Stock. The plugin file type says "Plugin (.zip)" and the Carbide Create check says "Sawpeoko". Screen text only: saved files, cut files, job sheets and DXF layer names are unchanged.
+- **The old and new words are in [docs/ONE-FLOW-TEXT.md](docs/ONE-FLOW-TEXT.md#main-app-screens)**, one line each with the reason.
+- **No repo paths, source tags or developer words on screen.** The Start card and the Plugins pane no longer print `docs/...` paths, the bit source no longer shows its research tag, the review file says "a reviewer" (not "a chat agent"), a tool that is not built says "is not built yet", the Select hint says "Click a part", and a kernel stop reads "The modeller stopped". Screen text only.
+- The job sheet and the nesting checks point at the CNC setup tabs by their names on screen: Bits, Bits > Which bit cuts what, and Files and labels.
 ### Changed (Room layout: the screen words, 2026-12-06)
 
 - **Refusals say what to do next.** "Click on a wall, not on open floor." / "Raise the top, or lower the sill." / "Start the run past the door or walkway: base and tall runs stop at them." / "That overlaps the door on wall 1: start past it, or make it narrower." (names the real opening and wall) / "Only 30 in of wall 1 is left: the run stops at the wall's end." / "Click a cabinet, not the room or a wall." / "Base 3 would stick past run A's end: move it along the run." / "No run has 36 in free for Base 3: make it narrower, or add a run that long." / "Leave the cabinet you are inside first: click empty space with Select." / "Click Wall in the Room panel first." / "No uppers fit: each base run's free span is under 9 in, or a window or tall run is there." The cuts, the checks' verdicts and the files are the same.
@@ -139,6 +145,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Changed (Cabinet generator: a new cabinet starts from the project, 2026-12-06)
 
 - **A new cabinet starts from Project setup, not from the last cabinet.** After **Generate**, the next cabinet takes the project's sheet and its name, the drawer box and back thicknesses, a ladder base's no-toe-kick box, the height for its kind (base, wall or tall), the pulls and the laminate facing. From the cabinet before it keeps only the width, height, depth, layout, shelves, drawers, doors and hinge side. Its end pieces, fillers, appliance openings, blind corner, sink and microwave start over, so a sink base's sink or a blind corner no longer turns up on the next cabinet. A width typed before a **Start from** pick now stays. With no project, and for the first cabinet, nothing changes: a test plans every starting point as before. Project setup now also passes the main sheet's name (when it has one) to new cabinets.
+
 
 ### Fixed (plugins: a base frame goes where another plugin moves its cabinet, 2026-12-05)
 

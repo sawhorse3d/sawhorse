@@ -479,9 +479,9 @@ export function handWorkCounts(w: HandWork): string {
 
 /** The grain choices for a nested part, as the nester reads them. */
 const GRAIN_OPTIONS: [Grain, string][] = [
-  ["length", "Along its length"],
-  ["width", "Across its width"],
-  ["none", "Free to turn"],
+  ["length", "Along the length"],
+  ["width", "Across the width"],
+  ["none", "No grain (free to turn)"],
 ];
 
 export function NestingSection(p: NestingSectionProps) {
@@ -782,7 +782,7 @@ export function NestingSection(p: NestingSectionProps) {
                         ))}
                       </select>
                     </label>
-                    <small>Free to turn lets nesting rotate it to save sheet: for parts whose grain never shows. Every copy of the part follows.</small>
+                    <small>No grain lets nesting rotate it to save sheet: for parts whose grain never shows. Every copy of the part follows.</small>
                   </div>
                 ) : null;
               })()}
@@ -855,7 +855,7 @@ export function NestingSection(p: NestingSectionProps) {
               disabled={off || !n || !n.pieces.length}
               onClick={() => p.onC2d?.()}
               data-action="c2d-files"
-              title={why("One Carbide Create file (.c2d) per router sheet with every toolpath already set up from CNC setup: the bit, depth, feeds and cut order. Open it, watch the simulation, save it there and cut. With a run sheet to follow at the machine.")}
+              title={why("One Carbide Create file (.c2d) per router sheet with every toolpath already set up from CNC setup: the bit, depth, feeds and cut order. Open it, watch the simulation, save it there and cut. With a job sheet to follow at the machine.")}
             >
               Carbide Create files
             </button>

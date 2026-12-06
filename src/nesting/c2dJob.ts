@@ -185,7 +185,7 @@ function planCut(l: JobLayer, input: SheetC2dInput, count: number): Planned | st
   if (l.flip) return [`${l.name}: cuts in the other face need a second setup, which Sawhorse does not write yet. Use the DXF for this sheet.`];
   if (!job || !l.kind) return [`${l.name}: not a layer Sawhorse can set up.`];
   const tool = l.tool;
-  if (!tool || tool.diameter === null) return [`${l.name}: ${tool ? `type ${tool.name}'s cutting diameter (CNC setup > Tools)` : l.toolWhy}.`];
+  if (!tool || tool.diameter === null) return [`${l.name}: ${tool ? `type ${tool.name}'s cutting diameter (CNC setup > Bits)` : l.toolWhy}.`];
   const d = tool.diameter * 1000;
   const hole = job.hole ? job.hole.diameter * 1000 : null;
   const drills = hole !== null && Math.abs(d - hole) <= HOLE_SLACK;
@@ -194,7 +194,7 @@ function planCut(l: JobLayer, input: SheetC2dInput, count: number): Planned | st
   // A compression bit's every pass is written at one depth, so the first must be deeper than its
   // up-cut part (or the top face chips): an up-cut length nobody measured cannot be trusted.
   if (tool.type === "compression" && tool.upcut === null && !drills) why.push(`${l.name}: measure ${tool.name}'s up-cut length, from the tip to where the flutes change direction (CNC setup > Bits): its first pass must be deeper than that.`);
-  if (tool.flutes === null) why.push(`${l.name}: count ${tool.name}'s flutes (CNC setup > Tools).`);
+  if (tool.flutes === null) why.push(`${l.name}: count ${tool.name}'s flutes (CNC setup > Bits).`);
   const feeds = layerFeeds(l.name, tool, piece, input.shop, input.sheet.metric, finish);
   // A drilled hole's "the end mill must be smaller than the hole" is about pocketing it.
   const stops = (feeds?.warnings ?? []).filter((w) => w.level === "stop" && !(drills && w.id === "hole-size"));

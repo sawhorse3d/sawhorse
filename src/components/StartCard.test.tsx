@@ -31,7 +31,7 @@ describe("StartCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Review file" }));
     expect(d.onPlans).toHaveBeenCalledTimes(1);
     expect(d.onReview).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("The whole path: docs/SHOP-WORKFLOW.md")).toBeTruthy();
+    expect(screen.queryByText(/docs\//)).toBeNull();
   });
 
   it("shows a tick and the machine line once a setup is saved, and not before", () => {

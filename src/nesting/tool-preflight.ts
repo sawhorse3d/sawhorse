@@ -62,14 +62,14 @@ export function cncToolProblems(n: Nesting, measured: MeasuredNest | null, shop:
       out.push({ kind: "toolfit", tag: pieceNumber(piece), name: layer.name, text, ...(fix && layer.kind ? { bit: { kind: layer.kind, id: fix.id, name: fix.name } } : {}) });
     }
   }
-  // One line a bit, first: what to tick and type for it in CNC setup > Tools.
+  // One line a bit, first: what to tick and type for it in CNC setup > Bits.
   const perBit: NestProblem[] = [...bits.values()].map((b) => {
     const reasons = [
       b.own ? `confirm you own ${b.name}` : "",
       b.reach ? `needs a cutting length of ${Number((b.reach.depth * 1000).toFixed(3))} mm or more (${b.reach.layer})` : "",
       b.collet ? "confirm its shank and collet" : "",
     ].filter(Boolean);
-    return { kind: "toolfit", tag: "", name: b.name, text: `${reasons.join("; ")}.`, detail: `In CNC setup > Tools. It cuts ${[...b.layers].join(", ")} on ${b.sheets.size} ${b.sheets.size === 1 ? "sheet" : "sheets"}.` };
+    return { kind: "toolfit", tag: "", name: b.name, text: `${reasons.join("; ")}.`, detail: `In CNC setup > Bits. It cuts ${[...b.layers].join(", ")} on ${b.sheets.size} ${b.sheets.size === 1 ? "sheet" : "sheets"}.` };
   });
   return [...perBit, ...out];
 }

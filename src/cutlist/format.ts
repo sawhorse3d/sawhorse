@@ -266,12 +266,13 @@ export function reportCells(row: CutRow, list: CutList): string[] {
 
 /** The footer every output carries. With `banded` (a part carries edge banding), it says that
  * such a part is listed at the size it is drawn: the Cabinet generator draws one at its cut size,
- * before the band. */
-export function scopeNote(r: Rounding, banded = false): string {
+ * before the band. `maker` names that tool in the banded line: the saved documents keep
+ * "Cabinet generator"; the cut list pane on screen says "Cabinets panel". */
+export function scopeNote(r: Rounding, banded = false, maker = "Cabinet generator"): string {
   const step = r === "sixteenth" ? "1/16 in" : r === "thirty_second" ? "1/32 in" : "0.5 mm";
   const tail = `Grain runs along L unless noted. ${BOARD_FEET_NOTE}`;
   const sheets = "sheet count here is a rough area estimate (Nesting lays the parts out on real sheets and boards, kerf included).";
-  if (banded) return `Sizes as drawn, rounded to the nearest ${step}. A part noted "edge banding" is drawn at its cut size, before the band (the Cabinet generator's 10 · Edge banding group gives its finished size and banded edges); the other parts at their finished sizes. ${tail} The ${sheets}`;
+  if (banded) return `Sizes as drawn, rounded to the nearest ${step}. A part noted "edge banding" is drawn at its cut size, before the band (the ${maker}'s 10 · Edge banding group gives its finished size and banded edges); the other parts at their finished sizes. ${tail} The ${sheets}`;
   return `Finished sizes, rounded to the nearest ${step}. ${tail} Edge banding is not included; the ${sheets}`;
 }
 

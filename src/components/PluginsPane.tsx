@@ -169,7 +169,7 @@ export function PluginsPane(props: PluginsPaneProps) {
             </button>
           )}
         </div>
-        <p className="note">Plugins run in their own sandboxes and can do only what they asked for when you enabled them. Writing one: docs/PLUGINS.md.</p>
+        <p className="note">Plugins run in their own sandboxes and can do only what they asked for when you enabled them.</p>
       </div>
     </div>
   );

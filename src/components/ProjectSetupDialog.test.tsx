@@ -133,23 +133,23 @@ describe("Project setup", () => {
     expect((screen.getByLabelText("Ladder height") as HTMLInputElement).value).toBe("89 mm");
     expect(Array.from((screen.getByLabelText("Ladder stock") as HTMLSelectElement).options).map((o) => o.text)).toEqual(["2x4 lumber", "Plywood strips"]);
     const readout = () => document.querySelector('[data-readout="cabinets"]')?.textContent;
-    expect(readout()).toBe("Base boxes 796 mm, uppers 995 mm, pantries 2276 mm");
+    expect(readout()).toBe("Base boxes 796 mm, uppers 995 mm, tall 2276 mm");
     commit("Ceiling", "2500");
-    expect(readout()).toBe("Base boxes 796 mm, uppers 1055 mm, pantries 2336 mm");
+    expect(readout()).toBe("Base boxes 796 mm, uppers 1055 mm, tall 2336 mm");
     tab("6 · Check");
-    expect(document.querySelector('[data-readout="check"]')?.textContent).toBe("Base boxes 796 mm, uppers 1055 mm, pantries 2336 mm");
+    expect(document.querySelector('[data-readout="check"]')?.textContent).toBe("Base boxes 796 mm, uppers 1055 mm, tall 2336 mm");
     tab("6 · Check");
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(onApply.mock.calls[0][0].heights).toMatchObject({ ceiling: 2.5, ladderStock: "lumber", ladder: 0.089 });
   });
 
-  it("the read-out in fractions: Base boxes 31 5/16 in, uppers 39 in, pantries 89 1/2 in; with toe kicks it says with the kick", () => {
+  it("the read-out in fractions: Base boxes 31 5/16 in, uppers 39 in, tall 89 1/2 in; with toe kicks it says with the kick", () => {
     const initial = { ...defaultSetup(), thickness: { carcass: 0.752 * IN, box: null, back: null }, base: "frame" as const, heights: startHeights(false) };
     render(<ProjectSetupDialog units="frac-in" rounding="sixteenth" nesting={null} tools={withProjectBits([])} initial={initial} onApply={vi.fn()} onClose={vi.fn()} />);
     tab("5 · Cabinets");
-    expect(document.querySelector('[data-readout="cabinets"]')?.textContent).toBe("Base boxes 31 5/16 in, uppers 39 in, pantries 89 1/2 in");
+    expect(document.querySelector('[data-readout="cabinets"]')?.textContent).toBe("Base boxes 31 5/16 in, uppers 39 in, tall 89 1/2 in");
     fireEvent.click(screen.getByLabelText("Toe kick in each cabinet"));
-    expect(document.querySelector('[data-readout="cabinets"]')?.textContent).toMatch(/^Base cabinets 34 13\/16 in with the kick, uppers 39 in, pantries 93 in$/);
+    expect(document.querySelector('[data-readout="cabinets"]')?.textContent).toMatch(/^Base cabinets 34 13\/16 in with the kick, uppers 39 in, tall 93 in$/);
     expect(screen.queryByLabelText("Ladder height")).toBeNull();
   });
 
@@ -189,7 +189,7 @@ describe("Project setup", () => {
     fireEvent.change(sel, { target: { value: opt.value } });
     expect((screen.getByLabelText("Base doors: hole spacing") as HTMLInputElement).value).toBe("128 mm");
     expect((screen.getByLabelText("Pull hole") as HTMLInputElement).value).toBe("4.5 mm");
-    expect((screen.getByLabelText("Wall doors: hole spacing") as HTMLInputElement).value).toBe("96 mm");
+    expect((screen.getByLabelText("Upper doors: hole spacing") as HTMLInputElement).value).toBe("96 mm");
     expect(document.querySelectorAll("[data-pull-note]").length).toBe(1);
     expect(document.querySelector("[data-pull-note]")?.textContent).toContain("M4 screws");
     // The rule no longer has the pull's spacing: the note goes.

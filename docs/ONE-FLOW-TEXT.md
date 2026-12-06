@@ -117,6 +117,33 @@ The rewrites are proposals. A builder changing a line checks the browser spec th
 
 ## Main app screens
 
+The same rule as the two plugins, for the screens of the app itself: one name for one thing, and no repo paths, source tags or developer words. Done on branch `feature/app-words`. Screen text only: saved files, cut files, job sheets, CSV and DXF layer names are unchanged (`PROFILE_THRU` stays).
+
+| Text before | Text now | Why |
+|---|---|---|
+| "Wall doors" (Project setup) | "Upper doors" | Uppers are "uppers" everywhere ("Uppers start at") |
+| "pantries" in the height read-out | "tall" | Tall cabinets are "tall"; a pantry is one use of one |
+| "base frame" (cut list grouping tooltip) | "ladder base" | Project setup says "Ladder base" |
+| "Cabinet panel › 4 · Materials", "the Cabinet generator" (cut list and shopping notes) | "Cabinets panel" | One name for the cabinet tool; saved cut-list documents keep their old words |
+| "Have it", "I own: …", "(not owned)" | "In hand", "In hand: …", "(not in hand)" | A bit in the drawer, not a claim of ownership |
+| "Which bit for what" (Project setup) | "Which bit cuts what" | The CNC setup heading already said this |
+| "CNC setup > Tools" (seeded bit tooltip) | "CNC setup › Bits" | The tab is called Bits |
+| "No profile bit chosen", "Profile bit", "profile bit" in the spacing check | "outline bit" | The pickers say "Outlines"; "profile" is the layer name only |
+| "Grain along the length", "Along its length", "Grain across (along the width)", "Across its width", "None (MDF)", "Free to turn", "No grain (MDF, painted)" | "Along the length", "Across the width", "No grain (free to turn)" | One set of grain words in the cut list menu, Nesting and Stock; stored values unchanged |
+| CNC setup tab "Job sheet" | "Files and labels" | The tab holds material, hold-down, saw finish, labels and files; "Job sheet" is the per-sheet button |
+| "run sheet" (Carbide Create files tooltip) | "job sheet" | One name for the page to follow at the machine |
+| "Push" (feed stepper), "Push less", "Push more" | "Feed boost", "Feed boost less", "Feed boost more" | The Push tool keeps its name |
+| "Open CNC setup..." and "CNC setup…"; "Edit stock…" and "Open Stock..." | "CNC setup…", "Stock…" | One button, one label, as its menu names it |
+| "Sawhorse plugin (.zip)", "Sawhorse" in the Carbide Create check | "Plugin (.zip)", "Sawpeoko" | The app says its own name |
+| "The whole path: docs/SHOP-WORKFLOW.md", "Writing one: docs/PLUGINS.md", "(research §1b A2)" | removed | No repo paths or source tags on screen |
+| "a chat agent" (Review file) | "a reviewer" | Who reads it is not the app's business |
+| "arrives in a later lane" | "is not built yet" | "Lane" is a developer word |
+| "The kernel stopped", "The kernel failed 4 times" | "The modeller stopped", "The modeller failed 4 times" | "Kernel" is a developer word |
+| "Click an entity." (Select hint) | "Click a part." | Entity is a developer word |
+| "Plugins sandboxed, with permissions" (tab heading) | "Plugins" | The pane says what plugins can do |
+
+Left as it was, on purpose: "Group", "Component" and "Make Unique" (modelling words the modelling side needs); "the checker". Saved job sheets and Carbide Create warnings now name the CNC setup tabs as they read on screen (Bits, Bits > Which bit cuts what, Files and labels).
+
 Found by an inventory of the main screens on 2026-12-06: controls for one job split across dialogs, and a tab nobody could find. Done in the `feature/app-regroup` branch; each row is its own commit.
 
 | Text today | Where | Why it fails | Rewrite |

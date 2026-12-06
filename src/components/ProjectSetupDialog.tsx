@@ -55,7 +55,7 @@ const KNOWN_PREFIX = "known:";
 /** The three kinds of door, each with the words for its nearer hole's end (src/cam/project.ts DoorPull). */
 const DOOR_KINDS: { key: "base" | "wall" | "tall"; label: string; end: string }[] = [
   { key: "base", label: "Base doors", end: "top" },
-  { key: "wall", label: "Wall doors", end: "bottom" },
+  { key: "wall", label: "Upper doors", end: "bottom" },
   { key: "tall", label: "Tall doors", end: "bottom" },
 ];
 
@@ -200,8 +200,8 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
   const plan = useMemo(() => (p.nesting && s.thickness.carcass !== null ? stockPlan(p.nesting.library, s, metric, toolOf(s.profile)?.diameter ?? null) : null), [p.nesting, s, metric]); // eslint-disable-line react-hooks/exhaustive-deps
   // With more than one carcass sheet, the ones already right are listed too.
   const unchanged = plan && s.moreCarcass.length ? plan.measured.filter((m) => !plan.lines.some((l) => l.name === m.stock)) : [];
-  // "Base boxes 31 5/16 in, uppers 39 in, pantries 89 1/2 in", from the one place the arithmetic lives.
-  const readout = s.heights ? (() => { const r = heightsOf(s.heights, s.base); return `${s.base === "frame" ? "Base boxes" : "Base cabinets"} ${lenU(r.baseBox, p.rounding)}${s.base === "frame" ? "" : " with the kick"}, uppers ${lenU(r.upperHeight, p.rounding)}, pantries ${lenU(r.tallBox, p.rounding)}`; })() : null;
+  // "Base boxes 31 5/16 in, uppers 39 in, tall 89 1/2 in", from the one place the arithmetic lives.
+  const readout = s.heights ? (() => { const r = heightsOf(s.heights, s.base); return `${s.base === "frame" ? "Base boxes" : "Base cabinets"} ${lenU(r.baseBox, p.rounding)}${s.base === "frame" ? "" : " with the kick"}, uppers ${lenU(r.upperHeight, p.rounding)}, tall ${lenU(r.tallBox, p.rounding)}`; })() : null;
   const setHeight = (patch: Partial<ProjectHeights>) => s.heights && set({ heights: { ...s.heights, ...patch } });
   const drawn = useMemo(() => drawnCheck(p.nesting, s), [p.nesting, s]);
 
@@ -442,7 +442,7 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
                   <li key={d.drawn} className={d.status === "ok" ? undefined : "err"} data-status={d.status}>
                     {d.status === "ok" ? "✓ " : "⚠ "}
                     {exactU(d.drawn, p.rounding)}: {d.parts.length} {d.parts.length === 1 ? "part" : "parts"}
-                    {d.status === "off" && d.sheet !== null ? <small> drawn at {caliper(d.drawn, metric)}, your sheet is {caliper(d.sheet, metric)}: rebuild these cabinets (Cabinet panel › 4 · Materials) before cutting.</small> : null}
+                    {d.status === "off" && d.sheet !== null ? <small> drawn at {caliper(d.drawn, metric)}, your sheet is {caliper(d.sheet, metric)}: rebuild these cabinets (Cabinets panel › 4 · Materials) before cutting.</small> : null}
                     {d.status === "none" ? <small> no measured sheet this thick.</small> : null}
                     <small className="note"> {d.parts.slice(0, 6).join(", ")}{d.parts.length > 6 ? "…" : ""}</small>
                   </li>
@@ -468,7 +468,7 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
               </label>
             );
           })}
-          <h5>Which bit for what</h5>
+          <h5>Which bit cuts what</h5>
           {bitPick("Outlines", "profile", false)}
           {bitPick("Dados", "pocket", true)}
           {bitPick("Dados it can't cut", "narrow", true)}

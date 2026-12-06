@@ -22,7 +22,7 @@ export function toolRules(m: C2dModel, k: Link): C2dProblem[] {
   const add = (layer: string | null, text: string, fix: string) => out.push({ layer, text, fix });
 
   for (const [name, shapes] of k.byLayer) {
-    if (describeLayer(name).kind === "unknown") add(name, `${shapes.length} shape${shapes.length === 1 ? "" : "s"} on a layer Sawhorse did not name, so it cannot be checked`, "Rename the layer as in the DXF, or delete the shapes");
+    if (describeLayer(name).kind === "unknown") add(name, `${shapes.length} shape${shapes.length === 1 ? "" : "s"} on a layer Sawpeoko did not name, so it cannot be checked`, "Rename the layer as in the DXF, or delete the shapes");
   }
   // Outlines with no toolpath that are all scored are left for the saw (rules-saw.ts): a warning there.
   const saw = leftForSaw(k);
