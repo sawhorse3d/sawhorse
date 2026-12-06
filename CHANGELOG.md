@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Cabinet generator: the space over a refrigerator, 2026-12-05)
+
+- **The space and frame for a cabinet over a refrigerator are worked out.** The width runs between the cabinets either side of the fridge (or the fridge's box plus a half inch a side, when none stands there), the height from one inch above the fridge up to the project's upper top, and the frame puts its back on the wall line. Only the arithmetic for now: no button yet. A project and a cabinet without a refrigerator change nothing.
+
 ### Added (Room layout: a refrigerator's details, 2026-12-05)
 
 - **The refrigerator's details in the panel.** Door thickness, gap between doors, toe grille height, handle length, how far the handles stand out, the freezer's share of the height (French door, top or bottom freezer) and, on a side by side, the freezer door's share of the width (35% to start, a labelled starting value). Each shows for the styles it applies to, and a "Why?" says they are starting values. A value that cannot be (a handle longer than its door, a gap of half a front or more, a door over a quarter of the depth) is refused in one line. A fridge saved before this draws as it did, its side-by-side at half the width.
