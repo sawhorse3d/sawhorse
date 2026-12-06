@@ -189,6 +189,21 @@ Ordered in December 2026: 70 Blum 71B3550 hinges and 70 173L8100 plates, 18 pair
 | Independent checker | `scripts/review-check.mjs` reads that file and recomputes the basics on its own (widths against runs, overlaps, hinge sides against walls and corners, heights along a run, thicknesses against the stock list, cabinets against the project's settings). It is in the .zip. | Built |
 | Guide | `docs/REVIEW.md`: the file's layout, what the fit check covers, and what a reviewer should question beyond it. | Built |
 
+## 5a. Fit report and assembly guide
+
+The plan, step by step, is [ASSEMBLY-GUIDE-PLAN.md](ASSEMBLY-GUIDE-PLAN.md). Nothing here changes a part or a file: it reads the planner's own shapes.
+
+| Step | What you get | Status |
+|---|---|---|
+| Joints measured | Every joint of a cabinet measured from its parts: the dado's width and depth, how far the tongue goes in, the gap each side and at the bottom, against the cabinet's settings. Two parts in each other, or a part that cannot be put in, is an error. See [FIT-REPORT.md](FIT-REPORT.md). | Built |
+| The report in the job | **Build plans** saves the fit report for the whole kitchen as text and as a table; the review file holds it. | Next |
+| Holes against their mates | Hinge cups against plates, runner screws against drawers, pins under shelves, and the left side against the right. | Next |
+| A clearance for each kind of joint | Dados, back grooves and drawer bottoms each get their own, set from the joint ladders and kept for the shop; the report notes a joint outside the shop's own range. Starting values and their sources: `docs/research/dado-clearance-sources.md`. | Next |
+| One name for every part | Run, cabinet, group and part in one short name (`A2-D1-L`), the same on the cut list, the sheets, the files and the steps, written at the top front corner of the face that is up on the machine. | Next |
+| Assembly tab | A cabinet's groups (Box, Drawer 1, Doors) pulled apart, with Measurements, Assemble, and each joint drawn to scale with its numbers. | Next |
+| Steps | One part a step: the box from a side laid down, each drawer box, runners, drawers in, doors on. The stages are Blum's and the trade's (`docs/research/assembly-order-sources.md`); the order of the parts is worked out from their shapes. | Next |
+| A cabinet changed by hand | A cabinet whose parts no longer match its settings is found and said. | Next |
+
 ## 6. Screens
 
 From a read of every panel against the owner's rule (the control and the answer first, a few words, reasons folded, one button for a fix).
