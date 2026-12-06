@@ -460,6 +460,18 @@ export function applianceBox(room, a) {
   };
 }
 
+/** A rectangle inside an appliance's place: from `t0` to `t1` along its run (from the run's left end, as `at` is), out from
+ * the wall from `d0` to `d1`, and from `z0` to `z1` up. For the parts an appliance is drawn with (fridge.js). Null when its run
+ * is gone. @param {Room} room @param {Appliance} a @param {number} t0 @param {number} t1 @param {number} d0 @param {number} d1
+ * @param {number} z0 @param {number} z1 @returns {{ poly: V2[], z0: number, z1: number } | null} */
+export function applianceRect(room, a, t0, t1, d0, d1, z0, z1) {
+  const r = room.runs.find((x) => x.id === a.run);
+  if (!r) return null;
+  const g = face(room, r.wall);
+  const [s0, s1] = sSpan(room, r, t0, t1);
+  return { poly: [at(g, s0, d0), at(g, s1, d0), at(g, s1, d1), at(g, s0, d1)], z0, z1 };
+}
+
 /** A run's marking: a strip on the floor as deep as the run (base and tall), or on the wall's face
  * where its cabinets hang (wall runs). @param {Room} room @param {Run} r */
 export function runMark(room, r) {

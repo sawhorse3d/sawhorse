@@ -60,6 +60,8 @@ const MATERIALS = {
   tall: { name: "Run, tall", color: /** @type {[number, number, number, number]} */ ([164, 132, 190, 255]) },
   top: { name: "Countertop", color: /** @type {[number, number, number, number]} */ ([92, 92, 96, 255]) },
   appliance: { name: "Room appliance", color: /** @type {[number, number, number, number]} */ ([196, 186, 170, 255]) },
+  appliance_door: { name: "Room appliance door", color: /** @type {[number, number, number, number]} */ ([208, 210, 214, 255]) },
+  appliance_trim: { name: "Room appliance trim", color: /** @type {[number, number, number, number]} */ ([64, 66, 70, 255]) },
 };
 const KIND_LABEL = { base: "Base", wall: "Wall", tall: "Tall", door: "Door", window: "Window", walkway: "Walkway" };
 

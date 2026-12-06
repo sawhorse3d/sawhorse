@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: a refrigerator drawn like one, 2026-12-05)
+
+- **A refrigerator in the room is drawn with its doors.** The case, a toe grille, a door or drawer for each front, a gap between them and a handle on each. French door (two doors over a freezer drawer) is drawn for one with no style, as it is now. It is still never cut: its parts are on the appliances tag, and the cut list is the same as with no fridge. Starting values, not a maker's look.
+
 ### Added (Room layout: pick a wall to change its length, 2026-12-05)
 
 - **Pick, at the end of the painter row in 1 · Room.** Hover a wall, half wall or invisible wall to see its length in the value box, click it, then type a new length and press Enter. It is one undo step, the same change as the panel's Length field. Esc clears the pick.
