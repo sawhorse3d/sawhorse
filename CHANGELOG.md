@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (app: one set of words for finishing on the saw, 2026-12-06)
+
+- **Project setup and Nesting say the same thing.** Project setup's box, shown with the CNC and the table saw, reads "Finish on the saw" (it read "CNC does dados and holes, the saw cuts the outlines"), with "The CNC cuts dados and holes and scores the outlines; the track saw cuts them." under it. The Nesting toggle's hint starts with that sentence. The settings and the files they make are unchanged.
+
 ### Fixed (app: Stock opens from the Shop menu, 2026-12-06)
 
 - **Shop > Stock… opens the Stock library.** It was reachable only through Cut list > Nesting > Stock…; the Shop menu, where Project setup and CNC setup are, now has it after Project setup. The Nesting button is unchanged.

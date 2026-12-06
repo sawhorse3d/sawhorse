@@ -7,6 +7,7 @@ import { FACING_NAME, MORE_CARCASS, NAME_MAX, ROLES, SAVED_PULLS_MAX, defaultBit
 import type { Tool } from "../cam/tools";
 import { exactU, lenU, type Units } from "../nesting/format";
 import type { UnitSystem } from "../lib/units";
+import { FINISH_SAW_HELP } from "../nesting/sawFinish";
 import { LenInput, NumInput, fieldText } from "./CncSetupDialog";
 
 export interface ProjectSetupDialogProps {
@@ -240,10 +241,13 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
             <span>Table saw</span>
           </label>
           {s.cnc && s.tableSaw ? (
-            <label className="check" style={{ marginLeft: 20 }}>
-              <input type="checkbox" checked={s.finishOnSaw} onChange={(e) => set({ finishOnSaw: e.currentTarget.checked })} data-field="finish-saw" />
-              <span>CNC does dados and holes, the saw cuts the outlines</span>
-            </label>
+            <>
+              <label className="check" style={{ marginLeft: 20 }}>
+                <input type="checkbox" checked={s.finishOnSaw} onChange={(e) => set({ finishOnSaw: e.currentTarget.checked })} data-field="finish-saw" />
+                <span>Finish on the saw</span>
+              </label>
+              <p className="note" style={{ marginLeft: 20 }}>{FINISH_SAW_HELP}</p>
+            </>
           ) : null}
           <label className="check">
             <input type="checkbox" checked={s.trackSaw} onChange={(e) => set({ trackSaw: e.currentTarget.checked })} data-field="track-saw" />

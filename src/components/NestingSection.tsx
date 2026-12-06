@@ -17,7 +17,7 @@ import { diagram } from "../nesting/diagram";
 import { handWorkLegend, KERF_MAX, nestProblems, type HandWork } from "../nesting/cnc";
 import { spacingLine, trimMin } from "../nesting/spacingFix";
 import type { NestSettingsPatch } from "../nesting/settingsQueue";
-import { SCORE_INCH, SCORE_METRIC, SCORE_MIN, scoreDepthOf } from "../nesting/sawFinish";
+import { FINISH_SAW_HELP, SCORE_INCH, SCORE_METRIC, SCORE_MIN, scoreDepthOf } from "../nesting/sawFinish";
 import { ALGORITHMS, cutBody, dimsU, SAW_CUT_NOTES, sawAfterScore, fineU, glueText, JOINT_LOSS_DEFAULT, type Units, nestNote, nestSummary, pieceCount, pieceNumber, pieceYield, placedSize, reasonText, stripText } from "../nesting/format";
 
 export interface NestingSectionProps {
@@ -561,7 +561,7 @@ export function NestingSection(p: NestingSectionProps) {
             <input type="checkbox" checked={!!settings.mix} onChange={(e) => set({ mix: e.currentTarget.checked })} data-field="mix" />
             <span>Scrap mode</span>
           </label>
-          <label className="check" title="The CNC cuts the holes, dados and notches, then scores each part's edge and stops. Cut the straight outlines on a track saw or table saw. Sheets are laid out in straight cuts.">
+          <label className="check" title={`${FINISH_SAW_HELP} Sheets are laid out in straight cuts.`}>
             <input
               type="checkbox"
               checked={!!settings.finishSaw}

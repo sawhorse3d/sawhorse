@@ -207,4 +207,12 @@ describe("No grain on a carcass sheet", () => {
     expect(onApply.mock.calls[0][0].moreCarcass[0].noGrain).toBe(true);
     expect(onApply.mock.calls[0][0].carcassNoGrain).toBe(false);
   });
+
+  it("the saw box reads Finish on the saw, its sentence under it", () => {
+    render1({ ...measured, cnc: true, tableSaw: true });
+    tab("1 · Hardware");
+    const label = box("finish-saw").closest("label")!;
+    expect(label.textContent).toBe("Finish on the saw");
+    expect(label.nextElementSibling?.textContent).toBe("The CNC cuts dados and holes and scores the outlines; the track saw cuts them.");
+  });
 });
