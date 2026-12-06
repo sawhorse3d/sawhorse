@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alongRun, apply, bareName, check, clearOfDoors, compose, emptyRoom, face, footprint, frameOnRun, IDENTITY, invert, labelled, membership, MIN_RUN, moveTo, nearestWall, nextRunId, outsidePts, overlaps, pack, prism, readRoom, runEnds, runMark, seg, snapAlong, snapOnWall, spansLeft, tops, uppersOver, wallName, wallPieces, type Cab, type Room, type Run, type WallKey } from "../../plugins/room-layout/room.js";
+import { halvesAcross, alongRun, apply, bareName, check, clearOfDoors, compose, emptyRoom, face, footprint, frameOnRun, IDENTITY, invert, labelled, membership, MIN_RUN, moveTo, nearestWall, nextRunId, outsidePts, overlaps, pack, prism, readRoom, runEnds, runMark, seg, snapAlong, snapOnWall, spansLeft, tops, uppersOver, wallName, wallPieces, type Cab, type Room, type Run, type WallKey } from "../../plugins/room-layout/room.js";
 
 const IN = 0.0254;
 const r6 = (v: number) => Math.round(v * 1e6) / 1e6 + 0;
@@ -317,6 +317,46 @@ describe("check", () => {
     expect(f.find((x) => x.fix?.kind === "relabel")?.text).toBe("Cabinet labels are out of date: A1, A2.");
     expect(labelled("A2", "A1 · Base 2")).toBe("A2 · Base 2");
     expect(bareName("B12 · Sink base")).toBe("Sink base");
+  });
+});
+
+describe("a run through a half wall", () => {
+  // A half wall 4 in thick out from wall 1 (y = 0) at x = 60, from the wall to 30 in into the room: its outline is x 58 to 62.
+  const half = (id: number, from = 0, to = 30, height = 42, thickness = 4) => ({ id, a: [60 * IN, from * IN] as [number, number], b: [60 * IN, to * IN] as [number, number], thickness: thickness * IN, height: height * IN });
+  const spans = (rm: Room, r: Run) => halvesAcross(rm, r).map((h) => [h.half, r6(h.from / IN), r6(h.to / IN)]);
+  it("a base run that passes it: the span it takes along the wall", () => {
+    expect(spans(room({ halves: [half(2)] }), run("A", 0, 0, 96))).toEqual([[2, 58, 62]]);
+  });
+  it("a run that stops at it, starts past it, or is on the far wall, does not pass it", () => {
+    const rm = room({ halves: [half(2)] });
+    expect(spans(rm, run("A", 0, 0, 58))).toEqual([]);
+    expect(spans(rm, run("A", 0, 62, 96))).toEqual([]);
+    expect(spans(rm, run("A", 2, 0, 144))).toEqual([]);
+  });
+  it("only what is within the run's depth counts: a half wall that starts 30 in out is past a 24 in run, one from 20 in out is in it", () => {
+    expect(spans(room({ halves: [half(2, 30, 60)] }), run("A", 0, 0, 96))).toEqual([]);
+    expect(spans(room({ halves: [half(2, 20, 60)] }), run("A", 0, 0, 96))).toEqual([[2, 58, 62]]);
+  });
+  it("uppers pass over a half wall lower than their bottom, not one that reaches them", () => {
+    const up = run("B", 0, 0, 96, "wall");
+    expect(spans(room({ halves: [half(2, 0, 30, 42)] }), up)).toEqual([]);
+    expect(spans(room({ halves: [half(2, 0, 30, 60)] }), up)).toEqual([[2, 58, 62]]);
+  });
+  it("never the half wall the run is on, nor an invisible wall", () => {
+    const rm = room({ halves: [half(2)] });
+    expect(spans(rm, run("A", "h2a", 0, 30))).toEqual([]);
+    expect(spans(rm, run("A", "h2b", 0, 30))).toEqual([]);
+    expect(spans(room({ halves: [half(2, 0, 30, 42, 0)] }), run("A", 0, 0, 96))).toEqual([]);
+  });
+  it("the check says so, with one button for the run", () => {
+    const rm = room({ halves: [half(2), { ...half(3), a: [80 * IN, 0], b: [80 * IN, 30 * IN] }] });
+    rm.runs = [run("A", 0, 0, 96)];
+    expect(check(rm, [], fmt).filter((f) => f.text.includes("half wall"))).toEqual([
+      { tone: "error", text: "Run A runs through half wall H2.", fix: { kind: "shorten", run: "A", half: 2 } },
+      { tone: "error", text: "Run A runs through half wall H3." },
+    ]);
+    rm.runs = [run("A", 0, 0, 58)];
+    expect(check(rm, [], fmt).filter((f) => f.text.includes("half wall"))).toEqual([]);
   });
 });
 

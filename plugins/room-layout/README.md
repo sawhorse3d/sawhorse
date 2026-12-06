@@ -61,6 +61,7 @@ It runs after every change. Errors (red) are things that would not fit or would 
 | A base or tall cabinet in a door or walkway | error | Place it elsewhere |
 | A wall or tall cabinet over a window | error | Place it elsewhere |
 | A base or tall run crossing a door | error | **Stop run A at the door** (or window or walkway; split in two when it is in the run's middle) |
+| A run passing through a half wall (not the one it is on; uppers only where the half wall reaches up to them): "Run B runs through half wall H2." | error | **Stop run B at half wall H2** (split in two when there is room on both sides) |
 | A cabinet standing in a half wall | error | **Place it** (starts the Place tool on that cabinet) |
 | A cabinet in a wall, even a little (over 0.5 mm) | error | **Place it** |
 | A cabinet by a run but turned to face the wall, or tilted | error | **Place it** |

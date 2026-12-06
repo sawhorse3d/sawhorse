@@ -149,6 +149,7 @@ export function frameUnder(c: Cab, frames: FrameBox[]): FrameBox | null;
 export function floorFor(c: Cab, frames: FrameBox[], target?: Frame | null): number;
 export function floorMoves(c: Cab, frames: FrameBox[]): { id: number; dz: number }[];
 export function frontLine(room: Room, r: Run, cabs: Cab[]): number;
+export function halvesAcross(room: Room, r: Run): { half: number; from: number; to: number }[];
 export function halfPieces(room: Room, height?: number): { half: number; poly: V2[]; z0: number; z1: number }[];
 export function runRect(room: Room, r: Run): V2[];
 export function runMark(room: Room, r: Run): { poly: V2[]; z0: number; z1: number };
