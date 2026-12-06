@@ -97,7 +97,8 @@ describe("the Cabinet panel's words", () => {
     const all = everything();
     expect(all).not.toContain("docs/research");
     expect(all).not.toContain("Decor's guide uses");
-    expect(all).toContain("source: Decor's guide");
+    expect(all).toContain("Decor Cabinets' installation guide");
+    expect(all).not.toMatch(/\bJLC\b|Decor's guide|\bSutherland,|\(sources?: /);
     expect(all).toContain("Architectural Woodwork Standards, AWS");
   });
 

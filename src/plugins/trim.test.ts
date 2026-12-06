@@ -408,12 +408,12 @@ describe("a length in a check is written the way the caller says; a maker's figu
     // No writer: verbatim the strings the code gave before the writer was added.
     expect(trimChecks(base(false, { endLeft: "scribe", fillerLeft: 1.5 * IN, endScribe: 2 * IN }), false)).toEqual(["The scribe allowance, 2 in, is wider than the 1-1/2 in (38.1 mm) the AWS standard allows a scribe at wall-to-wall installations."]);
     expect(trimChecks(toe, false)).toEqual([
-      "The toe kick is 2.5 in high: KCMA A161.1 asks for at least 3 in.",
-      "With the skin on, the toe space is 0.781 in deep: KCMA A161.1 asks for at least 2 in. Set the kick back further, or skin it in thinner stock.",
+      "The toe kick is 2.5 in high: KCMA A161.1 (the Kitchen Cabinet Manufacturers Association's cabinet standard) asks for at least 3 in.",
+      "With the skin on, the toe space is 0.781 in deep: KCMA A161.1 (the Kitchen Cabinet Manufacturers Association's cabinet standard) asks for at least 2 in. Set the kick back further, or skin it in thinner stock.",
     ]);
     expect(trimChecks({ ...base(true, { kickSkin: "carcass" }), toeKick: 60 * MM, toeSetback: 40 * MM }, true)).toEqual([
-      "The toe kick is 60 mm high: KCMA A161.1 asks for at least 76 mm.",
-      "With the skin on, the toe space is 22 mm deep: KCMA A161.1 asks for at least 51 mm. Set the kick back further, or skin it in thinner stock.",
+      "The toe kick is 60 mm high: KCMA A161.1 (the Kitchen Cabinet Manufacturers Association's cabinet standard) asks for at least 76 mm.",
+      "With the skin on, the toe space is 22 mm deep: KCMA A161.1 (the Kitchen Cabinet Manufacturers Association's cabinet standard) asks for at least 51 mm. Set the kick back further, or skin it in thinner stock.",
     ]);
     expect(trimChecks(base(false, { sinkWidth: 0, width: 30 * IN, sinkApron: true }), false)).toEqual(["A farmhouse (apron) sink needs a base cabinet at least 36 in wide (Kohler, Whitehaven K-6489 and K-6488); this one is 30 in."]);
     expect(sink(24, 26)).toEqual(["A 24 to 25 in sink needs a base cabinet at least 27 in wide (Kohler's spec sheets); this one is 26 in."]);
@@ -433,8 +433,8 @@ describe("a length in a check is written the way the caller says; a maker's figu
     // With a writer, only the lengths of ours change; every quoted figure stays.
     const mark = (m: number) => `<${Math.round((m / IN) * 1000) / 1000}>`;
     expect(trimChecks(toe, false, mark)).toEqual([
-      "The toe kick is <2.5> high: KCMA A161.1 asks for at least 3 in.",
-      "With the skin on, the toe space is <0.781> deep: KCMA A161.1 asks for at least 2 in. Set the kick back further, or skin it in thinner stock.",
+      "The toe kick is <2.5> high: KCMA A161.1 (the Kitchen Cabinet Manufacturers Association's cabinet standard) asks for at least 3 in.",
+      "With the skin on, the toe space is <0.781> deep: KCMA A161.1 (the Kitchen Cabinet Manufacturers Association's cabinet standard) asks for at least 2 in. Set the kick back further, or skin it in thinner stock.",
     ]);
     expect(trimChecks(base(false, { endLeft: "scribe", fillerLeft: 1.5 * IN, endScribe: 2 * IN }), false, mark)).toEqual(["The scribe allowance, <2>, is wider than the 1-1/2 in (38.1 mm) the AWS standard allows a scribe at wall-to-wall installations."]);
     expect(sink(24, 26, mark)).toEqual(["A 24 to 25 in sink needs a base cabinet at least 27 in wide (Kohler's spec sheets); this one is <26>."]);
