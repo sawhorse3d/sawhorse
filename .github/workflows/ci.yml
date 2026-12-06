@@ -158,7 +158,7 @@ jobs:
           retention-days: 7
 
   web:
-    name: Web (wasm-pack, build, vitest, golden, boolean diff, corpus, e2e)
+    name: Web checks (wasm-pack, build, vitest, golden, boolean diff, corpus)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -198,6 +198,70 @@ jobs:
           python3 scripts/test-check-c2d-drilling.py
       - name: generate the .skp corpus (203 files, byte for byte against tests/corpus/manifest.json)
         run: npm run corpus:skp
+
+  # The end-to-end run, split so it no longer runs on one runner's two workers after
+  # everything else (lane: e2e shards; 19.4 minutes on 2026-12-06 for 475 tests). One job
+  # builds the test copy (dist-e2e/, with the plugin test hooks) and the kernel once; four
+  # shards each run a quarter of the specs against that same build; the timed specs
+  # (model-cap, model-counts) get a runner to themselves, which is what their place at the
+  # end of the single run was for (playwright.config.ts, lane 16b). "Web (...)" below waits
+  # for all of it and is the check the ruleset requires, so nothing merges on a red shard.
+  e2e-build:
+    name: E2E build (kernel, dist-e2e with test hooks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates
+      - name: install wasm-pack
+        timeout-minutes: 5
+        run: npm install -g wasm-pack@0.15.0
+      - run: npm ci
+        timeout-minutes: 10
+      - name: wasm-pack build
+        run: npm run wasm
+      - name: build dist-e2e (SAWHORSE_TEST_HOOKS=1) and check its hooks
+        run: node scripts/e2e-serve.mjs --build-only
+      - uses: actions/upload-artifact@v5
+        with:
+          name: e2e-build
+          path: |
+            dist-e2e/
+            src/wasm/pkg/
+          if-no-files-found: error
+          retention-days: 1
+
+  e2e:
+    name: E2E shard ${{ matrix.shard }}/4
+    needs: e2e-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        timeout-minutes: 10
+      - uses: actions/download-artifact@v5
+        with:
+          name: e2e-build
+      - name: generate the .skp corpus (203 files, byte for byte against tests/corpus/manifest.json)
+        run: npm run corpus:skp
       # Usually under a minute, but with the Ubuntu mirror slow it has passed after about 10
       # minutes here and about 11 in pages.yml, so the limit is 20, under twice the slowest.
       # No retry: a second try goes to the same mirror, and stopping apt-get partway can
@@ -205,27 +269,82 @@ jobs:
       - name: install Playwright Chromium
         timeout-minutes: 20
         run: npx playwright install --with-deps chromium
-      # One Playwright run covers every spec, the 203-file corpus import and its golden
-      # images included (REQUIRE_CORPUS makes a missing corpus a failure, not a skip).
-      - name: e2e (all specs, corpus included)
+      # REQUIRE_CORPUS makes a missing corpus a failure, not a skip, in whichever shard
+      # holds e2e/corpus.spec.ts.
+      - name: e2e (shard ${{ matrix.shard }} of 4, corpus included)
         env:
           REQUIRE_KERNEL: "1"
           REQUIRE_CORPUS: "1"
-        run: npx playwright test
+          SAWHORSE_E2E_PREBUILT: "1"
+        run: npx playwright test --project=chromium --shard=${{ matrix.shard }}/4
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: corpus-renders
+          name: corpus-renders-${{ matrix.shard }}
           path: test-results/corpus/
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v5
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
           if-no-files-found: ignore
+
+  e2e-timed:
+    name: E2E timed specs (model-cap, model-counts, alone on a runner)
+    needs: e2e-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        timeout-minutes: 10
+      - uses: actions/download-artifact@v5
+        with:
+          name: e2e-build
+      - name: install Playwright Chromium
+        timeout-minutes: 20
+        run: npx playwright install --with-deps chromium
+      # --no-deps: the timed project alone (it depends on every other spec otherwise, only so
+      # that it runs after them; here no other spec shares the runner).
+      - name: e2e (timed specs)
+        env:
+          REQUIRE_KERNEL: "1"
+          SAWHORSE_E2E_PREBUILT: "1"
+        run: npx playwright test --project=chromium-timed --no-deps
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: playwright-report-timed
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+
+  # The ruleset requires this name (it was the one web job's). Green only when the web
+  # checks, the e2e build, every shard and the timed specs all passed; a cancelled or
+  # skipped one is a failure here too.
+  web-gate:
+    name: Web (wasm-pack, build, vitest, golden, boolean diff, corpus, e2e)
+    needs: [web, e2e-build, e2e, e2e-timed]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: every web and e2e job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do
+            [ "$r" = success ] || { echo "a web or e2e job ended: $r"; exit 1; }
+          done
 
   tauri-check:
     name: Tauri shell compiles (Linux)
