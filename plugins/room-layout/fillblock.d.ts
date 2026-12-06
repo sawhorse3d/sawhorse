@@ -8,6 +8,7 @@ export function createFill(host: {
   fmt: (m: number) => string;
   redraw: () => unknown;
   now?: () => number;
+  after?: (run: string) => Promise<string>;
 }): {
   drawn(id: string): void;
   sync(room: Room, cabs: Cab[], picked: string): void;

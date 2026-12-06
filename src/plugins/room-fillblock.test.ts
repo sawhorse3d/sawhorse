@@ -16,7 +16,7 @@ const room = (...runs: Run[]): Room => {
 };
 const offers = (length: number, ok = [1, 2, 3]) => ({ offers: ok.map((count) => ({ count, width: (length * IN) / count, depth: 23.25 * IN, height: 34.8189 * IN })) });
 /** A stand-in for the Cabinet generator. */
-function stand(answer: (request: string, data: unknown) => unknown) {
+function stand(answer: (request: string, data: unknown) => unknown, after?: (run: string) => Promise<string>) {
   const asks: { request: string; data: unknown }[] = [];
   const notes: [string, string | undefined][] = [];
   const redraw = vi.fn();
@@ -31,6 +31,7 @@ function stand(answer: (request: string, data: unknown) => unknown) {
     fmt: say,
     redraw,
     now: () => clock.t,
+    ...(after ? { after } : {}),
   });
   return { fill, asks, notes, redraw, clock };
 }
@@ -178,6 +179,42 @@ describe("pressing a button", () => {
     const { fill, notes, r } = await ready((request) => (request === "run-offers" ? offers(57) : { ids: [7, 8], names: ["B1 · Base 1", "B2 · Base 2"], ladder: null }));
     await fill.press("fillRun_2", r, [], "");
     expect(notes.at(-1)).toEqual(["Run B: 2 cabinets, 28 1/2 in each.", undefined]);
+  });
+  it("what the room does after the cabinets are made is said in the same line, and it is told which run", async () => {
+    const runs: string[] = [];
+    const s = stand((request) => (request === "run-offers" ? offers(57) : { ids: [7, 8], names: ["B1 · Wall 1", "B2 · Wall 2"], ladder: null }), async (id) => (runs.push(id), "Run B is 12 3/4 in deep now, as they are."));
+    const r = room(run("B", 10, 67, "wall"));
+    s.fill.drawn("B");
+    s.fill.sync(r, [], "");
+    await settle();
+    await s.fill.press("fillRun_2", r, [], "");
+    expect(runs).toEqual(["B"]);
+    expect(s.notes).toEqual([["Run B: 2 cabinets, 28 1/2 in each. Run B is 12 3/4 in deep now, as they are.", undefined]]);
+  });
+  it("nothing to say after, or the room's step failing: the line is the fill's alone, never a warning (the cabinets stand)", async () => {
+    for (const after of [async () => "", async () => Promise.reject(new Error("no"))]) {
+      const s = stand((request) => (request === "run-offers" ? offers(57) : { ids: [7, 8], names: [], ladder: null }), after);
+      const r = room(run("B", 10, 67));
+      s.fill.drawn("B");
+      s.fill.sync(r, [], "");
+      await settle();
+      await s.fill.press("fillRun_2", r, [], "");
+      expect(s.notes).toEqual([["Run B: 2 cabinets, 28 1/2 in each.", undefined]]);
+    }
+  });
+  it("a refusal of the cabinet plugin says nothing after: the room's step is not taken", async () => {
+    const after = vi.fn(async () => "never");
+    const s = stand((request) => {
+      if (request === "run-offers") return offers(57);
+      throw new Error("no");
+    }, after);
+    const r = room(run("B", 10, 67));
+    s.fill.drawn("B");
+    s.fill.sync(r, [], "");
+    await settle();
+    await s.fill.press("fillRun_2", r, [], "");
+    expect(after).not.toHaveBeenCalled();
+    expect(s.notes).toEqual([["Run B: no", "warning"]]);
   });
   it("a refusal of the cabinet plugin is one warning line and nothing else", async () => {
     const { fill, notes, r } = await ready((request) => {

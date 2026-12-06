@@ -4,6 +4,16 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Room layout: uppers filled by the room no longer warn about their own depth, 2026-12-06)
+
+- **A run is made as deep as the cabinets the room fills it with.** **Add uppers over the base runs**, then **2 × 28 1/2 in**: the run was drawn 12 in deep and a wall cabinet is 12 in and its door, so the room warned at once "B1 is 12 3/4 in deep, deeper than run B (12 in)." about cabinets it had just asked for, and left a button to press. Now the fill measures what was made and, when the run is shallower, makes it that deep in the same press: "Run B: 2 cabinets, 28 1/2 in each. Run B is 12 3/4 in deep now, as they are." The same holds for a base run under doors thicker than 3/4 in (laminated both sides). It is the room's own undo step: one undo puts the depth back, the next takes the cabinets. A run already as deep as its cabinets is not touched, and nothing changes for cabinets placed any other way.
+- **The first line does not say "No problems" over a warning.** With a warning under it the line reads "1 thing to check. 4 cabinets on 2 runs."; with none it is "No problems. 4 cabinets on 2 runs." as before.
+
+### Fixed (Room layout: two things the owner's file showed after pressing its fixes, 2026-12-06)
+
+- **Put it on the floor says where the cabinet stands now.** In a document with ladder bases the Cabinet generator gives a cabinet moved onto the bare floor a ladder of its own, in the same undo step: the cabinet ended up on a new Base frame 2 while the status said it was put on the floor. Now the room reads the model after the move: "Pantry 30 stands on Base frame 2 now." or "Cabinet 1 is on the floor now." (`frameUnder` in `plugins/room-layout/room.js`.)
+- **A tall run made for a cabinet is as deep as the cabinet.** **Put Pantry 30 on a tall run** made the new run 24 in deep under a 25 3/4 in pantry, so the room said at once "D1 is 25 3/4 in deep, deeper than run D (24 in)." about the run it had just made. A run made for a cabinet is now as deep as it when that is deeper than a new tall run starts; a tall run that is lengthened keeps its depth.
+
 ### Changed (Room layout: the countertop follows a cabinet as it is placed, 2026-12-06)
 
 - **Place, Add to run and Close gaps fit the countertop in the same step.** A cabinet placed on a run that was already there was moved and the countertop left as it was: every placement ended with "The countertops do not match the cabinets as they stand now." and **Fit the countertops to the cabinets** to press. Now the top is built again with the move, in one undo step (as it already was when Place started the run), and a farmhouse sink's opening goes with its cabinet. One Ctrl+Z takes the move and the top back. A room whose tops would not change is not built again: the step is the move and the labels, as it was. The line and its button stay for a cabinet made or moved outside the room's own tools. (`moveOnRuns` in `plugins/room-layout/main.js`, `movedBox` in `room.js`; `e2e/tops-follow.spec.ts`, `src/plugins/room-movedbox.test.ts`.)

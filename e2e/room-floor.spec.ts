@@ -37,6 +37,8 @@ test("a cabinet 1 in off the floor: the room says so, Put it on the floor sets i
   await expect(fix).toHaveCount(1);
   await fix.click();
   await expect.poll(z).toBe(0);
+  // It says where the cabinet stands now (no ladder in this document, so the floor).
+  await expect(hint(page)).toContainText("Cabinet 1 is on the floor now.");
   await expect(panel).not.toContainText("above the floor");
 
   // One undo step.

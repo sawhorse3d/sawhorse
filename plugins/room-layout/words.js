@@ -22,11 +22,11 @@ export const nothingNear = (reach) => `Nothing near: click within ${reach} of a 
 /** A door's, window's or walkway's top that was higher than the wall, now the wall's height. @param {string} height the wall's height, as a length */
 export const topSetLine = (height) => `Top set to the wall's ${height}.`;
 
-/** The panel's first line: what to do, or how many problems, or that all is well. @param {{ planned: boolean, errors: number, placed: number, runs: number }} o */
+/** The panel's first line: what to do, or how many problems, or how many warnings are under it, or that all is well. @param {{ planned: boolean, errors: number, warnings?: number, placed: number, runs: number }} o */
 export function roomStatus(o) {
   if (!o.planned) return "Click Wall, then click the room's inside corners.";
   if (o.errors) return `${o.errors} problem${o.errors === 1 ? "" : "s"} to fix before cutting.`;
-  return o.placed ? `No problems. ${o.placed} cabinet${o.placed === 1 ? "" : "s"} on ${o.runs} run${o.runs === 1 ? "" : "s"}.` : "No cabinets placed yet.";
+  return o.placed ? `${o.warnings ? `${o.warnings} thing${o.warnings === 1 ? "" : "s"} to check.` : "No problems."} ${o.placed} cabinet${o.placed === 1 ? "" : "s"} on ${o.runs} run${o.runs === 1 ? "" : "s"}.` : "No cabinets placed yet.";
 }
 
 /** A door, window or walkway marked over another. @param {string} kind the one already there @param {string} wall its wall's number */

@@ -31,7 +31,8 @@ export const tallButton = (name) => `Put ${name} on a tall run`;
 
 /** Put tall cabinet `cabId`, standing at an end of a base run, on a tall run. Every base or uppers run on that wall that the cabinet
  * stands in (a tall cabinet reaches the uppers' band too) stops at the cabinet's side; one left empty and under 9 in goes. The tall
- * run on that wall that touches or covers the cabinet is lengthened under it, or a new one is made exactly under it. Appliances stay
+ * run on that wall that touches or covers the cabinet is lengthened under it, or a new one is made exactly under it, as deep as the
+ * cabinet when that is deeper than a new tall run starts. Appliances stay
  * where they stand. Refused, with what to change, before anything changes.
  * @param {Room} room @param {Cab[]} cabs @param {number} cabId @param {(m: number) => string} fmt @param {Sizes} [sizes] what a new run gets
  * @returns {{ room: Room, run: Run, made: boolean, title: string, said: string } | { error: string }} */
@@ -50,8 +51,10 @@ export function toTallRun(room, cabs, cabId, fmt, sizes = defaults(false)) {
   const target = room.runs.filter((q) => q.wall === wall && q.kind === "tall" && over(q) >= -ON_WALL).sort((a, b) => over(b) - over(a))[0] ?? null;
   const t0 = target ? Math.min(ax.span(target)[0], c0) : c0;
   const t1 = target ? Math.max(ax.span(target)[1], c1) : c1;
+  // A run made for it is as deep as it is: made shallower, the room would say at once that the cabinet is deeper than its run.
+  const deep = Math.max(sizes.tall.depth, on.cab.max[1] - on.cab.min[1]);
   /** @type {Run} */
-  const tall = target ? { ...target, ...ax.ends(t0, t1) } : { id: nextRunId(room.runs), wall, ...ax.ends(t0, t1), kind: "tall", depth: sizes.tall.depth, height: sizes.tall.height, bottom: 0 };
+  const tall = target ? { ...target, ...ax.ends(t0, t1) } : { id: nextRunId(room.runs), wall, ...ax.ends(t0, t1), kind: "tall", depth: deep, height: sizes.tall.height, bottom: 0 };
   // Every other run the cabinet stands in stops at its side. Base and tall runs share the floor, a tall run reaches the uppers.
   /** @type {Map<string, Run | null>} */
   const cut = new Map();

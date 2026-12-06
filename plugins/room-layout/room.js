@@ -674,6 +674,13 @@ function framesUnder(fp, frames) {
   return frames.map((f) => ({ f, ...footprint(f) })).filter((x) => x.z1 - x.z0 <= FRAME_MAX + TOL && overlaps(fp.corners, x.corners));
 }
 
+/** The base frame a cabinet stands on now (over it in plan, the frame's top within 1/8 in of its bottom), or null: said after a
+ * cabinet is put on the floor, since a document with ladder bases gives it one of its own. @param {Cab} c @param {FrameBox[]} frames @returns {FrameBox | null} */
+export function frameUnder(c, frames) {
+  const fp = footprint(c);
+  return framesUnder(fp, frames).find((x) => Math.abs(x.z1 - fp.z0) <= ON_FRAME)?.f ?? null;
+}
+
 /** Where a base or tall cabinet's bottom belongs: the floor (0), or a base frame's top. Going to
  * `target` (Place, Add to run, Pack), a frame standing on the floor there gives its top. Else the
  * frame the cabinet stands on now (over it in plan, the frame's top within 1/8 in of its bottom)

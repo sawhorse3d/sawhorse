@@ -18,7 +18,7 @@ The rewrites are proposals. A builder changing a line checks the browser spec th
 | Text today | Where | Why it fails | Rewrite |
 |---|---|---|---|
 | "Start in 1 · Room: pick Wall, then click the room's inside corners on the floor." | main.js, status | "pick Wall" reads like the Pick button, which does something else | "Click Wall, then click the room's inside corners." |
-| "Fits. 3 cabinets on 2 runs." | main.js, status | Says "Fits" with no cabinets and while warnings show | "No problems. 3 cabinets on 2 runs." and, with none, "No cabinets placed yet." |
+| "Fits. 3 cabinets on 2 runs." | main.js, status | Says "Fits" with no cabinets and while warnings show | "No problems. 3 cabinets on 2 runs." and, with none, "No cabinets placed yet." With a warning under it (2026-12-06): "1 thing to check. 3 cabinets on 2 runs." |
 | "Hide walls" / "Show walls" (a button in 1 · Room) | main.js | One button for two states, no low view, and not where Snap and Tips are | "Walls: Full, Low, Hidden", one select beside Snap (done) |
 | "Pick" | main.js, painter row | A different tool from Wall, one word, no object | "Change a wall's length" |
 | "Raise the walls" / "Back to the sketch" | main.js | Nothing says what a sketch is | After closing the walls: "Flat lines for now. Raise the walls to make them solid." |

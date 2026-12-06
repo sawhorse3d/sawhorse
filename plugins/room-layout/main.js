@@ -18,7 +18,7 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, plugin, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, movedBox, nearestWall, nextRunId, packPlan, readHeights, runLeft, readRoom, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frameUnder, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, movedBox, nearestWall, nextRunId, packPlan, readHeights, runLeft, readRoom, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain } from "./room.js";
 import { MOST, tips } from "./tips.js";
 import { aimHeight, faceLines, wallUnderRay } from "./aim.js";
 import { LOW_TAG, lowItems, lowWall } from "./lowwall.js";
@@ -39,7 +39,7 @@ import { sayArea, topAreas, topCost, topFinish, topsStale } from "./countertops.
 import { planLights, STRIPS, TIED_WHY } from "./lights.js";
 import { afterRun, NO_WALL, NO_WALL_TO_PLACE, noRoomLine, onlyLeftLine, overlapLine, placeLabel, placeMore, placeNo, roomStatus, spanStatus, topSetLine, uppersMadeLine } from "./words.js";
 import { createFill } from "./fillblock.js";
-import { withUnit } from "./fillrun.js";
+import { runNeeds, withUnit } from "./fillrun.js";
 import { against } from "./against.js";
 import { tallButton, toTallRun } from "./tallrun.js";
 import { spotFor as placeSpotFor } from "./placespot.js";
@@ -437,8 +437,26 @@ async function putOnFloor(id) {
   try {
     await b.commit();
   } catch (e) {
-    await ui.notify(`Put on the floor: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
+    return void (await ui.notify(`Put on the floor: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" }));
   }
+  // Where it stands now, read from the model: in a document with ladder bases the Cabinet generator gives a cabinet moved onto
+  // the bare floor a ladder of its own, in the same step.
+  const after = await scan();
+  const now = after.cabs.find((x) => x.id === id);
+  const on = now ? frameUnder(now, after.frames) : null;
+  await ui.notify(on ? `${bareName(c.name)} stands on ${on.name} now.` : `${bareName(c.name)} is on the floor now.`);
+}
+
+/**
+ * After a fill: a run shallower than the cabinets just made on it (a wall cabinet is its box and its door, and a laminated door is
+ * thicker than a bare one) is made as deep as they are, as the room's own step, so the room does not warn about what it asked for.
+ * @param {string} id the run @returns {Promise<string>} the sentence that says so, or ""
+ */
+async function deepenRun(id) {
+  const r = room.runs.find((x) => x.id === id);
+  const to = r ? runNeeds(room, r, await cabinets()) : null;
+  if (to == null) return "";
+  return (await build({ ...room, runs: room.runs.map((x) => (x.id === id ? { ...x, depth: to } : x)) }, `Run ${id} depth`)) ? `Run ${id} is ${fmtU(to)} deep now, as they are.` : "";
 }
 
 async function relabelAll() {
@@ -502,7 +520,7 @@ let picking = false;
 let open = /** @type {"room" | "runs" | "appliances" | "openings" | "cabinets" | "tops" | "lights" | null} */ ("room");
 let editRun = "";
 /** The block at the top of the panel that asks what to fill an empty run with (fillblock.js). */
-const fill = createFill({ ask: (id, request, data) => plugin.ask(id, request, data), notify: (text, kind) => ui.notify(text, kind ? { kind } : undefined), fmt: fmtU, redraw: () => refresh() });
+const fill = createFill({ ask: (id, request, data) => plugin.ask(id, request, data), notify: (text, kind) => ui.notify(text, kind ? { kind } : undefined), fmt: fmtU, redraw: () => refresh(), after: (id) => deepenRun(id) });
 /** What the Walls control says, as the model has it (refresh reads it back): Full is the walls' tag shown, Low the tag hidden
  * with short stand-ins (lowwall.js) shown in their place, Hidden neither. @typedef {"full" | "low" | "hidden"} WallsMode
  * @type {WallsMode} */
@@ -592,7 +610,8 @@ function body() {
   /** @type {any[]} */
   const out = [];
   const errors = findings.filter((f) => f.tone === "error").length;
-  out.push({ type: "note", id: "status", text: roomStatus({ planned: hasPlan(), errors, placed: lastCabs.length - loose.length, runs: room.runs.length }), tone: errors ? "error" : "info" });
+  const warnings = findings.filter((f) => f.tone === "warning").length;
+  out.push({ type: "note", id: "status", text: roomStatus({ planned: hasPlan(), errors, warnings, placed: lastCabs.length - loose.length, runs: room.runs.length }), tone: errors ? "error" : "info" });
   // A cabinet on no run: a button to put it on one, here where the eye lands (the Cabinets group may be shut).
   if (loose.length && !faces(room).length) out.push({ type: "note", id: "placeNoWall", text: NO_WALL_TO_PLACE, tone: "info" });
   else if (loose.length) {
