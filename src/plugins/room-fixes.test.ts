@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { check, emptyRoom, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
+import { check, emptyRoom, frameOnRun, type Cab, type FrameBox, type Room, type Run } from "../../plugins/room-layout/room.js";
 
 // What the check's findings offer as a one-click fix (the panel turns each into a button).
 
@@ -53,5 +53,35 @@ describe("findings with a button", () => {
     expect(check(rm, [], fmt).find((x) => /crosses the walkway/.test(x.text))?.fix).toEqual({ kind: "shorten", run: "A", what: "walkway" });
     rm.openings[0].kind = "door";
     expect(check(rm, [], fmt).find((x) => /crosses the door/.test(x.text))?.fix).toEqual({ kind: "shorten", run: "A", what: "door" });
+  });
+
+  it("a cabinet off the floor: Put it on the floor, on that cabinet; with its frame, both", () => {
+    const rm = room();
+    const A = run("A", 0, 100);
+    rm.runs = [A];
+    const at = (id: number, z: number): Cab => ({ id, name: `Base ${id}`, ...box, world: frameOnRun(rm, A, box, 0, z * IN, 0) });
+    const frameAt = (z: number): FrameBox => {
+      const b = { min: [0, 0, 0] as [number, number, number], max: [24 * IN, 22 * IN, 3.5 * IN] as [number, number, number] };
+      return { id: 9, name: "Base frame 9", ...b, world: frameOnRun(rm, A, b, 0, z * IN, 0) };
+    };
+    // Floating alone, 0.95 in up (the Mate tool used to do this).
+    const alone = check(rm, [at(1, 0.95)], fmt).filter((x) => x.fix?.kind === "floor");
+    expect(alone).toHaveLength(1);
+    expect(alone[0].text).toBe("Base 1 is 0.95 above the floor.");
+    expect(alone[0].tone).toBe("error");
+    expect(alone[0].fix).toEqual({ kind: "floor", cab: 1 });
+    // Below the floor.
+    expect(check(rm, [at(2, -0.3)], fmt).find((x) => x.fix?.kind === "floor")?.text).toBe("Base 2 is 0.3 below the floor.");
+    // On a frame that floats with it: both come down.
+    const pair = check(rm, [at(3, 4.45)], fmt, null, [frameAt(0.95)]).find((x) => x.fix?.kind === "floor");
+    expect(pair?.text).toBe("Base 3 and its base frame are 0.95 above the floor.");
+    expect(pair?.fix).toEqual({ kind: "floor", cab: 3 });
+    // Hanging over a frame on the floor: onto the frame.
+    const over = check(rm, [at(4, 0.95)], fmt, null, [frameAt(0)]).find((x) => x.fix?.kind === "floor");
+    expect(over?.text).toBe("Base 4 is 2.55 below its base frame's top.");
+    expect(over?.fix).toEqual({ kind: "floor", cab: 4, what: "frame" });
+    // On the floor, and on its frame on the floor: nothing to fix.
+    expect(check(rm, [at(5, 0)], fmt).some((x) => x.fix?.kind === "floor")).toBe(false);
+    expect(check(rm, [at(6, 3.5)], fmt, null, [frameAt(0)]).some((x) => x.fix?.kind === "floor")).toBe(false);
   });
 });

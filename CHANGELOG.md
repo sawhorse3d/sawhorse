@@ -8,6 +8,17 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **Save As always asks where the file goes.** In a browser with its own save dialog (Chrome, Edge) the dialog opens on the click itself, before the model is serialised, so it is never refused for coming too late. In a browser with no such dialog (Firefox, Safari), or when the dialog is refused, Save As asks the file's name in the app's own dialog and downloads it under that name; Escape cancels. Before, these cases downloaded the file at once under the name it had, with no question. File > Save still downloads at once there, and the status line now says the file went to the browser's downloads and that Save As names it. The desktop app is unchanged.
 
+### Added (Room layout: a cabinet off the floor is flagged, with one button, 2026-12-05)
+
+- **"Base 3 and its base frame are 0.95 in above the floor." with Put it on the floor.** The room check now says when a base or tall cabinet's bottom is not on the floor or on its base frame, however it got there (a move, a mate, a file from before). One button moves the cabinet, and the frame it stands on, straight down (or up onto the frame standing under it) in one undo step. Wall cabinets are not checked.
+
+### Fixed (Room layout: a placed cabinet stands on the floor or its base frame, 2026-12-05)
+
+- **Place, Add to run and Pack put a cabinet on the floor, or on a base frame.** The floor is 0, or the top of a base frame standing there, or the height of the frame the cabinet stands on now. Before, a cabinet 12 in up or less kept whatever height it had, so one left an inch off the floor by a move put every cabinet placed after it an inch up too. Wall runs keep their bottom. A cabinet already on the floor or on its frame places exactly as before.
+
+### Fixed (Mate keeps a part's height, 2026-12-05)
+
+- **Mate (G) no longer moves a part up or down.** Two upright faces meet in plan: the point you clicked lands on the point you clicked on the wall, but at the part's own height. Before, the height difference of the two clicks moved the cabinet with it, so a cabinet mated to a wall could float an inch off its base frame or sink below the floor, and every cabinet then placed beside it inherited that height. Level faces (a bottom onto a frame's top) move as before.
 ### Changed (docs: the kitchen in one flow, 2026-12-05)
 
 - **The layout plan.** [docs/ONE-FLOW.md](docs/ONE-FLOW.md) says how the room and cabinet tools become one flow: click a wall for a run with its cabinets, ladders and top; click a cabinet's side to add a cabinet, an appliance or a filler; a snap switch and catch distance; one list of checks. With what else to streamline after it. The roadmap's "Next" table points to it.
