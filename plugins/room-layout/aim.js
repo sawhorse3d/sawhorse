@@ -1,21 +1,16 @@
 // @ts-check
 // Aiming at a wall that is not drawn: with the walls hidden (or only a low stand-in of them shown) a
 // tool still catches a wall when the cursor is over where it would stand. Pure: no app calls.
-// Drawn on screen only, never cut and never read by a check.
+// Drawn on screen only, never cut and never read by a check. The height a wall counts here is the low stand-ins'
+// (lowwall.js lowWall), not the wall's full height: a full wall would stand between the eye and the floor behind it, and
+// the whole room behind the near walls could not be aimed at.
 import { faces } from "./room.js";
+export { lowWall as aimHeight } from "./lowwall.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").V2} V2 */
 /** @typedef {import("./room.js").V3} V3 */
 /** @typedef {{ a: V2, b: V2, dir: V2, n: V2, len: number }} Target */
-
-const IN = 0.0254;
-
-/** How tall a wall that is not drawn counts when the cursor looks for it: the height of the low stand-ins
- * (lowwall.js), 6 in (150 mm in a metric document). Only aimed at, never cut and never read by a check.
- * Not the wall's full height: a full wall would stand between the eye and the floor behind it, and the
- * whole room behind the near walls could not be aimed at. @param {boolean} metric */
-export const aimHeight = (metric) => (metric ? 0.15 : 6 * IN);
 
 /** Every wall face of the room, worked out once per room (not on every pointer move). @type {WeakMap<object, Target[]>} */
 const cache = new WeakMap();
