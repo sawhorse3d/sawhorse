@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { audit } from "../../plugins/cabinet-generator/mesh.js";
-import { apply, BASE_LUMBER, baseDefaults, boxesOf, cncLength, compose, cutRows, edgesOf, freeName, IDENTITY, invert, ladderPicture, lineUp, nextName, normalizeBase, placeNext, planBase, rightOf, rigid, rowOf, sawStripDefaults, sections, sleepers, touchesRight, translation, type Cab, type Frame } from "../../plugins/cabinet-generator/row.js";
+import { apply, bareName, BASE_LUMBER, baseDefaults, boxesOf, cncLength, compose, cutRows, edgesOf, floorRow, freeName, IDENTITY, invert, ladderPicture, lineUp, nextName, normalizeBase, placeNext, planBase, rightOf, rigid, rowOf, sawStripDefaults, sections, sleepers, touchesRight, translation, type Cab, type Frame } from "../../plugins/cabinet-generator/row.js";
 
 const IN = 0.0254;
 const r6 = (v: number) => Math.round(v * 1e6) / 1e6;
@@ -333,6 +333,17 @@ describe("names and frames", () => {
     expect(freeName("Base frame 2", new Set(["Base frame 2"]))).toBe("Base frame 3");
   });
 
+  it("a new cabinet's name never starts with another cabinet's run label", () => {
+    expect(nextName("A1 · Pantry 29", new Set(["A1 · Pantry 29"]))).toBe("Pantry 30");
+    expect(nextName("A1 · Pantry 29", new Set(["A1 · Pantry 29", "B2 · Pantry 30"]))).toBe("Pantry 31");
+    expect(nextName("Base 1")).toBe("Base 2");
+    const free = freeName("A1 · Pantry 29", new Set(["A1 · Pantry 29"]));
+    expect(free).not.toBe("A1 · Pantry 29");
+    expect(free.startsWith("A1 · ")).toBe(false);
+    expect(bareName("AB12 · Sink base")).toBe("Sink base");
+    expect(bareName("Base 1")).toBe("Base 1");
+  });
+
   it("a frame that only turns and moves is rigid; one scaled or mirrored is not", () => {
     expect(rigid(IDENTITY)).toBe(true);
     expect(rigid({ linear: [[0, -1, 0], [1, 0, 0], [0, 0, 1]], translation: [3, 4, 5] })).toBe(true);
@@ -342,6 +353,38 @@ describe("names and frames", () => {
     expect(rigid({ linear: [[2, 0, 0], [0, 2, 0], [0, 0, 2]], translation: [0, 0, 0] })).toBe(false);
     expect(rigid({ linear: [[1, 0, 0], [0, 1, 0], [0, 0, 1.01]], translation: [0, 0, 0] })).toBe(false);
     expect(rigid({ linear: [[-1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [0, 0, 0] })).toBe(false);
+  });
+});
+
+describe("the part of a row that stands on the floor", () => {
+  const SIZE = { base: { top: "stretchers", nailers: "none", height: 0.9 }, upper: { top: "full", nailers: "both", height: 0.762 }, tall: { top: "full", nailers: "both", height: 2.27 } };
+  const item = (id: number, sizes: { top: string; nailers: string; height: number }) => ({ id, sizes });
+
+  it("a row of base cabinets is all on the floor, in order", () => {
+    const row = [item(1, SIZE.base), item(2, SIZE.base), item(3, SIZE.base)];
+    expect(floorRow(row, 2)).toEqual(row);
+    expect(floorRow(row, 2)[0]).toBe(row[0]);
+    expect(floorRow(row, 2)[2]).toBe(row[2]);
+    expect(floorRow(row, 1)).toEqual(row);
+  });
+
+  it("the floor part stops at the first upper", () => {
+    const row = [item(1, SIZE.base), item(2, SIZE.base), item(3, SIZE.upper), item(4, SIZE.base)];
+    expect(floorRow(row, 1).map((c) => c.id)).toEqual([1, 2]);
+    expect(floorRow(row, 2).map((c) => c.id)).toEqual([1, 2]);
+    expect(floorRow(row, 4).map((c) => c.id)).toEqual([4]);
+    expect(floorRow(row, 3)).toEqual([]);
+  });
+
+  it("a tall cabinet is not an upper", () => {
+    const row = [item(1, SIZE.tall), item(2, SIZE.tall)];
+    expect(floorRow(row, 1).map((c) => c.id)).toEqual([1, 2]);
+    expect(floorRow(row, 2).map((c) => c.id)).toEqual([1, 2]);
+  });
+
+  it("an id that is not in the row gives nothing", () => {
+    const row = [item(1, SIZE.base), item(2, SIZE.base)];
+    expect(floorRow(row, 9)).toEqual([]);
   });
 });
 
