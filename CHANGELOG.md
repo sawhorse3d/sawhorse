@@ -42,6 +42,26 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **A base cabinet is not placed on an uppers run.** Place only offers runs that take the cabinet's kind, as "Add to run" already did. Over a run of the wrong kind the status says "Run B is uppers: a base cabinet does not go on it. Move it over a base run or against a wall." and a click places nothing; against a wall the cabinet still starts a run of its own kind. Before, it was dropped on the uppers run at the uppers' height with the status saying it fit.
 
+### Added (Project setup: Known pulls, starting with the Goldenwarm 128 mm edge pull, 2026-12-05)
+
+- **"Use a saved pull" also offers pulls the app knows.** In Project setup > Cabinets > pulls, a "Known pulls" group follows the saved ones, starting with the Goldenwarm aluminum edge pull, 128 mm (5 in) centres, champagne bronze (LS7030). Picking it sets that rule's hole spacing to 128 mm and the project's pull hole to 4.5 mm (the ISO 273 medium clearance hole for its M4 screws), and shows one line about mounting. The maker's page gives the pull's size and screws but not where the screw holes sit: that is labelled in the note and in [docs/research/pulls-sources.md](docs/research/pulls-sources.md). A project that does not pick one is unchanged: same setup, same parts, same files.
+
+### Changed (docs: dados or dowels, and the sources behind the cabinet generator's constants, 2026-12-05)
+
+- **Where each Blum figure and starting value comes from.** [docs/research/dado-vs-dowel-sources.md](docs/research/dado-vs-dowel-sources.md) quotes Blum's 563H specification and Process 32 on what makes a drawer moveable and what dowels and Confirmat need off the CNC, and the cabinet generator's constants now carry those quotes, or say plainly that they are starting values. Comments only: no value, part, cut or file changes.
+
+### Fixed (app: Project setup's steps in order, 2026-12-05)
+
+- **Check is the last step.** Project setup runs 1 Hardware, 2 Router, 3 Stock, 4 Bits, 5 Cabinets, 6 Check (Bits was last, after Check), so Apply and the line saying what is missing sit on the summary. Without the CNC it is Hardware, Stock, Cabinets, Check, numbered 1 to 4. What each step holds is unchanged.
+
+### Fixed (app: CNC setup opens on Machine, 2026-12-05)
+
+- **CNC setup opens on its first tab.** The dialog opened on Bits, the second tab; it opens on Machine, as the tabs read left to right. A caller that asks for a tab still gets it. A nest problem that needs a bit (no outline bit, a bit that does not fit) still opens it on Bits.
+
+### Fixed (app: every length says its unit, 2026-12-05)
+
+- **A length in a sentence or a readout carries its unit.** Project setup's heights line reads "Base boxes 31 5/16 in, uppers 39 in, pantries 89 1/2 in" (millimetres as before), the Start card's heights line says "in", the stock list's sheet sizes read "48 x 48 in" or "1220 x 1220 mm", a part's hover and the nesting's parts list put the unit once after the pair ("11 1/4 x 34 1/2 in"), and the machine chip reads "4 x 4 ft" or "1220 x 1220 mm". Fields with their unit beside them, saved files and exports are unchanged.
+
 ### Fixed (Cabinet generator: browser specs follow the panel's new words, 2026-12-06)
 
 - **The browser specs read what the panel now says.** Lengths on the row line and the test-cut line carry the unit ("24 in long", "457.2 mm long"), and a new cabinet starts without the last one's end panel, so the dead-corner spec sets it again. No saved cabinet or cut file changes. `docs/PROJECT-DEFAULTS.md` now says a new cabinet starts from the project.
