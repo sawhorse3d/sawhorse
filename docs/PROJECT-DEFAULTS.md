@@ -17,6 +17,9 @@ thickness nobody typed stays empty and nothing is cut from it.
   each footprint (the CNC's, and 4 x 8 with the track saw). Not ticked, the sheet keeps the grain it
   has. `cabinetProject` does not carry it: the cabinet plugin does not read grain.
 - **Base**: `"toekick"` (each cabinet says) or `"frame"` (no toe kicks, every row on a ladder base).
+  `defaultSetup()` starts on `"toekick"` and a setup kept on the device is read as it was saved.
+  This fork's `shopSetup()`, what the dialog opens with when nothing is kept, starts on `"frame"`
+  (the shop builds no toe kicks) with the track saw on; the heights stay unset.
 - **Facing**: laminate on the plywood edges instead of edge banding: its measured thickness
   (0.1 mm to 6.35 mm, the plugin's limits for a measured band) and a name (default "Laminate").
   `null` when each cabinet says how its edges are done. A facing not yet measured is `null` here.

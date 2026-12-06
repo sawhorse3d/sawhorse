@@ -26,6 +26,7 @@ import { clearanceText, areaText, fitFromPicks, ladderRecord, liveLadders, partA
 import { apply, applyVector, BASE_LUMBER, boxesOf, cncLength, edgesOf, freeName, ladderPicture, nextName, rigid, sawStripDefaults, compose, cutRows, IDENTITY, invert, lineUp, lumberDefaults, normalizeBase, placeNext, planBase, reach, rightOf, rowLayout, rowOf, TOUCH, translation, unturned } from "./row.js";
 import { APPLIANCES, finishedLine, KCMA, openingStart, OTR, planCabinet, trimChecks, trimEnds } from "./trim.js";
 import { blindOn } from "./blind.js";
+import { fillerStart } from "./trimsizes.js";
 import { followXform, offFloor, planFollow, standsOn } from "./follow.js";
 import { blindFixes, checksAround, cornerPlace, stripDefault } from "./blindrow.js";
 import { deadCorner, deadSide } from "./deadcorner.js";
@@ -336,7 +337,7 @@ function keepSetting(key, value) {
 /** Where the next cabinet goes, the corner filler and the depth over the fridge, as this document keeps them. */
 async function loadPlacing() {
   place = /** @type {PlaceNew} */ (readPlace(await keptSetting("place")));
-  filler = readLength(await keptSetting("filler"), metric() ? 75 * MM : 3 * IN, true);
+  filler = readLength(await keptSetting("filler"), fillerStart(metric()), true);
   overDepth = readLength(Number(await keptSetting("overDepth")), 24 * IN);
 }
 await loadPlacing();

@@ -4,6 +4,17 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Nesting: a metric CNC sheet's margin is 13 mm, 2026-12-06)
+
+- **The least margin at a metric CNC sheet's edge is 13 mm, not 12.** 12 mm is 0.472 in, under the 1/2 in (12.7 mm) a sheet that sits out of square on the bed needs. CNC spacing, Re-nest for my bit, Finish on the saw, the check before the CNC files are saved, and Project setup's stock plan all use 13 mm in a metric document. An inch document is unchanged: 1/2 in. A metric document with a margin under 13 mm now gets the "Sheet margin" line with Re-nest for my bit, as an inch one under 1/2 in always did; a wider margin stays. The cabinet generator's longest base rail on a 4 x 4 bed stays 1190 mm (it fits inside 1220 less 2 x 13 mm = 1194).
+
+### Fixed (Cabinet generator: one starting width for a filler, 2026-12-06)
+
+- **The corner filler starts at 50 mm in a metric document, like every other filler.** It started at 75 mm while the row's fillers started at 50 mm (both 3 in in an inch document); both now read one value (`fillerStart` in `trimsizes.js`). A width already stored on the device is read first and kept, and an inch document is unchanged.
+
+### Fixed (Project setup: the shop starts on a ladder base, 2026-12-06)
+
+- **A new Project setup starts with no toe kicks.** When nothing is kept on the device, the dialog opens on the ladder base (every row on a frame of 2x4s on edge) with the track saw on, as the shop builds. A setup already kept, a toe-kick one included, is read back exactly as it was saved; the plain `defaultSetup()` is unchanged.
 ### Added (Cabinet generator / Room layout: uppers over a row, 2026-12-06)
 
 - **The uppers over a row of base cabinets, and the base cabinets under a row of uppers, are worked out.** One cabinet per cabinet of the row, the same width, over (or under) the same place, its back on the row's back line; a cabinet narrower than 9 in shares one with its neighbour; a tall cabinet, a filler or an opening gets nothing over it and is named. Only the arithmetic for now: no button yet. Nothing changes for any cabinet.

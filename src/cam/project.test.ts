@@ -35,6 +35,21 @@ describe("stockPlan", () => {
     expect(ops.filter((o) => o.op === "define_stock")).toHaveLength(1);
   });
 
+  it("sets a metric document's Trim to 13 mm at least (never under 1/2 in), keeps a wider one, and leaves an inch one at 1/2 in", () => {
+    const withTrim = (trim: number): StockLibrary => ({ ...lib(), settings: { ...lib().settings, trim } });
+    const trimOf = (l: StockLibrary, metric: boolean) => {
+      const last = opsOf(stockPlan(l, measured(), metric, metric ? 0.006 : IN / 4).op).at(-1);
+      if (!last || last.op !== "set_nest_settings") throw new Error("no settings");
+      return last.settings.trim;
+    };
+    expect(trimOf(withTrim(0), true)).toBe(0.013);
+    expect(trimOf(withTrim(0.012), true)).toBe(0.013);
+    expect(trimOf(withTrim(0.02), true)).toBe(0.02);
+    expect(0.013).toBeGreaterThanOrEqual(IN / 2);
+    expect(trimOf(withTrim(0), false)).toBe(IN / 2);
+    expect(trimOf(withTrim(IN), false)).toBe(IN);
+  });
+
   it("adds a sheet when none of the footprint is near the thickness", () => {
     const plan = stockPlan(lib(), measured({ thickness: { carcass: 0.752 * IN, box: 0.5 * IN, back: null } }), false, IN / 4);
     const added = opsOf(plan.op).find((o) => o.op === "define_stock" && o.replace === null);
@@ -339,10 +354,30 @@ describe("cabinetDraft with a laminate facing, through the plugin's own normaliz
 });
 
 describe("the fork's own starting answers", () => {
-  it("are the plain start with the track saw on: a Shapeoko 5 Pro on 4 x 4 sheets, the saw for what does not fit", () => {
-    expect(shopSetup()).toEqual({ ...defaultSetup(), trackSaw: true });
+  it("are the plain start with the track saw on and a ladder base: a Shapeoko 5 Pro on 4 x 4 sheets, the saw for what does not fit, no toe kicks", () => {
+    expect(shopSetup()).toEqual({ ...defaultSetup(), trackSaw: true, base: "frame" });
+    expect(shopSetup().base).toBe("frame");
+    expect(shopSetup().heights).toBeNull();
     expect(shopSetup().cnc).toBe(true);
     expect(shopSetup().sheet).toEqual({ width: 48 * 0.0254, length: 48 * 0.0254 });
+  });
+});
+
+describe("the fork's start leaves what is kept alone", () => {
+  it("keeps the plain start on toe kicks, as upstream", () => {
+    expect(defaultSetup().base).toBe("toekick");
+  });
+  it("reads a kept toe-kick setup back as it was saved, whatever the shop starts from", () => {
+    const kept = { ...defaultSetup(), base: "toekick" as const, trackSaw: true };
+    const raw = JSON.stringify(kept);
+    expect(JSON.stringify(readSetup(JSON.parse(raw)))).toBe(raw);
+    expect(readSetup(JSON.parse(raw)).base).toBe("toekick");
+    expect(readSetup(JSON.parse(raw))).toEqual(kept);
+    expect(readSetup({ ...kept, base: "frame" }).base).toBe("frame");
+  });
+  it("reads a setup saved with no base as toe kicks, not as the shop's frame", () => {
+    const { base: _b, ...old } = defaultSetup();
+    expect(readSetup(old).base).toBe("toekick");
   });
 });
 
