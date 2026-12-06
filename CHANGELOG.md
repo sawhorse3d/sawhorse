@@ -8,6 +8,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **The refrigerator's details in the panel.** Door thickness, gap between doors, toe grille height, handle length, how far the handles stand out, the freezer's share of the height (French door, top or bottom freezer) and, on a side by side, the freezer door's share of the width (35% to start, a labelled starting value). Each shows for the styles it applies to, and a "Why?" says they are starting values. A value that cannot be (a handle longer than its door, a gap of half a front or more, a door over a quarter of the depth) is refused in one line. A fridge saved before this draws as it did, its side-by-side at half the width.
 
+### Added (Cabinet generator: a base frame goes with its cabinet, 2026-12-05)
+
+- **A base frame follows the cabinet it stands under.** Move, Rotate or any transform that moves the cabinet moves its frame in the same undo step: one Ctrl+Z puts both back. A frame under cabinets that did not all move is refit to what is left (shorter, or split at a gap), by the same fitter. A cabinet that lands flush with a frame's end joins it; anywhere else it gets its own frame. A frame moved by itself moves alone, as before. Projects without base frames and cabinets not moved are unchanged.
+
+### Added (Plugins: a transform a plugin follows is one undo step, 2026-12-05)
+
+- **A plugin can follow a move, turn or other transform (`model.followTransforms`).** Its ops go in the same undo step, so one Ctrl+Z undoes the move and the part that goes with it. The API is documented in `docs/PLUGINS.md` (Following a transform) and decided in ADR-0014. A plugin that does not use it, and a project with none, behave as before.
 ### Added (Room layout: the space above a refrigerator, 2026-12-05)
 
 - **The panel shows the space above the appliance**, as "Above it: 37 in wide, 23.5 in high": the width of the appliance and its sides, and the height from its top with its clearance up to the project's upper top. With no project heights it says to set them. The button beside it still makes the run over it, at the depth typed (24 in).
@@ -25,6 +32,9 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **A refrigerator in the room is drawn with its doors.** The case, a toe grille, a door or drawer for each front, a gap between them and a handle on each. French door (two doors over a freezer drawer) is drawn for one with no style, as it is now. It is still never cut: its parts are on the appliances tag, and the cut list is the same as with no fridge. Starting values, not a maker's look.
 
+### Changed (Room layout: a tall cabinet stops the countertop, 2026-12-05)
+
+- **A tall cabinet (a pantry) on a base run stops its countertop at its sides** and does not raise the top to its height. A base frame under a cabinet (12 in or less) no longer sets the top's height either. Runs with no tall cabinet and no frame are unchanged.
 
 ### Added (Room layout: a cabinet starts a run on a wall, 2026-12-05)
 

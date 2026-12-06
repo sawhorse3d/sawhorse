@@ -323,6 +323,18 @@ declare module "sawhorse" {
     commit(): Promise<BatchResult>;
   }
 
+  /** What a follower hears: the instances a transform moves, and the transform (see model.followTransforms). */
+  export interface TransformMove {
+    nodes: number[];
+    transform: Transform;
+  }
+
+  /** A batch a follower adds to: the ops of Batch, without commit (the transform commits it). */
+  export type FollowBatch = Omit<Batch, "commit">;
+
+  /** Called before a transform is committed; may return the function that hears its outcome. */
+  export type TransformFollower = (move: TransformMove, batch: FollowBatch) => unknown;
+
   export const model: {
     /** model.read */
     document(): Promise<DocumentInfo>;
@@ -352,6 +364,18 @@ declare module "sawhorse" {
     cutList(options?: { rounding?: "sixteenth" | "thirty_second" | "half_mm"; visibleOnly?: boolean }): Promise<CutList>;
     /** Start a batch of changes named `name` (the undo step's name). Committing needs model.write. */
     batch(name: string): Batch;
+    /**
+     * model.write. Hear every transform the person commits (Move, Rotate, and any tool that
+     * moves nodes the same way) before it is applied: `move.nodes` are the instances it moves,
+     * `move.transform` what it does to each (in its parent's axes, as the `transform` op takes
+     * it). The follower adds its own ops to `batch` (the same kinds `batch()` takes, placeholders
+     * included), and they are applied in the SAME undo step as the transform. Return a function
+     * to hear the outcome once the step is applied (`result.value(p)` reads a placeholder of
+     * the follower's own ops); it is not called when the step was refused. Adding nothing is
+     * fine: the transform goes on alone. A follower that throws or stops refuses the transform,
+     * with the reason in the status line. Copies (Ctrl) and sketch geometry do not call it.
+     */
+    followTransforms(handler: TransformFollower): Promise<void>;
   };
 
   // ---- the window ------------------------------------------------------------------------
