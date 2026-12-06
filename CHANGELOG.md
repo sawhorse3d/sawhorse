@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Cabinet generator / Room layout: uppers over a row, 2026-12-06)
+
+- **The uppers over a row of base cabinets, and the base cabinets under a row of uppers, are worked out.** One cabinet per cabinet of the row, the same width, over (or under) the same place, its back on the row's back line; a cabinet narrower than 9 in shares one with its neighbour; a tall cabinet, a filler or an opening gets nothing over it and is named. Only the arithmetic for now: no button yet. Nothing changes for any cabinet.
+
 ### Changed (docs: the kitchen in one flow, 2026-12-05)
 
 - **The layout plan.** [docs/ONE-FLOW.md](docs/ONE-FLOW.md) says how the room and cabinet tools become one flow: click a wall for a run with its cabinets, ladders and top; click a cabinet's side to add a cabinet, an appliance or a filler; a snap switch and catch distance; one list of checks. With what else to streamline after it. The roadmap's "Next" table points to it.
