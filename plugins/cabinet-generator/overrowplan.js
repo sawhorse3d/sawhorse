@@ -19,11 +19,14 @@ import { planCabinet } from "./trim.js";
  * @typedef {{ sizes: Sizes, planned: ReturnType<typeof planCabinet>, frame: Frame, over: string[] }} Made */
 /** @typedef {{ mode: "uppers" | "base", error: string } | { mode: "uppers" | "base", error?: undefined, line: string, depth: number, made: Made[], label: string, done: string }} Offer */
 
+/** The name a new cabinet of each starting point starts with (the panel's own: PRESETS). */
+export const FIRST = { wall: "Wall 1", base: "Base 1", tall: "Pantry 1" };
+
 /** A new cabinet of `preset` as the panel starts one from `draft` under `project`: its kind's height from the project, no toe kick
- * under a ladder base, the project's pulls; then the width and depth (and name) given. @param {Sizes} draft @param {"wall" | "base"} preset
+ * under a ladder base, the project's pulls; then the width and depth (and name) given. @param {Sizes} draft @param {"wall" | "base" | "tall"} preset
  * @param {import("./project.js").Project | null} project @param {boolean} metric @param {string} name @param {number} width @param {number | null} depth */
 export function startedOver(draft, preset, project, metric, name, width, depth) {
-  const started = applyPreset({ ...draft, name: `${preset === "wall" ? "Wall" : "Base"} 1` }, preset, metric);
+  const started = applyPreset({ ...draft, name: FIRST[preset] }, preset, metric);
   let s = project?.base === "frame" ? withoutKick(started) : started;
   const h = projectHeight(project, heightKind(started));
   if (h !== null) s = { ...s, height: h };
@@ -39,6 +42,19 @@ const box = (w, c) => {
   const pts = [0, 1].flatMap((x) => [0, 1].flatMap((y) => [0, 1].map((z) => apply(w, [x * c.width, y * c.depth, z * c.height]))));
   return [0, 1, 2].map((i) => /** @type {[number, number]} */ ([Math.min(...pts.map((p) => p[i])), Math.max(...pts.map((p) => p[i]))]));
 };
+
+/**
+ * The line that refuses, when a new cabinet would stand in one already in the model, else "". A box that only touches does not count.
+ * @param {{ sizes: Sizes, frame: Frame }[]} made @param {import("./row.js").Cab[]} others
+ */
+export function standingIn(made, others) {
+  for (const m of made) {
+    const b = box(m.frame, m.sizes);
+    const hit = others.find((o) => box(o.world, o).every(([lo, hi], i) => Math.min(hi, b[i][1]) - Math.max(lo, b[i][0]) > TOUCH));
+    if (hit) return `${hit.name} already stands where ${m.sizes.name} would go: move it, or delete it first.`;
+  }
+  return "";
+}
 
 /**
  * The offer for a selected row. Null when it is not a row of one kind (all base, or all wall; talls are left out) so there is
@@ -68,7 +84,7 @@ export function overRowOffer(p) {
   /** @type {Made[]} */
   const made = [];
   for (const [i, s] of spans.entries()) {
-    const name = freeName(`${preset === "wall" ? "Wall" : "Base"} 1`, names);
+    const name = freeName(FIRST[preset], names);
     names.add(name);
     const sizes = startedOver(p.draft, preset, p.project, p.metric, name, s.x1 - s.x0, first.depth);
     const planned = planCabinet(sizes, p.metric);
@@ -76,11 +92,8 @@ export function overRowOffer(p) {
     made.push({ sizes, planned, frame: frames[i], over: s.over });
   }
   // Nothing is made where a cabinet already stands.
-  for (const m of made) {
-    const b = box(m.frame, m.sizes);
-    const hit = p.others.find((o) => box(o.world, o).every(([lo, hi], i) => Math.min(hi, b[i][1]) - Math.max(lo, b[i][0]) > TOUCH));
-    if (hit) return { mode, error: `${hit.name} already stands where ${m.sizes.name} would go: move it, or delete it first.` };
-  }
+  const stuck = standingIn(made, p.others);
+  if (stuck) return { mode, error: stuck };
   const total = made.reduce((t, m) => t + m.sizes.width, 0);
   const h = made[0].sizes.height;
   const line =

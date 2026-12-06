@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout and Cabinet generator: a new run asks what to fill it with, 2026-12-06)
+
+- **What fills a run of a kind and a length is worked out by the planner (nothing uses it yet).** `plugins/cabinet-generator/runmake.js`: for a base, wall or tall run of a length, the cabinet of each count (1 to 3) `length / count` wide, started as the panel starts one (its preset, the project's height for its kind, no toe kick under a ladder base, the project's pulls) and kept only when the planner accepts that width; and the cabinets for checked data (a kind, a count, a width, a place and a label for each), named `B1 · Base 2`, refused when one would stand in a cabinet already in the model or in each other. Everything it is given is checked first and a bad request is one plain line. The tall start joins the base and wall ones in `startedOver`.
+
 ### Changed (docs: what the owner found laying out a fridge wall, and the fixes, 2026-12-06)
 
 - **[docs/ONE-FLOW.md](docs/ONE-FLOW.md) has a new section**: eight findings from a real layout (a ladder that does not follow its row, a ladder offered for uppers, two cabinets with one label, Place hidden in a folded group, walls that cannot be lowered, a run that makes no cabinets, an appliance that needs a run, no right-click on a face), each with what the code does today and its fix, in the order they are built.
