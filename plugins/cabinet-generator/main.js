@@ -32,6 +32,7 @@ import { deadCorner, deadSide } from "./deadcorner.js";
 import { fillOffers, withUnit } from "./filloffers.js";
 import { withNext } from "./nextstep.js";
 import { nextDraft } from "./nextdraft.js";
+import { generateLabel, readLength, readPlace } from "./placing.js";
 import { differences } from "./differ.js";
 import { pullPatch } from "./pulls.js";
 import { facingPatch, heightKind, heightsOf, inFinish, ladderStart, projectHeight, readProject, withoutKick } from "./project.js";
@@ -309,10 +310,31 @@ const slide = (parent, v) => /** @type {import("sawhorse").Transform} */ (compos
 /** Where a new cabinet goes: against the last cabinet worked on, or apart. Kept for next time.
  * `deadRight` and `deadLeft`: at a dead corner, a filler strip on each row closing the corner (deadcorner.js).
  * @typedef {import("./row.js").Place | "deadRight" | "deadLeft" | "apart"} PlaceNew */
-let place = /** @type {PlaceNew} */ ((await storage.app.get("place")) ?? "right");
-let filler = /** @type {number} */ ((await storage.app.get("filler")) ?? (metric() ? 75 * MM : 3 * IN));
+let place = /** @type {PlaceNew} */ ("right");
+let filler = 0;
 /** The depth of a cabinet over the room's refrigerator (kept for next time): 24 in to start, the owner's figure. */
-let overDepth = /** @type {number} */ (Number(await storage.app.get("overDepth")) || 24 * IN);
+let overDepth = 24 * IN;
+/** A setting kept with the document, and in the app for the next new document: the document's own value, else the app's
+ * (written to the document then), else nothing. Checked by the caller. @param {string} key @returns {Promise<unknown>} */
+async function keptSetting(key) {
+  const own = await storage.document.get(key);
+  if (own !== undefined) return own;
+  const app = await storage.app.get(key);
+  if (app !== undefined) void storage.document.set(key, app);
+  return app;
+}
+/** Write a setting to both stores. @param {string} key @param {unknown} value */
+function keepSetting(key, value) {
+  void storage.app.set(key, value);
+  void storage.document.set(key, value);
+}
+/** Where the next cabinet goes, the corner filler and the depth over the fridge, as this document keeps them. */
+async function loadPlacing() {
+  place = /** @type {PlaceNew} */ (readPlace(await keptSetting("place")));
+  filler = readLength(await keptSetting("filler"), metric() ? 75 * MM : 3 * IN, true);
+  overDepth = readLength(Number(await keptSetting("overDepth")), 24 * IN);
+}
+await loadPlacing();
 /** The cabinet a new one goes against (the one edited, else the last made or edited), named. @type {{ id: number, name: string } | null} */
 let anchor = null;
 const LAST = "last";
@@ -1056,7 +1078,7 @@ function body() {
   }
   // Over the room's refrigerator, with nothing of ours selected: its depth, then the button that makes the cabinet.
   if (editing === null) out.push(len("overDepth", "Depth over the fridge", overDepth), { type: "button", id: "overFridge", label: "Cabinet over the fridge" });
-  out.push({ type: "button", id: "generate", label: "Generate cabinet", primary: true });
+  out.push({ type: "button", id: "generate", label: generateLabel(place, anchor?.name ?? null, editing !== null), primary: true });
   if (editing !== null && replace) out.push({ type: "button", id: "replace", label: replace });
   out.push({ type: "note", id: "status", text: "" }, { type: "note", id: "summary", text: "" });
   return out;
@@ -1106,7 +1128,7 @@ const panel = await ui.registerPanel({
     if (id === "overDepth") {
       if (typeof values.overDepth === "number" && values.overDepth > 0) {
         overDepth = values.overDepth;
-        void storage.app.set("overDepth", overDepth);
+        keepSetting("overDepth", overDepth);
       }
       return;
     }
@@ -1120,7 +1142,7 @@ const panel = await ui.registerPanel({
         stripChoice = null;
       }
       else if (typeof values.filler === "number" && values.filler >= 0) filler = values.filler;
-      void storage.app.set(id, id === "place" ? place : filler);
+      keepSetting(id, id === "place" ? place : filler);
       shown = "";
       return refresh();
     }
@@ -1266,7 +1288,7 @@ async function explain() {
   const planned = wrong ? null : all;
   /** @type {Record<string, Record<string, unknown>>} */
   const fields = {
-    generate: { label: editing === null ? "Generate cabinet" : "Add another like this", disabled: !!wrong },
+    generate: { label: generateLabel(place, anchor?.name ?? null, editing !== null), disabled: !!wrong },
     status:
       editing !== null && why
         ? { text: why, tone: "warning" }
@@ -1920,7 +1942,7 @@ async function generateNow(mode, s, target = null, force = false, extra = null, 
     // Around a corner, the row goes on down the new wall: right of a right turn, left of a left one.
     if (turned) {
       place = turned;
-      void storage.app.set("place", place);
+      keepSetting("place", place);
     }
   }
   await syncOnce();
@@ -2773,7 +2795,7 @@ async function fillRun(side, what) {
       draft = { ...draft, width: /** @type {number} */ (offer.width) };
       void storage.app.set("sizes", draft);
       place = side;
-      void storage.app.set("place", place);
+      keepSetting("place", place);
       lastId = edge.id;
       await storage.document.set(LAST, edge.id);
       await model.select([]);
@@ -2996,7 +3018,8 @@ events.on("documentOpened", () => {
   editingBase = null;
   baseHeld.clear();
   picks = {};
-  return sync();
+  // This document's own place, filler and fridge depth (the app's for one that has none).
+  return loadPlacing().then(() => sync());
 });
 // Lengths in the summaries and the rows panel are in the document's units: say them again.
 events.on("unitsChanged", () => {

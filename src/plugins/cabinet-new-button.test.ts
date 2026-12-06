@@ -118,7 +118,7 @@ describe("the New cabinet button", () => {
     expect(button("newCabinet")).toEqual({ type: "button", id: "newCabinet", label: "New cabinet" });
     expect(host.body[0].id).toBe("newCabinet");
     expect(status()).toBe("Base 1 is selected: this panel edits it. New cabinet starts the next one. Next: Cut list > Nesting.");
-    expect(button("generate")!.label).toBe("Generate cabinet");
+    expect(button("generate")!.label).toBe("Add another like this");
     expect(host.fields.generate?.label).toBe("Add another like this");
     // A change while it is selected is built on it (the stand-in's build is recorded, not made).
     await cfg.onChange("shelves", { ...values(), shelves: 2 });
