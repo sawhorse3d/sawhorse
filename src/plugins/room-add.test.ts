@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addSpot, alongRun, emptyRoom, frameOnRun, freeAt, frontLine, isPlain, membership, moveTo, runTakes, IDENTITY, type Cab, type Frame, type Room, type Run } from "../../plugins/room-layout/room.js";
+import { addSpot, alongRun, emptyRoom, frameOnRun, freeAt, frontLine, isPlain, membership, moveTo, runTakes, wrongKind, IDENTITY, type Cab, type Frame, type Room, type Run } from "../../plugins/room-layout/room.js";
 
 // "Add <cabinet> to run A": the first space on the run that fits, its back on the wall, its doors to the room.
 
@@ -151,5 +151,26 @@ describe("addSpot on an invisible wall", () => {
     const s = addSpot(rm, A, c, [b1, deep, c])!;
     expect(s).not.toBeNull();
     expect(inch(alongRun(rm, A, after(c, s.frame)).t0)).toBe(27);
+  });
+});
+
+describe("wrongKind: Place says why a run does not take a cabinet", () => {
+  const rm = emptyRoom(false);
+  rm.walls.pts = [[0, 0], [144 * IN, 0], [144 * IN, 120 * IN], [0, 120 * IN]];
+  rm.walls.closed = true;
+  const uppers: Run = { id: "B", wall: 0, from: 0, to: 60 * IN, kind: "wall", depth: 12 * IN, height: 30 * IN, bottom: 54 * IN };
+  const base: Run = { id: "A", wall: 0, from: 0, to: 60 * IN, kind: "base", depth: 24 * IN, height: 34.5 * IN, bottom: 0 };
+  const box = (w: number, d: number, h: number, z = 0): Cab => ({ id: 1, name: "Base 1", min: [0, 0, z * IN], max: [w * IN, d * IN, (h + z) * IN], world: IDENTITY });
+  it("a base cabinet over an uppers run: one line naming the run's kind and the cabinet's", () => {
+    expect(wrongKind(uppers, box(24, 23.25, 34.5))).toBe("Run B is uppers: a base cabinet does not go on it.");
+    expect(wrongKind(base, box(24, 23.25, 34.5))).toBe("");
+  });
+  it("an uppers cabinet over a base run of another height, and a tall one over uppers", () => {
+    expect(wrongKind(base, box(30, 12, 30, 54))).toBe("Run A is base: an uppers cabinet does not go on it.");
+    expect(wrongKind(uppers, box(30, 12, 30, 54))).toBe("");
+    expect(wrongKind(uppers, box(24, 24, 84))).toBe("Run B is uppers: a tall cabinet does not go on it.");
+  });
+  it("a 12 in deep cabinet as high as the base run's cabinets goes on a base run (a bar-side base)", () => {
+    expect(wrongKind(base, box(24, 12, 34.5))).toBe("");
   });
 });

@@ -74,7 +74,7 @@ describe("Nesting section", () => {
     expect(document.querySelector('g.part[data-tag="2"]')!.getAttribute("class")).toContain("on");
   });
 
-  it("a part clicked in a diagram shows its grain, and picking Free to turn sets it (every copy)", () => {
+  it("a part clicked in a diagram shows its grain, and picking No grain sets it (every copy)", () => {
     const onGrain = vi.fn();
     render(<NestingSection {...props({ onGrain })} />);
     expect(screen.queryByTestId("nest-pick")).toBeNull();
@@ -83,7 +83,7 @@ describe("Nesting section", () => {
     expect(bar.textContent).toContain("1b");
     const select = bar.querySelector("select")!;
     expect(select.value).toBe("length");
-    expect([...select.options].map((o) => o.textContent)).toEqual(["Along its length", "Across its width", "Free to turn"]);
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Along the length", "Across the width", "No grain (free to turn)"]);
     fireEvent.change(select, { target: { value: "none" } });
     expect(onGrain).toHaveBeenCalledWith(expect.objectContaining({ tag: "1b" }), "none");
     // Without the handler there is no bar.

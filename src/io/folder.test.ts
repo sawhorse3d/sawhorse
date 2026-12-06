@@ -300,7 +300,7 @@ describe("Load an unpacked plugin folder, in the desktop app", () => {
 });
 
 describe("Install a plugin from a .zip, in the desktop app (#134)", () => {
-  const ZIP: FileType = { description: "Sawhorse plugin (.zip)", mime: "application/zip", extensions: [".zip"] };
+  const ZIP: FileType = { description: "Plugin (.zip)", mime: "application/zip", extensions: [".zip"] };
   const options = { multiple: false, directory: false, filters: [{ name: "Supported files", extensions: ["zip"] }] };
 
   it("starts where Open starts", async () => {

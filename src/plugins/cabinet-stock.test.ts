@@ -145,8 +145,12 @@ describe("a wide shelf", () => {
     expect(w.error).toBeNull();
     const row = wide(w.rows)[0];
     expect(row[4]).toBe("Check");
-    expect(row[1]).toContain("cabinetmakers put a 3/4 in plywood shelf at 32 to 36 in");
-    expect(row[1]).toContain("docs/research/shelf-span-sources.md");
+    // The row names the standards in words: the woodwork standards' L/144 and the trade magazine's span table, with the guide that says what they are.
+    expect(row[1]).toContain("the Architectural Woodwork Standards allow a sag of the length over 144 (1/4 in in 36 in), and the Journal of Light Construction puts");
+    expect(row[1]).toContain("a 3/4 in plywood shelf at 26 in (22 in for canned goods) before it sags visibly");
+    expect(row[1]).toContain("A centre support or a front edge strip is the usual answer (docs/DESIGN-TIPS.md).");
+    expect(row[1]).not.toMatch(/AWS|JLC/);
+    expect(row[1]).not.toContain("cabinetmakers put");
     // No shelves, no advice.
     expect(wide(plan({ ...base, width: 38 * IN + 2 * t, shelves: 0 }, false).rows)).toEqual([]);
     // Fixed shelves too.

@@ -42,7 +42,7 @@ describe("findings with a button", () => {
   it("a run past its wall's end: Change run, on that run", () => {
     const rm = room();
     rm.runs = [run("A", 100, 160)];
-    const f = check(rm, [], fmt).find((x) => /runs past the end of wall 1/.test(x.text));
+    const f = check(rm, [], fmt).find((x) => /is longer than wall 1/.test(x.text));
     expect(f?.fix).toEqual({ kind: "change", run: "A" });
   });
 

@@ -46,6 +46,9 @@ describe("cut list formatting", () => {
     // Not "Finished sizes" when a part is drawn at its cut size.
     expect(scopeNote("half_mm", true)).toMatch(/^Sizes as drawn, rounded to the nearest 0\.5 mm\. A part noted "edge banding" is drawn at its cut size, before the band .* the other parts at their finished sizes\. .* The sheet count here is a rough area estimate/);
     expect(scopeNote("half_mm", true)).not.toMatch(/Finished sizes/);
+    // The saved documents keep their words; the pane on screen names the Cabinets panel.
+    expect(scopeNote("half_mm", true)).toContain("the Cabinet generator's 10");
+    expect(scopeNote("half_mm", true, "Cabinets panel")).toContain("the Cabinets panel's 10");
     // A part label says the bands, not the metres, found by the model item a placement names.
     expect(labelBandingText(banded)).toBe("1 mm x 15/16 in, White PVC; 3 mm x 15/16 in");
     list.rows[0] = { ...banded, occurrences: [{ ...banded.occurrences[0], item: { node: 41 } }, { ...banded.occurrences[0], item: { object: 7 } }] };

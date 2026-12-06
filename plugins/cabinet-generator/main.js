@@ -755,13 +755,13 @@ function trimFields() {
     if (s.base === "toekick") out.push(pick("endDown", "Panel bottom", s.endDown, [["floor", "To the floor, over the toe kick"], ["box", "Flush with the cabinet's bottom"]]));
     out.push(pick("endFront", "Panel front", s.endFront, [["doors", "Flush with the door faces"], ["carcass", "Flush with the carcass front"]]));
     out.push(pick("endBand", "Panel edges banded", s.endBand, [["front", "Front edge"], ["frontBottom", "Front and bottom edges"], ["frontTopBottom", "Front, bottom and top edges"], ["none", "None"]]));
-    out.push(help("An end panel is a part of its own on the side's outer face.", `Its grain is up, ${exactThickness(s.thickness, m)} thick (the stock's thickness in 4 · Materials). Screw it on from inside the cabinet, with 1-1/8 in screws (source: Decor's guide). It is not drilled: no source gives a hole pattern. Its edges take the band the carcass front edges take (10 · Edge banding${s.band ? "" : ", off now"}). On a base frame the panel stops at the cabinet's bottom: set the frame's showing end back (Rows and base frames › Ends) so the toe space turns the corner.`));
+    out.push(help("An end panel is a part of its own on the side's outer face.", `Its grain is up, ${exactThickness(s.thickness, m)} thick (the stock's thickness in 4 · Materials). Screw it on from inside the cabinet, with 1-1/8 in screws, as Decor Cabinets' installation guide does (a cabinet maker's guide). It is not drilled: no source gives a hole pattern. Its edges take the band the carcass front edges take (10 · Edge banding${s.band ? "" : ", off now"}). On a base frame the panel stops at the cabinet's bottom: set the frame's showing end back (Rows and base frames › Ends) so the toe space turns the corner.`));
   }
   if (scribes) {
     out.push(len("endScribe", "Scribe allowance", s.endScribe));
-    out.push(help("Extra width cut for scribing to the wall by hand.", "Your setting, not a standard: how much wider a scribe filler is cut, and how much deeper an end panel is cut at its back edge, to scribe to the wall by hand. Wider than 1-1/2 in (38.1 mm) is warned of (source: the Architectural Woodwork Standards, AWS, for scribes at wall-to-wall installations)."));
+    out.push(help("Extra width cut for scribing to the wall by hand.", "Your setting, not a standard: how much wider a scribe filler is cut, and how much deeper an end panel is cut at its back edge, to scribe to the wall by hand. Wider than 1-1/2 in (38.1 mm) is warned of (the figure is from the Architectural Woodwork Standards, AWS, a standard that architects specify cabinetwork to, for scribes at wall-to-wall installations)."));
   }
-  if (fillers) out.push(help("A filler strip keeps doors and drawers clear of a wall.", `A filler is a strip ${s.base === "toekick" ? "above the toe kick" : "the cabinet's height"}, its face flush with the carcass front, so doors and drawers clear a wall or the next cabinet: the row counts its width. KraftMaid ships a 3 in filler with each blind corner base; IKEA's planning guide puts at least 50 mm between a cabinet and a wall (its Canadian checklist says 1 in). No general table of filler widths was found. Screw through the cabinet's side into the filler (IKEA); not drilled.`));
+  if (fillers) out.push(help("A filler strip keeps doors and drawers clear of a wall.", `A filler is a strip ${s.base === "toekick" ? "above the toe kick" : "the cabinet's height"}, its face flush with the carcass front, so doors and drawers clear a wall or the next cabinet: the row counts its width. KraftMaid ships a 3 in filler with each blind corner base; IKEA's planning guide puts at least 50 mm between a cabinet and a wall (its Canadian checklist says 1 in). No general table of filler widths was found. Screw through the cabinet's side into the filler (IKEA's planning guide); not drilled.`));
   out.push(heading("Blind corner"));
   out.push(pick("blind", "Blind corner", s.blind, [["none", "None"], ["left", "Left end in the corner"], ["right", "Right end in the corner"]]));
   if (blindOn(s)) out.push(len("blindWidth", "Blind width", s.blindWidth), help("The next cabinet's depth plus the corner filler."), len("blindPanel", "Blind panel width", s.blindPanel));
@@ -776,7 +776,7 @@ function trimFields() {
   if (s.base === "toekick") {
     out.push(heading("Toe kick"));
     out.push(pick("kickSkin", "Toe-kick skin", s.kickSkin, [["none", "None"], ["carcass", "Carcass plywood"], ["doors", "Door plywood"], ["back", "Back plywood"]]));
-    if (s.kickSkin !== "none") out.push(help("A strip in front of the toe kick, as tall as the kick.", `It goes under the cabinet and its fillers. KCMA A161.1 asks a toe kick to be at least ${m ? `${KCMA.height.mm} mm` : `${KCMA.height.in} in`} high and ${m ? `${KCMA.depth.mm} mm` : `${KCMA.depth.in} in`} deep: less is warned of, never refused.`));
+    if (s.kickSkin !== "none") out.push(help("A strip in front of the toe kick, as tall as the kick.", `It goes under the cabinet and its fillers. KCMA A161.1 (the Kitchen Cabinet Manufacturers Association's cabinet standard) asks a toe kick to be at least ${m ? `${KCMA.height.mm} mm` : `${KCMA.height.in} in`} high and ${m ? `${KCMA.depth.mm} mm` : `${KCMA.depth.in} in`} deep: less is warned of, never refused.`));
   }
   out.push(heading("Sink and microwave"));
   // A farmhouse sink's own sizes are checked where it is picked.
@@ -2294,7 +2294,7 @@ function baseFields(b) {
   out.push(len("spacing", "Sleepers at most", b.spacing), len("maxLength", "Longest piece", b.maxLength));
   out.push(pick("skin", "Toe-kick skin", b.skin, [["none", "None"], ["carcass", "Carcass plywood"], ["doors", "Door plywood"], ["back", "Back plywood"], ...(project?.facing || b.skin === "facing" ? [/** @type {[string, string]} */ (["facing", "Laminate facing"])] : [])]));
   if (b.skin === "facing") out.push(help(project?.facing ? "The front rails are faced with laminate: no plywood part is made." : "The project has no laminate facing.", `${project?.facing ? `The front rails are faced with ${project.facing.name} laminate, ${exactThickness(project.facing.thickness, metric())}: no plywood part is made.` : "The project has no laminate facing."} The toe setback must be more than its thickness.`));
-  else if (b.skin !== "none") out.push(help("A strip of the row's first cabinet's stock in front of each front rail.", `As long and as tall as the rail. KCMA A161.1 asks a toe kick to be at least ${metric() ? `${KCMA.height.mm} mm` : `${KCMA.height.in} in`} high and ${metric() ? `${KCMA.depth.mm} mm` : `${KCMA.depth.in} in`} deep: less is warned of, never refused.`));
+  else if (b.skin !== "none") out.push(help("A strip of the row's first cabinet's stock in front of each front rail.", `As long and as tall as the rail. KCMA A161.1 (the Kitchen Cabinet Manufacturers Association's cabinet standard) asks a toe kick to be at least ${metric() ? `${KCMA.height.mm} mm` : `${KCMA.height.in} in`} high and ${metric() ? `${KCMA.depth.mm} mm` : `${KCMA.depth.in} in`} deep: less is warned of, never refused.`));
   out.push(
     help(
       "Sleepers: centre to centre, and one under every joint between cabinets.",
@@ -2543,8 +2543,8 @@ async function explainRows() {
       const m = metric();
       const h = m ? KCMA.height.mm * MM : KCMA.height.in * IN;
       const d = m ? KCMA.depth.mm * MM : KCMA.depth.in * IN;
-      if (bs.height < h - 1e-6) warn.push(`The frame is ${said(bs.height)} tall: KCMA A161.1 asks a toe kick to be at least ${m ? `${KCMA.height.mm} mm` : `${KCMA.height.in} in`} high.`);
-      if (bs.setback - skin.thickness < d - 1e-6 && bs.setback - skin.thickness > 0) warn.push(`With the skin on, the toe space is ${said(bs.setback - skin.thickness)} deep: KCMA A161.1 asks for at least ${m ? `${KCMA.depth.mm} mm` : `${KCMA.depth.in} in`}.`);
+      if (bs.height < h - 1e-6) warn.push(`The frame is ${said(bs.height)} tall: KCMA A161.1 (the Kitchen Cabinet Manufacturers Association's cabinet standard) asks a toe kick to be at least ${m ? `${KCMA.height.mm} mm` : `${KCMA.height.in} in`} high.`);
+      if (bs.setback - skin.thickness < d - 1e-6 && bs.setback - skin.thickness > 0) warn.push(`With the skin on, the toe space is ${said(bs.setback - skin.thickness)} deep: KCMA A161.1 (the Kitchen Cabinet Manufacturers Association's cabinet standard) asks for at least ${m ? `${KCMA.depth.mm} mm` : `${KCMA.depth.in} in`}.`);
     }
     fields.rowChecks = warn.length ? { text: warn.join(" "), tone: "warning" } : { text: "" };
     if (v.kind === "row" && overRow) fields.overRow = overRow.error === undefined ? { text: overRow.line, tone: "info" } : { text: overRow.error, tone: "warning" };

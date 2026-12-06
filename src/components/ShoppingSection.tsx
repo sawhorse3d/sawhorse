@@ -137,7 +137,7 @@ const EMPTY: Record<ShopCategory, string> = {
   sheet: "No sheet goods.",
   lumber: "No solid lumber.",
   banding: BANDING_PLACEHOLDER,
-  hardware: "No hardware. A part carries hardware when it says so: the Cabinet generator puts hinges on each door, runners on each drawer front and pins on each loose shelf.",
+  hardware: "No hardware. A part carries hardware when it says so: the Cabinets panel puts hinges on each door, runners on each drawer front and pins on each loose shelf.",
   tools: "",
 };
 

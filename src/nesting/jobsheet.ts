@@ -4,7 +4,7 @@
 // - the sheet as its DXF file name and its label inside the file name it, its stock, the
 //   thickness to type (measured, never the stock's number), the XY datum and Z zero;
 // - a tick box for every layer in the file (exactly the DXF's layers, `dxfLayers`), with the
-//   toolpath, the depth, the bit (CNC setup > Job sheet), whether that bit fits the narrowest
+//   toolpath, the depth, the bit (CNC setup > Bits > Which bit cuts what), whether that bit fits the narrowest
 //   shape on the layer in this sheet (measured from the parts), and the dial, RPM, feed, ramp
 //   and depth per pass from `feedsForLayer`, each with its confidence, and every warning;
 // - the cut order and the tool changes: drills and pockets, then cutouts, then profiles
@@ -529,17 +529,17 @@ export const HAND_DRILL = "Drill through by hand";
 function bitFor(shop: Shop, kind: LayerKind): { tool: Tool | null; why: string } {
   if (kind === "profile") {
     const t = profileTool(shop);
-    return { tool: t, why: t ? "the profile bit (CNC setup > Tools)" : "no profile bit is chosen (CNC setup > Tools > Profile bit)" };
+    return { tool: t, why: t ? "the profile bit (CNC setup > Bits)" : "no profile bit is chosen (CNC setup > Bits > Outlines)" };
   }
   const id = shop.jobs.tools[kind];
   if (kind === "cutout" && id === null) {
     const t = profileTool(shop);
-    return { tool: t, why: t ? "the profile bit, as CNC setup > Job sheet sets cutouts" : "cutouts take the profile bit, and none is chosen (CNC setup > Tools > Profile bit)" };
+    return { tool: t, why: t ? "the profile bit, as CNC setup > Bits > Which bit cuts what sets cutouts" : "cutouts take the profile bit, and none is chosen (CNC setup > Bits > Outlines)" };
   }
   const t = toolById(shop, id);
   if (kind === "narrow") return { tool: t, why: t ? "the small pocket bit: the dado bit cannot cut these (CNC setup > Bits)" : "no small pocket bit is set (CNC setup > Bits)" };
   const label = JOB_KINDS.find((k) => k.id === kind)!.label.replace(/ \(.*\)$/, "").toLowerCase();
-  return { tool: t, why: t ? `the bit for ${label} (CNC setup > Job sheet)` : `no bit is set for ${label} (CNC setup > Job sheet)` };
+  return { tool: t, why: t ? `the bit for ${label} (CNC setup > Bits > Which bit cuts what)` : `no bit is set for ${label} (CNC setup > Bits > Which bit cuts what)` };
 }
 
 const fitsIn = (t: Tool | null, w: number) => (t && t.diameter !== null ? t.diameter < w - 1e-9 : null);
@@ -581,7 +581,7 @@ function suggestion(shop: Shop, w: number, reach: number, prefer: BitType[], met
     const t = deep[0];
     return `Largest bit in your library that fits${width ? ` (narrower than ${width})` : ""} and reaches ${d} deep: ${bitName(t, metric)}${prefer.includes(t.type) ? "" : `, though not ${typeWord(prefer[0])}`}.`;
   }
-  const would = unknown.length ? ` ${unknown.map((t) => bitName(t, metric)).join(", ")} would fit if ${unknown.length === 1 ? "its" : "their"} flutes reach ${d}: type ${unknown.length === 1 ? "its" : "their"} cutting length in CNC setup > Tools.` : " Add one in CNC setup > Tools.";
+  const would = unknown.length ? ` ${unknown.map((t) => bitName(t, metric)).join(", ")} would fit if ${unknown.length === 1 ? "its" : "their"} flutes reach ${d}: type ${unknown.length === 1 ? "its" : "their"} cutting length in CNC setup > Bits.` : " Add one in CNC setup > Bits.";
   return `No bit in your library is narrower than ${width ?? "the shapes here"} with flutes at least ${d} long.${would}`;
 }
 
@@ -618,7 +618,7 @@ function feedLines(res: FeedsResult, tool: Tool, shop: Shop, metric: boolean): F
       label: "First pass",
       value: `deeper than ${bothUnits(res.firstPass.deeperThan, metric, 4)}${res.firstPass.feedIpm !== null ? `, at ${ipm(res.firstPass.feedIpm)}` : ""}`,
       conf: seed ? confidenceOf(seed) : null,
-      from: seed ? `the bit's up-cut length and tolerance (${fromText(seed)})` : "the bit's up-cut length as typed in CNC setup > Tools",
+      from: seed ? `the bit's up-cut length and tolerance (${fromText(seed)})` : "the bit's up-cut length as typed in CNC setup > Bits",
     });
   }
   if (res.depth.recommended !== null) {
@@ -809,7 +809,7 @@ export function jobSheet(input: JobSheetInput): JobSheet {
     const pocketBit = bitFor(shop, "pocket").tool;
     if (kind === "narrow" && pocketBit && narrowest && job?.depth != null && name.endsWith(SMALL)) pick = { tool: pick.tool, why: `the small pocket bit: ${smallPocketWhy(pocketBit, narrowest, job.depth, metric)} (CNC setup > Bits)` };
     // Holes narrower than the pocket bit: the small bit is the only one that makes them.
-    if (kind === "hole" && pick.tool && pocketBit?.diameter != null && narrowest && narrowest.width < pocketBit.diameter - 1e-9) pick = { tool: pick.tool, why: `the bit for holes: ${bothUnits(narrowest.width, metric, 3)} across, narrower than the pocket bit's ${bothUnits(pocketBit.diameter, metric, 3)} (CNC setup > Job sheet)` };
+    if (kind === "hole" && pick.tool && pocketBit?.diameter != null && narrowest && narrowest.width < pocketBit.diameter - 1e-9) pick = { tool: pick.tool, why: `the bit for holes: ${bothUnits(narrowest.width, metric, 3)} across, narrower than the pocket bit's ${bothUnits(pocketBit.diameter, metric, 3)} (CNC setup > Bits > Which bit cuts what)` };
     const shallowFor = (t: Tool) => !!job && job.op === "pocket" && job.depth !== null && /^(FLIP_)?POCKET_/.test(name) && tooShallowFor(t, job.depth);
     const shallowNote = (t: Tool) => `${bitName(t, metric)} is a compression bit and this pocket (${depthText(job!.depth!, metric)}) is ${t.upcut === null ? "of a depth its up-cut part, not measured, may reach" : "no deeper than its up-cut part"}: it would cut as an up-cut bit and chip the top face. ${t.upcut === null ? "Measure its up-cut length (CNC setup > Bits), or use" : "Use"} a down-cut bit for these.`;
     const square = (t: Tool) => squaresEnds(t, list);
@@ -824,7 +824,7 @@ export function jobSheet(input: JobSheetInput): JobSheet {
       layer.tooWide = pick.tool;
       layer.fitNotes.push(fitsIn(pick.tool, w) === false ? `The pocket bit, ${wide(pick.tool)}` : !square(pick.tool) ? round(pick.tool) : shallowNote(pick.tool));
       if (narrow.tool && fitsIn(narrow.tool, w) && square(narrow.tool) && !shallowFor(narrow.tool)) {
-        layer.fitNotes.push(`Cut this layer with the narrow-groove bit, ${bitName(narrow.tool, metric)} (CNC setup > Job sheet).`);
+        layer.fitNotes.push(`Cut this layer with the narrow-groove bit, ${bitName(narrow.tool, metric)} (CNC setup > Bits > Which bit cuts what).`);
         layer.kind = "narrow";
         pick = narrow;
       }
@@ -853,9 +853,9 @@ export function jobSheet(input: JobSheetInput): JobSheet {
       // A larger bit that fits takes fewer passes: say so (never in place of the bit set).
       const own = pick.tool;
       const bigger = fitting(shop, w, prefer, own).find((t) => t.diameter! > own.diameter! + 1e-9 && square(t) && !(job && job.op === "pocket" && job.depth !== null && tooShallowFor(t, job.depth)) && (t.cuttingLength === null || t.cuttingLength >= reach - 1e-9));
-      if (bigger) layer.fitNotes.push(`${bitName(bigger, metric)} is larger and also fits${bigger.cuttingLength === null ? `, if its flutes reach ${reachText(reach, metric)}` : ""}: fewer passes. Set it in CNC setup > Job sheet to use it.`);
+      if (bigger) layer.fitNotes.push(`${bitName(bigger, metric)} is larger and also fits${bigger.cuttingLength === null ? `, if its flutes reach ${reachText(reach, metric)}` : ""}: fewer passes. Set it in CNC setup > Bits > Which bit cuts what to use it.`);
     }
-    if (pick.tool && pick.tool.diameter === null) layer.fitNotes.push(`Type ${pick.tool.name}'s cutting diameter (CNC setup > Tools): Sawhorse cannot check it fits.`);
+    if (pick.tool && pick.tool.diameter === null) layer.fitNotes.push(`Type ${pick.tool.name}'s cutting diameter (CNC setup > Bits): Sawhorse cannot check it fits.`);
     if (kind === "profile" && pick.tool && pick.tool.diameter !== null && piece.placements.length > 1 && piece.kerf < spacingNeeded(pick.tool.diameter) - 1e-9 && layer.fits !== false) {
       layer.fitNotes.push(`The parts are ${fineU(piece.kerf, units)} apart; the spacing check wants the bit plus 1/16 in, ${fineU(spacingNeeded(pick.tool.diameter), units)}: the CAM program may cut around neighbouring parts as one.`);
     }
@@ -911,7 +911,7 @@ export function jobSheet(input: JobSheetInput): JobSheet {
   let compression: string | null = null;
   if (comp?.tool) {
     const t = comp.tool;
-    const deeper = t.upcut !== null ? ` For ${t.name}: deeper than ${bothUnits(t.upcut + (t.upcutTol ?? 0), metric, 4)}, its up-cut length${t.upcutTol ? " and its tolerance" : ""}.` : ` Type ${t.name}'s up-cut length in CNC setup > Tools: Sawhorse cannot say how deep its first pass must be.`;
+    const deeper = t.upcut !== null ? ` For ${t.name}: deeper than ${bothUnits(t.upcut + (t.upcutTol ?? 0), metric, 4)}, its up-cut length${t.upcutTol ? " and its tolerance" : ""}.` : ` Type ${t.name}'s up-cut length in CNC setup > Bits: Sawhorse cannot say how deep its first pass must be.`;
     const on = layers.filter((l) => l.tool?.type === "compression").map((l) => l.name);
     compression = `The compression bit (${on.join(", ")}): its first pass must be deeper than its up-cut section, or the top face chips. A bit reseller's guide, quoted in Sawhorse's feeds research: "Compression bits fail when the first pass is too shallow … take the first pass deeper than the upcut tip (usually about one bit diameter)".${deeper}`;
   }
@@ -928,12 +928,12 @@ export function jobSheet(input: JobSheetInput): JobSheet {
     datum: `The sheet's lower-left corner is 0,0: set the job's X and Y zero at that corner of the real sheet, square to the machine. The outer rectangle on STOCK is the sheet, ${Number((piece.length * 1000).toFixed(2))} x ${Number((piece.width * 1000).toFixed(2))} mm (X by Y): measure it after the import. The file is in millimetres.`,
     zZero: "On the top of the sheet. Pocket and hole depths are measured down from the face that is up.",
     setup: `Feeds for the material above, on the ${machine.name}, ${router ? `${router.name}${router.tables.length > 1 && table ? ` (${table.label})` : ""}` : `your router at ${shop.rpm ? `${num(shop.rpm)} RPM` : "an RPM not typed yet"}`}. Every value is a starting point: the scrap test in CNC setup > Feeds finds yours.`,
-    material: `${material.label}${shop.jobs.materials[piece.stock] ? `, set for ${piece.stock}` : ", the shop's material"} (CNC setup > Job sheet)`,
+    material: `${material.label}${shop.jobs.materials[piece.stock] ? `, set for ${piece.stock}` : ", the shop's material"} (CNC setup > Files and labels)`,
     layers,
     order,
     changes,
     parts,
-    holdDown: `Flagged: ${fineU(threshold, units)} wide or narrower, the hold-down width in CNC setup > Job sheet${shop.jobs.holdDown === null ? " (Sawhorse's default, not a standard: none was found)" : ""}. The last pass of a profile frees each part: give every profile tabs or a skin, or hold every part with a vacuum table. Put screws and clamps only where nothing is cut.`,
+    holdDown: `Flagged: ${fineU(threshold, units)} wide or narrower, the hold-down width in CNC setup > Files and labels${shop.jobs.holdDown === null ? " (Sawhorse's default, not a standard: none was found)" : ""}. The last pass of a profile frees each part: give every profile tabs or a skin, or hold every part with a vacuum table. Put screws and clamps only where nothing is cut.`,
     flip,
     saw,
     ...(finish ? { finish: SAW_ORDER_NOTE } : {}),

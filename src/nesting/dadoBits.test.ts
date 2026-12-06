@@ -246,12 +246,12 @@ describe("the job sheet says why the small bit cuts each layer it takes", () => 
   it("a hole narrower than the pocket bit names its width and the bit's", () => {
     const hole = { loop: rect(0.2, 0.2, 0.205, 0.205), depth: 0.01, center: [0.2025, 0.2025] as P2, diameter: 0.005, through: false };
     const { js } = make(feat({ drills: [hole] }));
-    expect(js.layers.find((l) => l.name === "DRILL_D5MM_10MM")?.toolWhy).toBe("the bit for holes: 5.00 mm (0.197 in) across, narrower than the pocket bit's 6.35 mm (0.250 in) (CNC setup > Job sheet)");
+    expect(js.layers.find((l) => l.name === "DRILL_D5MM_10MM")?.toolWhy).toBe("the bit for holes: 5.00 mm (0.197 in) across, narrower than the pocket bit's 6.35 mm (0.250 in) (CNC setup > Bits > Which bit cuts what)");
   });
 
   it("a sheet with no small-bit layer keeps the words it had: the dado bit's layer is unchanged", () => {
     const { js } = make(feat({ pockets: [pocket(rect(0.1, 0.05, 0.1184, 0.3), 6 * MM)] }));
-    expect(layer(js, "POCKET_6MM")?.toolWhy).toBe("the bit for pockets (CNC setup > Job sheet)");
+    expect(layer(js, "POCKET_6MM")?.toolWhy).toBe("the bit for pockets (CNC setup > Bits > Which bit cuts what)");
     expect(js.layers.some((l) => l.name.endsWith("_SMALL"))).toBe(false);
   });
 });

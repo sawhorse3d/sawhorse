@@ -595,7 +595,7 @@ export function spacingProblem(n: Nesting, units: Units, chosen: SpacingBit | nu
  * Null when a bit is chosen or no router sheet has a part. */
 export function bitProblem(n: Nesting, chosen: SpacingBit | null): NestProblem | null {
   if (chosen || !n.pieces.some((p) => !p.saw && p.placements.length > 0)) return null;
-  return { kind: "nobit", tag: "", name: "Profile bit", text: "choose the bit that cuts the outlines." };
+  return { kind: "nobit", tag: "", name: "Outline bit", text: "choose the bit that cuts the outlines." };
 }
 
 /** The kinds nothing is saved for: no "Save anyway". Each has a fix or a way back. */

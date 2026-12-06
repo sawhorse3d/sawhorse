@@ -456,11 +456,12 @@ Draw the room first, then put every cabinet in it. You see that it all fits befo
    For a peninsula or an island spine, **Room › Half wall** (in the painter's row) (as high as the base cabinets to start; type 3/4 in thick for a plywood spine).
 2. **Runs › Draw a run.** Pick Base, Uppers or Tall. Click on a wall or a half wall's face where the run starts and where it ends (or type its length). A base run started beside a door stops at it. Base runs on both faces of a half wall get one countertop over both. **Add uppers over the base runs** adds the wall-cabinet runs in one click, around the windows.
 3. **Doors and windows.** Pick Door, Window or Walkway. Click its two edges on a wall (or type its width).
-4. **Make each cabinet** with the Cabinet generator, then **Cabinets › Place a cabinet** and click on a run. It snaps back to the wall, against the cabinet beside it or the run's end (else a 1/2 in grid), and is named by its place: **A1 · Base 1**, **A2 · Drawer base 2**.
+4. **Make each cabinet** with the Cabinet generator, then **Cabinets › Place a cabinet** and click on a run. It snaps back to the wall, against the cabinet beside it or the run's end (else a 1/2 in grid), and is named by its place: **A1 · Base 1**, **A2 · Drawer base 2**. The status line says what it caught ("Flush on wall 2.", "Against Pantry 17.", "At run A's end.", "On the grid.").
+   **Snap** and **Catch within**, above group 1 in the Room panel, turn that catching off or change how near it reaches (2 in, or 50 mm, to start); with **Snap** off nothing is caught and the status says "Free."
 
 **Fill what is left over.** When a row stops short of its run's end (or of a cabinet in the way), select a cabinet of the row: **Rows and base frames** says "Run A: 2 3/8 in left over at the right end" and offers what fits, each one undo step: **Filler** and **Scribe filler** (exactly the gap wide; a scribe allowance of 0 is set to 1/2 in or 12 mm, your setting), **Make … wider**, **End panel** (when the gap is the panel stock's thickness) and, from 9 in (229 mm), **New cabinet**, which sets **Place** and the draft width and leaves **Generate cabinet** to you. A change the planner would refuse is not offered.
 
-The panel's check stops for a run too short for its cabinets, a cabinet past its run's end, cabinets in each other (corners included), a base cabinet in a doorway and a wall cabinet over a window. Where there is a one-click fix (**Close gaps in run A**, **Stop run A at the door**, **Label cabinets**), the button is under the line.
+The panel's check stops for a run too short for its cabinets, a cabinet past its run's end, cabinets that overlap (corners included), a base cabinet in a doorway and a wall cabinet over a window. Where there is a one-click fix (**Close gaps in run A**, **Stop run A at the door**, **Label cabinets**), the button is under the line.
 
 **Nesting.** The room is one locked group left out of the cut list, so **Nesting** takes every cabinet in the model and no wall. The labels carry into the Cut list, the job sheets and the part labels, so each part says which cabinet it goes to. To cut part of the kitchen first, hide the other cabinets and tick **Visible only** in the Cut list.
 
@@ -544,11 +545,11 @@ Each side (**Left side**, **Right side**) takes one of these. The row counts its
 |---|---|---|
 | End panel stock | Carcass plywood | Or **Door plywood** (for a laminate face that matches the doors). The thickness is the cabinet's **Carcass, doors** stock. Fillers use the same stock. |
 | Panel bottom | To the floor, over the toe kick | Or **Flush with the cabinet's bottom** (the toe kick's top). No source picks one. Shown for a cabinet with a toe kick. |
-| Panel front | Flush with the door faces | Decor's installation guide: applied end panels are "usually flush with the door face". Or **Flush with the carcass front**. Inset fronts and open shelves have no door face to be flush with. |
+| Panel front | Flush with the door faces | Decor Cabinets' installation guide (a cabinet maker's guide): applied end panels are "usually flush with the door face". Or **Flush with the carcass front**. Inset fronts and open shelves have no door face to be flush with. |
 | Panel edges banded | Front edge | With **10 · Edge banding** on, in the band the carcass front edges take: the front edge (AWS counts the "visible front edges of ... ends" as exposed), or front and bottom (a wall cabinet's bottom edge shows), or front, bottom and top. Cut short by the band, as every banded part. |
 | Scribe allowance | 0 | Your setting, not a standard: the panel is cut this much deeper at its back edge, to scribe to the wall. The AWS standard allows scribes up to 1-1/2 in (38.1 mm) wide at wall-to-wall installations; wider is warned of. |
 
-Fasten it with screws from inside the cabinet: Decor's guide uses 1-1/8 in screws. It is not drilled, since no source gives a hole pattern. On a base frame the cabinet has no toe kick, so the panel stops at the cabinet's bottom: set the frame's showing end back (**Ends**) so the toe space turns the corner.
+Fasten it with screws from inside the cabinet: Decor Cabinets' installation guide uses 1-1/8 in screws. It is not drilled, since no source gives a hole pattern. On a base frame the cabinet has no toe kick, so the panel stops at the cabinet's bottom: set the frame's showing end back (**Ends**) so the toe space turns the corner. Every source the app names, and what each is, is in [DESIGN-TIPS.md](DESIGN-TIPS.md).
 
 **Fillers**
 
@@ -566,7 +567,7 @@ A skin is a strip in front of the toe kick, in the stock you pick: **Carcass**, 
 - **On a cabinet with a toe kick** (**Toe-kick skin** in **11 · Ends, fillers and openings**): as tall as the kick, under the cabinet and its fillers, and under an end panel that is flush with the box's bottom. It stops at an end panel to the floor.
 - **On a base frame** (**Toe-kick skin** in **Rows and base frames**): one strip in front of each ladder's front rail, as long and as tall, in the row's first cabinet's stock.
 
-KCMA A161.1 asks a toe kick to be at least 3 in (76 mm) high and 2 in (51 mm) deep. Those are checks, made only when a toe-kick skin is on: a lower kick, or less depth once the skin is in front of it, is warned of, never refused. A bare toe kick is not checked. A skin as thick as the setback, or thicker, would stand in front of the cabinets, and is refused. Glue and pin or screw the skin on from behind, and scribe it to the floor as needed (Decor: "Scribe the toe kick as needed").
+KCMA A161.1 (the Kitchen Cabinet Manufacturers Association's cabinet standard) asks a toe kick to be at least 3 in (76 mm) high and 2 in (51 mm) deep. Those are checks, made only when a toe-kick skin is on: a lower kick, or less depth once the skin is in front of it, is warned of, never refused. A bare toe kick is not checked. A skin as thick as the setback, or thicker, would stand in front of the cabinets, and is refused. Glue and pin or screw the skin on from behind, and scribe it to the floor as needed (Decor: "Scribe the toe kick as needed").
 
 ### Appliance openings
 
@@ -658,7 +659,7 @@ Warnings you may save anyway (**Save the CNC files anyway**):
 - Cuts that could not be placed, a sheet that is not the router's, and the bit warnings below.
 - **Check the assigned cutters before export.** In **CNC setup > Bits**, tick **Have it** for each bit and enter its shank and flute length; tick your collets under **Machine**. Starter entries alone do not count as owned; changing a router clears its collet confirmations, and editing a bit clears its ownership confirmation. **Bits > Which bit cuts what** assigns a bit to outlines (the profile bit), dados, the dados it can't cut, holes and cutouts. Before saving DXF or CNC files, Sawhorse warns for missing or unconfirmed tools, insufficient reach (including 0.5 mm breakthrough on through cuts), unsuitable diameters and unconfirmed collets. It uses the job sheet's measured narrowest places and its split of each pocket between the dado bit and the small bit; approximate outlines still need CAM review. **Open CNC setup...** goes to these settings. You can explicitly save after reviewing the warning. This is a geometry and inventory check; DXF has no G-code or toolpaths to validate.
 
-**Tool details in layer names.** CNC files now append the assigned tool name and diameter to every cutting layer, for example `DRILL_D4.76MM_THRU__POCKET_WITH_MY_1_8_INCH_END_MILL_D3P175MM`. The first diameter is the required hole; the second is the cutter. `POCKET_WITH` explicitly means to pocket the circle, not drill with that cutter. An unset tool says `TOOL_UNSET`; an unconfirmed tool says `OWNERSHIP_UNCONFIRMED`. The job sheet and cut order use the same names and the same captured shop settings as the DXF. Name a bit with its actual library/catalog number in Tools to carry that identity into CAM; a generic starter row does not establish a particular Carbide tool or its reach. Existing CAM layer-selection templates must be updated, or turn off **CNC setup > Job sheet > Tool details in CNC layer names**. The combined **DXF** and **DXF R12** exports retain their original layer names.
+**Tool details in layer names.** CNC files now append the assigned tool name and diameter to every cutting layer, for example `DRILL_D4.76MM_THRU__POCKET_WITH_MY_1_8_INCH_END_MILL_D3P175MM`. The first diameter is the required hole; the second is the cutter. `POCKET_WITH` explicitly means to pocket the circle, not drill with that cutter. An unset tool says `TOOL_UNSET`; an unconfirmed tool says `OWNERSHIP_UNCONFIRMED`. The job sheet and cut order use the same names and the same captured shop settings as the DXF. Name a bit with its actual library/catalog number in Tools to carry that identity into CAM; a generic starter row does not establish a particular Carbide tool or its reach. Existing CAM layer-selection templates must be updated, or turn off **CNC setup > Files and labels > Tool details in CNC layer names**. The combined **DXF** and **DXF R12** exports retain their original layer names.
 
 You get one DXF for each sheet the router cuts (and for each board, when the model has solid-lumber parts such as a lumber base frame), ready for one CAM job per sheet:
 - millimetres, with the sheet's lower-left corner at 0,0;
@@ -690,7 +691,7 @@ Full outlines take the router hours. **Nesting > Finish on the saw** has it do t
 - `PROFILE_THRU` stays, last, and is optional: the job sheet says "Optional: or stop here and finish on the saw." Cut order: drills and pockets, `NOTCH_THRU`, cutouts, the score, then the profile. Stop after the score and lay the track's edge on the part side of each score line.
 - **How much time it saves.** Each router sheet in the Nesting list says about how long it cuts and, with this off, how much less it would be with it on: the outlines' minutes less one pass round them (the score). The run sheet says the same at the top of each sheet. These are Sawhorse's estimates from the toolpaths it writes (the length at the feed, a plunge each pass; moves between cuts not counted, so the real run is longer). Carbide Create shows its own estimate but does not save it in the `.c2d`.
 - The score is cut with the down-cut pocket bit (a compression bit's up-cut tip would lift the laminate). Ticking the box raises Trim to 1/2 in (13 mm) if it is lower: the notches need that margin, and without it the last check stops the save ("Finish on the saw needs a sheet margin"), with **Re-nest for my bit**.
-- **Score with the outline bit** (CNC setup > Job sheet): a compression outline bit whose up-cut length is typed scores with its own first pass, just past the up-cut part, on every sheet at least twice that thick. It is one pass with the bit that is already in for the dados, and its down-cut flutes cut the top edge. Thinner sheets keep the Score depth above and the down-cut bit.
+- **Score with the outline bit** (CNC setup > Files and labels): a compression outline bit whose up-cut length is typed scores with its own first pass, just past the up-cut part, on every sheet at least twice that thick. It is one pass with the bit that is already in for the dados, and its down-cut flutes cut the top edge. Thinner sheets keep the Score depth above and the down-cut bit.
 - The PDF, the SVG and the Nesting list call a router sheet's cuts **Saw cuts (after the score)** and give no fence sizes: a blade removes less than the gap between parts, so a size from a fresh edge would land inside the next part. Lay the track on the part side of each score line, and never carry a line past its panel. A part with a slanted edge is not scored: the job sheet names it, and the profile pass cuts it.
 - The last check reads each score line (a part's outer rectangle, closed, spaced like the profiles) and each notch (on its own part, past its edge by the overcut, never in a part's wood, none missing).
 
@@ -778,7 +779,7 @@ A DXF holds shapes and layer names. The job sheet is the rest of what goes into 
 
 - **In the Nesting section:** each router sheet's caption has a **Job sheet** link. It opens the sheet's job sheet under its caption, with a box to tick for each cut layer, and is worked out again when the nesting or CNC setup changes. The ticks are for that screen only, and start again when the nesting is worked out again.
 - **With the CNC files:** **CNC files** saves one text file with every router sheet's job sheet, `Job sheets.txt` at the top of the job's folder, beside the `CNC` folder of DXFs. It names each sheet by its DXF's name and by the label inside the file: if you rename a DXF, find its sheet by that label.
-- **In the PDF:** after each router sheet's page, then the part labels at the end. The job sheet and label pages are on the label paper set in **CNC setup > Job sheet** (letter or A4); the rest of the booklet stays letter.
+- **In the PDF:** after each router sheet's page, then the part labels at the end. The job sheet and label pages are on the label paper set in **CNC setup > Files and labels** (letter or A4); the rest of the booklet stays letter.
 
 The track saw's sheets are not router sheets: they have no DXF and no job sheet. Each job sheet names them and points to their cut sequence and the hand work list.
 
@@ -849,7 +850,7 @@ Why each one stays on the small bit:
 
 ### Material
 
-The feeds on each sheet are read for its material, set in **CNC setup > Job sheet**: one for every sheet, and one for each of the nesting's router stocks if you want ("4 x 4 sheet, 1/4": Baltic birch). It starts as laminate-faced Baltic birch, the most cautious of the materials, so the warnings for a laminate face show until you set it. Each job sheet prints its material and where it was set.
+The feeds on each sheet are read for its material, set in **CNC setup > Files and labels**: one for every sheet, and one for each of the nesting's router stocks if you want ("4 x 4 sheet, 1/4": Baltic birch). It starts as laminate-faced Baltic birch, the most cautious of the materials, so the warnings for a laminate face show until you set it. Each job sheet prints its material and where it was set.
 
 ### Which face is up
 
@@ -862,7 +863,7 @@ Read from each part's measured cuts, not from its name. Sawhorse draws each part
 
 ### Hold-down
 
-The width under which a part is marked **Hold down** is **CNC setup > Job sheet > Hold-down width**. Left empty, it is 5 in (125 mm in a metric document): Sawhorse's own default, not a standard. No source found gives a width; [Hold the parts down](#6-hold-the-parts-down) names 3 in nailers, 4 in stretchers and drawer sides as the parts that need it most, and 5 in takes all three, the 4 9/16 in drawer sides of the Base · drawer over 2 doors among them. A part as wide as the width is marked too. Change it to suit how you hold sheets down.
+The width under which a part is marked **Hold down** is **CNC setup > Files and labels > Hold-down width**. Left empty, it is 5 in (125 mm in a metric document): Sawhorse's own default, not a standard. No source found gives a width; [Hold the parts down](#6-hold-the-parts-down) names 3 in nailers, 4 in stretchers and drawer sides as the parts that need it most, and 5 in takes all three, the 4 9/16 in drawer sides of the Base · drawer over 2 doors among them. A part as wide as the width is marked too. Change it to suit how you hold sheets down.
 
 ### Part labels
 
@@ -876,7 +877,7 @@ The PDF's last pages are one label per part on the router's sheets, sheet by she
 
 The first page of the PDF says which pages the labels are on.
 
-**CNC setup > Job sheet** sets the paper (letter or A4), the label size (4 × 2 in, the default; 4 × 3 1/3 in; or 105 × 74 mm) and cut lines round each label for plain paper. The labels are laid out edge to edge in a grid centred on the page: 4 × 2 in labels are 2 across and 5 down on letter. Sawhorse names no label product and has no source for any maker's layout, so print one page on plain paper and hold it against your label sheet before printing on labels. On plain paper, cut along the lines and tape each label to its part.
+**CNC setup > Files and labels** sets the paper (letter or A4), the label size (4 × 2 in, the default; 4 × 3 1/3 in; or 105 × 74 mm) and cut lines round each label for plain paper. The labels are laid out edge to edge in a grid centred on the page: 4 × 2 in labels are 2 across and 5 down on letter. Sawhorse names no label product and has no source for any maker's layout, so print one page on plain paper and hold it against your label sheet before printing on labels. On plain paper, cut along the lines and tape each label to its part.
 
 ## Build plans: the install plan and the assembly sheets
 

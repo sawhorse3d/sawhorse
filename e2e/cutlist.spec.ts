@@ -82,7 +82,7 @@ test("the bookshelf's cut list: rows, totals, grain and stock, hidden parts, sel
   // The top's grain across its width (a plain click picks it alone first).
   await tr("Top").click();
   await page.locator(".cutlist tbody tr", { hasText: "Top" }).click({ button: "right" });
-  await page.getByRole("menuitemradio", { name: /across/ }).click();
+  await page.getByRole("menuitemradio", { name: /across the width/i }).click();
   await expect(hint(page)).toContainText("Grain of 'Top': across W");
   await expect(page.locator(".cutlist tbody tr", { hasText: "Top" }).locator("td").nth(3).locator("i.grain")).toHaveCount(1);
   // Ctrl+Z and Ctrl+Y work while the pane's controls have focus (the select, the checkbox).
@@ -205,7 +205,7 @@ test("the cut list fits the 300 px pane at every rounding, unit and grain, with 
     });
     return [...over, ...(await tableClipped(page))];
   };
-  const grains = [/along the length/, /across/, /No grain/];
+  const grains = [/along the length/i, /across the width/i, /No grain/];
   for (const rounding of ["follow", "sixteenth", "thirty_second", "half_mm"]) {
     await page.getByLabel("Round sizes to").selectOption(rounding);
     for (const g of grains) {

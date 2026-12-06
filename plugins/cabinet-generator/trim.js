@@ -299,7 +299,7 @@ export function trimParts(s, metric) {
     parts.push(part);
     const front = proud > 0 ? `its front flush with the ${s.layout === "drawers" || s.layout === "trash" ? "drawer fronts" : "doors"}` : "its front flush with the carcass";
     const down = z0 > 0 ? "its bottom flush with the cabinet's bottom" : kick > 0 ? "down to the floor, over the toe kick" : "the cabinet's full height";
-    rows.push([name, `Finished end in ${stockWord}, ${exactThickness(T, metric)}: ${front}, ${down}. Screw it on from inside the cabinet (Decor's guide: 1-1/8 in screws); not drilled, as no source gives a hole pattern`, "-", "-", "Hand"]);
+    rows.push([name, `Finished end in ${stockWord}, ${exactThickness(T, metric)}: ${front}, ${down}. Screw it on from inside the cabinet (1-1/8 in screws, as Decor Cabinets' installation guide does); not drilled, as no source gives a hole pattern`, "-", "-", "Hand"]);
     if (s.endScribe > 0) rows.push([name, `Cut ${len(s.endScribe, metric)} deeper at its back edge: scribe it to the wall by hand (the scribe allowance, your setting)`, "-", "-", "Hand"]);
   }
 
@@ -323,8 +323,8 @@ export function trimParts(s, metric) {
     const size = /** @type {V3} */ ([w + extra, T, s.height - kick]);
     const at = /** @type {V3} */ ([side === "left" ? -w - extra : s.width, 0, kick]);
     parts.push({ name, material: stockName, blank: size, copies: [{ at, name }], mesh: partMesh(name, size), grain: upright(size) });
-    rows.push([name, `Filler ${len(w, metric)} wide in ${stockWord}, ${exactThickness(T, metric)}, its face flush with the carcass front${kick > 0 ? ", above the toe kick" : ""}. Screw through the cabinet's side into its edge (IKEA), fixed before the cabinet is installed (Decor); not drilled`, "-", "-", "Hand"]);
-    if (kind === "scribe") rows.push([name, extra > 0 ? `Cut ${len(extra, metric)} wider on its wall side (the scribe allowance, your setting): scribe it to the wall by hand, tracing the wall with a block and a pencil (IKEA), down to ${len(w, metric)}` : "A scribe filler with no scribe allowance is a plain filler: set the allowance (Ends, fillers and openings) to cut it wider", "-", "-", extra > 0 ? "Hand" : "Check"]);
+    rows.push([name, `Filler ${len(w, metric)} wide in ${stockWord}, ${exactThickness(T, metric)}, its face flush with the carcass front${kick > 0 ? ", above the toe kick" : ""}. Screw through the cabinet's side into its edge (IKEA's planning guide), fixed before the cabinet is installed (Decor Cabinets' installation guide); not drilled`, "-", "-", "Hand"]);
+    if (kind === "scribe") rows.push([name, extra > 0 ? `Cut ${len(extra, metric)} wider on its wall side (the scribe allowance, your setting): scribe it to the wall by hand, tracing the wall with a block and a pencil (IKEA's planning guide), down to ${len(w, metric)}` : "A scribe filler with no scribe allowance is a plain filler: set the allowance (Ends, fillers and openings) to cut it wider", "-", "-", extra > 0 ? "Hand" : "Check"]);
   }
 
   // --- the toe-kick skin: in front of the kick, under the cabinet and its fillers ------------
@@ -345,7 +345,7 @@ export function trimParts(s, metric) {
     const length = carcassWidth + beyond("left") + beyond("right");
     const size = /** @type {V3} */ ([length, ts, kick]);
     parts.push({ name: "Toe kick skin", material, blank: size, copies: [{ at: [x0, s.toeSetback - ts, 0], name: "Toe kick skin" }], mesh: partMesh("Toe kick skin", size), grain: length >= kick ? "length" : "width" });
-    rows.push(["Toe kick skin", `${len(length, metric)} x ${len(kick, metric)} in ${s.kickSkin === "back" ? "back" : s.kickSkin === "doors" ? "door" : "carcass"} plywood, ${exactThickness(ts, metric)}, in front of the toe kick: glue and pin or screw it on from behind. Scribe it to the floor as needed (Decor: "Scribe the toe kick as needed")`, "-", "-", "Hand"]);
+    rows.push(["Toe kick skin", `${len(length, metric)} x ${len(kick, metric)} in ${s.kickSkin === "back" ? "back" : s.kickSkin === "doors" ? "door" : "carcass"} plywood, ${exactThickness(ts, metric)}, in front of the toe kick: glue and pin or screw it on from behind. Scribe it to the floor as needed (Decor Cabinets' installation guide: "Scribe the toe kick as needed")`, "-", "-", "Hand"]);
   }
 
   // --- openings: space, nothing cut ------------------------------------------------------------
@@ -416,8 +416,8 @@ export function trimChecks(s, metric, say) {
     const ts = s.kickSkin === "back" ? s.backThickness : s.kickSkin === "doors" ? doorThick(s) : s.thickness;
     const h = printed(KCMA.height, metric);
     const d = printed(KCMA.depth, metric);
-    if (s.toeKick < h - E) out.push(`The toe kick is ${l(s.toeKick)} high: KCMA A161.1 asks for at least ${printedText(KCMA.height, metric)}.`);
-    if (s.toeSetback - ts < d - E && s.toeSetback - ts > 0) out.push(`With the skin on, the toe space is ${l(s.toeSetback - ts)} deep: KCMA A161.1 asks for at least ${printedText(KCMA.depth, metric)}. Set the kick back further, or skin it in thinner stock.`);
+    if (s.toeKick < h - E) out.push(`The toe kick is ${l(s.toeKick)} high: KCMA A161.1 (the Kitchen Cabinet Manufacturers Association's cabinet standard) asks for at least ${printedText(KCMA.height, metric)}.`);
+    if (s.toeSetback - ts < d - E && s.toeSetback - ts > 0) out.push(`With the skin on, the toe space is ${l(s.toeSetback - ts)} deep: KCMA A161.1 (the Kitchen Cabinet Manufacturers Association's cabinet standard) asks for at least ${printedText(KCMA.depth, metric)}. Set the kick back further, or skin it in thinner stock.`);
   }
   if (s.sinkWidth > 0 || s.sinkApron) {
     const w = s.sinkWidth / IN;

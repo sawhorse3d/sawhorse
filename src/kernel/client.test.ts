@@ -231,7 +231,7 @@ describe("the kernel client", () => {
     const r = await q;
     expect(r).toBeInstanceOf(KernelUnavailableError);
     // The rebuild counts its worker under its own reason, the Cancel's (as before #162).
-    expect((r as Error).message).toBe("The kernel failed 4 times in half a minute (cancelled by you); reload the page.");
+    expect((r as Error).message).toBe("The modeller failed 4 times in half a minute (cancelled by you); reload the page.");
     expect(k.restarts).toHaveLength(4);
     expect(k.restarts[3]).toMatchObject({ scene: null, error: (r as Error).message });
     expect(k.made).toHaveLength(5);
@@ -424,7 +424,7 @@ describe("#162: a Cancel is not counted as a kernel failure", () => {
     boom(k.w());
     const e = await p;
     expect(e).toBeInstanceOf(KernelUnavailableError);
-    expect((e as Error).message).toBe("The kernel failed 4 times in half a minute (the kernel worker failed (boom)); reload the page.");
+    expect((e as Error).message).toBe("The modeller failed 4 times in half a minute (the kernel worker failed (boom)); reload the page.");
     expect(k.restarts.at(-1)).toEqual({ reason: "the kernel worker failed (boom)", scene: null, error: (e as Error).message });
     expect(k.made).toHaveLength(made);
     return (e as Error).message;
@@ -478,7 +478,7 @@ describe("#162: a Cancel is not counted as a kernel failure", () => {
     boom(k.w(), "boom while rebuilding");
     const e = await q;
     expect(e).toBeInstanceOf(KernelUnavailableError);
-    expect((e as Error).message).toBe("The kernel failed 4 times in half a minute (cancelled by you); reload the page.");
+    expect((e as Error).message).toBe("The modeller failed 4 times in half a minute (cancelled by you); reload the page.");
     expect(k.restarts).toHaveLength(4);
     expect(k.restarts[3]).toEqual({ reason: "cancelled by you", scene: null, error: (e as Error).message });
     expect(k.made).toHaveLength(5);

@@ -174,11 +174,11 @@ describe("the outline when the router cuts it (Finish on the saw off)", () => {
 describe("refused, with the reason, and no file", () => {
   it("no profile bit: nothing can score or cut the outlines", () => {
     const w = why(make({ shop: (s) => (s.profileTool = null) }).res);
-    expect(w).toEqual(["SCORE_1.5MM: no profile bit is chosen (CNC setup > Tools > Profile bit)."]);
+    expect(w).toEqual(["SCORE_1.5MM: no profile bit is chosen (CNC setup > Bits > Outlines)."]);
   });
 
   it("a layer with no bit, or a bit that does not fit", () => {
-    expect(why(make({ shop: (s) => (s.jobs.tools.hole = null) }).res)).toEqual(["DRILL_D5MM_13MM: no bit is set for holes (CNC setup > Job sheet)."]);
+    expect(why(make({ shop: (s) => (s.jobs.tools.hole = null) }).res)).toEqual(["DRILL_D5MM_13MM: no bit is set for holes (CNC setup > Bits > Which bit cuts what)."]);
     const w = why(make({ shop: (s) => (s.jobs.tools.hole = "seed-downcut") }).res);
     expect(w[0]).toMatch(/^DRILL_D5MM_13MM: 1\/4 in down-cut does not fit its narrowest shape, 5 mm/);
   });
@@ -194,7 +194,7 @@ describe("refused, with the reason, and no file", () => {
 
   it("a bit with no flute count", () => {
     const w = why(make({ shop: (s) => (s.tools.find((t) => t.id === "seed-endmill")!.flutes = null) }).res);
-    expect(w).toContain("DRILL_D5MM_13MM: count 1/8 in end mill's flutes (CNC setup > Tools).");
+    expect(w).toContain("DRILL_D5MM_13MM: count 1/8 in end mill's flutes (CNC setup > Bits).");
   });
 
   it("cuts in the other face", () => {

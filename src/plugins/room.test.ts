@@ -241,8 +241,8 @@ describe("check", () => {
     const f = check(rm, [cabOn(rm, r, 1, "A1 · Base 1", 24, 0), cabOn(rm, r, 2, "A2 · Base 2", 36, 30)], fmt);
     // Where the 36 is: 6 in between the cabinets (Pack closes it) and 30 in at the right end.
     expect(f).toEqual([
-      { tone: "info", text: "Run A: 6 left over between A1 and A2 (fill it from the Cabinet panel: Rows and base frames).", fix: { kind: "pack", run: "A" } },
-      { tone: "info", text: "Run A: 30 left over at its right end (fill it from the Cabinet panel: Rows and base frames)." },
+      { tone: "info", text: "Run A: 6 left over between A1 and A2 (select a cabinet of that row: its checks offer what fills the gap).", fix: { kind: "pack", run: "A" } },
+      { tone: "info", text: "Run A: 30 left over at its right end (select a cabinet of that row: its checks offer what fills the gap)." },
     ]);
   });
 
@@ -255,7 +255,7 @@ describe("check", () => {
     const past = check(rm, [cabOn(rm, r, 1, "A1 · Base 1", 24, 30)], fmt);
     expect(past[0]).toMatchObject({ tone: "error", fix: { kind: "pack", run: "A" } });
     const inside = check(rm, [cabOn(rm, r, 1, "A1 · Base 1", 24, 0), cabOn(rm, r, 2, "A2 · Base 2", 18, 20)], fmt);
-    expect(inside.some((x) => x.tone === "error" && x.text.includes("in each other"))).toBe(true);
+    expect(inside.some((x) => x.tone === "error" && x.text.includes(" overlap: move one"))).toBe(true);
   });
 
   it("catches two runs' cabinets in each other in a corner", () => {
@@ -266,10 +266,10 @@ describe("check", () => {
     rm.runs = [a, b];
     // A's right end facing wall 0 is at x = 48; its left end is the corner. B's right end facing wall 1 is at its first point (the same corner).
     const inCorner = [cabOn(rm, a, 1, "A1 · Base 1", 24, 0), cabOn(rm, b, 2, "B1 · Base 2", 24, 96 - 24)];
-    expect(check(rm, inCorner, fmt).some((x) => x.text.includes("in each other"))).toBe(true);
+    expect(check(rm, inCorner, fmt).some((x) => x.text.includes(" overlap: move one"))).toBe(true);
     // B's cabinet moved 24 in out of the corner: clear.
     const clear = [cabOn(rm, a, 1, "A1 · Base 1", 24, 0), cabOn(rm, b, 2, "B1 · Base 2", 24, 96 - 48)];
-    expect(check(rm, clear, fmt).some((x) => x.text.includes("in each other"))).toBe(false);
+    expect(check(rm, clear, fmt).some((x) => x.text.includes(" overlap: move one"))).toBe(false);
   });
 
   it("stops for a base cabinet in a door and a wall cabinet over a window, and warns of a counter over a sill", () => {
@@ -291,7 +291,7 @@ describe("check", () => {
     const r = run("A", 0, 0, 96);
     rm.runs = [r];
     const f = check(rm, [cabOn(rm, r, 1, "Base 1", 24, 0), cabOn(rm, r, 2, "A1 · Base 2", 24, 24)], fmt);
-    expect(f.find((x) => x.fix?.kind === "relabel")?.text).toBe("Labels out of date: A1, A2.");
+    expect(f.find((x) => x.fix?.kind === "relabel")?.text).toBe("Cabinet labels are out of date: A1, A2.");
     expect(labelled("A2", "A1 · Base 2")).toBe("A2 · Base 2");
     expect(bareName("B12 · Sink base")).toBe("Sink base");
   });
@@ -468,7 +468,7 @@ describe("check: what a layout must not get past", () => {
     rm.runs = [run("A", 0, 0, 60), run("B", 0, 60, 100), run("C", 1, 0, 60)];
     expect(errors(rm, [])).toEqual([]);
     rm.runs = [run("A", 0, 100, 200)];
-    expect(errors(rm, [])).toEqual(["Run A runs past the end of wall 1: change it (Change run)."]);
+    expect(errors(rm, [])).toEqual(["Run A is longer than wall 1: shorten it."]);
   });
 
   it("openings on one wall may not overlap, but one window may be over another", () => {

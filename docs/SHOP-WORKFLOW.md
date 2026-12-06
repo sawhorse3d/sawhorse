@@ -6,7 +6,7 @@ Each step: where to click, what you get, and the section of the long guide that 
    You get: the sheets, CNC setup and the new-cabinet thicknesses set once, as one undo step.
    Guide: [Set up your shop once](CNC-CABINETS.md#set-up-your-shop-once).
 
-2. **Draw the room.** Turn on **Room layout** in the Plugins pane once. In the **Room layout** panel, open **Room**: pick **Wall** in the row at the top, then click the room's inside corners. Walls come out straight and catch the ends already drawn; pick **Half wall**, **Invisible**, **Walkway**, **Door** or **Window** as you go and the line carries on. Type a length and press Enter for an exact wall. The plan under the status line shows every length and says whether the walls close; **Change wall** corrects a length; **Raise the walls** when they agree. Open **Runs**: click **Draw a run**, then a wall where it starts and where it ends, or pick a wall under **Along** and click **Run along it**. For cabinets back to back with no wall, paint that stretch **Invisible**. A door, window or walkway on a wall already drawn: pick it in the same row, then click its two edges on the wall.
+2. **Draw the room.** Turn on **Room layout** in the Plugins pane once. In the **Room layout** panel, open **Room**: pick **Wall** in the row at the top, then click the room's inside corners. Walls come out straight and catch the ends already drawn; pick **Half wall**, **Invisible**, **Walkway**, **Door** or **Window** as you go and the line carries on. Type a length and press Enter for an exact wall. The plan under the status line shows every length and says whether the walls close; **Change wall** corrects a length; **Raise the walls** when they agree. Open **Runs**: click **Draw a run**, then a wall where it starts and where it ends, or pick a wall under **Wall to fill** and click **Fill wall 2 with a run** (it names the wall). For cabinets back to back with no wall, paint that stretch **Invisible**. A door, window or walkway on a wall already drawn: pick it in the same row, then click its two edges on the wall.
    You get: walls, runs lettered A, B, C, and openings, all on the room's tags.
    Guide: [Lay out the whole kitchen](CNC-CABINETS.md#lay-out-the-whole-kitchen).
 
@@ -50,7 +50,7 @@ Each step: where to click, what you get, and the section of the long guide that 
 | Room check: a cabinet past its run's end, or gaps between cabinets | **Close gaps in run A** |
 | Room check: a run shorter than its cabinets | **Change run**, or make a cabinet narrower |
 | Room check: a base run crosses a door | **Stop run A at the door** |
-| Room check: two cabinets in each other | Place one again |
+| Room check: two cabinets overlap | Place one again |
 | Room check: labels out of date | **Label cabinets** |
 | Room check: cabinets on no run | **Add Base 3 to run A**, or **Place a cabinet** and click the run |
 | Rows and base frames: "has a toe kick" under a ladder base | **Remove its toe kick** |

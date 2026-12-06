@@ -125,7 +125,6 @@ export function StartCard({ start, go }: { start: StartCardData; go?: (pane: "pl
           <div key={line}>{line}</div>
         ))}
       </div>
-      <p className="note">The whole path: docs/SHOP-WORKFLOW.md</p>
     </div>
   );
 }

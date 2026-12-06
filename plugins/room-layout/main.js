@@ -18,10 +18,11 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runFor, runRect, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, startOn, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runFor, runRect, runTakes, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, startOn, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, wrongKind, isPlain } from "./room.js";
+import { MOST, tips } from "./tips.js";
 import { roomItems } from "./items.js";
 import { applianceAction, applianceChange, applianceFindings, applianceSection } from "./appliances.js";
-import { flipWalls, removeWall } from "./walledit.js";
+import { flipWalls, goesLine, removeRoomLine, removeWall } from "./walledit.js";
 import { CATCH_END_IN, penPoint, ring } from "./pen.js";
 import { isOpeningKind, isPaintKind, PAINT_KINDS, paintRoom } from "./paint.js";
 /** @typedef {import("./paint.js").PaintKind} PaintKind */
@@ -31,7 +32,9 @@ import { runsAlong } from "./runalong.js";
 import { planPicture } from "./plan.js";
 import { drawPlan } from "./planimage.js";
 import { sayArea, topAreas, topCost, topFinish, topsStale } from "./countertops.js";
-import { planLights, STRIPS } from "./lights.js";
+import { planLights, STRIPS, TIED_WHY } from "./lights.js";
+import { NO_WALL, noRoomLine, onlyLeftLine, overlapLine, placeNo, roomStatus, spanStatus, topSetLine } from "./words.js";
+import { caughtLine, gridOf, nearOf, penTail, readSnap, sayAfter, snapDefaults } from "./snap.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").Run} Run */
@@ -50,6 +53,8 @@ const RUNS_TAG = "Room runs";
 const TOPS_TAG = "Room tops";
 /** The appliances: placeholder boxes, never cut (the room's group is left out of the cut list). */
 const APPLIANCES_TAG = "Room appliances";
+/** The refusal when a wall button is clicked with no wall picked (Change wall). */
+const PICK_WALL = "Pick the wall first (Change wall).";
 /** The rooms kept in the document, by group id ("g12"): the newest last. */
 const ROOMS = "rooms";
 const KEEP = 20;
@@ -63,7 +68,7 @@ const MATERIALS = {
   appliance_door: { name: "Room appliance door", color: /** @type {[number, number, number, number]} */ ([208, 210, 214, 255]) },
   appliance_trim: { name: "Room appliance trim", color: /** @type {[number, number, number, number]} */ ([64, 66, 70, 255]) },
 };
-const KIND_LABEL = { base: "Base", wall: "Wall", tall: "Tall", door: "Door", window: "Window", walkway: "Walkway" };
+const KIND_LABEL = { base: "Base", wall: "Uppers", tall: "Tall", door: "Door", window: "Window", walkway: "Walkway" };
 
 const metric = () => ["mm", "cm", "m"].includes(units.system());
 /** A length as the document writes it, without the "~" of a rounded one. @param {number} m */
@@ -88,12 +93,16 @@ let settings = {
   thickness: d0.thickness,
   half: { ...d0.half },
   grid: d0.grid,
+  /** The Tips switch: design tips from standards and trade articles in the check list (tips.js). Off to start. */
+  tipsOn: false,
+  /** Snap: whether the tools catch on walls, ends and neighbours, and how near (a length). */
+  ...snapDefaults(metric()),
   /** @type {string | null} The project's heights these sizes were last set from. */
   heightsSig: /** @type {string | null} */ (null),
 };
 {
   const saved = await storage.app.get(SETTINGS_KEY);
-  if (saved && typeof saved === "object") settings = { ...settings, ...saved };
+  if (saved && typeof saved === "object") settings = { ...settings, ...saved, ...readSnap(saved, settings) };
 }
 const saveSettings = () => storage.app.set(SETTINGS_KEY, settings).catch(() => {});
 
@@ -202,7 +211,7 @@ async function missingMaterials() {
 async function build(next, title, more, cabsNow) {
   const doc = await model.document();
   if (doc.context != null) {
-    await ui.notify("Close the group or component that is open first (click empty space with Select, or Esc): the room goes at the top of the model.", { kind: "warning" });
+    await ui.notify("Leave the cabinet you are inside first: click empty space with Select.", { kind: "warning" });
     return false;
   }
   await syncFinish();
@@ -395,7 +404,7 @@ async function putOnFloor(id) {
 }
 
 async function relabelAll() {
-  const b = model.batch("Label cabinets by run");
+  const b = model.batch("Label cabinets");
   const n = relabel(b, await cabinets(), room);
   if (!n) return ui.notify("Every cabinet's label is up to date.");
   try {
@@ -449,7 +458,7 @@ let wallsShown = true;
 let editOpening = "";
 let editHalf = "";
 let editWall = "";
-/** The face "Run along it" goes on: a room wall's number or a half wall's face ("h1a"), as the select holds it. */
+/** The face "Fill wall 2 with a run" goes on: a room wall's number or a half wall's face ("h1a"), as the select holds it. */
 let alongKey = "";
 /** A face as the panel names it. @param {import("./room.js").Seg} g */
 function faceLabel(g) {
@@ -458,6 +467,8 @@ function faceLabel(g) {
 }
 /** The check's findings, as last shown (the fix buttons act on them). @type {import("./room.js").Finding[]} */
 let findings = [];
+/** The design tips for the room as last checked, when the Tips switch is on (else none): worked out with the check, never on a pointer move. @type {{ text: string, more: string }[]} */
+let tipList = [];
 /** @type {Cab[]} */
 let lastCabs = [];
 /** The base frames standing in the model, read with the cabinets: a cabinet's floor is one's top (room.js floorFor). @type {import("./room.js").FrameBox[]} */
@@ -512,13 +523,19 @@ function body() {
   /** @type {any[]} */
   const out = [];
   const errors = findings.filter((f) => f.tone === "error").length;
-  out.push({ type: "note", id: "status", text: !hasPlan() ? "Start in 1 · Room: pick Wall, then click the room's inside corners on the floor." : errors ? `${errors} problem${errors === 1 ? "" : "s"} to fix before cutting.` : `Fits. ${lastCabs.length - loose.length} cabinet${lastCabs.length - loose.length === 1 ? "" : "s"} on ${room.runs.length} run${room.runs.length === 1 ? "" : "s"}.`, tone: errors ? "error" : "info" });
+  out.push({ type: "note", id: "status", text: roomStatus({ planned: hasPlan(), errors, placed: lastCabs.length - loose.length, runs: room.runs.length }), tone: errors ? "error" : "info" });
+  out.push({ type: "checkbox", id: "tips", label: "Tips", value: settings.tipsOn }, help("Tips from kitchen guidelines, woodwork standards and makers; Why? says who. Off: nothing changes.", undefined, "tipsNote"));
   if (planNow) out.push({ type: "image", id: "plan", src: planNow, alt: "The room from above: walls solid, half walls dotted, invisible walls dashed, runs filled", width: 276 });
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
-    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : f.fix.kind === "run" ? `Make run ${f.fix.run} for them` : f.fix.kind === "floor" ? (f.fix.what === "frame" ? "Put it on its base frame" : "Put it on the floor") : "Label cabinets", primary: f.tone === "error" });
+    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs and top to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : f.fix.kind === "run" ? `Make run ${f.fix.run} for them` : f.fix.kind === "floor" ? (f.fix.what === "frame" ? "Put it on its base frame" : "Put it on the floor") : "Label cabinets", primary: f.tone === "error" });
   });
+  if (settings.tipsOn && hasPlan()) {
+    out.push({ type: "note", id: "tipsHead", text: !tipList.length ? "Tips: none for this room." : tipList.length > MOST ? `Tips (first ${MOST} of ${tipList.length})` : "Tips", tone: "info" });
+    tipList.slice(0, MOST).forEach((t, k) => out.push(help(t.text, t.more, `tip${k}`)));
+  }
 
+  out.push({ type: "checkbox", id: "snapOn", label: "Snap", value: settings.snapOn }, length("snapNear", "Catch within", settings.snapNear));
   out.push(section("room", "1 · Room", roomSummary(), open === "room"));
   if (open === "room") {
     // The painter: one row of kinds, the one painting highlighted (Wall in a new room), its sizes under it.
@@ -542,7 +559,7 @@ function body() {
     const walled = wallCount(room.walls) > 0;
     if (room.sketch) out.push({ type: "button", id: "raise", label: "Raise the walls", primary: hasPlan() && !painter });
     else if (hasPlan()) out.push({ type: "button", id: "unraise", label: "Back to the sketch" });
-    if (walled && !room.walls.closed && !room.walls.more) out.push({ type: "button", id: "flip", label: "Walls on the other side" });
+    if (walled && !room.walls.closed && !room.walls.more) out.push({ type: "button", id: "flip", label: "Room on the other side of the walls" });
     if (hasPlan()) out.push({ type: "button", id: "toggleWalls", label: wallsShown ? "Hide walls" : "Show walls" }, { type: "button", id: "clearRoom", label: "Remove the room" });
     if (walled) {
       const walls = segs(room.walls);
@@ -572,12 +589,12 @@ function body() {
   out.push(section("runs", "2 · Runs", room.runs.length ? room.runs.map((r) => `${r.id} ${fmt(r.to - r.from)}`).join(" · ") : "None yet", open === "runs"));
   if (open === "runs") {
     const k = settings.runKind;
-    out.push({ type: "select", id: "runKind", label: "New run", value: k, options: [{ value: "base", label: "Base" }, { value: "wall", label: "Uppers (wall cabinets)" }, { value: "tall", label: "Tall" }] });
-    out.push(length("runDepth", "Depth", settings[k].depth), length("runHeight", "Cabinet height", settings[k].height));
+    out.push({ type: "select", id: "runKind", label: "New run", value: k, options: [{ value: "base", label: "Base" }, { value: "wall", label: "Uppers" }, { value: "tall", label: "Tall" }] });
+    out.push(length("runDepth", "Depth of new runs", settings[k].depth), length("runHeight", "Cabinet height", settings[k].height));
     if (k === "wall") out.push(length("runBottom", "Bottom above floor", settings[k].bottom));
     const sides = faces(room);
     const along = sides.find((g) => `${g.i}` === alongKey) ?? sides[0];
-    if (along) out.push({ type: "select", id: "alongKey", label: "Along", value: `${along.i}`, options: sides.map((g) => ({ value: `${g.i}`, label: faceLabel(g) })) }, { type: "button", id: "runAlong", label: "Run along it" });
+    if (along) out.push({ type: "select", id: "alongKey", label: "Wall to fill", value: `${along.i}`, options: sides.map((g) => ({ value: `${g.i}`, label: faceLabel(g) })) }, { type: "button", id: "runAlong", label: `Fill ${faceLabel(along).split(" · ")[0].toLowerCase()} with a run` });
     out.push({ type: "button", id: "drawRun", label: "Draw a run", primary: hasPlan() && !room.runs.length, disabled: !hasPlan() });
     const free = uppersOver(room, room.runs, settings.wall);
     if (free.length) out.push({ type: "button", id: "addUppers", label: `Add uppers over the base runs (${free.map((r) => fmt(r.to - r.from)).join(", ")})` });
@@ -586,9 +603,9 @@ function body() {
       out.push({ type: "select", id: "editRun", label: "Change run", value: editRun, options: [{ value: "", label: "—" }, ...room.runs.map((r) => ({ value: r.id, label: `Run ${r.id}` }))] });
       const r = room.runs.find((x) => x.id === editRun);
       if (r) {
-        out.push(length("runFrom", "Starts along the wall", r.from), length("runLength", "Length", r.to - r.from), length("runEditDepth", "Depth", r.depth));
+        out.push(length("runFrom", "Starts along the wall", r.from), length("runLength", "Length", r.to - r.from), length("runEditDepth", `Depth of run ${r.id}`, r.depth));
         if (uppersOver(room, [r], settings.wall).length) out.push({ type: "button", id: "addUppersOne", label: `Add uppers over run ${r.id}` });
-        out.push({ type: "button", id: "deleteRun", label: `Remove run ${r.id}` });
+        out.push({ type: "button", id: "deleteRun", label: `Remove run ${r.id} (its cabinets stay, off any run)` });
       }
     }
   }
@@ -598,7 +615,7 @@ function body() {
   out.push(section("openings", "3 · Doors and windows", room.openings.length ? room.openings.map((o) => `${KIND_LABEL[o.kind]} ${fmt(o.to - o.from)}`).join(" · ") : "None yet", open === "openings"));
   if (open === "openings") {
     const k = settings.openKind;
-    out.push({ type: "select", id: "openKind", label: "Mark a", value: k, options: [{ value: "door", label: "Door" }, { value: "window", label: "Window" }, { value: "walkway", label: "Walkway" }] });
+    out.push({ type: "select", id: "openKind", label: "Kind", value: k, options: [{ value: "door", label: "Door" }, { value: "window", label: "Window" }, { value: "walkway", label: "Walkway" }] });
     if (k === "window") out.push(length("openSill", "Sill above floor", settings.window.sill));
     out.push(length("openHead", "Top above floor", settings[k].head));
     out.push({ type: "button", id: "drawOpening", label: `Mark a ${k}`, disabled: !wallCount(room.walls) });
@@ -627,9 +644,9 @@ function body() {
         align: ["left", "left", "right", "right"],
       });
     for (const o of adds.offers) out.push({ type: "button", id: `add_${o.cab.id}_${o.run.id}`, label: `Add ${bareName(o.cab.name)} to run ${o.run.id}` });
-    for (const c of adds.none) if (room.runs.length) out.push({ type: "note", id: `addNone${c.id}`, text: `No run has ${fmt(c.max[0] - c.min[0])} free for ${bareName(c.name)}.`, tone: "info" });
-    if (placed.length) out.push({ type: "button", id: "relabel", label: "Label cabinets by run" });
-    out.push({ type: "note", id: "nestNote", text: "The room is left out of the cut list: Nesting cuts every cabinet here at once.", tone: "info" });
+    for (const c of adds.none) if (room.runs.length) out.push({ type: "note", id: `addNone${c.id}`, text: noRoomLine(fmt(c.max[0] - c.min[0]), bareName(c.name)), tone: "info" });
+    if (placed.length) out.push({ type: "button", id: "relabel", label: "Label cabinets" });
+    out.push({ type: "note", id: "nestNote", text: "The walls are not cut. Every cabinet is.", tone: "info" });
   }
 
   const slabs = topAreas(tops(room, lastCabs));
@@ -665,8 +682,8 @@ function lightsBody(out, byRun) {
     out.push(
       { type: "select", id: "lightVolts", label: "Volts", value: `${o.volts}`, options: [5, 12, 24].map((v) => ({ value: `${v}`, label: `${v} V` })) },
       { type: "number", id: "lightW", label: "Watts a metre", value: o.wPerM, unit: "none", min: 0 },
-      { type: "number", id: "lightCut", label: "Cut every (mm)", value: o.cutMm, unit: "none", min: 0 },
-      { type: "number", id: "lightWidth", label: "Width (mm)", value: o.widthMm, unit: "none", min: 0 },
+      length("lightCut", "Cut every", o.cutMm / 1000),
+      length("lightWidth", "Strip width", o.widthMm / 1000),
       length("lightFeed", "One feed runs", o.feedM),
       length("lightReel", "Reel", o.reelM),
       { type: "checkbox", id: "lightData", label: "Addressable (data wire)", value: o.data },
@@ -687,13 +704,13 @@ function lightsBody(out, byRun) {
   });
   p.lit.forEach((l, k) => {
     if (l.error) out.push({ type: "note", id: `lightE${k}`, text: l.error, tone: "error" });
-    l.warnings.forEach((w, j) => out.push({ type: "note", id: `lightW${k}_${j}`, text: w, tone: "warning" }));
+    l.warnings.forEach((w, j) => out.push({ type: "note", id: `lightW${k}_${j}`, text: w, ...(/each on its own driver/.test(w) ? { more: TIED_WHY } : {}), tone: "warning" }));
   });
-  if (p.drivers.length) out.push({ type: "note", id: "lightDrivers", text: `${p.drivers.length} × ${strip.volts} V ${p.driverWatts} W Class 2 driver${p.drivers.length > 1 ? "s" : ""}: ${p.drivers.map((d) => `${d.load.toFixed(1)} W (${Math.round((100 * d.load) / d.watts)}%)`).join(", ")}.${p.drivers.length > 1 ? ` Keep them apart: no wire joins two drivers' outputs${strip.data ? ", and each has its own controller" : ""} (NEC 725.121(B)).` : ""}`, tone: "info" });
+  if (p.drivers.length) out.push({ type: "note", id: "lightDrivers", text: `${p.drivers.length} × ${strip.volts} V ${p.driverWatts} W Class 2 driver${p.drivers.length > 1 ? "s" : ""}: ${p.drivers.map((d) => `${d.load.toFixed(1)} W (${Math.round((100 * d.load) / d.watts)}%)`).join(", ")}.${p.drivers.length > 1 ? ` Keep them apart: no wire joins two drivers' outputs${strip.data ? ", and each has its own controller" : ""}.` : ""}`, ...(p.drivers.length > 1 ? { more: TIED_WHY } : {}), tone: "info" });
   const gaps = [...new Map(p.lit.map((l) => [l.run, l])).values()].map((l) => `${l.run}: ${l.overCounter == null ? "" : `${fmt(l.overCounter)} over the counter, `}${fmt(l.underCeiling)} under the ceiling`);
   out.push({ type: "note", id: "lightGaps", text: gaps.join(" · "), tone: "info" });
   if (p.buy.length) out.push({ type: "table", id: "lightBuy", columns: ["Buy", "How much"], rows: p.buy.map((b) => [b.item, b.qty]), align: ["left", "right"] });
-  out.push({ type: "note", id: "lightHow", text: "Driver in a cabinet you can open, on a lighting circuit (not a counter outlet). CL2-rated cable in the wall, out just under each cabinet at its feed end.", tone: "info" });
+  out.push({ type: "note", id: "lightHow", text: "Put the power supply in a cabinet you can open, on a lighting circuit.", more: "Not a counter outlet. Use CL2-rated cable in the wall, out just under each cabinet at its feed end.", tone: "info" });
 }
 
 /** @type {import("sawhorse").Panel | null} */
@@ -711,6 +728,14 @@ function refresh() {
       const walls = solids.filter((x) => x.tag === WALLS_TAG);
       wallsShown = !walls.length || walls.some((x) => x.visible);
       findings = [...sketchFindings(room, fmt), ...check(room, lastCabs, fmt, proj, lastFrames), ...applianceFindings(room, lastCabs, fmt)];
+      // Tips are only a help: one that cannot be worked out must not stop the check from showing.
+      tipList = [];
+      if (settings.tipsOn)
+        try {
+          tipList = tips(room, lastCabs, fmt, proj);
+        } catch (e) {
+          console.error("Room layout: the design tips could not be worked out:", e instanceof Error ? e.message : String(e));
+        }
       // The tops in the model are as the cabinets stand when the room was last built: say so when they have moved since.
       if (groupId != null && topsStale(tops(room, lastCabs), solids.filter((x) => x.tag === TOPS_TAG))) findings.push({ tone: "info", text: "The countertops do not match the cabinets as they stand now.", fix: { kind: "tops" } });
       const loose = membership(room, lastCabs).loose.filter((c) => isPlain(c.node.transform));
@@ -746,6 +771,11 @@ panel = await ui.registerPanel({
       open = v ? id : null;
       return panel?.setBody(body());
     }
+    if (id === "tips") {
+      settings.tipsOn = v === true;
+      await saveSettings();
+      return refresh();
+    }
     const num = typeof v === "number" && Number.isFinite(v) ? v : null;
     if (/^app[A-Z]/.test(id)) {
       const x = applianceChange(room, lastCabs, id, v, num);
@@ -757,8 +787,8 @@ panel = await ui.registerPanel({
       if (id === "lightStrip" && typeof v === "string") lights.strip = v;
       else if (id === "lightVolts" && typeof v === "string") lights.other.volts = Number(v);
       else if (id === "lightW" && num != null && num >= 0) lights.other.wPerM = num;
-      else if (id === "lightCut" && num != null && num >= 0) lights.other.cutMm = num;
-      else if (id === "lightWidth" && num != null && num >= 0) lights.other.widthMm = num;
+      else if (id === "lightCut" && num != null && num >= 0) lights.other.cutMm = Math.round(num * 1e6) / 1e3;
+      else if (id === "lightWidth" && num != null && num >= 0) lights.other.widthMm = Math.round(num * 1e6) / 1e3;
       else if (id === "lightFeed" && num != null && num >= 0) lights.other.feedM = num;
       else if (id === "lightReel" && num != null && num > 0) lights.other.reelM = num;
       else if (id === "lightData" && typeof v === "boolean") lights.other.data = v;
@@ -779,6 +809,12 @@ panel = await ui.registerPanel({
       room.walls.thickness = num;
     } else if ((id === "halfHeight" || id === "halfThickness") && num && num > 0) {
       settings.half[id === "halfHeight" ? "height" : "thickness"] = num;
+      await saveSettings();
+    } else if (id === "snapOn" && typeof v === "boolean") {
+      settings.snapOn = v;
+      await saveSettings();
+    } else if (id === "snapNear" && num != null && num > 0) {
+      settings.snapNear = num;
       await saveSettings();
     } else if (id === "alongKey" && typeof v === "string") alongKey = v;
     else if (id === "editWall" && typeof v === "string") editWall = v;
@@ -865,7 +901,7 @@ panel = await ui.registerPanel({
         else await build(c.room, "Close the room");
       } else if (f?.kind === "heights") {
         const h = readHeights(proj);
-        if (h) await build(snapRuns(room, h), "Set runs to the project's heights");
+        if (h) await build(snapRuns(room, h), "Set runs and top to the project's heights");
       } else if (f?.kind === "lower" && f.half != null && f.to) {
         const to = f.to;
         await build({ ...room, halves: room.halves.map((h) => (h.id === f.half ? { ...h, height: to } : h)) }, `Lower half wall H${f.half}`);
@@ -903,14 +939,14 @@ panel = await ui.registerPanel({
       const k = settings.runKind;
       const { runs, why } = runsAlong(room, g.i, k, settings[k]);
       if (!runs.length) return ui.notify(`${faceLabel(g)}: ${why}`, { kind: "error" });
-      if (await rebuild({ ...room, runs: [...room.runs, ...runs] }, `Run ${runs.map((r) => r.id).join(", ")}`)) await ui.notify(`Run ${runs.map((r) => `${r.id} ${fmt(r.to - r.from)}`).join(", ")} on ${faceLabel(g).split(" · ")[0].toLowerCase()}. Place puts cabinets on it.`);
+      if (await rebuild({ ...room, runs: [...room.runs, ...runs] }, `Run ${runs.map((r) => r.id).join(", ")}`)) await ui.notify(`Run ${runs.map((r) => `${r.id} ${fmt(r.to - r.from)}`).join(", ")} on ${faceLabel(g).split(" · ")[0].toLowerCase()}. Click Place a cabinet to put cabinets on it.`);
       return;
     }
     if (id === "drawOpening") return ui.activateTool("opening");
     if (id === "addUppers" || id === "addUppersOne") {
       const under = id === "addUppers" ? room.runs : room.runs.filter((r) => r.id === editRun);
       const ups = uppersOver(room, under, settings.wall);
-      if (!ups.length) return ui.notify("Every base run already has uppers over it (or a window there).");
+      if (!ups.length) return ui.notify(`No uppers fit: each base run's free span is under ${fmt(MIN_RUN)}, or a window or tall run is there.`);
       return rebuild({ ...room, runs: [...room.runs, ...ups] }, `Uppers ${ups.map((r) => r.id).join(", ")}`);
     }
     if (id === "deleteHalf") {
@@ -933,15 +969,25 @@ panel = await ui.registerPanel({
       }
       return refresh();
     }
-    if (id === "flip") return rebuild(flipWalls(room, Number(editWall) || 0), "Walls on the other side");
+    if (id === "flip") {
+      // With the walls in one piece there is nothing to pick: the piece turns. In several, the picked wall says which.
+      const i = editWall === "" ? (room.walls.more ? -1 : 0) : Number(editWall);
+      if (i < 0 || i >= wallCount(room.walls)) return void (await ui.notify(PICK_WALL, { kind: "warning" }));
+      const what = room.walls.more ? `Room on the other side of wall ${wallName(i)}` : "Room on the other side of the walls";
+      const goes = goesLine(room, i);
+      if (goes && !(await ui.confirm({ title: `${what}?`, text: goes, ok: "Turn" }))) return;
+      return rebuild(flipWalls(room, i), what);
+    }
     if (id === "deleteWall") {
       const i = editWall === "" ? -1 : Number(editWall);
-      if (i < 0 || i >= wallCount(room.walls)) return;
+      if (i < 0 || i >= wallCount(room.walls)) return void (await ui.notify(PICK_WALL, { kind: "warning" }));
+      const goes = goesLine(room, i, true);
+      if (goes && !(await ui.confirm({ title: `Remove wall ${wallName(i)}?`, text: goes, ok: "Remove" }))) return;
       editWall = "";
-      return rebuild(removeWall(room, i), `Remove wall ${i + 1}`);
+      return rebuild(removeWall(room, i), `Remove wall ${wallName(i)}`);
     }
     if (id === "clearRoom") {
-      if (!(await ui.confirm({ title: "Remove the room?", text: "The walls, half walls, runs, doors and windows go (one undo step). The cabinets stay.", ok: "Remove" }))) return;
+      if (!(await ui.confirm({ title: "Remove the room?", text: removeRoomLine(room), ok: "Remove" }))) return;
       return rebuild({ ...emptyRoom(metric()), walls: { ...emptyRoom(metric()).walls, thickness: room.walls.thickness, height: room.walls.height }, top: room.top }, "Remove the room");
     }
     if (id === "deleteRun") {
@@ -1012,7 +1058,12 @@ function roomPicture() {
 }
 
 const reach = () => 12 * IN;
-const near = () => (metric() ? 50 * 0.001 : 2 * IN);
+/** How near a wall, an end or a neighbour catches: the panel's Catch within, 0 with Snap off. */
+const near = () => nearOf(settings);
+/** The grid a point rounds to: the room's step, none with Snap off. */
+const grid = () => gridOf(settings);
+/** How near a wall a click on it is: not a snap, so Snap off leaves it alone. */
+const touch = () => (metric() ? 50 * 0.001 : 2 * IN);
 
 // --- The pen: where a wall's corner goes ---------------------------------------------------
 
@@ -1041,7 +1092,7 @@ function penAt(e, from, prev, drawing) {
   const p = rayFloor(e);
   if (!p) return null;
   const t = penTargets();
-  return penPoint(p, { from, ends: drawing.length ? [...t.ends, ...drawing] : t.ends, faces: t.faces, prev, step: settings.grid, free: e.alt, catchEnd: metric() ? 0.1 : CATCH_END_IN * IN, catchLine: near() });
+  return penPoint(p, { from, ends: drawing.length ? [...t.ends, ...drawing] : t.ends, faces: t.faces, prev, step: grid(), free: e.alt, catchEnd: metric() ? 0.1 : CATCH_END_IN * IN, catchLine: near() });
 }
 /** The overlay for the pen: a ring on every end it can catch, a larger one on the end it caught, a dashed line to the end a
  * corner lines up with. @param {import("./pen.js").Pen | null} pen @param {V2[]} drawing */
@@ -1066,6 +1117,8 @@ const lastDir = (pts) => (pts.length >= 2 ? [pts[pts.length - 1][0] - pts[pts.le
 let first = null;
 /** @type {{ wall: WallKey, s: number } | null} */
 let hover = null;
+/** The last click was not near any wall: the status says so until the next move or click. */
+let missed = false;
 
 /** The span between the first click and the cursor on the first click's wall. @returns {[number, number] | null} */
 function span() {
@@ -1085,9 +1138,9 @@ function onWall(e, kind) {
     // Past the wall's end: keep to the first click's wall.
     const g = face(room, wall);
     const s = Math.min(Math.max((p[0] - g.a[0]) * g.dir[0] + (p[1] - g.a[1]) * g.dir[1], 0), g.len);
-    return { wall, s: snapOnWall(room, wall, s, settings.grid, near(), kind).s };
+    return { wall, s: snapOnWall(room, wall, s, grid(), near(), kind).s };
   }
-  return { wall, s: snapOnWall(room, wall, hit.s, settings.grid, near(), kind).s };
+  return { wall, s: snapOnWall(room, wall, hit.s, grid(), near(), kind).s };
 }
 
 /** A run being drawn, with the panel's sizes for its kind. @param {WallKey} wall @param {number} from @param {number} to @returns {Run} */
@@ -1100,7 +1153,7 @@ function draftRun(wall, from, to) {
 async function showSpan(tool, which) {
   const pic = roomPicture();
   const sp = span();
-  const kindName = which === "run" ? `${KIND_LABEL[settings.runKind].toLowerCase()} run` : settings.openKind;
+  const kindName = which === "run" ? (settings.runKind === "wall" ? "uppers" : `${KIND_LABEL[settings.runKind].toLowerCase()} run`) : settings.openKind;
   if (hover) {
     const g = face(room, hover.wall);
     pic.overlay.push({ kind: "segments", points: [v3(g.a, lift), v3(g.b, lift)], color: "preview", width: 2 });
@@ -1125,7 +1178,7 @@ async function showSpan(tool, which) {
   await tool.setView({
     ...pic,
     busy: !!first,
-    status: !faces(room).length || (which === "opening" && !wallCount(room.walls)) ? "Sketch a wall first (Room layout › Sketch the room)." : !first ? `Click on a wall where the ${kindName} starts.` : `Click where the ${kindName} ends, or type its length. Esc starts over.`,
+    status: spanStatus({ walls: !(!faces(room).length || (which === "opening" && !wallCount(room.walls))), first: !!first, kindName, plural: kindName === "uppers", missed, reach: fmt(reach()) }),
     value: sp ? fmt(sp[1] - sp[0]) : "",
     inference: { plane: FLOOR, grid: true },
   });
@@ -1138,19 +1191,20 @@ async function addSpan(which, wall, a, b, keep) {
     const h = halfOf(room, wall);
     if (h && settings.runKind === "wall") return ui.notify(`Uppers hang on a full wall, not on half wall H${h.half.id} (${fmt(h.half.height)} high).`, { kind: "error" });
     const r = clearOfDoors(room, draftRun(wall, a, b), keep);
-    if (!r) return ui.notify("A base or tall run cannot start in a door or walkway.", { kind: "error" });
+    if (!r) return ui.notify("Start the run past the door or walkway: base and tall runs stop at them.", { kind: "error" });
     const cut = r.to - r.from < b - a - TOL;
-    if (await rebuild({ ...room, runs: [...room.runs, r] }, `Run ${r.id}`)) await ui.notify(`Run ${r.id}: ${fmt(r.to - r.from)} on wall ${wallName(wall)}${cut ? ", stopped at the door" : ""}. Place puts cabinets on it.`);
+    if (await rebuild({ ...room, runs: [...room.runs, r] }, `Run ${r.id}`)) await ui.notify(`Run ${r.id}: ${fmt(r.to - r.from)} on wall ${wallName(wall)}${cut ? ", stopped at the door" : ""}. Click Place a cabinet to put cabinets on it.`);
     return;
   }
   const k = settings.openKind;
-  if (typeof wall !== "number") return ui.notify("Doors and windows go on the room's walls.", { kind: "error" });
-  if (room.openings.some((o) => o.wall === wall && o.from < b - TOL && o.to > a + TOL)) return ui.notify("That overlaps another opening on this wall.", { kind: "error" });
+  if (typeof wall !== "number") return ui.notify("Click on a wall, not on open floor.", { kind: "error" });
+  const hit = room.openings.find((o) => o.wall === wall && o.from < b - TOL && o.to > a + TOL);
+  if (hit) return ui.notify(overlapLine(hit.kind, wallName(wall)), { kind: "error" });
   const head = Math.min(settings[k].head, room.walls.height);
   const sill = k === "window" ? settings.window.sill : 0;
-  if (head <= sill) return ui.notify("The top must be above the sill.", { kind: "error" });
+  if (head <= sill) return ui.notify("Raise the top, or lower the sill.", { kind: "error" });
   const id = room.openings.reduce((m, o) => Math.max(m, o.id), 0) + 1;
-  await rebuild({ ...room, openings: [...room.openings, { id, wall, from: a, to: b, kind: k, sill, head }] }, `Mark a ${k}`);
+  if (await rebuild({ ...room, openings: [...room.openings, { id, wall, from: a, to: b, kind: k, sill, head }] }, `Mark a ${k}`) && head < settings[k].head) await ui.notify(topSetLine(fmt(head)));
 }
 
 /** @param {"run" | "opening"} which */
@@ -1160,11 +1214,13 @@ function spanTool(which) {
     onActivate: (/** @type {import("sawhorse").Tool} */ tool) => {
       first = null;
       hover = null;
+      missed = false;
       return showSpan(tool, which);
     },
     onDeactivate: () => {
       first = null;
       hover = null;
+      missed = false;
     },
     async onEvent(/** @type {import("sawhorse").ToolEvent} */ e, /** @type {import("sawhorse").Tool} */ tool) {
       if (e.type === "leave") {
@@ -1172,6 +1228,7 @@ function spanTool(which) {
         return showSpan(tool, which);
       }
       hover = onWall(e, which === "run" ? settings.runKind : undefined);
+      missed = e.type === "click" && !hover;
       if (e.type === "click" && hover) {
         if (!first) first = hover;
         else {
@@ -1193,12 +1250,13 @@ function spanTool(which) {
       const b = back ? first.s : Math.min(g.len, first.s + r.metres);
       const f = first;
       first = null;
-      if (b - a < r.metres - TOL) await ui.notify(`Only ${fmt(b - a)} of wall ${wallName(f.wall)} is left that way.`, { kind: "warning" });
+      if (b - a < r.metres - TOL) await ui.notify(onlyLeftLine(fmt(b - a), wallName(f.wall), which === "run" ? "run" : settings.openKind), { kind: "warning" });
       await addSpan(which, f.wall, a, b, f.s);
       return showSpan(tool, which);
     },
     onCancel: (/** @type {import("sawhorse").Tool} */ tool) => {
       first = null;
+      missed = false;
       return showSpan(tool, which);
     },
   };
@@ -1262,7 +1320,8 @@ async function showWalls(tool) {
             : "Click the room's first inside corner on the floor."
         : closing
           ? "Click to close the room."
-          : `${what}: next corner, or type a length. Esc ends. Alt: any angle.`),
+          : `${what}: next corner, or type a length. Esc ends. Alt: any angle.`) +
+      (cursor && wallPen ? sayAfter(penTail(wallPen.how, grid())) : ""),
     value: last && cursor ? fmt(Math.hypot(cursor[0] - last[0], cursor[1] - last[1])) : "",
     inference: { plane: FLOOR, grid: false },
     inView: wallsInView(),
@@ -1295,6 +1354,7 @@ async function keepWalls(closed) {
   const halfName = h && isLine(h) ? "Invisible wall" : "Half wall";
   const title = onlyHalves ? `${halfName} H${x.halves.join(", H")}` : sketchy ? "Sketch the walls" : closed ? "Draw the room" : "Draw walls";
   if (!(await rebuild(x.room, title))) return;
+  if (x.clamped !== null) await ui.notify(topSetLine(fmt(x.clamped)));
   if (onlyHalves) await ui.notify(`${halfName} H${x.halves.join(", H")}. Draw a base run on each face for a peninsula; one top covers both.`);
   else await ui.notify(sketchy ? `${n} walls sketched. Check the lengths in the plan, add runs, then Raise the walls.` : `${n} walls drawn. Next: Run, along a wall.`);
 }
@@ -1310,7 +1370,7 @@ function onWallMiddle(e) {
   if (chain.length || !isOpeningKind(paintKind)) return false;
   if (first) return true;
   const p = rayFloor(e);
-  const hit = p && nearestWall(room, p, near(), true);
+  const hit = p && nearestWall(room, p, touch(), true);
   if (!hit || typeof hit.wall !== "number") return false;
   const keep = metric() ? 0.1 : CATCH_END_IN * IN;
   return hit.s > keep && hit.s < seg(room.walls, hit.wall).len - keep;
@@ -1406,7 +1466,8 @@ await ui.registerTool(guarded(wallsTool("line")));
 let carry = null;
 /** The cabinets read when the carry was picked up, for the moves while `lastCabs` is empty. @type {Cab[]} */
 let carryCabs = [];
-/** Where it would go. `made`: over no run, so it starts one on its wall (or joins the run it touches). @type {{ run: Run, t: number, frame: import("./room.js").Frame, ok: boolean, why: string, made: boolean } | null} */
+/** Where it would go. `made`: over no run, so it starts one on its wall (or joins the run it touches). `refused`: the run under the
+ * cursor does not take this kind of cabinet; `why` is the whole line. @type {{ run: Run, t: number, frame: import("./room.js").Frame, ok: boolean, why: string, made: boolean, refused?: boolean, caught?: import("./room.js").Caught } | null} */
 let spot = null;
 
 /** The top-level cabinet a picked thing is in. @param {import("sawhorse").SelectionItem | null | undefined} it @param {Cab[]} cabs */
@@ -1435,16 +1496,22 @@ function spotFor(p, c, cabs) {
     const { s, d } = project(g, p);
     return s > r.from - w / 2 && s < r.to + w / 2 && d > (halfOf(room, r.wall) ? -g.t / 2 : -g.t - 6 * IN) && d < r.depth + 12 * IN;
   });
-  // Its own kind first, then the run whose face is nearest (either side of a half wall).
+  // Its own kind first, then the run whose face is nearest (either side of a half wall). A run of a kind that does not take
+  // the cabinet (a base cabinet over an uppers run) is never a target: it would stand at that run's height. Against a wall
+  // it starts a run of its own kind instead; otherwise the status says why nothing is offered.
   const dist = (/** @type {Run} */ x) => Math.abs(project(face(room, x.wall), p).d - x.depth / 2);
   hits.sort((x, y) => Number(y.kind === kind) - Number(x.kind === kind) || dist(x) - dist(y));
-  const r = hits[0];
-  if (!r) return startSpot(p, c, cabs);
+  const r = hits.find((x) => runTakes(x, c));
+  if (!r) {
+    const start = startSpot(p, c, cabs);
+    if (start || !hits[0]) return start;
+    return { run: hits[0], t: 0, frame: c.world, ok: false, why: wrongKind(hits[0], c), made: false, refused: true };
+  }
   const { left, g, length } = runEnds(room, r);
   const want = (p[0] - left[0]) * g.u[0] + (p[1] - left[1]) * g.u[1] - w / 2;
   const others = cabs.filter((x) => x.id !== c.id);
-  const taken = (membership(room, others).byRun.get(r.id) ?? []).map((m) => /** @type {[number, number]} */ ([m.t0, m.t1]));
-  const snap = snapAlong(want, w, length, taken, settings.grid, near());
+  const taken = (membership(room, others).byRun.get(r.id) ?? []).map((m) => /** @type {[number, number, string]} */ ([m.t0, m.t1, bareName(m.cab.name)]));
+  const snap = snapAlong(want, w, length, taken, grid(), near(), r.id);
   // On an invisible wall a cabinet deeper than the run has its front in line with the run's fronts and its back past the line.
   const deep = lineOf(room, r.wall) && c.max[1] - c.min[1] > r.depth + TOL;
   const back = deep ? frontLine(room, r, others) - (c.max[1] - c.min[1]) : 0;
@@ -1453,19 +1520,19 @@ function spotFor(p, c, cabs) {
   const frame = frameOnRun(room, r, c, snap.t, z0, back);
   // Fail closed: say why it would not fit before it is dropped.
   const why = whyNot(room, r, { ...c, world: frame }, others);
-  return { run: r, t: snap.t, frame, ok: !why, why, made: false };
+  return { run: r, t: snap.t, frame, ok: !why, why, made: false, caught: snap.caught };
 }
 /** Where the carried cabinet goes over no run: against a wall, half wall or invisible wall it starts a run there, or joins the
  * run of its kind it touches end to end (`startOn`). Null when no face is near. @param {V2} p @param {Cab} c @param {Cab[]} cabs */
 function startSpot(p, c, cabs) {
-  const hit = startOn(room, c, p, reach(), settings.grid, near());
+  const hit = startOn(room, c, p, reach(), grid(), near());
   if (!hit) return null;
   const others = cabs.filter((x) => x.id !== c.id);
   // The same floor as a run's own cabinet: the floor or its base frame, or the wall run's bottom.
   const z0 = hit.run.kind === "wall" ? hit.run.bottom : floorFor(c, lastFrames, frameOnRun(room, hit.run, c, hit.t, 0, 0));
   const frame = frameOnRun(room, hit.run, c, hit.t, z0, 0);
   const why = hit.why || whyNot(room, hit.run, { ...c, world: frame }, others);
-  return { run: hit.run, t: hit.t, frame, ok: !why, why, made: true };
+  return { run: hit.run, t: hit.t, frame, ok: !why, why, made: true, caught: hit.caught };
 }
 /** @param {import("sawhorse").Tool} tool */
 async function showPlace(tool) {
@@ -1476,12 +1543,12 @@ async function showPlace(tool) {
     pic.overlay.push({ kind: "loop", points: fp.corners.map((p) => v3(p, fp.z1)), color: spot.ok ? "ok" : "warning", width: 1, dashed: true });
     const cx = fp.corners.reduce((s, p) => s + p[0], 0) / 4;
     const cy = fp.corners.reduce((s, p) => s + p[1], 0) / 4;
-    pic.labels.push({ at: [cx, cy, fp.z1], text: `${spot.run.id} · ${fmt(spot.t)} from its left${spot.ok ? "" : ` · ${spot.why}`}` });
+    if (!spot.refused) pic.labels.push({ at: [cx, cy, fp.z1], text: `${spot.run.id} · ${fmt(spot.t)} from its left${spot.ok ? "" : ` · ${spot.why}`}` });
   }
   await tool.setView({
     ...pic,
     busy: !!carry,
-    status: !faces(room).length ? "Sketch a wall first (Room layout › Sketch the room)." : !carry ? "Click a cabinet to place it (make one with the Cabinet generator)." : spot ? (spot.ok ? `Click to put ${bareName(carry.name)} on run ${spot.run.id}.` : `${bareName(carry.name)} would be ${spot.why}: move along the run.`) : `Move ${bareName(carry.name)} over a run or against a wall. Esc lets go.`,
+    status: !faces(room).length ? NO_WALL : !carry ? "Click a cabinet to place it (make one with the Cabinet generator)." : spot ? (spot.ok ? `Click to put ${bareName(carry.name)} on run ${spot.run.id}.${sayAfter(caughtLine(spot.caught))}` : spot.refused ? `${spot.why} Move it over a ${KIND_WORD[kindOf(carry)]} run or against a wall.` : `${placeNo(bareName(carry.name), spot.why)}${sayAfter(caughtLine(spot.caught))}`) : `Move ${bareName(carry.name)} over a run or against a wall. Esc leaves it where it is.`,
     inference: { plane: FLOOR, grid: false },
   });
 }
@@ -1542,7 +1609,7 @@ await ui.registerTool(guarded({
         const cabs = await cabinets();
         carryCabs = cabs;
         carry = await cabinetOf(e.picked?.entity ?? e.snap?.entity, cabs);
-        if (!carry) await ui.notify("That is not a cabinet: click one of the cabinets (a component at the top of the model).", { kind: "warning" });
+        if (!carry) await ui.notify("Click a cabinet, not the room or a wall.", { kind: "warning" });
       }
       return showPlace(tool);
     }
@@ -1556,7 +1623,7 @@ await ui.registerTool(guarded({
         carry = null;
         spot = null;
         await drop(c, s);
-      } else if (spot) await ui.notify(`${bareName(carry.name)} would be ${spot.why}.`, { kind: "warning" });
+      } else if (spot) await ui.notify(spot.refused ? spot.why : placeNo(bareName(carry.name), spot.why), { kind: "warning" });
     }
     return showPlace(tool);
   },

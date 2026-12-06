@@ -13,6 +13,7 @@ export const HEADER: number;
 export const SILL: number;
 export const BOTTOM_PLATE: number;
 export const TOP_PLATES: number;
+export const TIED_WHY: string;
 export function class2Watts(volts: number): number;
 export function driverWatts(volts: number): number;
 export interface Strip {

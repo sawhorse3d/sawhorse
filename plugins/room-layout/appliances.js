@@ -15,7 +15,9 @@ import { lookDiff, lookError, lookFor } from "./fridge.js";
 /** A change to an appliance: any of its numbers, a side's clearance on its own. @typedef {Partial<Omit<Appliance, "clear">> & { clear?: Partial<Appliance["clear"]> }} Patch */
 
 const IN = 0.0254;
-const RUN_WORD = { base: "base", tall: "tall", wall: "uppers (wall)" };
+const RUN_WORD = { base: "base", tall: "tall", wall: "uppers" };
+/** A kind of run with its article, as a sentence needs it. */
+const A_RUN = { base: "a base run", tall: "a tall run", wall: "an uppers run" };
 
 /** What the panel shows and acts on: the kind of the next appliance, its run, the one being changed (its id, 0 for none),
  * and the depth of a cabinet run made over one. Kept between panel redraws. */
@@ -53,7 +55,7 @@ export function addAppliance(room, cabs, kind, runId, opt = {}) {
   if (!k) return { error: "Pick a kind of appliance." };
   const r = room.runs.find((x) => x.id === runId);
   if (!r) return { error: "Draw a run first: an appliance goes on one." };
-  if (k.run !== r.kind) return { error: `${k.label} goes on a ${RUN_WORD[k.run]} run, and run ${r.id} is ${RUN_WORD[r.kind]}.` };
+  if (k.run !== r.kind) return { error: `${k.label} goes on ${A_RUN[k.run]}, and run ${r.id} is ${RUN_WORD[r.kind]}.` };
   if (k.run === "wall" && typeof r.wall !== "number") return { error: `Uppers go on the room's walls only: run ${r.id} is on a half wall.` };
   const s = startSize(kind);
   const need = s.clear.left + s.width + s.clear.right;
@@ -64,7 +66,7 @@ export function addAppliance(room, cabs, kind, runId, opt = {}) {
     const free = freeAt(len, list.map((m) => /** @type {[number, number]} */ ([m.t0, m.t1])), obstacles(room, r, cabs, list.map((m) => m.cab)), need);
     if (free == null) {
       const gap = widestGap(room, cabs, r.id) ?? 0;
-      return { error: `Run ${r.id} has a ${fmtIn(gap)} gap; a ${k.label.toLowerCase()} with its sides needs ${fmtIn(need)}: type a narrower width, or move a cabinet.` };
+      return { error: `Run ${r.id} has a ${fmtIn(gap)} gap; a ${k.label.toLowerCase()} with its sides needs ${fmtIn(need)}: move a cabinet, or add it on another run.` };
     }
     at = free + s.clear.left;
   }
@@ -77,6 +79,17 @@ export function addAppliance(room, cabs, kind, runId, opt = {}) {
 
 /** @param {number} m */
 const fmtIn = (m) => `${Math.round((m / IN) * 8) / 8} in`;
+
+export const PICK_RUN = "Pick the run first (On run).";
+
+/** The run an appliance of `kind` goes on: `runId` when it is a run of the kind, else the only run of the kind, else null (several
+ * runs and none picked: nothing is chosen for the person). @param {Room} room @param {ApplianceKind} kind @param {string} runId
+ * @returns {string | null} */
+export function runFor(room, kind, runId) {
+  const onKind = room.runs.filter((r) => r.kind === KINDS[kind].run);
+  if (onKind.some((r) => r.id === runId)) return runId;
+  return onKind.length === 1 ? onKind[0].id : null;
+}
 
 /** The widest stretch of a run free of its cabinets and what stands in its way (metres), or null when the run is gone.
  * @param {Room} room @param {Cab[]} cabs @param {string} runId */
@@ -184,7 +197,7 @@ export function applianceFindings(room, cabs, fmt) {
       const f = footprint(c);
       if (Math.min(f.z1, b.box.z1) - Math.max(f.z0, b.box.z0) > TOL && overlaps(f.corners, b.box.poly)) {
         const onRun = (byRun.get(r.id) ?? []).some((m) => m.cab.id === c.id);
-        out.push(onRun ? { tone: "error", text: `${c.name} stands in ${a.name.toLowerCase()}: pack the run round it.`, fix: { kind: "pack", run: r.id } } : { tone: "error", text: `${c.name} stands in ${a.name.toLowerCase()}: move it (Place).`, fix: { kind: "place", cab: c.id } });
+        out.push(onRun ? { tone: "error", text: `${c.name} stands in ${a.name.toLowerCase()}: click Close gaps in run ${r.id} to clear it.`, fix: { kind: "pack", run: r.id } } : { tone: "error", text: `${c.name} stands in ${a.name.toLowerCase()}: move it (Place).`, fix: { kind: "place", cab: c.id } });
       } else if (Math.min(f.z1, b.space.z1) - Math.max(f.z0, b.space.z0) > TOL && overlaps(f.corners, b.space.poly)) out.push({ tone: "warning", text: `${c.name} is in the space ${a.name.toLowerCase()} needs (${fmt(a.clear.left)} a side, ${fmt(a.clear.above)} above).` });
     }
   }
@@ -223,8 +236,9 @@ function fridgeFields(a) {
   else if (style !== "single") out.push({ type: "number", id: "appFFreezer", label: "Freezer, % of the height", unit: "none", value: pct(look.freezer), min: 0, max: 100 });
   out.push({
     type: "note", id: "appFNote", tone: "info",
-    text: "Starting values, not a maker's: type the owner's model's.",
-    more: "Door 3/4 in, gap 1/8 in, toe grille 3 in, handle 12 in standing out 1 in, freezer 35% of the height and, side by side, 35% of the width. docs/research/refrigerator-enclosure-sources.md gives none of these. A side-by-side's freezer door is drawn on the left.",
+    // The sources searched, kept off the screen: docs/research/refrigerator-enclosure-sources.md gives none of these sizes.
+    text: "Starting values. Type your model's sizes.",
+    more: "Door 3/4 in, gap 1/8 in, toe grille 3 in, handle 12 in standing out 1 in, freezer 35% of the height and, side by side, 35% of the width. A side-by-side's freezer door is drawn on the left.",
   });
   return out;
 }
@@ -240,8 +254,12 @@ export function applianceSection(room, open, cabs = [], heights = null) {
   const st = applianceState;
   out.push({ type: "select", id: "appKind", label: "New", value: st.kind, options: KIND_KEYS.map((k) => ({ value: k, label: KINDS[k].label })) });
   const onKind = room.runs.filter((r) => r.kind === KINDS[st.kind].run);
-  out.push({ type: "select", id: "appRun", label: "On run", value: st.run, options: [{ value: "", label: "—" }, ...onKind.map((r) => ({ value: r.id, label: `Run ${r.id}` }))] });
-  out.push({ type: "button", id: "appAdd", label: `Add ${KINDS[st.kind].label.toLowerCase()}`, disabled: !onKind.length });
+  // The run it goes on is the one picked; with one run of the kind there is nothing to pick. Never the first of several.
+  const picked = runFor(room, st.kind, st.run);
+  out.push({ type: "select", id: "appRun", label: "On run", value: picked ?? "", options: [{ value: "", label: "—" }, ...onKind.map((r) => ({ value: r.id, label: `Run ${r.id}` }))] });
+  out.push({ type: "button", id: "appAdd", label: `Add ${KINDS[st.kind].label.toLowerCase()}`, disabled: !picked });
+  if (!onKind.length) out.push({ type: "note", id: "appNoRun", text: `Draw ${A_RUN[KINDS[st.kind].run]} first: a ${KINDS[st.kind].label.toLowerCase()} goes on one.`, tone: "info" });
+  else if (!picked) out.push({ type: "note", id: "appPick", text: PICK_RUN, tone: "info" });
   out.push({ type: "note", id: "appStart", text: "Starting sizes, not a maker's: type the owner's.", tone: "info" });
   // The one being changed is not in its own way: the gap is the room it would have if it were not there.
   const others = { ...room, appliances: list.filter((x) => x.id !== st.edit) };
@@ -260,8 +278,8 @@ export function applianceSection(room, open, cabs = [], heights = null) {
   out.push({ type: "number", id: "appLeft", label: "Space on the left", unit: "length", value: a.clear.left, min: 0 });
   out.push({ type: "number", id: "appRight", label: "Space on the right", unit: "length", value: a.clear.right, min: 0 });
   out.push({ type: "number", id: "appAbove", label: "Space above", unit: "length", value: a.clear.above, min: 0 });
-  out.push({ type: "select", id: "appCounter", label: "Countertop", value: a.counter, options: [{ value: "stop", label: "Stops at it" }, { value: "over", label: "Passes over it" }] });
-  out.push({ type: "select", id: "appOpens", label: "Door opens", value: a.opens, options: OPENS.map((v) => ({ value: v, label: v === "front" ? "To the room" : `To the ${v}` })) });
+  out.push({ type: "select", id: "appCounter", label: "Countertop", value: a.counter, options: [{ value: "stop", label: "stops at it" }, { value: "over", label: "continues over it" }] });
+  out.push({ type: "select", id: "appOpens", label: "Door swings", value: a.opens, options: OPENS.map((v) => ({ value: v, label: v === "front" ? "into the room" : `to the ${v}` })) });
   if (a.kind === "refrigerator") out.push(...fridgeFields(a));
   out.push({ type: "number", id: "appOverDepth", label: "Cabinet over it: depth", unit: "length", value: st.overDepth, min: 0 });
   const sp = overSpace(room, a.id, heights);
@@ -344,8 +362,8 @@ function applianceEdit(room, cabs, patch, what) {
 export function applianceAction(room, cabs, id, heights) {
   const st = applianceState;
   if (id === "appAdd") {
-    const want = KINDS[st.kind].run;
-    const runId = room.runs.some((r) => r.id === st.run && r.kind === want) ? st.run : (room.runs.find((r) => r.kind === want)?.id ?? "");
+    const runId = runFor(room, st.kind, st.run);
+    if (!runId) return { error: room.runs.some((r) => r.kind === KINDS[st.kind].run) ? PICK_RUN : `Draw ${A_RUN[KINDS[st.kind].run]} first: a ${KINDS[st.kind].label.toLowerCase()} goes on one.` };
     const x = addAppliance(room, cabs, st.kind, runId);
     if ("error" in x) return x;
     st.edit = x.appliance.id;
