@@ -632,7 +632,7 @@ describe("the network allowlist is by origin (lane 17, F3)", () => {
   });
 
   it("the enable dialog says what each entry reaches, \"any port on localhost\" among them", () => {
-    const m = { ...JSON.parse(manifest({ permissions: ["net"], net: ["localhost", "*.example.org", "https://api.example.com:8443"] })), contributes: { commands: [], panels: [], tools: [], menus: [], shortcuts: [] }, entry: "main.js" };
+    const m = { ...JSON.parse(manifest({ permissions: ["net"], net: ["localhost", "*.example.org", "https://api.example.com:8443"] })), contributes: { commands: [], panels: [], tools: [], menus: [], shortcuts: [], requests: [] }, asks: [], entry: "main.js" };
     const net = permissionLines(m).find((l) => l.permission === "net")!;
     expect(net.detail).toBe("only the sites listed here: any port on localhost (http or https), https://*.example.org (any subdomain of example.org), https://api.example.com:8443");
   });

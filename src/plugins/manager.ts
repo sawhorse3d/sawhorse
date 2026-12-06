@@ -3,6 +3,7 @@
 // PluginHost per running plugin, what each has added (commands, panels, tools), and the
 // answers to their requests (the model, the window, storage, files, the network). React
 // reads it through `subscribe` / `version` (usePlugins.ts); the app gives it an AppBridge.
+import { askKey, describeAsk, pluginsItems } from "../../packages/plugin-api/src/asks.ts";
 import { describeNetEntry, originAllowed, PERMISSION_TEXT, type Manifest, type Permission, type ToolContribution } from "../../packages/plugin-api/src/manifest.ts";
 import type { Data } from "../../packages/plugin-api/src/rpc.ts";
 import type { KernelClient } from "../kernel/client";
@@ -295,10 +296,12 @@ export function batchCounts(ops: unknown[], state: DocState | null | undefined, 
 }
 
 /** What the permission dialog lists for a manifest. */
-export function permissionLines(m: Manifest): { permission: Permission; title: string; detail: string }[] {
+export function permissionLines(m: Manifest): { permission: Permission; title: string; detail: string; items?: string[] }[] {
   // Lane 17: each net entry as what it reaches ("https://api.example.com", "any port on
-  // localhost (http or https)"), not as written.
-  return m.permissions.map((p) => ({ permission: p, ...PERMISSION_TEXT[p], detail: p === "net" ? `${PERMISSION_TEXT.net.detail}: ${m.net.map(describeNetEntry).join(", ")}` : PERMISSION_TEXT[p].detail }));
+  // localhost (http or https)"), not as written. "Work with other plugins" lists each ask
+  // ("Ask <plugin id>: <request id>") and each answer ("Answer: <title>") on a line of its own:
+  // titles are the plugin's own words, so they are not run together with the app's.
+  return m.permissions.map((p) => ({ permission: p, ...PERMISSION_TEXT[p], detail: p === "net" ? `${PERMISSION_TEXT.net.detail}: ${m.net.map(describeNetEntry).join(", ")}` : PERMISSION_TEXT[p].detail, ...(p === "plugins" ? { items: pluginsItems(m) } : {}) }));
 }
 
 export class PluginManager {
@@ -454,13 +457,13 @@ export class PluginManager {
     // Lane 17: a grant that holds for these files shrinks to what they ask for, so a
     // permission (or a net entry) dropped and asked for again later needs the person again.
     if (r.ok && grant && matches) {
-      const trimmed = trimGrant(grant, r.pkg.manifest.permissions, r.pkg.manifest.net);
+      const trimmed = trimGrant(grant, r.pkg.manifest.permissions, r.pkg.manifest.net, r.pkg.manifest.asks);
       if (trimmed !== grant) {
         this.grants[id] = grant = trimmed;
         saveGrants(this.grants);
       }
     }
-    const covers = r.ok && grantCovers(grant, r.pkg.manifest.permissions, r.pkg.manifest.net);
+    const covers = r.ok && grantCovers(grant, r.pkg.manifest.permissions, r.pkg.manifest.net, r.pkg.manifest.asks);
     const entry: PluginEntry = r.ok
       ? { id, name: r.pkg.manifest.name, version: r.pkg.manifest.version, source, pkg: r.pkg, digest, errors: [], location, enabled: covers && matches, status: "disabled", lastError: null, logs: prev?.logs ?? [] }
       : { id, name: r.name, version: "", source, pkg: null, digest, errors: r.errors, location, enabled: false, status: "invalid", lastError: r.errors[0] ?? null, logs: prev?.logs ?? [] };
@@ -468,7 +471,7 @@ export class PluginManager {
     // Asking for more than was granted turns it off until granted again.
     if (r.ok && grant && !covers) {
       const g = grant;
-      const more = [...r.pkg.manifest.permissions.filter((p) => !g.permissions.includes(p)), ...r.pkg.manifest.net.filter((n) => !(g.net ?? []).includes(n)).map((n) => `net ${n}`)];
+      const more = [...r.pkg.manifest.permissions.filter((p) => !g.permissions.includes(p)), ...r.pkg.manifest.net.filter((n) => !(g.net ?? []).includes(n)).map((n) => `net ${n}`), ...r.pkg.manifest.asks.filter((a) => !(g.asks ?? []).includes(askKey(a))).map(describeAsk)];
       entry.lastError = `This version asks for more (${more.join(", ")}): enable it again to allow that.`;
     }
     // A grant is for the package the person enabled, not for its id: other files with the
@@ -535,7 +538,7 @@ export class PluginManager {
     if (!this.entries.has(id)) await this.loadSamples();
     const e = this.entries.get(id);
     if (!e?.pkg) throw new Error(e ? e.errors.join("; ") : `no plugin ${id}`);
-    this.grants[id] = { version: e.pkg.manifest.version, permissions: [...e.pkg.manifest.permissions], ...(e.pkg.manifest.net.length ? { net: [...e.pkg.manifest.net] } : {}), digest: e.digest, source: e.source, ...(e.location ? { location: e.location } : {}) };
+    this.grants[id] = { version: e.pkg.manifest.version, permissions: [...e.pkg.manifest.permissions], ...(e.pkg.manifest.net.length ? { net: [...e.pkg.manifest.net] } : {}), ...(e.pkg.manifest.asks.length ? { asks: e.pkg.manifest.asks.map(askKey) } : {}), digest: e.digest, source: e.source, ...(e.location ? { location: e.location } : {}) };
     saveGrants(this.grants);
     e.enabled = true;
     e.lastError = null;

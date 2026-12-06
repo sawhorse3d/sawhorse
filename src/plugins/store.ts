@@ -13,7 +13,8 @@
 //   them as folders in app data (platform.ts).
 //
 // Every storage access is wrapped: a blocked or full store degrades to "nothing kept".
-import type { Permission } from "../../packages/plugin-api/src/manifest.ts";
+import { askKey } from "../../packages/plugin-api/src/asks.ts";
+import type { AskEntry, Permission } from "../../packages/plugin-api/src/manifest.ts";
 import { sha256Hex } from "../lib/sha256";
 
 const ENABLED_KEY = "sawhorse.plugins.enabled";
@@ -42,6 +43,9 @@ export interface Grant {
   /** Lane 17: the `net` entries the person saw in the dialog (absent on older grants, which
    * then cover no network: a plugin with `net` is enabled again once). */
   net?: string[];
+  /** The asks the person saw in the dialog, each as `askKey` writes it (absent on grants from
+   * before plugins could ask: they cover a plugin that asks nothing, and no more). */
+  asks?: string[];
 }
 
 /**
@@ -98,12 +102,13 @@ export function saveGrants(g: Record<string, Grant>): void {
   writeJson(ENABLED_KEY, g);
 }
 
-/** Whether a grant still covers what the manifest asks for: its permissions and (lane 17)
- * every `net` entry. */
-export function grantCovers(g: Grant | undefined, permissions: Permission[], net: string[] = []): boolean {
+/** Whether a grant still covers what the manifest asks for: its permissions, (lane 17) every
+ * `net` entry and every ask of another plugin. */
+export function grantCovers(g: Grant | undefined, permissions: Permission[], net: string[] = [], asks: AskEntry[] = []): boolean {
   if (!g || !Array.isArray(g.permissions) || !permissions.every((p) => g.permissions.includes(p))) return false;
   const granted = Array.isArray(g.net) ? g.net : [];
-  return net.every((n) => granted.includes(n));
+  const grantedAsks = Array.isArray(g.asks) ? g.asks : [];
+  return net.every((n) => granted.includes(n)) && asks.every((a) => grantedAsks.includes(askKey(a)));
 }
 
 /**
@@ -112,12 +117,14 @@ export function grantCovers(g: Grant | undefined, permissions: Permission[], net
  * unpacked folder) could drop a permission and later ask for it again with no new consent.
  * Returns `g` itself when nothing is cut.
  */
-export function trimGrant(g: Grant, permissions: Permission[], net: string[] = []): Grant {
+export function trimGrant(g: Grant, permissions: Permission[], net: string[] = [], asks: AskEntry[] = []): Grant {
   const keep = Array.isArray(g.permissions) ? g.permissions.filter((p) => permissions.includes(p)) : [];
   const keepNet = Array.isArray(g.net) ? g.net.filter((n) => net.includes(n)) : undefined;
-  const same = keep.length === (g.permissions?.length ?? 0) && (keepNet === undefined || keepNet.length === g.net!.length);
+  const wanted = asks.map(askKey);
+  const keepAsks = Array.isArray(g.asks) ? g.asks.filter((k) => wanted.includes(k)) : undefined;
+  const same = keep.length === (g.permissions?.length ?? 0) && (keepNet === undefined || keepNet.length === g.net!.length) && (keepAsks === undefined || keepAsks.length === g.asks!.length);
   if (same) return g;
-  return { ...g, permissions: keep, ...(keepNet !== undefined ? { net: keepNet } : {}) };
+  return { ...g, permissions: keep, ...(keepNet !== undefined ? { net: keepNet } : {}), ...(keepAsks !== undefined ? { asks: keepAsks } : {}) };
 }
 
 const checkKey = (key: unknown): string => {
