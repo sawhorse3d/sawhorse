@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Project setup: Known pulls, starting with the Goldenwarm 128 mm edge pull, 2026-12-05)
+
+- **"Use a saved pull" also offers pulls the app knows.** In Project setup > Cabinets > pulls, a "Known pulls" group follows the saved ones, starting with the Goldenwarm aluminum edge pull, 128 mm (5 in) centres, champagne bronze (LS7030). Picking it sets that rule's hole spacing to 128 mm and the project's pull hole to 4.5 mm (the ISO 273 medium clearance hole for its M4 screws), and shows one line about mounting. The maker's page gives the pull's size and screws but not where the screw holes sit: that is labelled in the note and in [docs/research/pulls-sources.md](docs/research/pulls-sources.md). A project that does not pick one is unchanged: same setup, same parts, same files.
+
 ### Changed (docs: dados or dowels, and the sources behind the cabinet generator's constants, 2026-12-05)
 
 - **Where each Blum figure and starting value comes from.** [docs/research/dado-vs-dowel-sources.md](docs/research/dado-vs-dowel-sources.md) quotes Blum's 563H specification and Process 32 on what makes a drawer moveable and what dowels and Confirmat need off the CNC, and the cabinet generator's constants now carry those quotes, or say plainly that they are starting values. Comments only: no value, part, cut or file changes.
