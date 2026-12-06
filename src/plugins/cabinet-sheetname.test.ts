@@ -23,7 +23,9 @@ vi.mock("sawhorse", () => {
           }
         : any(),
   });
-  return { events: { on: () => {} }, model, storage: { app, document: { get: async (k: string) => doc.get(k), set: async (k: string, v: unknown) => void doc.set(k, v) } }, ui, units: { system: () => "frac-in", format: (m: number) => `${(m / 0.0254).toFixed(3)} in`, short: () => "in" } };
+  // The plugin answers the Room layout's requests at the top level (plugin.answer); nothing here asks.
+  const plugin = { answer: async () => {} };
+  return { plugin, events: { on: () => {} }, model, storage: { app, document: { get: async (k: string) => doc.get(k), set: async (k: string, v: unknown) => void doc.set(k, v) } }, ui, units: { system: () => "frac-in", format: (m: number) => `${(m / 0.0254).toFixed(3)} in`, short: () => "in" } };
 });
 
 describe("the project sheet a cabinet still is", () => {

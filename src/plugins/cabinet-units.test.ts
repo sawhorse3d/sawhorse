@@ -27,7 +27,9 @@ vi.mock("sawhorse", () => {
         : any(),
   });
   const units = { system: () => host.system, short: () => UNIT_SYSTEMS.find((u) => u.id === host.system)!.short, format: (m: number) => formatLength(m, host.system) };
-  return { events: { on: () => {} }, model, storage: { app: store, document: store }, ui, units };
+  // The plugin answers the Room layout's requests at the top level (plugin.answer); nothing here asks.
+  const plugin = { answer: async () => {} };
+  return { plugin, events: { on: () => {} }, model, storage: { app: store, document: store }, ui, units };
 });
 
 const INPUTS = ["text", "number", "select", "checkbox", "section"];

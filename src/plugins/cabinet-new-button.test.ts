@@ -88,7 +88,9 @@ vi.mock("sawhorse", () => {
     },
   });
   const events = { on: (name: string, fn: () => Promise<void>) => void (host.handlers[name] = fn) };
-  return { events, model, storage, ui, units: { system: () => "frac-in", format: (m: number) => `${(m / 0.0254).toFixed(3)} in`, short: () => "in" } };
+  // The plugin answers the Room layout's requests at the top level (plugin.answer); nothing here asks.
+  const plugin = { answer: async () => {} };
+  return { plugin, events, model, storage, ui, units: { system: () => "frac-in", format: (m: number) => `${(m / 0.0254).toFixed(3)} in`, short: () => "in" } };
 });
 
 const INPUTS = ["text", "number", "select", "checkbox", "section"];
