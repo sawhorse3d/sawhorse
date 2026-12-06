@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Cabinet generator: on a ladder-base project, Generate makes the ladder, 2026-12-06)
+
+- **A new floor cabinet gets its ladder with it.** When Project setup says the cabinets stand on a ladder base, **Generate** makes the cabinet and then the ladder under its row: "Made Base 2 on Base frame 1. Base 2 is selected, so changes now apply to it; New cabinet starts the next one." Before, the cabinet was made on the floor and **Put the row on a ladder base** was a second press in another panel. It is the same ladder that button makes (the project's ladder height and stock), as its own undo step: one Ctrl+Z takes the ladder and sets the cabinet back on the floor, a second takes the cabinet. A cabinet generated beside a row already on a ladder lengthens that ladder, as before. An upper never gets one, a cabinet over the refrigerator does not, and a row with a toe kick in it is left for the button (which rebuilds it without its kick). A project with toe kicks, and a document with no project, are as they were. (`e2e/ladder-auto.spec.ts`; `e2e/project-heights.spec.ts` now reads a new base cabinet's top at the project's cabinet top and a tall one's 3 in under the ceiling.)
+
 ### Added (Room layout and Cabinet generator: a new run asks what to fill it with, 2026-12-06)
 
 - **A run drawn while the Cabinet generator was off offers its fill once it is on.** The line "Make a cabinet in the Cabinet panel, then Place it." was kept for that run until its length changed, so enabling the Cabinet generator afterwards changed nothing. No answer is now asked for again on a later redraw (at most once every 2 seconds, never per redraw), the line that is up staying up meanwhile; an answer is still asked for once. The update itself is tested as the shop meets it (`e2e/run-fill-update.spec.ts`): both plugins on before, each asked about at start, two presses, and a run just drawn makes A1 and A2.

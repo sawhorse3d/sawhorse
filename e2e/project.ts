@@ -57,7 +57,7 @@ export async function applyProject(page: Page, a: ProjectAnswers) {
     await dlg.locator(`[data-field="carcass-name-${k + 2}"]`).fill(m.name);
   }
   await dlg.getByRole("tab", { name: /Cabinets/ }).click();
-  if (a.base === "frame") await dlg.locator('[data-field="base-frame"]').check();
+  if (a.base) await dlg.locator(`[data-field="base-${a.base}"]`).check();
   if (a.heights) await dlg.locator('[data-field="heights-on"]').check();
   if (a.pulls) {
     await dlg.locator('[data-field="pulls-on"]').check();
@@ -101,10 +101,20 @@ export interface NestM {
 }
 export const nestNow = (page: Page): Promise<NestM> => page.evaluate(async () => (await (window as unknown as { __sawhorse: { nest(): Promise<unknown> } }).__sawhorse.nest()) as never);
 
-/** Press Generate and say which cabinet it made ("Made Base 3: ..."). */
+/** Press Generate and say which cabinet it made: "Made Base 3: ...", and on a ladder base the line that follows it at once
+ * ("Made Base 3 on Base frame 1.", "Base frame 1 now runs under Base 3."). */
 export async function generateAny(page: Page): Promise<string> {
-  await page.locator(`[data-panel="${CABINET}/cabinet"] [data-action="generate"]`).click();
   const hint = page.locator("#hint");
-  await expect(hint).toContainText(/Made [^:]+:/);
-  return /Made ([^:]+):/.exec((await hint.textContent()) ?? "")![1];
+  const before = (await hint.textContent()) ?? "";
+  await page.locator(`[data-panel="${CABINET}/cabinet"] [data-action="generate"]`).click();
+  const made = /Made (.+?)(?::| on Base frame \d+\.)|Base frame \d+ now runs under (.+?)\./;
+  let name = "";
+  await expect
+    .poll(async () => {
+      const text = (await hint.textContent()) ?? "";
+      const m = text === before ? null : made.exec(text);
+      return (name = m?.[1] ?? m?.[2] ?? "");
+    })
+    .not.toBe("");
+  return name;
 }

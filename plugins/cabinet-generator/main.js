@@ -1967,8 +1967,9 @@ async function generateNow(mode, s, target = null, force = false, extra = null, 
   if (!own) {
     const parts = planned.parts.map((p) => (p.copies.length > 1 ? `${p.name} x ${p.copies.length}` : p.name)).join(", ");
     await ui.notify(`Made ${name}: ${parts}.${rebuild && deadAt ? ` ${rebuild.sizes.name} now has its ${deadAt} filler.` : ""} It is selected, so changes now apply to it; New cabinet starts the next one.`);
-    // Beside a row on a ladder base, the base is fitted to it at once (a second step: Ctrl+Z takes the ladder back first).
-    if (!over) await fitLadderToNew(id);
+    // Beside a row on a ladder base, the base is fitted to it at once; on a project whose cabinets stand on a ladder base, a row
+    // with none gets one (a second step: Ctrl+Z takes the ladder back first).
+    if (!over) await ladderForNew(id, name);
   }
 }
 
@@ -3109,6 +3110,25 @@ async function fitLadderToNew(id) {
   const base = state.frames[0];
   const made = await buildBaseNow({ kind: "refit", id: base.id, sizes: base.sizes });
   if (made) await ui.notify(`${made.name} now runs under ${c.name}.`);
+}
+
+/** After Generate made cabinet `id`. A row already on a ladder base has it fitted (`fitLadderToNew`). On a project whose cabinets
+ * stand on a ladder base (Project setup), a floor cabinet whose row has none gets one at once, as **Put the row on a ladder base**
+ * makes it (docs/ONE-FLOW.md, F4), and the cabinet is selected again so the panel still edits it. An upper never gets one; a project
+ * with toe kicks, and a row with a toe kick in it, are left as they were. Inside the exclusive section. @param {number} id @param {string} name */
+async function ladderForNew(id, name) {
+  const snap = await snapshot();
+  if (snap.project?.base !== "frame") return fitLadderToNew(id);
+  const v = await rowFocus(snap);
+  if (v.kind !== "row" || !v.floor.some((c) => c.id === id)) return;
+  // A toe kick in the row was chosen for it: making the ladder would rebuild that cabinet without it, which is the button's to do.
+  if (v.base || v.floor.some((c) => c.sizes.base === "toekick")) return fitLadderToNew(id);
+  const made = await buildBaseNow({ kind: "make", sizes: baseDraft });
+  if (!made) return;
+  // The frame was selected as it was made: back to the cabinet (rebuilt without a kick, it has a new id, which `lastId` follows).
+  if (lastId != null) await model.select([{ kind: "instance", id: lastId }]);
+  await syncOnce();
+  await ui.notify(`Made ${name} on ${made.name}. ${name} is selected, so changes now apply to it; New cabinet starts the next one.`);
 }
 
 /** @param {BaseJob} job @returns {Promise<{ name: string, count: number } | void>} the frame as it was made; nothing when it was not */
