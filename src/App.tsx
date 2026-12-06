@@ -79,6 +79,7 @@ import { RectTool } from "./tools/rect";
 import { PushTool } from "./tools/push";
 import { MoveTool } from "./tools/move";
 import { RotateTool } from "./tools/rotate";
+import { MateTool } from "./tools/mate";
 import { ScaleTool } from "./tools/scale";
 import { OffsetTool } from "./tools/offset";
 import { FollowTool } from "./tools/follow";
@@ -1793,6 +1794,7 @@ export function App() {
       ["scale", new ScaleTool(host)],
       ["offset", new OffsetTool(host)],
       ["follow", new FollowTool(host)],
+      ["mate", new MateTool(host)],
       ["paint", new PaintTool(host, paintCtx)],
       ["section", new SectionTool(host)],
       ["orbit", new OrbitTool(host)],

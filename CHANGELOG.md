@@ -4,6 +4,9 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Mate: a face flush on a face, 2026-12-05)
+
+- **Mate (G) lays one face flush on another.** Click a face of a cabinet (its back or side), then the face to mate it to: a room wall's inside face, another cabinet's side. The whole solid, group or component moves, with anything else selected, and turns about the vertical axis when both faces stand upright, so the faces touch and face each other, the clicked points meeting. Level faces only move. A slope, or an upright face with a level one, is refused in one line and nothing moves. A face inside a locked group (the room's walls) is a target only. One undo step.
 ### Added (Room layout: a cabinet starts a run on a wall, 2026-12-05)
 
 - **Place a cabinet against a wall and it starts a run there.** Over no run, a cabinet on a room wall, a half wall or an invisible wall takes its back on that face and its ends from the wall's ends, doors, runs' ends and a half wall's end, lettered as a run is. Beside a run of its kind it joins that run end to end. A cabinet that does not fit says why in one line. Cabinets over a run place as before.
