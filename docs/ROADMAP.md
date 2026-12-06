@@ -32,6 +32,7 @@ Ranked by value to a 4 x 4 cabinet shop.
 
 | # | Feature | Why it matters | What it needs |
 |---|---|---|---|
+| 0 | **The kitchen in one flow** | Click a wall for a run with its cabinets, ladders and top; click a cabinet's side to add a cabinet, a fridge or a filler; snap on/off with a distance; one list of checks. Today one job is spread over three panels, 35 buttons and 9 tools. The plan: [ONE-FLOW.md](ONE-FLOW.md). | Mate keeping Z and frames following loosely (2026-12-05), then F1 to F5 in order |
 | 1 | **Holding plan per sheet** | Holding sheets down is the most-asked question from Shapeoko cabinet makers (opinion). Each sheet would get its tabs or skin, screw zones clear of every part and toolpath, and the order to cut them. | The skin is built. Tabs need Carbide Create's tab fields read from a saved file. |
 | 2 | **Fewer tool changes** | Every change is a BitSetter trip. Group each sheet's toolpaths by bit and report the changes per sheet and per job. | Nothing new |
 | 3 | **Machine time per sheet and per job** | Plan the day, and know when the track saw work fits in. Computed from the shop's own feeds, labelled an estimate. | Carbide's rapid speed for the 5 Pro is not published in a readable spec (a forum post quotes 5,000 mm/min), so it starts as a typed value. |

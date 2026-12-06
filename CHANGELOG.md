@@ -7,6 +7,9 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Fixed (Files: Save As asks for a name in every browser, 2026-12-05)
 
 - **Save As always asks where the file goes.** In a browser with its own save dialog (Chrome, Edge) the dialog opens on the click itself, before the model is serialised, so it is never refused for coming too late. In a browser with no such dialog (Firefox, Safari), or when the dialog is refused, Save As asks the file's name in the app's own dialog and downloads it under that name; Escape cancels. Before, these cases downloaded the file at once under the name it had, with no question. File > Save still downloads at once there, and the status line now says the file went to the browser's downloads and that Save As names it. The desktop app is unchanged.
+### Changed (docs: the kitchen in one flow, 2026-12-05)
+
+- **The layout plan.** [docs/ONE-FLOW.md](docs/ONE-FLOW.md) says how the room and cabinet tools become one flow: click a wall for a run with its cabinets, ladders and top; click a cabinet's side to add a cabinet, an appliance or a filler; a snap switch and catch distance; one list of checks. With what else to streamline after it. The roadmap's "Next" table points to it.
 
 ### Added (Cabinet generator: a cabinet over the refrigerator, 2026-12-05)
 
