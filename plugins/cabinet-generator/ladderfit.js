@@ -36,16 +36,28 @@ export function ladderState(floor, bases) {
 /** @param {string[]} names */
 const joined = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
+/** A frame's settings as one string, keys in order: two frames with the same one make the same ladder. @param {PlacedBase} b */
+const settingsOf = (b) => JSON.stringify(Object.entries(b.sizes).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)));
+
+/** The most frames a row is offered a choice between: past this the line says to delete some first. */
+export const JOIN_MOST = 3;
+
 /**
  * The line the Rows panel shows over a row that stands on a base frame, with its reason (`more`) and whether the
- * one button, "Fit the ladder to the row", goes with it (`fit`: one frame only). Null when the ladder is as it should be,
- * or the row has no frame.
- * @param {LadderState} s @returns {{ text: string, more?: string, fit: boolean } | null}
+ * one button, "Fit the ladder to the row", goes with it (`fit`: one frame only). A row on several frames gets `join`, the
+ * buttons that make them one: one button when the frames have the same settings (nothing to choose), else one for each
+ * frame, naming the one the row's ladder is made like (never a guess); none past `JOIN_MOST` frames. Null when the ladder
+ * is as it should be, or the row has no frame.
+ * @param {LadderState} s @returns {{ text: string, more?: string, fit: boolean, join?: { keep: number, label: string }[] } | null}
  */
 export function ladderNote(s) {
   if (s.frames.length > 1) {
     const two = s.frames.length === 2;
-    return { text: `This row stands on ${joined(s.frames.map(nameOf))}.`, more: two ? "Delete one, then fit the other to the row." : "Delete all but one, then fit it to the row.", fit: false };
+    const text = `This row stands on ${joined(s.frames.map(nameOf))}.`;
+    if (s.frames.length > JOIN_MOST) return { text, more: "Delete all but one, then fit it to the row.", fit: false };
+    if (s.frames.every((b) => settingsOf(b) === settingsOf(s.frames[0])))
+      return { text, more: `They have the same settings: one ladder is made under the whole row, and ${two ? "the other is" : "the others are"} removed. One undo step.`, fit: false, join: [{ keep: 0, label: "Make it one ladder" }] };
+    return { text, more: `Their settings differ: pick the one the row's ladder is made like. ${two ? "The other is" : "The others are"} removed. One undo step.`, fit: false, join: s.frames.map((b, keep) => ({ keep, label: `One ladder, like ${nameOf(b)}` })) };
   }
   if (s.frames.length === 1) {
     const name = nameOf(s.frames[0]);
