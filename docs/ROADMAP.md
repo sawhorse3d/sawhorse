@@ -197,8 +197,11 @@ The plan, step by step, is [ASSEMBLY-GUIDE-PLAN.md](ASSEMBLY-GUIDE-PLAN.md). Not
 | Joints measured | Every joint of a cabinet measured from its parts: the dado's width and depth, how far the tongue goes in, the gap each side and at the bottom, against the cabinet's settings. Two parts in each other, or a part that cannot be put in, is an error. | Next |
 | The report in the job | **Build plans** saves the fit report for the whole kitchen as text and as a table; the review file holds it. | Next |
 | Holes against their mates | Hinge cups against plates, runner screws against drawers, pins under shelves, and the left side against the right. | Next |
+| A clearance for each kind of joint | Dados, back grooves and drawer bottoms each get their own, set from the joint ladders and kept for the shop; the report notes a joint outside the shop's own range. Starting values and their sources: `docs/research/dado-clearance-sources.md`. | Next |
+| One name for every part | Run, cabinet, group and part in one short name (`A2-D1-L`), the same on the cut list, the sheets, the files and the steps, written at the top front corner of the face that is up on the machine. | Next |
 | Assembly tab | A cabinet's groups (Box, Drawer 1, Doors) pulled apart, with Measurements, Assemble, and each joint drawn to scale with its numbers. | Next |
-| Steps | One step per part: its letter, its faces named, where it goes in. | Next |
+| Steps | One part a step: the box from a side laid down, each drawer box, runners, drawers in, doors on. The stages are Blum's and the trade's (`docs/research/assembly-order-sources.md`); the order of the parts is worked out from their shapes. | Next |
+| A cabinet changed by hand | A cabinet whose parts no longer match its settings is found and said. | Next |
 
 ## 6. Screens
 

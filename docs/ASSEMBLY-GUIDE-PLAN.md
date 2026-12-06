@@ -10,6 +10,17 @@ For the agent that builds it, step by step, and for the owner, who answers the q
 
 Nothing here changes a part, a cut or a file. It only reads.
 
+## What the owner decided (2026-12-06)
+
+1. **Order**: the report first (stages 1 to 3), then the screen.
+2. **Clearances**: start from what the trade uses, let the shop dial each in, keep it as a preference. The research is `docs/research/dado-clearance-sources.md`: no maker's number was found; shops report 0.010 to 0.020 in, which is what a new cabinet already starts with (0.015 in). Stage 4.
+3. **Names**: one clear name for every part, saying its run, its cabinet, its group, the part and its side. Stage 5.
+4. **A cabinet edited by hand**: not done yet; design for it. Stage 8, and until then the report says it cannot see such an edit.
+5. **Steps**: the carcass one part at a time (sides, bottom, top or stretchers, nailers, back), then each drawer box (sides, sub-front, back, bottom, front), then the runners and the drawers in, so the owner sees before cutting that what is cut goes together. The research for the order is `docs/research/assembly-order-sources.md`.
+6. **Where**: an Assembly tab beside Model and Sheets.
+7. **Runners and hinges** are bought, so the model has no shape for them. The steps draw each as a plain block, only from sizes Blum prints, marked "bought".
+8. **On the machine the face with the dados is up**, always.
+
 ## The rules of this work
 
 These add to `AGENTS.md`, which still holds without exception.
@@ -18,7 +29,7 @@ These add to `AGENTS.md`, which still holds without exception.
 2. **Measure, then compare.** A measured number comes from the meshes alone (`src/fit/runs.ts`, `facing.ts`). An expected number comes from the cabinet's settings by the tables in this plan, written again in `src/fit/expected.ts` without importing anything but types from `cabinet.js`. The two are compared to 0.01 mm.
 3. **Never change an expected number, a tolerance or a test to make a check pass.** A mismatch is a finding. Stop, write the measured and the expected number under "Findings" in `PR.md`, and report back.
 4. **No number without a source.** Each expected number below names the setting or the document it comes from. A number used only to draw (how far parts are pulled apart, how near two faces must be to be listed) is named a display value in the code and in this plan. If a check needs a number this plan does not give, the row is `measured only`; it is never made up.
-5. **Three verdicts only.** `error`: two parts are in each other, a part cannot be put in, or a measured number differs from its setting. `ok`: measured and as set. `note`: measured, nothing to compare it with. "Too loose" is not a verdict until the owner gives a limit (question 2 in the pull request).
+5. **Three verdicts only.** `error`: two parts are in each other, a part cannot be put in, or a measured number differs from its setting. `ok`: measured and as set. `note`: measured, with nothing to compare it with, or outside the range the shop has typed for that kind of joint (stage 4). No document gives a limit for "too loose" (`docs/research/dado-clearance-sources.md`), so the app never makes one up: a shop with no range typed gets no such note.
 6. **Nothing loads at start.** No file under `src/fit/` or `src/assembly/` is imported by start-up code except through `import()` or `React.lazy` behind `Deferred`. `npm run check:budget` before and after, both numbers in `PR.md`.
 7. **No new dependency.** three.js (`three` 0.186) is already here.
 8. **Short screens.** A label of a few words, the control and the answer first, reasons under "Why?".
@@ -66,8 +77,11 @@ Each stage is its own feature branch and pull request into `dev`, in this order.
 | 1 | `feature/assembly-guide` (this one) | The measuring code and its tests. A report for any preset, printed from a test. No screen. | Now |
 | 2 | `feature/fit-report-export` | **Build plans** saves `Fit report.txt` and `.csv` for the whole kitchen; the review file holds it too. | Stage 1 merged |
 | 3 | `feature/fit-holes` | Every drilled hole against its mate, and left sides against right sides. | Stage 2 merged |
-| 4 | `feature/assembly-view` | The Assembly tab: groups pulled apart, Measurements, Assemble, joint cards. | Stage 1 merged, questions 6 and 7 answered |
-| 5 | `feature/assembly-steps` | The step carousel with part letters and marked faces. | Stage 4 merged, questions 3 and 5 answered |
+| 4 | `feature/fit-by-joint` | A clearance of its own for dados, back grooves and drawer bottoms, set from the joint ladders, kept for the shop, with the shop's own range in the report. | Stage 2 merged, question B answered |
+| 5 | `feature/part-names` | One short name for every part, the same on the cut list, the sheets, the files and the steps. | Question A answered |
+| 6 | `feature/assembly-view` | The Assembly tab: groups pulled apart, Measurements, Assemble, joint cards. | Stage 1 merged |
+| 7 | `feature/assembly-steps` | The steps, one part at a time, with names, marked faces, runners and hinges. | Stages 5 and 6 merged |
+| 8 | `feature/model-matches` | A cabinet whose parts were changed by hand is found and said. | Any time after stage 2 |
 
 Who builds what: the steps marked **haiku** are mechanical and fully given here. The steps marked **sonnet** need a reading of code this plan could not quote in full. The session that orchestrates reviews every diff before it is pushed.
 
@@ -98,7 +112,7 @@ npm run plugin:check      # before pushing
 - New `src/fit/runs.test.ts`:
   1. A box `partMesh("b", [0.1, 0.2, 0.3])` (from `plugins/cabinet-generator/mesh.js`) at `at = [1, 2, 3]`: `lineRuns(s, 0, 2.1, 3.1)` is `[[1, 1.1]]`; along axis 1 through `(pu, pv) = (3.1, 1.05)` is `[[2, 2.2]]`; a line outside the box gives `[]`.
   2. The same box with one prism `{ min: [0.04, 0, 0.1], max: [0.06, 0.2, 0.3] }` (a groove open at the top): along x through `y = 2.1, z = 3.2` gives two runs, `[1, 1.04]` and `[1.06, 1.1]`.
-  3. Agreement with the older sampler. For `mixed` (inch), for the copies Left side, Bottom, Back, Drawer 1 left, Drawer 1 bottom, along each axis through the centre of the copy's box moved by `[0.0031, 0.0047, 0.0053]` (so the line lies on no face): `lineRuns` equals `materialIntervals({ origin, dir }, [copy], lo - 0.01, hi + 0.01, 0.00005)` from `src/plugins/solid.ts`, each end within 1e-6 m. This is the second way of measuring: two different methods must agree.
+  3. Agreement with the older sampler. For `mixed` (inch), for the copies Left side, Bottom, Back, Drawer 1 left, Drawer 1 bottom, along each axis through the centre of the copy's box moved by `[0.0031, 0.0047, 0.0053]`, each no more than a fifth of the copy's extent on that axis (so the line lies on no face and stays inside a thin part; every line must have wood on it): `lineRuns` equals `materialIntervals({ origin, dir }, [copy], lo - 0.01, hi + 0.01, 0.00005)` from `src/plugins/solid.ts`, each end within 1e-6 m. This is the second way of measuring: two different methods must agree.
 
 ### Step 3 (sonnet): the cabinet's parts as pieces, bands included, in groups
 
@@ -242,7 +256,8 @@ export function takeApart(units: { name: string; pieces: Piece[] }[]): Order;
 
 - A unit can leave a way when no other unit still there has wood ahead of it on any line (more than 2e-6 m). Each round takes every unit that can leave; the last unit is a round of its own with no ways. If a round finds none, `locked` names the units left and the rounds stop.
 - Putting together is the rounds in reverse, each unit moved against its first way.
-- Tests: `mixed` inch, each piece its own unit, gives the three rounds under "What is already known", with those first ways. Every preset, inch and metric, `band` false and true: `locked` is empty. A drawer as one unit (`drawer-1`'s pieces) with the box's pieces each their own: the drawer leaves in round 1 with first way out the front. A box of six slabs around a seventh (built with `partMesh`): `locked` names all seven.
+- **One part at a time**, for the steps: `buildOrder(pieces, base): { steps: { piece: string; from: Way }[]; locked: string[] }`. Adding parts one by one to what is there can run into a dead end (measured: with both sides, the stretchers and the bottom of `mixed` in place, the Back has no way in). So the order is found backwards: with the base kept, take one piece off at a time, then read the list in reverse. Taking off cannot dead-end: a piece that could leave still can once another has left. At each turn try the ways out in the order front, back, right, up, down, left; for the first way by which any piece can leave, take the piece latest in the plan's order. A piece that never can is `locked`. The base is the Left side for the box and the `… left` piece for a drawer or a tray. Reference code: `buildOrder`.
+- Tests: `mixed` inch, each piece its own unit, gives the three rounds under "What is already known", with those first ways. Every preset, inch and metric, `band` false and true: `locked` is empty. A drawer as one unit (`drawer-1`'s pieces) with the box's pieces each their own: the drawer leaves in round 1 with first way out the front. A box of six slabs around a seventh (built with `partMesh`): `locked` names all seven. `buildOrder` on the box of `mixed`, base Left side: Front stretcher, Rear stretcher and Bottom from the back, Back from the right, Right side from the right, Shelf 1 from the front, Toe kick from the front. On the box of `tall`: Top, Bottom (from the back), Back, Right side (from the right), Top nailer (from the back), Shelves 1 to 4, Toe kick (from the front). Every box, drawer and tray of every preset, inch and metric (44 groups): `locked` is empty.
 
 ### Step 7 (haiku): the report
 
@@ -332,9 +347,41 @@ Each check below is a row. Its expected number is quoted from the comment in `ca
 
 Tests: every preset passes; and for each check, one hole moved by 1 mm is caught.
 
-## Stage 4: the Assembly tab (`feature/assembly-view`)
+## Stage 4: a clearance for each kind of joint, kept for the shop (`feature/fit-by-joint`)
 
-Starts after questions 6 and 7.
+This stage changes numbers that are cut. All of it is sonnet, each diff read line by line before it is pushed, and it starts only on the owner's yes to question B.
+
+What is there today: one **Fit** for the rail dados, the back's groove (unless Wide back groove is on) and the drawer and tray bottoms' grooves; and the joint ladders of **9 · Test cuts** (`plugins/cabinet-generator/testcuts.js`: `LadderKind` is dado, back or bottom; five clearances a step apart, 0.1 mm or 0.004 in; `fitFromPicks` turns the picks into the one Fit).
+
+1. `feat(cabinet): the back's groove and the drawer bottom's groove can each have a fit of their own` — `Sizes.fitBack?` and `Sizes.fitBottom?`, read as `fit` when absent. A cabinet without them is byte for byte what it was: a test plans every case of the verifier's matrix before and after and compares every mesh and row. With Wide back groove on, `backGrooveFit` keeps deciding the back.
+2. `feat(cabinet): each joint ladder sets its own fit` — the dado ladder sets Fit, the back ladder `fitBack`, the bottom ladder `fitBottom`. The panel shows the three under one "Why?".
+3. `feat(project): the shop's three fits are kept, and a new cabinet starts from them` — in Project setup's kept defaults, beside the thicknesses. A document with none kept starts where it does today (0.015 in, 0.4 mm).
+4. `feat(fit): the report notes a joint outside the shop's own range` — Project setup: least and most for each of the three, empty at first. A joint outside it is a `note`: "looser than your range" or "tighter than your range", with both numbers.
+5. Docs: `docs/CNC-CABINETS.md` (Joint clearance, the ladders), `docs/FIT-REPORT.md`, `docs/PROJECT-DEFAULTS.md`.
+
+Starting values, all from `docs/research/dado-clearance-sources.md` and all labelled starting values on screen: Fit 0.015 in (0.4 mm) for all three, as today. The research's one number for a back, 1/32 in over (a forum, Low), is offered in the panel's "Why?" and is not made the default.
+
+## Stage 5: one name for every part (`feature/part-names`)
+
+Starts after question A (the owner picks the form). Step 1 is a reading, not a change.
+
+1. (sonnet) **Find every place a part or a file is named**, and write the list into `PR.md`: the cut list, the nesting and the run sheet, the layer and text of each CNC file (DXF, C2D), the job's folder and file names (`src/io/jobFolder.ts`, `sheetname.js`), the PDF plans (`src/plans`), the review file. Say for each what it writes today.
+2. (haiku) `feat(names): a part's name from its cabinet, its group and its place` — `src/names/partId.ts`, pure: `partId(cabinetLabel, piece) → { code, words }`.
+3. One commit per place found in step 1, each adding the code beside what is written today. Nothing a file is named today changes until the owner says which form is the file's name.
+
+The form proposed (question A):
+
+| Piece of the name | From | Example |
+|---|---|---|
+| Cabinet | The room's label, as the plans already write it: the run's letter and the cabinet's place along it, left to right as you face it. On no run: `X` and a number. | `A2` |
+| Group | `BOX`, `D1` (drawer 1), `T1` (tray 1), `DR` (doors), `END` | `D1` |
+| Part | A fixed short word for each part the planner makes: `SIDE-L`, `SIDE-R`, `BOTTOM`, `TOP`, `STR-F`, `STR-R`, `BACK`, `KICK`, `NAIL-T`, `NAIL-B`, `SHELF1`; in a drawer `L`, `R`, `SUB`, `BACK`, `BOTTOM`, `FRONT`; doors `L`, `R` or a number | `L` |
+
+  So `A2-D1-L` is run A, second cabinet, drawer 1, left side; `A2-BOX-SIDE-R` its right side; `A2-DR-L` its left door. In words, for the run sheet and the steps: "A2 · Drawer 1 · left side".
+  Left and right, front and top are in the mark, not only in the name: the name is written at the **top front corner of the face that is up on the machine** (the face with the dados; for a door, its back), reading upright as the part stands in the cabinet. A left and a right side then carry their names in opposite corners.
+  How the name gets onto the wood (the run sheet to copy from by pencil, a sticker, or cut by the machine) is question A's second half; the roadmap's "Part labels" row waits on a label size.
+
+## Stage 6: the Assembly tab (`feature/assembly-view`)
 
 - **Where**: a third entry, **Assembly**, in `ModeSwitch` (`src/sheets/SheetTabs.tsx`) and in the View menu beside Sheets (`App.tsx`, "Sheets", checked). It opens on the selected cabinet, else the first by label. `src/assembly/AssemblyWorkspace.tsx`, `React.lazy` behind `Deferred` with a fallback shaped like the Sheets one ("Loading the assembly guide…").
 - **Screen**, left to right: the cabinets by label ("A1 · Base 1") and under the picked one its groups plus **Whole cabinet**; the view; the group's report rows, errors first.
@@ -344,16 +391,30 @@ Starts after questions 6 and 7.
 - Tests: `section.test.ts` (the Left side and Bottom section of `mixed`: the dado 18.637 wide and 6.350 deep, the tongue 18.256 by 5.850); a component test of the workspace with a stubbed scene; one Playwright spec (open the kitchen, Assembly, pick a cabinet, Drawer 1, Measurements on, Assemble, a joint's card shows 0.794).
 - Performance in `PR.md`: start download before and after; time to open the tab on the demo kitchen.
 
-## Stage 5: the steps (`feature/assembly-steps`)
+## Stage 7: the steps (`feature/assembly-steps`)
 
-Starts after questions 3 and 5.
-
-- **Steps** from `takeApart`, reversed: first within each group (a drawer box, the carcass), then the groups into the box. One step per unit put on.
+- **Stages, from the sources** (`docs/research/assembly-order-sources.md`), each a heading in the carousel:
+  1. The box, dry (Popular Woodworking: "Dry fit the cabinet to check for any problem areas."), then glued, with the planner's own Hand rows.
+  2. Each drawer box and tray, then its locking devices and rear holes (Blum, "Using TANDEM plus BLUMOTION", step 3).
+  3. Runners onto the sides (Blum, step 4). A switch, **Hardware on the flat sides first**, moves this stage and the hinge plates before stage 1: a forum's practice (WOODWEB, 2008), offered, off at first.
+  4. Drawers in (Blum, step 5: "Place the drawer on the runners and close.").
+  5. Doors on. No hinge instruction was read, so the step shows the cups and the plates and says only "clip the hinges to their plates".
+- **Inside a stage, one part a step**, by `buildOrder` (stage 1, step 6): the box from the Left side laid down; a drawer from its left side. The applied front of a drawer is always its last step. What is promised of the order is that every step has a straight way in past the parts already there; how it reads is tuned with the owner looking at it.
+- **Runners and hinges**: bought, so the planner has no shape for them. Each is drawn as a plain block from the sizes Blum's documents print (the runner's length, its 37 mm setback, the 14 mm under the drawer, `RUNNERS` and `CUP` in `cabinet.js`), in another colour, marked "bought". A size Blum does not print is not drawn.
 - **Each step shows**: the pieces already there in grey, the new piece in colour with an arrow along the way it goes in, its letter and name, and one line built only from the joint's numbers: "C · Bottom into A · Left side: tongue 5.85 mm into a 6.35 mm dado, 0.19 mm clear each side."
-- **Faces**: each piece's faces are named from its own shape, and the names are drawn on it: the face with the dados and holes ("cut face"), the banded or front edge ("front"), the top end ("top"). How the nesting decides which face is up on the sheet must be read in the kernel before "cut face" is written anywhere; if it cannot be read off, the label is "the face with the dados".
+- **Names and faces**: each piece carries its name from stage 5, drawn where it is written on the wood: the top front corner of the face that is up on the machine. The owner's rule is that the face with the dados is up, always. Read how the nesting turns a part in the kernel and say in `PR.md` whether it holds for every part (a door's cups, a part with pockets on both faces); a part for which it does not hold is listed, and its step says which face its name is on.
 - **Look-alikes**: two pieces with the same cut size and the same cuts are said to be the same part ("either goes either place"). Two with the same cut size and different cuts (a left and a right drawer side) get a line saying what tells them apart ("groove toward the inside, front end has no hook hole").
-- **Words**: the order is "an order that works by straight moves, worked out from the parts' shapes". Glue, clamps and screws are the planner's own Hand rows, shown beside the step they speak of; none are added (`docs/ROADMAP.md`: no source was read for an assembly order).
+- **Words**: the stages are quoted with their source; the order of parts inside a stage is "worked out from the parts' shapes". Glue, clamps and screws are the planner's own Hand rows, shown beside the step they speak of; none are added.
 - Later, its own change: the steps as pages of the assembly sheet PDF.
+
+## Stage 8: a cabinet changed by hand (`feature/model-matches`)
+
+The report and the guide read the cabinet as its kept settings make it. A part pushed, pulled, moved or deleted in the model afterwards is cut as it now is, and they would not see it. Nothing here breaks a saved file.
+
+1. (sonnet) `feat(fit): a cabinet whose parts no longer match its settings is said` — for each cabinet, the kernel's cut list for its parts (`kernel.cutList`, already gathered for the review file) against the plan's parts: the same parts, each the same three sizes within 0.01 mm; and `strangers` of `plugins/cabinet-generator/keep.js` for parts added or removed. A cabinet that differs gets one `error` row at the top of its report, naming the parts: "Changed by hand since it was built: the report below is the cabinet as its settings make it."
+2. Later, its own change: reading the model's own shapes for such a cabinet.
+
+Until this stage is built, `docs/FIT-REPORT.md` and the report's first line say that a hand edit is not seen.
 
 ---
 
@@ -504,6 +565,32 @@ function takeApart(parts: Placed[]) {
   }
   if (left.length) rounds.push([{ part: left[0], ways: [] }]);
   return { rounds, locked: [] as string[] };
+}
+```
+
+```ts
+/** One part at a time: take the group apart down to its base, a piece a turn, and read it backwards. */
+function buildOrder(parts: Placed[], base: Placed) {
+  // Ways out, in the order tried: front, back, right, up, down, left. A piece comes in against its way out.
+  const OUT: [number, 1 | -1][] = [[1, -1], [1, 1], [0, 1], [2, 1], [2, -1], [0, -1]];
+  let left = parts.filter((p) => p !== base);
+  const taken: { part: Placed; out: [number, 1 | -1] }[] = [];
+  while (left.length) {
+    let hit: { part: Placed; out: [number, 1 | -1] } | null = null;
+    for (const out of OUT) {
+      for (const p of [...left].reverse()) {
+        if ([base, ...left].every((q) => q === p || blocks(p, q, out[0], out[1]) <= 2e-6)) {
+          hit = { part: p, out };
+          break;
+        }
+      }
+      if (hit) break;
+    }
+    if (!hit) return { steps: taken.reverse(), locked: left.map((p) => p.name) };
+    taken.push(hit);
+    left = left.filter((p) => p !== hit!.part);
+  }
+  return { steps: taken.reverse(), locked: [] as string[] };
 }
 ```
 
