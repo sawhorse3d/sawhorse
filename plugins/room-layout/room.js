@@ -1379,9 +1379,71 @@ function lineDepth(room, r, span, byRun) {
   return { depth: r.depth + o.depth, run: o.id };
 }
 
+// --- Cabinets against a wall with no run ----------------------------------------------------
+
+/** Whether a cabinet hangs (an upper: wall-kind, its bottom over 12 in up). @param {Cab} c */
+const hangs = (c) => kindOf(c) === "wall" && footprint(c).z0 > 12 * IN;
+
+/** The face a cabinet's back is against: within ON_WALL of it (never in it), square to it, over some of its length; the one
+ * it lies along most. @param {Room} room @param {Cab} c */
+function faceOf(room, c) {
+  const { corners } = footprint(c);
+  /** @type {Seg | null} */
+  let best = null;
+  let most = 0;
+  for (const g of faces(room)) {
+    if (!squareTo(g, c)) continue;
+    const q = corners.map((p) => project(g, p));
+    const back = Math.min(...q.map((v) => v.d));
+    const over = Math.min(Math.max(...q.map((v) => v.s)), g.len) - Math.max(Math.min(...q.map((v) => v.s)), 0);
+    if (back >= -TOL && back <= ON_WALL && over > most) {
+      most = over;
+      best = g;
+    }
+  }
+  return best;
+}
+
+/** The cabinets on no run that stand against a wall face, by face and by uppers or floor cabinets: what one run could take.
+ * A wall-kind cabinet standing low (a shallow shelf unit) is left to Place. @param {Room} room @param {Cab[]} loose
+ * @returns {{ wall: WallKey, up: boolean, cabs: Cab[] }[]} */
+export function noRun(room, loose) {
+  /** @type {Map<string, { wall: WallKey, up: boolean, cabs: Cab[] }>} */
+  const groups = new Map();
+  for (const c of loose) {
+    const up = hangs(c);
+    const g = up || kindOf(c) !== "wall" ? faceOf(room, c) : null;
+    if (!g) continue;
+    const key = `${g.i}|${up}`;
+    groups.set(key, { wall: g.i, up, cabs: [...(groups.get(key)?.cabs ?? []), c] });
+  }
+  return [...groups.values()];
+}
+
+/** The one run that spans exactly these cabinets (all uppers, or all floor cabinets) on a face, from the leftmost to the
+ * rightmost along it, their depth and height, its bottom their floor (uppers: their lowest bottom); or the line saying why not:
+ * uppers on a half wall, past the wall's end, over a run already there, or base cabinets in a door or walkway.
+ * @param {Room} room @param {WallKey} wall @param {Cab[]} cabs @returns {{ run: Run } | { error: string }} */
+export function runFor(room, wall, cabs) {
+  const g = face(room, wall);
+  const up = cabs.every(hangs);
+  if (up && halfOf(room, wall)) return { error: "Uppers hang on a full wall." };
+  const fps = cabs.map(footprint);
+  const ss = fps.flatMap((f) => f.corners.map((p) => project(g, p).s));
+  const from = Math.min(...ss);
+  const to = Math.max(...ss);
+  if (from < -TOL || to > g.len + TOL) return { error: `They run past the end of wall ${wallName(wall)}.` };
+  const clash = room.runs.find((r) => r.wall === wall && (up ? r.kind === "wall" : r.kind !== "wall") && from < r.to - TOL && to > r.from + TOL);
+  if (clash) return { error: `Run ${clash.id} is there already: shorten it first (Change run).` };
+  if (!up && room.openings.some((o) => o.wall === wall && o.kind !== "window" && o.from < to - TOL && o.to > from + TOL)) return { error: "They are in a door or walkway." };
+  const bottom = up ? Math.min(...fps.map((f) => f.z0)) : 0;
+  const top = Math.max(...fps.map((f) => f.z1));
+  return { run: { id: nextRunId(room.runs), wall, from: Math.max(from, 0), to: Math.min(to, g.len), kind: up ? "wall" : cabs.some((c) => kindOf(c) === "tall") ? "tall" : "base", depth: Math.max(...cabs.map((c) => c.max[1] - c.min[1])), height: top - bottom, bottom } };
+}
+
 /** One thing the check found. `fix` names a one-click fix the panel offers: `lower` a half wall
  * to `to` high; `floor` puts cabinet `cab` on the floor (`what` "frame": on its base frame).
- * @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor", run?: string, half?: number, to?: number, cab?: number, what?: string } }} Finding */
+ * @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor" | "run", run?: string, half?: number, to?: number, cab?: number, what?: string, wall?: WallKey, cabs?: number[] } }} Finding */
 
 /** Everything that would not fit, or would not be cut as meant: cabinets past their run's ends,
  * cabinets in each other (in corners too), base and tall cabinets in front of a door or walkway,
@@ -1460,6 +1522,13 @@ export function check(room, cabs, fmt, project = null, frames = []) {
       out.push({ tone: "error", text: `${c.name} is not square to run ${r.id}, or faces the wall: Place it again.`, fix: { kind: "place", cab: c.id } });
       break;
     }
+  // Cabinets against a wall with no run: one run could take them (the fix), or the line says why not.
+  for (const grp of noRun(room, loose)) {
+    const n = grp.cabs.length;
+    const lead = `${n} ${grp.up ? (n === 1 ? "upper" : "uppers") : n === 1 ? "cabinet" : "cabinets"} on wall ${wallName(grp.wall)} ${n === 1 ? "has" : "have"} no run.`;
+    const r = runFor(room, grp.wall, grp.cabs);
+    out.push("error" in r ? { tone: "info", text: `${lead} ${r.error}` } : { tone: "info", text: lead, fix: { kind: "run", run: r.run.id, wall: grp.wall, cabs: grp.cabs.map((c) => c.id) } });
+  }
   // Cabinets in each other.
   const fps = cabs.map((c) => ({ c, ...footprint(c) }));
   // In a wall, or above the ceiling.

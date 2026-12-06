@@ -15,6 +15,7 @@ Each step: where to click, what you get, and the section of the long guide that 
    Guide: [Make and edit a cabinet](CNC-CABINETS.md#make-and-edit-a-cabinet), [Build a row of cabinets](CNC-CABINETS.md#build-a-row-of-cabinets), [Blind corner base](CNC-CABINETS.md#blind-corner-base).
 
 4. **Put them on runs.** Select the cabinet. In the **Room layout** panel, open **Cabinets** and click **Place a cabinet** (or the **Place** tool). Click the cabinet, then move it over the run and click to drop it. Or, for a cabinet on no run, press **Add Base 3 to run A**: it goes to the first free space that fits. Read the check at the top of the room panel. For space left over at a run's end, open **Rows and base frames** and press **Filler**, **Scribe filler**, **Make X wider**, **End panel** or **New cabinet**.
+   To hang uppers over a row: select one of its cabinets and press **Uppers over it** (one upper per base cabinet, at the project's heights); then press **Make run B for them** in the Room panel.
    You get: each cabinet on its run, labelled (for example **A1 · Base 1**). Red lines in the check are things that do not fit.
    Guide: [Lay out the whole kitchen](CNC-CABINETS.md#lay-out-the-whole-kitchen), [End panels, fillers and appliance openings](CNC-CABINETS.md#end-panels-fillers-and-appliance-openings).
 

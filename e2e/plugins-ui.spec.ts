@@ -70,7 +70,7 @@ const hint = (page: Page) => page.locator("#hint");
 
 test("install from .zip, enable, use every field, prompt and confirm, reload, disable, survive a reload, uninstall", async ({ page }) => {
   await start(page);
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   // Install from .zip (zipped as a folder, the way people zip things).
   const zip = zipSync({ "everything/plugin.json": strToU8(JSON.stringify(manifest)), "everything/main.js": strToU8(main), "everything/README.md": strToU8("# Everything") });
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.locator('[data-do="install"]').click()]);
@@ -165,7 +165,7 @@ test("install from .zip, enable, use every field, prompt and confirm, reload, di
   // Installed and enabled plugins come back after a reload of the page.
   await page.reload();
   await expect(page.locator("main.vp")).not.toHaveAttribute("data-kernel", "loading", { timeout: 15_000 });
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   await expect(row(page)).toHaveAttribute("data-status", "running", { timeout: 10_000 });
   await expect(page.locator(`[data-panel="${ID}/main"]`)).toBeVisible();
 
@@ -178,14 +178,14 @@ test("install from .zip, enable, use every field, prompt and confirm, reload, di
   await row(page).locator('[data-do="uninstall"]').click();
   await expect(row(page)).toHaveCount(0);
   await page.reload();
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   await expect(page.locator(".plugin-row").first()).toBeVisible();
   await expect(row(page)).toHaveCount(0);
 });
 
 test("a broken zip is refused with its reasons, and a session load does not survive a reload", async ({ page }) => {
   await start(page);
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   const bad = zipSync({ "plugin.json": strToU8(JSON.stringify({ ...manifest, id: "Not An Id", api: 2 })), "main.js": strToU8("") });
   let [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.locator('[data-do="install"]').click()]);
   await chooser.setFiles({ name: "bad.zip", mimeType: "application/zip", buffer: Buffer.from(bad) });
@@ -196,7 +196,7 @@ test("a broken zip is refused with its reasons, and a session load does not surv
   await chooser.setFiles({ name: "everything.zip", mimeType: "application/zip", buffer: Buffer.from(good) });
   await expect(row(page)).toContainText("this session");
   await page.reload();
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   await expect(page.locator(".plugin-row").first()).toBeVisible();
   await expect(row(page)).toHaveCount(0);
 });

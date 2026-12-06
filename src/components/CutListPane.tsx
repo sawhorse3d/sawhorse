@@ -9,6 +9,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import type { CutList, CutRow, Grain, Item, Nesting, Rounding } from "../kernel/types";
 import { glueNote } from "../nesting/format";
+import { FoldedNote } from "./FoldedNote";
 import { anyBanded, BOARD_FEET_NOTE, formatSteps, geometryNote, listStyle, materialText, nominalText, rowNotes, ROUNDINGS, scopeNote, sizeUnit, summary, UNCOUNTED_NOTES, type RoundingChoice } from "../cutlist/format";
 import { nameRuns, sizeChars, sizePieces } from "../cutlist/wrap";
 
@@ -730,9 +731,7 @@ export function CutListPane(p: CutListPaneProps) {
           </button>
         ) : null}
       </div>
-      <p className="note" data-testid="cutlist-note">
-        {scopeNote(r, anyBanded(list))} Sizes in {sizeUnit(r)}.
-      </p>
+      <FoldedNote testid="cutlist-note" text={scopeNote(r, anyBanded(list))} after={`Sizes in ${sizeUnit(r)}.`} />
       {p.nesting}
       {p.shopping}
       {menu ? (

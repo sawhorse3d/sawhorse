@@ -16,6 +16,7 @@ import { CUSTOM_MACHINE, CUSTOM_ROUTER, defaultShop, loadShop, pushOf, saveShop,
 import { seedField, seedTools, toolProblem, type Tool, type ToolField } from "../cam/tools";
 import { askYesNo } from "../io/files";
 import { parseLength, type UnitSystem } from "../lib/units";
+import { firstSentence } from "./FoldedNote";
 
 export type CncTab = "machine" | "tools" | "feeds" | "jobs";
 
@@ -175,15 +176,6 @@ function More({ label, children, testid }: { label: string; children: React.Reac
       {children}
     </details>
   );
-}
-
-/** A text as its first sentence and the rest (empty when it is one sentence). A sentence ends
- * at . ! or ? and a space before a capital letter or a quote, so 0.2756 in and 1/4 in do not split it. */
-function firstSentence(text: string): [string, string] {
-  const at = text.search(/[.!?]["')]?\s+(?=["A-Z])/);
-  if (at < 0) return [text, ""];
-  const end = text.indexOf(" ", at);
-  return [text.slice(0, end), text.slice(end + 1)];
 }
 
 /** A sentence that tells you what to do, which a warning keeps in view. */

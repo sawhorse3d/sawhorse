@@ -25,7 +25,7 @@ test("the app works under its content security policy without a single violation
 
   await box(page);
   // (Render is offered only with a render service answering; e2e/render.spec.ts opens it.)
-  for (const tab of ["Outliner", "Tags", "Cut list", "Materials", "Styles", "Plugins"]) {
+  for (const tab of ["Outliner", "Tags", "Cut list", "Materials", "Styles", "Kitchen"]) {
     await page.getByRole("tab", { name: tab, exact: true }).click();
     await expect(page.getByRole("tab", { name: tab, exact: true })).toHaveAttribute("aria-selected", "true");
   }
