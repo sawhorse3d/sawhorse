@@ -189,3 +189,26 @@ describe("the space above a refrigerator", () => {
     applianceState.edit = 0;
   });
 });
+
+// A saved fridge drawn before its details existed (no `look` key) must draw exactly as it did: its parts, their names,
+// materials and corners, pinned as one digest per style. A change to the drawing shows here before it reaches a room.
+describe("a saved fridge draws as it did before its details", () => {
+  const digest = (parts: { name: string; mat: string; poly: number[][]; z0: number; z1: number }[]) => {
+    const text = JSON.stringify(parts.map((p) => [p.name, p.mat, p.poly.map((v) => v.map((x) => Math.round(x * 1e9))), Math.round(p.z0 * 1e9), Math.round(p.z1 * 1e9)]));
+    let h = 5381;
+    for (let i = 0; i < text.length; i++) h = (h * 33 + text.charCodeAt(i)) >>> 0;
+    return `${parts.length} parts, ${h.toString(16)}`;
+  };
+  const PINNED: [string | undefined, string][] = [
+    [undefined, "9 parts, 920e8471"],
+    ["french", "9 parts, 920e8471"],
+    ["side", "7 parts, 71176a4e"],
+    ["top", "7 parts, 8aca5f10"],
+    ["bottom", "7 parts, 49303a08"],
+    ["single", "5 parts, 1045c2cf"],
+  ];
+  it.each(PINNED)("style %s", (style, want) => {
+    const { room } = fridgeRoom(style);
+    expect(digest(fridgeParts(room, room.appliances![0])!)).toBe(want);
+  });
+});
