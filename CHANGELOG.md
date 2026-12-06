@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (docs: the kitchen in one flow, 2026-12-05)
+
+- **The layout plan.** [docs/ONE-FLOW.md](docs/ONE-FLOW.md) says how the room and cabinet tools become one flow: click a wall for a run with its cabinets, ladders and top; click a cabinet's side to add a cabinet, an appliance or a filler; a snap switch and catch distance; one list of checks. With what else to streamline after it. The roadmap's "Next" table points to it.
+
 ### Added (Cabinet generator: a cabinet over the refrigerator, 2026-12-05)
 
 - **Cabinet over the fridge, one button.** With no cabinet selected, the Cabinet panel offers "Cabinet over the fridge" and its depth (24 in to start). It makes one cabinet between the cabinets either side of the room's refrigerator, from an inch above it up to the project's upper top, its back on the wall, in one undo step. Its width, height and depth are then edited like any cabinet's. Refused in one line when the project has no heights, the refrigerator is not found or not upright, or there is no room above it.
