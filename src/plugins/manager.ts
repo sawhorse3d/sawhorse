@@ -17,6 +17,7 @@ import { DEFAULT_HOST_OPTIONS, PluginHost, PluginRefusal, workerChannel, type Ch
 import { preparePackage, type Prepared } from "./checker";
 import { loadPackage, type PluginPackage, type PluginSource } from "./loader";
 import { boundsOf, cutListOf, definitionsOf, entitiesOfTargets, nodesOf, selectionOf, solidOf, solidsOf, statsOf, treeOf } from "./model";
+import { Answers, ask } from "./asking";
 import { checkBody, isInput, patchFields, valuesOf, type FieldValue, type PanelField } from "./panel";
 import type { PluginPlatform } from "./platform";
 import { AppStore, DocStore, grantCovers, grantMatches, loadGrants, saveGrants, trimGrant, type Grant } from "./store";
@@ -311,6 +312,8 @@ export class PluginManager {
   private hosts = new Map<string, PluginHost>();
   /** The plugins that follow transforms (model.followTransforms), by id. */
   private followers = new Set<string>();
+  /** The requests each running plugin has registered an answer for (plugin.answer). */
+  private answers = new Answers();
   private grants: Record<string, Grant> = loadGrants();
   /** The sample plugins: loading them (bundled.ts) and whether they are listed yet. */
   private samples: Promise<void> | null = null;
@@ -626,6 +629,7 @@ export class PluginManager {
 
   private stop(id: string, reason: string | null, status: HostStatus = "stopped"): void {
     this.followers.delete(id);
+    this.answers.drop(id);
     const host = this.hosts.get(id);
     if (host) {
       host.stop(reason, status);
@@ -636,6 +640,7 @@ export class PluginManager {
   }
 
   private dropContributions(id: string): void {
+    this.answers.drop(id);
     for (const m of [this.commands, this.panels, this.tools] as Map<string, { plugin: string }>[]) for (const [k, v] of m) if (v.plugin === id) m.delete(k);
     const active = this.bridge.activeTool();
     if (active.startsWith(`plugin:${id}/`)) this.bridge.activateTool("select");
@@ -775,7 +780,7 @@ export class PluginManager {
     const m = host.pkg.manifest;
     const b = this.bridge;
     const state = () => b.scene()?.state ?? null;
-    const declared = (kind: "commands" | "panels" | "tools", id: unknown) => {
+    const declared = (kind: "commands" | "panels" | "tools" | "requests", id: unknown) => {
       const found = typeof id === "string" ? (m.contributes[kind] as { id: string }[]).find((c) => c.id === id) : undefined;
       if (!found) throw new PluginRefusal(`plugin.json declares no ${kind.slice(0, -1)} ${JSON.stringify(id)} under contributes.${kind}`, "invalid");
       return found;
@@ -907,6 +912,15 @@ export class PluginManager {
           throw new PluginRefusal(reason, code);
         }
       }
+
+      // -- other plugins (asking.ts)
+      case "plugins.answer": {
+        const r = declared("requests", p.id) as { id: string };
+        this.answers.add(m.id, r.id);
+        return null;
+      }
+      case "plugins.ask":
+        return ask(host, p, (id) => this.hosts.get(id), this.answers);
 
       // -- the window
       case "ui.registerCommand": {
