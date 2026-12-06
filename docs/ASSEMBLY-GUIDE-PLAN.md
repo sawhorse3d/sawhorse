@@ -33,7 +33,8 @@ These add to `AGENTS.md`, which still holds without exception.
 6. **Nothing loads at start.** No file under `src/fit/` or `src/assembly/` is imported by start-up code except through `import()` or `React.lazy` behind `Deferred`. `npm run check:budget` before and after, both numbers in `PR.md`.
 7. **No new dependency.** three.js (`three` 0.186) is already here.
 8. **Short screens.** A label of a few words, the control and the answer first, reasons under "Why?".
-9. **Lengths in metres** inside the code, as the planner has them. Axes: x across from the cabinet's left side, y back from the carcass front (door fronts stand at negative y), z up.
+9. **A source is named in words wherever a person reads it.** A report row's `source`, a step's heading, a "Why?" and `docs/FIT-REPORT.md` say who says so by its full name and what it is ("Blum's installation instructions for TANDEM runners, page 2"; "shop owners on the Thermwood and WOODWEB boards, so a working practice, not a standard"). The short keys (`BL-USE`, `WW-PLY`) stay inside `docs/research/`.
+10. **Lengths in metres** inside the code, as the planner has them. Axes: x across from the cabinet's left side, y back from the carcass front (door fronts stand at negative y), z up.
 
 ## What is already known (measured on 2026-12-06, do not work it out again)
 
