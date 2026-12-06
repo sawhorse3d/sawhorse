@@ -100,7 +100,11 @@ the store is written in the same step, before any save can read it.
   renamed and retuned, not duplicated; two carcass sheets never claim the same one. A sheet ticked
   No grain is grain `"none"`; the summary line says so.
 - **Cabinet panel, new cabinets** (`cabinetDraft`, app store key `sizes`): as before
-  (`thickness`, `frontThickness`, `drawerThickness`, `backThickness`, `bit`). With a facing it also
+  (`thickness`, `frontThickness`, `drawerThickness`, `backThickness`, `bit`), and `stock`, the main
+  carcass sheet's name, when it has one. The cabinet panel starts each later new cabinet from the
+  project again, not from the last cabinet (`nextdraft.js`): its sheet and name, thicknesses, ladder
+  base, height for its kind, pulls and facing come from the project; only the last cabinet's size,
+  layout, shelves, drawers, doors and hinge side carry over. With a facing it also
   sets edge banding to a measured band: `band: true`, `bandCount: 1`, `band1Size: "custom"`,
   `band1Thick: <facing thickness>`, `band1Name: <facing name>`, and `bandFronts`, `bandCarcass`,
   `bandShelves` all `"1"` (the edges the plugin bands by default). Without a facing it sets no

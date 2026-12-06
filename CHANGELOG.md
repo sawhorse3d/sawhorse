@@ -16,6 +16,45 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **A new Project setup starts with no toe kicks.** When nothing is kept on the device, the dialog opens on the ladder base (every row on a frame of 2x4s on edge) with the track saw on, as the shop builds. A setup already kept, a toe-kick one included, is read back exactly as it was saved; the plain `defaultSetup()` is unchanged.
 
+### Fixed (Cabinet generator: browser specs follow the panel's new words, 2026-12-06)
+
+- **The browser specs read what the panel now says.** Lengths on the row line and the test-cut line carry the unit ("24 in long", "457.2 mm long"), and a new cabinet starts without the last one's end panel, so the dead-corner spec sets it again. No saved cabinet or cut file changes. `docs/PROJECT-DEFAULTS.md` now says a new cabinet starts from the project.
+
+### Added (Cabinet generator: a New cabinet button, 2026-12-06)
+
+- **New cabinet, one button.** While a cabinet is selected, the Cabinet panel edits it and starts with a "New cabinet" button: press it and the panel leaves that cabinet (a change still waiting is built on it first), clears the selection and shows the next cabinet, numbered on, with the status "New cabinet: Base 2. Generate adds it." Picking a Start from then changes nothing in the model. Clicking empty space still does the same. The status while editing now reads "Base 1 is selected: this panel edits it. New cabinet starts the next one." (it said "Editing Base 1: changes apply as you make them"; every change still applies as you make it, with one undo step each).
+
+### Changed (Cabinet generator: plainer words on the panel, 2026-12-06)
+
+- **A refusal is on the line, its reason under Why?.** Through dados: "Refused with inset fronts, fixed shelves or carcass edge banding.", then why the rails are plain rectangles.
+- **Words that match the controls.** "Pull holes are drilled when Drill hinge, runner and pull holes (6 · Hardware) is on." (it said "Hardware > Drill holes"). "Opening on the left" and "Opening on the right" (they were "Left of it", "Right of it"). "A microwave over the range hangs under this cabinet". "Shared with the section below". Where it goes reads "Right of Pantry 1 (the end of its row)", "Closing a dead corner, right of Pantry 1" and "Not on a row: beside the model". The Rows panel says "Build a row with Where it goes: each new cabinet goes against the last, backs in line."
+- **No repo path, no source by its first word on the panel.** The dowel stretcher note says "for the three dowels in each end", not "Häfele's three", and gives its width in the document's unit. The pull-out pantry and sink base notes no longer name a file in `docs/research`. A clearance reason reads "(source: JLC, 2 1/2 in)"; the end-panel and scribe notes say "(source: ...)", and AWS is spelled out once.
+- **Start from keeps the preset's name** after you pick it (it went back to "Choose a cabinet..."), until another cabinet is selected or New cabinet is pressed.
+- **The next step after a cabinet with a room drawn and no run** is "Next: Room layout, to place it on a run." (it said "Next: Cut list > Nesting." only when no room was drawn, and nothing here).
+- **Guides.** SHOP-WORKFLOW's steps 1, 3 and 5 quote the Project setup dialog's own words, say that Generate selects the new cabinet and that New cabinet starts the next, and that "Differs from Project setup" lists every cabinet in the model. CNC-CABINETS's toe kick row now agrees with the Rows check ("has a toe kick"), and "Cabinet over the fridge" is described.
+
+### Changed (Cabinet generator: one name for one thing, 2026-12-06)
+
+- **One word for each action.** The button that builds a cabinet again is **Rebuild it** (it was "Replace it with these settings" for a cabinet from an older version and "Rebuild it anyway" for one holding parts the panel did not make). The select that says where a new cabinet goes reads **Where it goes** whether the panel makes a new cabinet or a copy (it said "Place" and "Place a copy"). The blind-corner fix reads **Make Base 1 blind: right end in the corner**, as the Blind corner select does. In Rows and base frames, the **Base frame** heading and **Put the row on a base frame** are **Ladder base** and **Put the row on a ladder base**, and the list of what differs from the project is headed **Differs from Project setup** (it said "Not the project's"). Button ids, part names (sleeper, rail), the frame's node name ("Base frame 1") and saved models are unchanged.
+
+### Fixed (Cabinet generator: every length carries the unit, 2026-12-06)
+
+- **Every length the Cabinet panel prints now carries the document's unit.** The Size, Fronts, Materials, Ends and edge-banding summaries ("24 × 34 1/2 × 23 1/4 in · 4 in toe kick", "1/8 in gaps", "23/32 in carcass"; a metric document reads "600 × 870 × 560 mm"), the status "Adds ...", the project line, the finished size, the Rows panel ("78 in long", "Tops at 34 1/2 in above the floor"), what fills a run ("Make Base 3 2 3/8 in wider", "New cabinet, 12 in wide"), the project's height warning and its button ("96 in tall", "Make it 93 in tall") and the refusal over a refrigerator. The banding summary used a hard-coded "mm" in every document: an inch document now reads its band in inches. A document in feet and inches keeps its own marks and gets no unit added. The tables' numbers (cut lists, ladder lengths) have none, their columns say what they are.
+
+### Fixed (Cabinet generator: a typed thickness keeps the sheet, 2026-12-06)
+
+- **Typing a thickness no longer drops the sheet's name** while the carcass and the faces are still a project sheet's thickness: the Sheet select keeps showing that sheet. Typed to anything else, it reads "Typed by hand" (it said "Typed below"; the Fronts sheet select said "Typed above"). A cabinet made with no project, or with no sheet named, is as it was.
+- **A new cabinet starts on the project's main sheet when it has a name**, so the Sheet select shows it from the start.
+
+### Fixed (Cabinet generator: Generate says where the cabinet goes, 2026-12-06)
+
+- **The Generate button names the place.** It reads "Generate right of Pantry 1", "Generate left of ...", "Generate around the corner, right of ...", "Generate closing a dead corner, right of ..." or "Generate apart", from the Place choice, so a cabinet no longer lands beside a cabinet the panel did not name. With nothing to go against it still says "Generate cabinet", and for a cabinet being edited, "Add another like this".
+- **Place, the corner filler and the depth over the fridge are kept with the document.** They were kept for the app, so a corner cabinet changed them for every model. A document with none takes the app's value and keeps it from then on. A stored value that makes no sense is the starting value.
+
+### Changed (Cabinet generator: a new cabinet starts from the project, 2026-12-06)
+
+- **A new cabinet starts from Project setup, not from the last cabinet.** After **Generate**, the next cabinet takes the project's sheet and its name, the drawer box and back thicknesses, a ladder base's no-toe-kick box, the height for its kind (base, wall or tall), the pulls and the laminate facing. From the cabinet before it keeps only the width, height, depth, layout, shelves, drawers, doors and hinge side. Its end pieces, fillers, appliance openings, blind corner, sink and microwave start over, so a sink base's sink or a blind corner no longer turns up on the next cabinet. A width typed before a **Start from** pick now stays. With no project, and for the first cabinet, nothing changes: a test plans every starting point as before. Project setup now also passes the main sheet's name (when it has one) to new cabinets.
+
 ### Fixed (plugins: a base frame goes where another plugin moves its cabinet, 2026-12-05)
 
 - **A plugin's move is followed like the person's.** When the room's Place, Add to run, Pack or Put on the floor moves a cabinet, the plugins that follow transforms (the cabinet generator, for a base frame) are asked the same way the Move tool asks them: the frame goes with the cabinet, in the same undo step. Before, only the app's own tools asked, and the frame was left behind. A plugin never follows its own batch. A follower's refusal refuses the batch, in one line.

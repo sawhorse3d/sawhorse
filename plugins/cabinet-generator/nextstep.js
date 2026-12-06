@@ -1,7 +1,7 @@
 // @ts-check
 // The one next step the Cabinet panel's status line ends with, by what the document holds. Pure:
 // main.js reads the model and the project and says the result after its own note. Short (at most
-// eight words), and said only when the state is clear: any other state says nothing.
+// nine words), and said only when the state is clear: any other state says nothing.
 
 /**
  * `cabinets` how many of ours are in the model, `hasProject` a project is stored, `room` what the
@@ -15,7 +15,8 @@ export function nextStep(s) {
   if (s.cabinets === 0) return s.hasProject ? "" : "Next: Shop > Project setup.";
   if (s.room === "runs") return s.selected ? "Next: Room layout > Place a cabinet." : "";
   if (s.room === "none") return "Next: Cut list > Nesting.";
-  return "";
+  // A room is drawn but no run is: the cabinet is on none.
+  return "Next: Room layout, to place it on a run.";
 }
 
 /** A note with its next step after it (a note that is empty or has no step is as it was). @param {string} text @param {NextState} s */
