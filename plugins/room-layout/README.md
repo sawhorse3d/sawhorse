@@ -56,7 +56,7 @@ It runs after every change. Errors (red) are things that would not fit or would 
 |---|---|---|
 | A run shorter than its cabinets, counting what another run's cabinet takes (says by how much) | error | make a cabinet narrower or take one off |
 | A cabinet past its run's end | error | **Close gaps in run A**: side by side from its left end |
-| A tall cabinet on a base run (base and tall runs share the floor, so Place takes it there): "Pantry 30 is tall and stands on base run B." Said once, in place of the base run's lines about it (past its end, deeper than the run, not a base cabinet's top) | warning | **Put Pantry 30 on a tall run**: every base or uppers run it stands in stops at its side (an empty one left under 9 in goes), a tall run that touches it is lengthened under it or one is made, the labels follow; one undo step. Refused in the middle of a run |
+| A tall cabinet on a base run (base and tall runs share the floor, so Place takes it there): "Pantry 30 is tall and stands on base run B." Said once, in place of the base run's lines about it (past its end, deeper than the run, not a base cabinet's top) | warning | **Put Pantry 30 on a tall run**: every base or uppers run it stands in stops at its side (an empty one left under 9 in goes), a tall run that touches it is lengthened under it or one is made (as deep as the cabinet, when that is deeper than a new tall run), the labels follow; one undo step. Refused in the middle of a run |
 | Two cabinets that overlap (in a corner, or two runs on one floor) | error | Place one again |
 | A base or tall cabinet in a door or walkway | error | Place it elsewhere |
 | A wall or tall cabinet over a window | error | Place it elsewhere |

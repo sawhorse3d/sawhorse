@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addSpot, alongRun, emptyRoom, floorFor, floorMoves, footprint, frameOnRun, IDENTITY, ON_FRAME, type Cab, type FrameBox, type Room, type Run } from "../../plugins/room-layout/room.js";
+import { addSpot, alongRun, emptyRoom, floorFor, floorMoves, footprint, frameOnRun, frameUnder, IDENTITY, ON_FRAME, type Cab, type FrameBox, type Room, type Run } from "../../plugins/room-layout/room.js";
 
 // Where a cabinet's bottom belongs when the room places it: the floor, or a base frame's top (floorFor).
 // Never the height it happens to be at, so one cabinet left an inch up by a move does not put every
@@ -27,6 +27,25 @@ const frameOn = (rm: Room, r: Run, id: number, t: number, w: number, z: number, 
   return { id, name: `Base frame ${id}`, ...b, world: frameOnRun(rm, r, b, t * IN, z * IN, 0) };
 };
 const z0 = (c: Cab) => inch(footprint(c).z0);
+
+describe("frameUnder: the frame a cabinet stands on now", () => {
+  const rm = room();
+  const A = run("A", 0, 100);
+  rm.runs = [A];
+
+  it("is the frame under it whose top is at its bottom, within 1/8 in", () => {
+    const f = frameOn(rm, A, 9, 0, 24, 0);
+    expect(frameUnder(cabOn(rm, A, 1, B24, 0, 3.5), [f])?.name).toBe("Base frame 9");
+    expect(frameUnder(cabOn(rm, A, 1, B24, 0, 3.6), [f])?.name).toBe("Base frame 9");
+  });
+
+  it("is none for a cabinet on the bare floor, one hanging over a frame, one beside a frame, or over something too tall to be one", () => {
+    expect(frameUnder(cabOn(rm, A, 1, B24, 0, 0), [])).toBeNull();
+    expect(frameUnder(cabOn(rm, A, 1, B24, 0, 4.45), [frameOn(rm, A, 9, 0, 24, 0)])).toBeNull();
+    expect(frameUnder(cabOn(rm, A, 1, B24, 0, 3.5), [frameOn(rm, A, 9, 60, 24, 0)])).toBeNull();
+    expect(frameUnder(cabOn(rm, A, 1, B24, 0, 20), [frameOn(rm, A, 9, 0, 24, 0, 20)])).toBeNull();
+  });
+});
 
 describe("floorFor: where a cabinet's bottom belongs", () => {
   const rm = room();

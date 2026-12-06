@@ -18,7 +18,7 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, plugin, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, movedBox, nearestWall, nextRunId, packPlan, readHeights, runLeft, readRoom, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frameUnder, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, movedBox, nearestWall, nextRunId, packPlan, readHeights, runLeft, readRoom, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain } from "./room.js";
 import { MOST, tips } from "./tips.js";
 import { aimHeight, faceLines, wallUnderRay } from "./aim.js";
 import { LOW_TAG, lowItems, lowWall } from "./lowwall.js";
@@ -437,8 +437,14 @@ async function putOnFloor(id) {
   try {
     await b.commit();
   } catch (e) {
-    await ui.notify(`Put on the floor: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
+    return void (await ui.notify(`Put on the floor: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" }));
   }
+  // Where it stands now, read from the model: in a document with ladder bases the Cabinet generator gives a cabinet moved onto
+  // the bare floor a ladder of its own, in the same step.
+  const after = await scan();
+  const now = after.cabs.find((x) => x.id === id);
+  const on = now ? frameUnder(now, after.frames) : null;
+  await ui.notify(on ? `${bareName(c.name)} stands on ${on.name} now.` : `${bareName(c.name)} is on the floor now.`);
 }
 
 async function relabelAll() {
