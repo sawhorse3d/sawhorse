@@ -142,6 +142,8 @@ export function isPlain(w: Frame): boolean;
 export function whyNot(room: Room, r: Run, moved: Cab, others: Cab[]): string;
 export function addSpot(room: Room, r: Run, c: Cab, cabs: Cab[], frames?: FrameBox[]): { t: number; frame: Frame } | null;
 export const ON_FRAME: number;
+/** The base frame a cabinet stands on now, or null. */
+export function frameUnder(c: Cab, frames: FrameBox[]): FrameBox | null;
 export function floorFor(c: Cab, frames: FrameBox[], target?: Frame | null): number;
 export function floorMoves(c: Cab, frames: FrameBox[]): { id: number; dz: number }[];
 export function frontLine(room: Room, r: Run, cabs: Cab[]): number;

@@ -108,6 +108,20 @@ for (const flip of [false, true]) {
       expect(labels(x.room, cabs)).toEqual(["A1 Pantry 1", "B1 Base 2"]);
     });
 
+    it("a run made for a deep pantry is as deep as the pantry, so the room does not at once call it deeper than its run", () => {
+      const B = w.run("B", 0, 60, "base");
+      const room = w.room(B);
+      // 25 3/4 in deep (the owner's pantry, with its doors); a new tall run starts 24 in deep.
+      const deep = [w.cab(room, B, 1, "Pantry 1", 24, 0, 84, 25.75), w.cab(room, B, 2, "Base 2", 30, 24)];
+      const x = done(toTallRun(room, deep, 1, fmt));
+      expect(x.made).toBe(true);
+      expect(inch(x.run.depth)).toBe(25.75);
+      expect(check(x.room, deep, fmt).some((f) => /deeper than run/.test(f.text))).toBe(false);
+      // A pantry no deeper than a new tall run: the run starts as every new tall run does.
+      const plain = [w.cab(room, B, 1, "Pantry 1", 24, 0, 84, 23), w.cab(room, B, 2, "Base 2", 30, 24)];
+      expect(inch(done(toTallRun(room, plain, 1, fmt)).run.depth)).toBe(24);
+    });
+
     it("at the run's right end, with a tall run further along that does not touch: a new run, the base run stops at it", () => {
       const B = w.run("B", 0, 60, "base");
       const T = w.run("T", 70, 100, "tall");
