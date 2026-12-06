@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { action, drawRoom, drawRunA, generate, hint, note, openRoomSection, pick, placeAt, roomPanel, start, topNames } from "./kitchen";
+import { drawRoom, drawRunA, generate, hint, openRoomSection, pick, placeAt, roomPanel, start, topNames } from "./kitchen";
 
 // A tall cabinet placed on a base run (base and tall runs share the floor, so Place takes it there). The room says it once, in
 // place of the base run's lines about it, and one button puts it on a tall run: the base run stops at the pantry's side, a tall run
