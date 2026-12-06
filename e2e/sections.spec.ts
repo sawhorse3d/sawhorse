@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { at, hover } from "./helpers";
+import { at, framePixel, hover } from "./helpers";
 import { goldenShz, openShz } from "./shz";
 
 // Section planes (lane 12) through the browser build: the bookshelf opened as a .shz, cut
@@ -22,14 +22,9 @@ const sections = (page: Page) => page.evaluate(() => (window as unknown as W).__
 const planes = (page: Page) => page.evaluate(() => (window as unknown as W).__sawhorse.graph().sections ?? []);
 const hint = (page: Page) => page.locator("#hint");
 
-/** The canvas pixel showing world point `p` (inches). */
-async function pixelAt(page: Page, p: [number, number, number]): Promise<[number, number, number]> {
-  return page.evaluate((m) => {
-    const s = (window as unknown as W).__sawhorse;
-    const [x, y] = s.worldToScreen(m);
-    return s.pixel(x, y);
-  }, p.map((v) => v * 0.0254) as [number, number, number]);
-}
+/** The canvas pixel showing world point `p` (inches), from a frame drawn at the view's size
+ * and camera as they are now (lane 110, #170: `framePixel` in e2e/helpers.ts). */
+const pixelAt = (page: Page, p: [number, number, number]) => framePixel(page, p);
 
 test("cut the bookshelf with a section plane, reverse it, switch the style, keep it in a scene, slice and export it", async ({ page }) => {
   test.setTimeout(120_000);

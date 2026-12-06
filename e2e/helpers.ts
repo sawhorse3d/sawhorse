@@ -34,11 +34,71 @@ export async function setUnits(page: Page, units: "frac-in" | "in" | "ft-in" | "
   await expect(picker).toHaveCount(0);
 }
 
+/**
+ * The page point over world point `p` (inches). Lane 110 (#170): read in one look, once the
+ * view has taken the canvas's size. When the status line wraps to two lines or back (a tool
+ * chosen, a message), the canvas's box changes at once, but the view takes the new size only
+ * when the page's ResizeObserver runs, up to a frame later; a point read in between mixed the
+ * new box with the old size and was off by several pixels (the Eraser's drag in
+ * curves.spec.ts then started 8 px low and crossed a circle's centre).
+ */
 export async function at(page: Page, p: V3, dx = 0, dy = 0): Promise<[number, number]> {
-  const box = await page.locator("#cv").boundingBox();
   const m: V3 = [p[0] * IN, p[1] * IN, p[2] * IN];
-  const xy = await page.evaluate((m) => (window as unknown as { __sawhorse: { worldToScreen(p: V3): [number, number] } }).__sawhorse.worldToScreen(m), m);
-  return [box!.x + xy[0] + dx, box!.y + xy[1] + dy];
+  const xy = await page.evaluate(async (m) => {
+    const w = window as unknown as { __sawhorse: { worldToScreen(p: V3): [number, number] } };
+    const cv = document.getElementById("cv") as HTMLCanvasElement;
+    // three.js sizes the drawing buffer to floor(CSS size x pixel ratio) (src/viewport/engine.ts).
+    const sized = () => {
+      const r = cv.getBoundingClientRect();
+      const k = Math.min(window.devicePixelRatio || 1, 2);
+      return cv.width === Math.floor(r.width * k) && cv.height === Math.floor(r.height * k) ? r : null;
+    };
+    for (let i = 0; i < 600; i++) {
+      const r = sized();
+      if (r) {
+        const s = w.__sawhorse.worldToScreen(m);
+        return [r.x + s[0], r.y + s[1]];
+      }
+      await new Promise((f) => requestAnimationFrame(() => f(null)));
+    }
+    throw new Error("the view never took the canvas's size");
+  }, m);
+  return [xy[0] + dx, xy[1] + dy];
+}
+
+/**
+ * The colour drawn over world point `p` (inches), from a finished frame of the view as it is
+ * now. Lane 110 (#170): a pixel read straight away could come from a drawing buffer that a
+ * resize had just cleared (it reads 0, 0, 0 until the next frame is drawn) or from the frame
+ * before a camera change was drawn. This waits until the canvas's size and the camera the
+ * last frame was drawn with (`data-camera`) both match the view's, two frames running, so
+ * the frame read was drawn after both.
+ */
+export async function framePixel(page: Page, p: V3): Promise<[number, number, number]> {
+  const m: V3 = [p[0] * IN, p[1] * IN, p[2] * IN];
+  return page.evaluate(async (m) => {
+    type Cam = { eye: number[]; zoom: number };
+    const w = window as unknown as { __sawhorse: { worldToScreen(p: V3): [number, number]; pixel(x: number, y: number): [number, number, number]; camera(): Cam } };
+    const cv = document.getElementById("cv") as HTMLCanvasElement;
+    const vp = document.querySelector("main.vp")!;
+    const settled = () => {
+      const r = cv.getBoundingClientRect();
+      const k = Math.min(window.devicePixelRatio || 1, 2);
+      const c = w.__sawhorse.camera();
+      return cv.width === Math.floor(r.width * k) && cv.height === Math.floor(r.height * k) && vp.getAttribute("data-camera") === `${c.eye.join(",")}@${c.zoom}`;
+    };
+    let held = false;
+    for (let i = 0; i < 600; i++) {
+      await new Promise((f) => requestAnimationFrame(() => f(null)));
+      const now = settled();
+      if (now && held) {
+        const [x, y] = w.__sawhorse.worldToScreen(m);
+        return w.__sawhorse.pixel(x, y);
+      }
+      held = now;
+    }
+    throw new Error("the view was never drawn at its size and camera");
+  }, m);
 }
 
 /**
