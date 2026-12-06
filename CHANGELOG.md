@@ -11,6 +11,23 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Added (Plugins: a transform a plugin follows is one undo step, 2026-12-05)
 
 - **A plugin can follow a move, turn or other transform (`model.followTransforms`).** Its ops go in the same undo step, so one Ctrl+Z undoes the move and the part that goes with it. The API is documented in `docs/PLUGINS.md` (Following a transform) and decided in ADR-0014. A plugin that does not use it, and a project with none, behave as before.
+### Added (Room layout: the space above a refrigerator, 2026-12-05)
+
+- **The panel shows the space above the appliance**, as "Above it: 37 in wide, 23.5 in high": the width of the appliance and its sides, and the height from its top with its clearance up to the project's upper top. With no project heights it says to set them. The button beside it still makes the run over it, at the depth typed (24 in).
+
+### Added (Room layout: a refrigerator between two pantries, 2026-12-05)
+
+- **The panel says whether the gap fits.** Under the run choice it shows the widest gap on the run and whether a refrigerator fits with its sides (for example "Gap 37 in: fits a refrigerator (37 in with its sides)"). A gap too narrow says so in the warning tone.
+- **Add says why it did not fit, in one line.** "Run A has a 35 in gap; a refrigerator with its sides needs 37 in: type a narrower width, or move a cabinet."
+
+### Added (Room layout: a refrigerator's style, 2026-12-05)
+
+- **Style, in the appliance panel.** A refrigerator has a Style: French door (the start), side by side, top freezer, bottom freezer or single door. It changes the doors drawn, not the size, and it is one undo step.
+
+### Added (Room layout: a refrigerator drawn like one, 2026-12-05)
+
+- **A refrigerator in the room is drawn with its doors.** The case, a toe grille, a door or drawer for each front, a gap between them and a handle on each. French door (two doors over a freezer drawer) is drawn for one with no style, as it is now. It is still never cut: its parts are on the appliances tag, and the cut list is the same as with no fridge. Starting values, not a maker's look.
+
 
 ### Added (Room layout: a cabinet starts a run on a wall, 2026-12-05)
 

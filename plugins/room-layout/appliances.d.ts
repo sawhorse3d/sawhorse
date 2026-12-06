@@ -8,6 +8,8 @@ export declare function changeAppliance(room: Room, cabs: Cab[], id: number, pat
 export declare function removeAppliance(room: Room, id: number): Room;
 export declare function overAppliance(room: Room, id: number, depth: number, heights: Heights | null): { room: Room; run: Run } | { error: string };
 export declare function applianceFindings(room: Room, cabs: Cab[], fmt: (m: number) => string): Finding[];
-export declare function applianceSection(room: Room, open: boolean): any[];
+export declare function applianceSection(room: Room, open: boolean, cabs?: Cab[], heights?: Heights | null): any[];
+export declare function overSpace(room: Room, id: number, heights: Heights | null): { width: number; height: number; bottom: number } | null;
+export declare function widestGap(room: Room, cabs: Cab[], runId: string): number | null;
 export declare function applianceChange(room: Room, cabs: Cab[], id: string, v: unknown, num: number | null): { room?: Room; title?: string; error?: string };
 export declare function applianceAction(room: Room, cabs: Cab[], id: string, heights: Heights | null): { room?: Room; title?: string; error?: string };

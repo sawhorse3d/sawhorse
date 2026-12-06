@@ -93,3 +93,39 @@ test("a refrigerator on a tall run is a placeholder box, never cut", async ({ pa
   expect(list.find((r) => r.name === "Room")?.included).toBe(false);
   expect(list.some((r) => /refrigerator/i.test(r.name))).toBe(false);
 });
+
+test("a refrigerator's style sets its doors, and the panel says the gap fits", async ({ page }) => {
+  await start(page);
+  await drawRoom(page);
+  await openSection(page, "runs");
+  await page.locator(`[data-panel="${panel}"] [data-field="runKind"]`).selectOption("tall");
+  await action(page, panel, "drawRun").click();
+  await clickPt(page, [1.5, 1, 0]);
+  await aim(page, [30, 1, 0], /\d/);
+  await type(page, "40");
+
+  await openSection(page, "appliances");
+  await page.locator(`[data-panel="${panel}"] [data-field="appKind"]`).selectOption("refrigerator");
+  await page.locator(`[data-panel="${panel}"] [data-field="appRun"]`).selectOption("A");
+  // The gap on the run: 40 in, and a 36 in fridge with 1/2 in either side (37 in) fits.
+  await expect(page.locator(`[data-panel="${panel}"]`)).toContainText("Gap 40 in: fits a refrigerator (37 in with its sides).");
+  await action(page, panel, "appAdd").click();
+
+  // Its style starts as French door; a single door is one door across its width (36 in less the 1/8 in gaps).
+  await expect(page.locator(`[data-panel="${panel}"] [data-field="appStyle"]`)).toHaveValue("french");
+  if (process.env.SKETCH_SHOTS) {
+    await page.getByRole("button", { name: "Iso", exact: true }).click();
+    await page.keyboard.press("Shift+Z");
+    const [x, y] = await at(page, [20, 15, 35]);
+    await page.mouse.move(x, y);
+    for (let k = 0; k < 3; k++) await page.mouse.wheel(0, -240);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${process.env.SKETCH_SHOTS}/fridge-french.png` });
+    await page.getByRole("button", { name: "Top", exact: true }).click();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${process.env.SKETCH_SHOTS}/fridge-top.png` });
+  }
+  await page.locator(`[data-panel="${panel}"] [data-field="appStyle"]`).selectOption("single");
+  const singles = async () => (await solids(page)).filter((s) => Math.abs(s.max[0] - s.min[0] - 35.875) < 0.01 && s.min[2] > 1 && Math.abs(s.max[2] - 70) < 0.1);
+  await expect.poll(async () => (await singles()).length).toBe(1);
+});

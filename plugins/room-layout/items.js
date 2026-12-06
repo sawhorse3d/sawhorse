@@ -5,9 +5,18 @@
 // walls instead. Pure: no app calls.
 import { applianceBox, halfLines, halfPieces, prism, runMark, tops, wallPieces } from "./room.js";
 import { sketchMarks } from "./sketch.js";
+import { fridgeParts } from "./fridge.js";
 
 /** @typedef {import("./room.js").Room} Room */
-/** @typedef {{ name: string, tag: "walls" | "runs" | "tops" | "appliances", mat: "wall" | "wall_run" | "top" | "base" | "tall" | "appliance", positions: import("./room.js").V3[], faces: number[][][] }} Item */
+/** @typedef {{ name: string, tag: "walls" | "runs" | "tops" | "appliances", mat: "wall" | "wall_run" | "top" | "base" | "tall" | "appliance" | "appliance_door" | "appliance_trim", positions: import("./room.js").V3[], faces: number[][][] }} Item */
+
+/** An appliance's solids: a refrigerator's parts (fridge.js), or its one box.
+ * @param {Room} room @param {import("./appliancekinds.js").Appliance} a @returns {{ name: string, mat: Item["mat"], poly: import("./room.js").V2[], z0: number, z1: number }[]} */
+function appliancePieces(room, a) {
+  if (a.kind === "refrigerator") return fridgeParts(room, a) ?? [];
+  const b = applianceBox(room, a);
+  return b ? [{ name: a.name, mat: "appliance", poly: b.box.poly, z0: b.box.z0, z1: b.box.z1 }] : [];
+}
 
 /** @param {Room} room @param {import("./room.js").Cab[]} [cabs] the cabinets the tops follow @returns {Item[]} */
 export function roomItems(room, cabs = []) {
@@ -27,9 +36,6 @@ export function roomItems(room, cabs = []) {
       return { name: `Run ${r.id}`, tag: /** @type {const} */ ("runs"), mat: r.kind === "wall" ? /** @type {const} */ ("wall_run") : r.kind, ...prism(m.poly, m.z0, m.z1) };
     }),
     // An appliance is a placeholder box, never cut: its own tag, the room's group is left out of the cut list.
-    ...(room.appliances ?? []).flatMap((a) => {
-      const b = applianceBox(room, a);
-      return b ? [{ name: a.name, tag: /** @type {const} */ ("appliances"), mat: /** @type {const} */ ("appliance"), ...prism(b.box.poly, b.box.z0, b.box.z1) }] : [];
-    }),
+    ...(room.appliances ?? []).flatMap((a) => appliancePieces(room, a).map((p) => ({ name: p.name, tag: /** @type {const} */ ("appliances"), mat: p.mat, ...prism(p.poly, p.z0, p.z1) }))),
   ];
 }
