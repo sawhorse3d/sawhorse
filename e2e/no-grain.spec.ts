@@ -33,7 +33,7 @@ test("No grain on the carcass sheet: ticked, Apply sets its stock to no grain", 
   const dlg = await setupWithNoGrain(page, true);
   await dlg.locator('[data-action="project-apply"]').click();
   await expect(dlg).toHaveCount(0);
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   await expect(page.locator(`.plugin-row[data-plugin="${CABINET}"]`)).toBeVisible();
   const n = await nestNow(page);
   const sheet = stocksOf(n).find((s) => s.name === "4 x 4 sheet, 3/4");

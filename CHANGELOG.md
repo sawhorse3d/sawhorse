@@ -4,6 +4,25 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (docs: the guides name the Kitchen tab and Shop > Stock…, 2026-12-06)
+
+- **The User guide and the cabinet guide use the new names.** The last side tab is the Kitchen tab, Stock opens from Shop > Stock…, and `docs/ONE-FLOW-TEXT.md` has a "Main app screens" table with the four changes.
+
+### Fixed (cutlist: the long note under the cut list folds, 2026-12-06)
+
+- **The note under the cut list shows one sentence.** It was 65 to 75 words, the first thing under the table. Now its first sentence ("Finished sizes, rounded to the nearest 1/16 in.") shows with the unit line, and the rest (grain, board feet, edge banding, the rough sheet count) is under **Why?**, word for word. The text is unchanged, so saved documents and printed reports read as before.
+
+### Fixed (app: one set of words for finishing on the saw, 2026-12-06)
+
+- **Project setup and Nesting say the same thing.** Project setup's box, shown with the CNC and the table saw, reads "Finish on the saw" (it read "CNC does dados and holes, the saw cuts the outlines"), with "The CNC cuts the dados and holes and scores each outline; the saw cuts the parts out along the scores." under it. The Nesting toggle's hint starts with that sentence. The settings and the files they make are unchanged.
+
+### Fixed (app: Stock opens from the Shop menu, 2026-12-06)
+
+- **Shop > Stock… opens the Stock library.** It was reachable only through Cut list > Nesting > Stock…; the Shop menu, where Project setup and CNC setup are, now has it after Project setup. It opens whichever tab is showing: the nesting it reads the library from is now worked out for it, not only while Nesting is open. The Nesting button is unchanged.
+
+### Fixed (app: the last side tab has a name, 2026-12-06)
+
+- **The side panel's last tab reads "Kitchen".** It was a puzzle-piece icon named Plugins; it holds the Room layout and Cabinets panels (and the plugin list), so it is named for what a person goes there for. Its tab pad is a pixel narrower so seven tabs still fit at the narrowest panel. The Plugins menu and the pane's own title stay "Plugins". Nothing saved changes.
 ### Fixed (Nesting: a metric CNC sheet's margin is 13 mm, 2026-12-06)
 
 - **The least margin at a metric CNC sheet's edge is 13 mm, not 12.** 12 mm is 0.472 in, under the 1/2 in (12.7 mm) a sheet that sits out of square on the bed needs. CNC spacing, Re-nest for my bit, Finish on the saw, the check before the CNC files are saved, and Project setup's stock plan all use 13 mm in a metric document. An inch document is unchanged: 1/2 in. A metric document with a margin under 13 mm now gets the "Sheet margin" line with Re-nest for my bit, as an inch one under 1/2 in always did; a wider margin stays. The cabinet generator's longest base rail on a 4 x 4 bed stays 1190 mm (it fits inside 1220 less 2 x 13 mm = 1194).
@@ -30,6 +49,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Changed (docs: dados or dowels, and the sources behind the cabinet generator's constants, 2026-12-05)
 
 - **Where each Blum figure and starting value comes from.** [docs/research/dado-vs-dowel-sources.md](docs/research/dado-vs-dowel-sources.md) quotes Blum's 563H specification and Process 32 on what makes a drawer moveable and what dowels and Confirmat need off the CNC, and the cabinet generator's constants now carry those quotes, or say plainly that they are starting values. Comments only: no value, part, cut or file changes.
+
 
 ### Fixed (app: Project setup's steps in order, 2026-12-05)
 

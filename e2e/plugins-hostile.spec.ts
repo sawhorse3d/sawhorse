@@ -123,7 +123,7 @@ test("a hostile plugin from a session zip cannot exhaust the app: every attack i
     requestAnimationFrame(tick);
   });
 
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   const zip = zipSync({ "hostile/plugin.json": strToU8(JSON.stringify(manifest)), "hostile/main.js": strToU8(main) });
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.locator('[data-do="load-session"]').click()]);
   await chooser.setFiles({ name: "hostile.zip", mimeType: "application/zip", buffer: Buffer.from(zip) });
@@ -194,7 +194,7 @@ test("a ui-only plugin's tool never sees a solid id: pointer events over a solid
   const ids = (await solids(page)).map((s) => s.id);
   expect(ids.length).toBe(1);
 
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   const zip = zipSync({ "peek/plugin.json": strToU8(JSON.stringify(peekManifest)), "peek/main.js": strToU8(peekMain) });
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.locator('[data-do="load-session"]').click()]);
   await chooser.setFiles({ name: "peek.zip", mimeType: "application/zip", buffer: Buffer.from(zip) });
@@ -257,7 +257,7 @@ console.log("waiting");`,
   let chooser = false;
   page.on("filechooser", () => (chooser = true));
   await page.evaluate((f) => (window as unknown as { __sawhorse: { plugins: { loadSession(f: Record<string, string>): Promise<string> } } }).__sawhorse.plugins.loadSession(f), files);
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   await page.locator(`.plugin-row[data-plugin="${id}"] [data-do="enable"]`).click();
   await page.getByRole("dialog", { name: "Enable Sneaky open" }).getByRole("button", { name: "Enable" }).click();
   const logs = async () => (await page.evaluate((x) => (window as unknown as { __sawhorse: Hook }).__sawhorse.plugins.list().find((e) => e.id === x)?.logs ?? [], id)) as string[];

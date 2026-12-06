@@ -48,7 +48,7 @@ On a 4 x 4 bed, two more problems come up: a run of cabinets needs a base, and s
 
 ## Quick start: one cabinet to CNC files
 
-1. **Turn the plugin on.** Open the **Plugins** pane (the puzzle-piece tab at the end of the right panel). Click **Enable…** beside **Cabinet generator**, read what it asks for, and click **Enable**. Its **Cabinet** panel appears in the pane.
+1. **Turn the plugin on.** Open the **Kitchen** tab (the last tab of the right panel; it is the Plugins pane). Click **Enable…** beside **Cabinet generator**, read what it asks for, and click **Enable**. Its **Cabinet** panel appears in the pane.
 2. **Pick a cabinet.** In **Start from**, choose **Base · door and shelf**. Type a **Name** if you like ("Sink base 1"): it names the cabinet and its CNC files.
 3. **Make it.** Click **Generate cabinet**. The cabinet appears in the model, selected, and the panel now edits it.
 4. **Read the shop sheet.** Open **8 · Cuts and holes** and read every row before you cut anything. A row marked **Check** is a warning to act on before you cut. No **Start from** choice has one as it starts; one can appear when you change sizes ([what to change](#dialling-in-what-to-change-when-something-is-off)).

@@ -235,12 +235,12 @@ describe("App shell", () => {
     expect(pressed("select")).toBe(true);
   });
 
-  it("has the right-panel tabs: a live Outliner, Tags, Cut list, Materials, Styles, Render (with a render service), and the Plugins glyph tab", async () => {
+  it("has the right-panel tabs: a live Outliner, Tags, Cut list, Materials, Styles, Render (with a render service), and the Kitchen tab (Room layout and Cabinets)", async () => {
     renderServiceUp();
     render(<App />);
     await screen.findByRole("tab", { name: "Render" });
     const tabs = screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label") ?? t.textContent);
-    expect(tabs).toEqual(["Outliner", "Tags", "Cut list", "Materials", "Styles", "Render", "Plugins"]);
+    expect(tabs).toEqual(["Outliner", "Tags", "Cut list", "Materials", "Styles", "Render", "Kitchen"]);
     expect(screen.getByText("Credits")).toBeTruthy();
     // No example content: an empty model has an empty Outliner, and Tags has its default.
     expect(screen.queryByText("Side L")).toBeNull();
@@ -264,11 +264,18 @@ describe("App shell", () => {
     expect((screen.getByLabelText("Prompt") as HTMLTextAreaElement).value).toMatch(/warm kitchen/);
   });
 
+  it("the Shop menu lists Stock… beside Project setup… (the dialog itself needs the kernel: e2e/shop-shell.spec.ts opens it)", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Shop" }));
+    const names = screen.getAllByRole("menuitem").map((m) => m.textContent);
+    expect(names.slice(0, 3)).toEqual(["Project setup…", "Stock…", "CNC setup…"]);
+  });
+
   it("without a render service: no Credits chip, no Render pane, and Settings says why in one line (lane 15)", async () => {
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
     render(<App />);
     expect(screen.queryByText("Credits")).toBeNull();
-    expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label") ?? t.textContent)).toEqual(["Outliner", "Tags", "Cut list", "Materials", "Styles", "Plugins"]);
+    expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label") ?? t.textContent)).toEqual(["Outliner", "Tags", "Cut list", "Materials", "Styles", "Kitchen"]);
     // Edit > Settings…
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Settings/ }));

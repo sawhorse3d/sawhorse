@@ -37,7 +37,7 @@ test("a plugin package near its size limits is checked off the app's thread and 
   await expect(vp).not.toHaveAttribute("data-kernel", "loading", { timeout: 15_000 });
   if (!requireKernel && (await vp.getAttribute("data-kernel")) === "missing") test.skip(true, "kernel WASM not built");
 
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   const code = bigModule();
   expect(code.length).toBeGreaterThan(1_000_000);
   const zip = zipSync({ "large/plugin.json": strToU8(JSON.stringify(manifest)), "large/main.js": strToU8(code) });

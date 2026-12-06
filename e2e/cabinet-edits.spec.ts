@@ -20,7 +20,7 @@ async function start(page: Page) {
   await expect(vp).not.toHaveAttribute("data-kernel", "loading", { timeout: 15_000 });
   if (!requireKernel && (await vp.getAttribute("data-kernel")) === "missing") test.skip(true, "kernel WASM not built");
   await expect(vp).toHaveAttribute("data-kernel", "ready");
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   const row = page.locator(`.plugin-row[data-plugin="${CABINET}"]`);
   await row.locator('[data-do="enable"]').click();
   await page.getByRole("dialog", { name: "Enable Cabinet generator" }).getByRole("button", { name: "Enable" }).click();
@@ -76,11 +76,11 @@ async function make(page: Page, n: number) {
   await gen(page).click();
   await expect(hint(page)).toContainText(`Made Cabinet ${n}`);
 }
-/** Select a top-level node from the Outliner, back on the Plugins tab after. */
+/** Select a top-level node from the Outliner, back on the Kitchen tab after. */
 async function outline(page: Page, name: string) {
   await page.getByRole("tab", { name: "Outliner" }).click();
   await page.locator('.outline li[data-kind="instance"]', { hasText: name }).first().locator(".label").first().click();
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
 }
 /** Move+Ctrl the selection `d` in along red. */
 async function copyRight(page: Page, from: V3, d: number) {

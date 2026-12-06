@@ -18,7 +18,7 @@ async function start(page: Page) {
   await expect(vp).not.toHaveAttribute("data-kernel", "loading", { timeout: 15_000 });
   if (!requireKernel && (await vp.getAttribute("data-kernel")) === "missing") test.skip(true, "kernel WASM not built");
   await expect(vp).toHaveAttribute("data-kernel", "ready");
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   const row = page.locator(`.plugin-row[data-plugin="${CABINET}"]`);
   await row.locator('[data-do="enable"]').click();
   await page.getByRole("dialog", { name: "Enable Cabinet generator" }).getByRole("button", { name: "Enable" }).click();
@@ -104,7 +104,7 @@ test("joinery and line boring: dados to start; dowels for the router and a jig; 
   await expect(screws).toContainText("Needs 12 ·");
 
   // Back to blind dados on the cabinet: rebuilt, and the screws leave the list.
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   await openSection(page, "secBuild");
   await fld(page, "joinery").selectOption("dado");
   await expect(section(page, "secBuild")).toContainText("Blind dados");
