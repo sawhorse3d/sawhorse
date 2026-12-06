@@ -823,3 +823,54 @@ describe("the model's count limits hold for a plugin's batch (lane 16b)", () => 
     expect(isLimitRefusal('op 1 (push_pull): no face #12 on object 7 "at most 3"')).toBe(false);
   });
 });
+
+describe("transforms a plugin follows (model.followTransforms)", () => {
+  const writer = { permissions: ["model.read", "model.write"] };
+  const X = { linear: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [0.5, 0, 0] };
+
+  it("no follower: nothing is planned and nothing is asked", async () => {
+    const { m, c } = await running(writer);
+    expect(m.hasFollowers()).toBe(false);
+    expect(await m.planTransform({ nodes: [4], transform: X })).toBeNull();
+    expect(c.posted.some((p) => p.t === "call")).toBe(false);
+  });
+
+  it("a follower's ops come after the transform, with their placeholders moved along, and hear the outcomes", async () => {
+    const { m, c, req } = await running(writer);
+    expect(await req(c, "model.followTransforms")).toMatchObject({ ok: true });
+    expect(m.hasFollowers()).toBe(true);
+    const planned = m.planTransform({ nodes: [4], transform: X });
+    await flush();
+    const ask = c.posted.filter((p) => p.t === "call").pop() as Extract<HostMessage, { t: "call" }>;
+    expect(ask).toMatchObject({ fn: "transform.plan", args: [{ nodes: [4], transform: X }] });
+    c.fromPlugin({
+      t: "done",
+      id: ask.id,
+      ok: true,
+      value: { id: 7, ops: [{ op: "transform", objects: [], nodes: [9], xform: X }, { op: "make_component", items: [{ object: { $ref: 0, path: "object" } }] }] },
+    });
+    await flush();
+    const plan = await planned;
+    expect(plan!.ops).toEqual([
+      { op: "transform", objects: [], nodes: [9], xform: X },
+      { op: "make_component", items: [{ object: { $ref: 1, path: "object" } }] },
+    ]);
+    const done = plan!.after([{ kind: "transformed" }, { kind: "created", object: 12 }]);
+    await flush();
+    const hear = c.posted.filter((p) => p.t === "call").pop() as Extract<HostMessage, { t: "call" }>;
+    expect(hear).toMatchObject({ fn: "transform.after", args: [7, [{ kind: "created", object: 12 }]] });
+    c.fromPlugin({ t: "done", id: hear.id, ok: true, value: null });
+    await done;
+  });
+
+  it("a follower that refuses refuses the transform", async () => {
+    const { m, c, req } = await running(writer);
+    await req(c, "model.followTransforms");
+    const planned = m.planTransform({ nodes: [4], transform: X });
+    await flush();
+    const ask = c.posted.filter((p) => p.t === "call").pop() as Extract<HostMessage, { t: "call" }>;
+    c.fromPlugin({ t: "done", id: ask.id, ok: false, error: "no base frame" });
+    await flush();
+    await expect(planned).rejects.toThrow("no base frame");
+  });
+});

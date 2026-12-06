@@ -211,10 +211,18 @@ export class Batch {
   private done = false;
   readonly name: string;
   private commitFn: (name: string, ops: unknown[]) => Promise<unknown[]>;
+  /** The ops as plain data, kept only for a batch that is planned, not committed (see followTransforms). */
+  private raw: unknown[] | null;
 
-  constructor(name: string, commitFn: (name: string, ops: unknown[]) => Promise<unknown[]>) {
+  constructor(name: string, commitFn: (name: string, ops: unknown[]) => Promise<unknown[]>, keep = false) {
     this.name = name;
     this.commitFn = commitFn;
+    this.raw = keep ? [] : null;
+  }
+
+  /** The ops as plain data, in the order they were added (a planned batch only). */
+  planned(): unknown[] {
+    return this.raw ? [...this.raw] : [];
   }
 
   get length(): number {
@@ -235,6 +243,7 @@ export class Batch {
     const enc = encodeValue(op, `op ${this.ops.length}`, Math.max(0, FRAME_BUDGET.default - this.bytes));
     this.bytes += enc.bytes.byteLength;
     this.ops.push(enc);
+    this.raw?.push(plain(op));
     return new Ref(this.ops.length - 1, kind);
   }
 
@@ -346,6 +355,10 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
   const panels = new Map<string, { onAction?: Handler; onChange?: Handler }>();
   const tools = new Map<string, { handlers: ToolHandlers; handle: unknown }>();
   const listeners = new Map<string, Set<Handler>>();
+  /** The transform follower the plugin registered (model.followTransforms), and the after-steps of the plans it made. */
+  let follower: ((move: unknown, batch: Batch) => unknown) | null = null;
+  const afters = new Map<number, (result: unknown) => unknown>();
+  let planSeq = 0;
 
   /** Serialize and post; throws what serializing or posting threw. */
   const send = (msg: PluginMessage) => opts.post(encodePluginMessage(msg));
@@ -407,6 +420,11 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
       // plugin's code at that line: it throws (apply() rejects on anything the host refuses).
       if (typeof name !== "string" || !name.trim() || name.length > 80) throw new TypeError("a batch needs a name of 1 to 80 characters (it names the undo step)");
       return new Batch(name, async (n, ops) => (await request("model.batch", { name: n, ops: ops as unknown as Data[] })) as unknown[]);
+    },
+    followTransforms: (handler: (move: unknown, batch: Batch) => unknown) => {
+      if (typeof handler !== "function") throw new TypeError("followTransforms takes a function: (move, batch) => ...");
+      follower = handler;
+      return request("model.followTransforms");
     },
   };
 
@@ -557,6 +575,27 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
         if (fn === "tool.event") return h.onEvent?.(args[1], t.handle);
         if (fn === "tool.value") return h.onValue?.(String(args[1]), t.handle);
         return h.onCancel?.(t.handle);
+      }
+      // A transform the person is making (Move, Rotate ...) is about to be committed: the
+      // follower adds its ops to it, so it is one undo step. Its after-step gets the outcomes.
+      case "transform.plan": {
+        if (!follower) return null;
+        const batch = new Batch("follow", async () => {
+          throw new Error("a follow batch is applied with its transform, not committed");
+        }, true);
+        const after = await follower(args[0], batch);
+        if (!batch.length) return null;
+        const id = ++planSeq;
+        if (typeof after === "function") afters.set(id, after as (result: unknown) => unknown);
+        return { id, ops: batch.planned() as Data[] };
+      }
+      case "transform.after": {
+        const id = Number(args[0]);
+        const after = afters.get(id);
+        afters.delete(id);
+        const outcomes = args[1];
+        if (!after || !Array.isArray(outcomes)) return null;
+        return ((await after({ name: "follow", outcomes, value: (p: { $ref: number; path: string }) => outcomeValue(outcomes[p.$ref], p.path) })) ?? null) as Data;
       }
       default:
         throw new Error(`unknown call ${fn}`);
