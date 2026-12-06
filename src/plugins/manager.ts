@@ -649,6 +649,8 @@ export class PluginManager {
    */
   async planTransform(move: { nodes: number[]; transform: unknown }): Promise<PlannedFollow | null> {
     const hosts = [...this.followers].map((id) => this.hosts.get(id)).filter((h): h is PluginHost => !!h && h.alive);
+    // The plugins read the model as the edits already on their way leave it (as their reads do).
+    if (hosts.length) await this.bridge.settled();
     const ops: unknown[] = [];
     const parts: { host: PluginHost; plan: number; from: number; count: number }[] = [];
     for (const host of hosts) {
