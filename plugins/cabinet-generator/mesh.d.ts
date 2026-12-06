@@ -5,6 +5,8 @@ export interface Prism {
   /** What makes this cut, and the setting that removes it (the shop sheet's outline list). */
   why?: string;
   fix?: string;
+  /** A cut that runs out of an edge under a band: the band goes on over it and is routed out after. */
+  trimOut?: boolean;
 }
 export interface Hole {
   axis: 0 | 1 | 2;

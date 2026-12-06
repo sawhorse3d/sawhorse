@@ -21,6 +21,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **A refrigerator in the room is drawn with its doors.** The case, a toe grille, a door or drawer for each front, a gap between them and a handle on each. French door (two doors over a freezer drawer) is drawn for one with no style, as it is now. It is still never cut: its parts are on the appliances tag, and the cut list is the same as with no fridge. Starting values, not a maker's look.
 
+### Added (Cabinet generator: shelf slots, 2026-12-05)
+
+- **Shelf type > Slots: slide in from the front.** A row of dados up each side, open at the front and stopped before the back, 2 in (50 mm) apart to start (**Slot spacing**). The shelves are loose and any one goes in any slot. No slot is cut across a hinge plate or a joint. With banded front edges, the shop sheet says to clear each slot's mouth with a flush-trim bit. Cabinets with pins or fixed shelves are unchanged.
+
 ### Changed (Nesting: the footer on a sheet with no grain, 2026-12-05)
 
 - **The nesting footer says a part may turn only where a sheet has no grain.** It reads "grain runs along each sheet's and board's length, except a sheet with no grain, where a part may turn" when the nesting has one, and is unchanged otherwise. The kernel test (`src/nesting/nograin.wasm.test.ts`) shows three 24 x 40 in parts on one 4 x 8 sheet with no grain, two with grain along the length.

@@ -377,6 +377,13 @@ function frontsField(s) {
 const len = (id, label, value) => /** @type {Field} */ ({ type: "number", id, label, unit: "length", value, min: 0 });
 /** @param {string} id @param {string} label @param {string} value @param {[string, string][]} options */
 const pick = (id, label, value, options) => /** @type {Field} */ ({ type: "select", id, label, value, options: options.map(([v, l]) => ({ value: v, label: l })) });
+/** The shelf type, and the slots' spacing when they are chosen. @param {import("./cabinet.js").Sizes} s @returns {Field[]} */
+const shelfTypeFields = (s) => [
+  pick("shelfType", "Shelf type", s.shelfType, [["adjustable", "Adjustable, on 5 mm pins"], ["fixed", "Fixed, in dados"], ["slots", "Slots: slide in from the front"]]),
+  ...(s.shelfType === "slots"
+    ? [len("slotStep", "Slot spacing", s.slotStep ?? 0), help("Dados open at the front, stopped at the back.", "A row of slots up each side, a shelf's thickness wide, cut at Dado depth. Any shelf goes in any slot. None is cut across a hinge plate or a joint. The spacing is a starting value: 2 in (50 mm).")]
+    : []),
+];
 /** One short line of help under a field; `why` (the reasons, sources, standards) is folded under "Why?". @param {string} text @param {string} [why] */
 const help = (text, why) => /** @type {Field} */ (why ? { type: "note", text, more: why, tone: "info" } : { type: "note", text, tone: "info" });
 /** A small heading inside a group, in capitals so it reads apart from help. @param {string} text */
@@ -412,7 +419,7 @@ const SECTIONS = [
     applies: () => true,
     summary: () => {
       const s = sizes;
-      const shelves = s.shelves ? `${s.shelves} ${s.shelfType === "adjustable" ? "adjustable" : "fixed"} ${s.shelves === 1 ? "shelf" : "shelves"}` : "no shelves";
+      const shelves = s.shelves ? `${s.shelves} ${s.shelfType === "slots" ? "slotted" : s.shelfType === "adjustable" ? "adjustable" : "fixed"} ${s.shelves === 1 ? "shelf" : "shelves"}` : "no shelves";
       const drawers = `${s.drawers} ${s.drawers === 1 ? "drawer" : "drawers"}`;
       if (s.layout === "sections") return sectionsText(s);
       if (s.layout === "doors") return `Doors · ${shelves}`;
@@ -510,7 +517,7 @@ function details() {
     if (s.layout === "sections") out.push(...sectionFields(s));
     else if (hasShelves()) {
       out.push({ type: "number", id: "shelves", label: "Shelves", unit: "count", value: s.shelves, min: 0, max: 20 });
-      if (s.shelves) out.push(pick("shelfType", "Shelf type", s.shelfType, [["adjustable", "Adjustable, on 5 mm pins"], ["fixed", "Fixed, in dados"]]));
+      if (s.shelves) out.push(...shelfTypeFields(s));
     }
     if (s.layout === "drawers" || s.layout === "mixed") out.push({ type: "number", id: "drawers", label: "Drawers", unit: "count", value: s.drawers, min: 0, max: 8 });
     if (s.layout === "drawers") out.push(pick("drawerFronts", "Drawer heights", s.drawerFronts, [["equal", "All equal"], ["graduated", "Short top drawer, rest equal"]]));
@@ -671,7 +678,7 @@ function sectionFields(s) {
     if (x.inside !== "drawers") out.push(pick(`${id}Front`, "Door", x.front, [["door", "Its own"], ...(i ? [/** @type {[string, string]} */ (["shared", "The one below goes on up"])] : []), ["open", "None: it shows"]]));
   }
   if (all.some((x) => x.inside === "trays")) out.push(heading("Trays and shelves"), len("trayHigh", "Tray height", s.trayHigh));
-  if (all.some((x) => x.inside === "shelves" && x.count)) out.push(pick("shelfType", "Shelf type", s.shelfType, [["adjustable", "Adjustable, on 5 mm pins"], ["fixed", "Fixed, in dados"]]));
+  if (all.some((x) => x.inside === "shelves" && x.count)) out.push(...shelfTypeFields(s));
   out.push(help("The top section takes the height that is left.", "A fixed shelf stands between two sections. Behind a door, trays run on strips that keep them clear of the open hinges, each side a thickness narrower. Sources: docs/research/pullout-pantry-sources.md."));
   return out;
 }

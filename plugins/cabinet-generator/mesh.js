@@ -5,7 +5,7 @@
 // outer corners leaves the bounding box alone: nesting still packs the blank.
 
 /** @typedef {[number, number, number]} V3 */
-/** A rectangular cut. `why` and `fix` (optional) say what makes it and the setting that removes it, for the shop sheet's list of parts that are not rectangles. @typedef {{ min: V3, max: V3, why?: string, fix?: string }} Prism */
+/** A rectangular cut. `why` and `fix` (optional) say what makes it and the setting that removes it, for the shop sheet's list of parts that are not rectangles. @typedef {{ min: V3, max: V3, why?: string, fix?: string, trimOut?: boolean }} Prism */
 /** A round hole drilled into the face at `at` on `axis`, `depth` deep toward `inward`.
  * `through`: it comes out of the opposite face (`depth` is then the part's thickness).
  * @typedef {{ axis: 0 | 1 | 2, at: number, inward: 1 | -1, center: [number, number], radius: number, depth: number, sides?: number, through?: boolean }} Hole */
