@@ -35,6 +35,7 @@ import { differences } from "./differ.js";
 import { pullPatch } from "./pulls.js";
 import { facingPatch, heightKind, heightsOf, inFinish, ladderStart, projectHeight, readProject, withoutKick } from "./project.js";
 import { runUnder, solidBlocker, stripBox } from "./runfill.js";
+import { frameOver, overFridgeSpace } from "./overfridge.js";
 import { frontLines, obstaclesOf } from "./clearance.js";
 
 const IN = 0.0254;
@@ -307,6 +308,8 @@ const slide = (parent, v) => /** @type {import("sawhorse").Transform} */ (compos
  * @typedef {import("./row.js").Place | "deadRight" | "deadLeft" | "apart"} PlaceNew */
 let place = /** @type {PlaceNew} */ ((await storage.app.get("place")) ?? "right");
 let filler = /** @type {number} */ ((await storage.app.get("filler")) ?? (metric() ? 75 * MM : 3 * IN));
+/** The depth of a cabinet over the room's refrigerator (kept for next time): 24 in to start, the owner's figure. */
+let overDepth = /** @type {number} */ (Number(await storage.app.get("overDepth")) || 24 * IN);
 /** The cabinet a new one goes against (the one edited, else the last made or edited), named. @type {{ id: number, name: string } | null} */
 let anchor = null;
 const LAST = "last";
@@ -1045,6 +1048,8 @@ function body() {
     out.push({ type: "section", id: sec.id, label: sec.label, summary: capSummary(sec.summary()), value: view === sec.id });
     if (view === sec.id) out.push(...details());
   }
+  // Over the room's refrigerator, with nothing of ours selected: its depth, then the button that makes the cabinet.
+  if (editing === null) out.push(len("overDepth", "Depth over the fridge", overDepth), { type: "button", id: "overFridge", label: "Cabinet over the fridge" });
   out.push({ type: "button", id: "generate", label: "Generate cabinet", primary: true });
   if (editing !== null && replace) out.push({ type: "button", id: "replace", label: replace });
   out.push({ type: "note", id: "status", text: "" }, { type: "note", id: "summary", text: "" });
@@ -1092,6 +1097,13 @@ const panel = await ui.registerPanel({
       return refresh();
     }
     // Where the next cabinet goes: not a setting of this one.
+    if (id === "overDepth") {
+      if (typeof values.overDepth === "number" && values.overDepth > 0) {
+        overDepth = values.overDepth;
+        void storage.app.set("overDepth", overDepth);
+      }
+      return;
+    }
     if (id === "stripOn") {
       stripChoice = values.stripOn === true;
       return refresh();
@@ -1183,6 +1195,13 @@ const panel = await ui.registerPanel({
         const s = sizes;
         const kind = testKind;
         return exclusive(() => makeTestNow(kind, s));
+      }
+      if (id === "overFridge") {
+        sizes = read(values);
+        const s = sizes;
+        const depth = typeof values.overDepth === "number" ? values.overDepth : overDepth;
+        await flushEdit();
+        return exclusive(() => overFridgeNow(depth, s));
       }
       if (id === "applyFit") return applyFit(values);
       const blind = /^blind_(\d+)_(left|right)$/.exec(id);
@@ -1619,9 +1638,10 @@ async function anchorRebuild(snap, end, sizes) {
  * @param {"new" | "update"} mode @param {Sizes} s the settings, read once
  * @param {number | null} [target] the cabinet to rebuild
  * @param {boolean} [force] rebuild it although its settings were never kept, or it holds what the plugin did not make
+ * @param {{ frame: Frame } | null} [over] a new cabinet at this frame (over a refrigerator), not against a row
  * @param {{ rowShift: number, lift?: number } | null} [extra] a rebuilt cabinet's whole row moves this far along itself as well (filling the space left at a row's left end: the row grows left); `lift` raises the rebuilt cabinet (its toe kick taken off: the box stays where it was)
  */
-async function generateNow(mode, s, target = null, force = false, extra = null) {
+async function generateNow(mode, s, target = null, force = false, extra = null, over = null) {
   const snap = await snapshot();
   /** @type {Focus | null} */
   let f0 = null;
@@ -1644,7 +1664,7 @@ async function generateNow(mode, s, target = null, force = false, extra = null) 
   /** @type {Awaited<ReturnType<typeof anchorRebuild>>} */
   let rebuild = null;
   const deadAt = deadSide(place);
-  if (mode === "new" && anchor && place !== "apart") {
+  if (mode === "new" && !over && anchor && place !== "apart") {
     const row = rowOf(list, anchor.id);
     const end = place === "right" || place === "cornerRight" || place === "deadRight" ? row[row.length - 1] : row[0];
     if (end && end.sizes && deadAt) {
@@ -1746,7 +1766,10 @@ async function generateNow(mode, s, target = null, force = false, extra = null) 
     }
   } else {
     const at = anchor && place !== "apart" ? list.find((c) => c.id === anchor?.id) : undefined;
-    if (at && place !== "apart") {
+    if (over) {
+      // Over the refrigerator: where the space says, in the open context's axes (no row to go on from).
+      frame = compose(invert(await contextFrame()), over.frame);
+    } else if (at && place !== "apart") {
       // Against the anchor's row, at the end the place names.
       const row = rowOf(list, at.id);
       const end = place === "right" || place === "cornerRight" || place === "deadRight" ? row[row.length - 1] : row[0];
@@ -1848,8 +1871,11 @@ async function generateNow(mode, s, target = null, force = false, extra = null) 
   } else {
     // The next new cabinet gets the next number ("Base 1", then "Base 2"), and goes against this one.
     // The next cabinet starts from what was typed, not from the strip this one took.
-    draft = { ...typed, name: nextName(name, new Set([...list.map((c) => c.name), name])) };
-    void storage.app.set("sizes", draft);
+    // A cabinet over the refrigerator leaves the next new cabinet's settings as they were.
+    if (!over) {
+      draft = { ...typed, name: nextName(name, new Set([...list.map((c) => c.name), name])) };
+      void storage.app.set("sizes", draft);
+    }
     lastId = id;
     await storage.document.set(LAST, id);
     // Around a corner, the row goes on down the new wall: right of a right turn, left of a left one.
@@ -1863,6 +1889,103 @@ async function generateNow(mode, s, target = null, force = false, extra = null) 
     const parts = planned.parts.map((p) => (p.copies.length > 1 ? `${p.name} x ${p.copies.length}` : p.name)).join(", ");
     await ui.notify(`Made ${name}: ${parts}.${rebuild && deadAt ? ` ${rebuild.sizes.name} now has its ${deadAt} filler.` : ""} It is selected, so changes now apply to it; click empty space for a new cabinet.`);
   }
+}
+
+// --- a cabinet over the refrigerator -------------------------------------------------------
+//
+// The room's refrigerator (room-layout) is solids on the tag "Room appliances": its case, named as the appliance ("Refrigerator",
+// "Refrigerator 2"), and its parts named after it ("Refrigerator, door 1"). Read from the model only. The cabinet goes between
+// the cabinets either side (ours, on the same wall, reaching up into its height), from above the fridge's top and its clearance
+// up to the project's upper top, its back on the wall line. Made as a new cabinet: one undo step. Its depth is then the panel's.
+
+const APPLIANCE_TAG = "Room appliances";
+const FRIDGE_CASE = /^Refrigerator( \d+)?$/;
+const FRONT_PART = /, (door|drawer) \d+$/;
+
+/** The refrigerator to go over: the one selected (or one of its parts), else the only one in the room. Null with the reason. */
+/** @returns {Promise<{ error: string } | { case: import("sawhorse").Solid, parts: import("sawhorse").Solid[] }>} */
+async function refrigeratorNow() {
+  const solids = (await model.solids()).filter((x) => x.tag === APPLIANCE_TAG);
+  const cases = solids.filter((x) => x.name !== null && FRIDGE_CASE.test(x.name));
+  const sel = (await model.selection()).flatMap((it) => (it.kind === "solid" ? solids.filter((x) => x.id === it.id) : []));
+  const picked = cases.find((c) => sel.some((x) => x.name !== null && (x.name === c.name || x.name.startsWith(`${c.name}, `))));
+  if (picked) return { case: picked, parts: solids.filter((x) => x.name === picked.name || (x.name ?? "").startsWith(`${picked.name}, `)) };
+  if (cases.length === 0) return { error: "No refrigerator found: draw one in Room layout (Appliances), or select it, then press the button again." };
+  if (cases.length > 1) return { error: `There are ${cases.length} refrigerators: select the one to go over, then press the button again.` };
+  const only = cases[0];
+  return { case: only, parts: solids.filter((x) => x.name === only.name || (x.name ?? "").startsWith(`${only.name}, `)) };
+}
+
+/** Low and high of a box along a unit axis. @param {import("sawhorse").Bounds} b @param {number[]} a */
+const extentOf = (b, a) => {
+  let lo = 0;
+  let hi = 0;
+  for (let i = 0; i < 3; i++) {
+    lo += a[i] > 0 ? b.min[i] * a[i] : b.max[i] * a[i];
+    hi += a[i] > 0 ? b.max[i] * a[i] : b.min[i] * a[i];
+  }
+  return [lo, hi];
+};
+
+/**
+ * A new cabinet over the room's refrigerator, `depth` deep, made from `s` (the wall preset's layout). Refused with one line
+ * saying what to change when the project has no heights, the fridge is not found or not upright, or there is no room above it.
+ * @param {number} depth @param {Sizes} s
+ */
+async function overFridgeNow(depth, s) {
+  const snap = await snapshot();
+  const warn = (/** @type {string} */ text) => ui.notify(text, { kind: "warning" });
+  const proj = snap.project;
+  if (!proj?.heights) return warn("Set the project's heights first (Project setup): the cabinet over the fridge goes up to the upper top.");
+  if (!(depth > 0)) return warn("The depth over the fridge must be more than 0: type a depth.");
+  const fridge = await refrigeratorNow();
+  if ("error" in fridge) return warn(fridge.error);
+  const caseBox = await model.bounds([{ kind: "solid", id: fridge.case.id }]);
+  if (!caseBox) return warn("The refrigerator has no box to go over: draw it again in Room layout.");
+  const dims = [0, 1, 2].map((i) => caseBox.max[i] - caseBox.min[i]);
+  const upright = Math.abs(fridge.case.volume - dims[0] * dims[1] * dims[2]) <= 1e-3 * dims[0] * dims[1] * dims[2] && dims[2] >= Math.max(dims[0], dims[1]);
+  if (!upright) return warn(`${fridge.case.name ?? "The refrigerator"} is not upright (its box is turned or lies on its side): set it upright in Room layout, then press the button again.`);
+  const fronts = fridge.parts.filter((x) => FRONT_PART.test(x.name ?? ""));
+  if (!fronts.length) return warn(`The doors of ${fridge.case.name} cannot be found: draw it again in Room layout.`);
+  const frontBoxes = await Promise.all(fronts.map((x) => model.bounds([{ kind: "solid", id: x.id }])));
+  const mid = (/** @type {import("sawhorse").Bounds} */ b) => [0, 1].map((i) => (b.min[i] + b.max[i]) / 2);
+  const cc = mid(caseBox);
+  const fc = [0, 1].map((i) => frontBoxes.reduce((t, b) => t + mid(/** @type {import("sawhorse").Bounds} */ (b))[i], 0) / frontBoxes.length);
+  const off = [fc[0] - cc[0], fc[1] - cc[1]];
+  // The fronts face the room: the horizontal axis the doors are offset along, toward them.
+  const F = Math.abs(off[0]) >= Math.abs(off[1]) ? [Math.sign(off[0]), 0, 0] : [0, Math.sign(off[1]), 0];
+  if (Math.max(Math.abs(off[0]), Math.abs(off[1])) < 0.01) return warn(`The doors of ${fridge.case.name} do not stand out from its box: draw it again in Room layout.`);
+  const want = frameOver(/** @type {[number, number, number]} */ (F), 0, 0, 0, 0);
+  const X = [want.linear[0][0], want.linear[1][0], want.linear[2][0]];
+  const Y = [want.linear[0][1], want.linear[1][1], want.linear[2][1]];
+  const alongX = (/** @type {number[]} */ p) => p[0] * X[0] + p[1] * X[1] + p[2] * X[2];
+  const alongY = (/** @type {number[]} */ p) => p[0] * Y[0] + p[1] * Y[1] + p[2] * Y[2];
+  // The fridge's box (its parts): its sides along the wall and its top. Its back: the case's side away from its fronts.
+  const all = await model.bounds(fridge.parts.map((x) => ({ kind: "solid", id: x.id })));
+  if (!all) return warn("The refrigerator has no box to go over: draw it again in Room layout.");
+  const [left, right] = extentOf(all, X);
+  const top = all.max[2];
+  const wallFridge = extentOf(caseBox, Y)[1];
+  // The cabinets of ours standing on this wall, facing the room the same way, with their faces and backs.
+  const { list } = await placed(snap);
+  const same = (/** @type {number[][]} */ a) => a.every((row, r) => row.every((v, c) => Math.abs(v - want.linear[r][c]) < 1e-6));
+  const beside = list
+    .filter((c) => same(c.world.linear))
+    .map((c) => ({
+      name: c.name,
+      from: alongX(apply(c.world, [-reach(c, "left"), 0, 0])),
+      to: alongX(apply(c.world, [c.width + reach(c, "right"), 0, 0])),
+      back: alongY(apply(c.world, [0, c.depth, 0])),
+      z0: c.world.translation[2],
+      z1: c.world.translation[2] + c.height,
+    }));
+  const heights = heightsOf(proj.heights, proj.base);
+  const space = overFridgeSpace({ left, right, top, upperTop: heights.upperTop, beside });
+  if ("error" in space) return warn(space.error);
+  const wall = (space.left ?? space.right)?.back ?? wallFridge;
+  const frame = frameOver(/** @type {[number, number, number]} */ (F), space.x0, wall, depth, space.z0);
+  const made = { ...applyPreset(s, "wall", metric()), width: space.width, height: space.height, depth };
+  return generateNow("new", made, null, false, null, { frame });
 }
 
 // --- rows and base frames -------------------------------------------------------------------

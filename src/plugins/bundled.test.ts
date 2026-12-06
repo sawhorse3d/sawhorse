@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { bundledPlugins } from "./bundled";
 import { loadPackage } from "./loader";
 import { readPluginZip } from "./zip";
@@ -12,12 +12,15 @@ const root = path.resolve(__dirname, "../..");
 const node = (args: string[]) => spawnSync(process.execPath, args, { cwd: root, encoding: "utf8" });
 
 describe("bundled samples", () => {
-  const all = bundledPlugins();
+  let all: Awaited<ReturnType<typeof bundledPlugins>>;
+  beforeAll(async () => {
+    all = await bundledPlugins();
+  });
 
-  it("are the four samples, each valid, MIT, by Sawhorse, with a README and a licence", () => {
+  it("are the four samples, each valid, MIT, by Sawhorse, with a README and a licence", async () => {
     expect(Object.keys(all).sort()).toEqual(["cabinet-generator", "model-report", "room-layout", "shelf-pin-holes"]);
     for (const [dir, files] of Object.entries(all)) {
-      const r = loadPackage(files, "bundled");
+      const r = await loadPackage(files, "bundled");
       expect(r.ok, `${dir}: ${r.ok ? "" : r.errors.join("; ")}`).toBe(true);
       if (!r.ok) continue;
       expect(r.pkg.manifest).toMatchObject({ author: "Sawhorse", license: "MIT", api: 1, id: `com.sawhorse3d.${dir}` });
@@ -28,7 +31,7 @@ describe("bundled samples", () => {
     }
   });
 
-  it("ask only for what they use", () => {
+  it("ask only for what they use", async () => {
     const perms = Object.fromEntries(Object.entries(all).map(([d, f]) => [d, JSON.parse(f["plugin.json"]).permissions]));
     expect(perms["model-report"]).not.toContain("model.write");
     expect(perms["cabinet-generator"]).toEqual(["model.read", "model.write", "ui", "storage"]);
@@ -38,7 +41,7 @@ describe("bundled samples", () => {
 });
 
 describe("plugin:check and plugin:pack", () => {
-  it("check every sample (manifests, sources, types)", () => {
+  it("check every sample (manifests, sources, types)", async () => {
     const r = node(["scripts/plugin-check.mjs"]);
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toContain("4 plugins clean");
@@ -46,7 +49,7 @@ describe("plugin:check and plugin:pack", () => {
     // A child process that type-checks every plugin: about 1 s alone, over 5 s on a loaded CI runner.
   }, 60_000);
 
-  it("refuse a broken plugin and pack a good one the same way twice", () => {
+  it("refuse a broken plugin and pack a good one the same way twice", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "sawhorse-plugin-"));
     try {
       const bad = path.join(dir, "bad");
@@ -68,7 +71,7 @@ describe("plugin:check and plugin:pack", () => {
       // What Install from .zip reads back.
       const files = readPluginZip(new Uint8Array(a)).files;
       expect(Object.keys(files).sort()).toEqual(["LICENSE", "README.md", "main.js", "plugin.json"]);
-      expect(loadPackage(files, "installed").ok).toBe(true);
+      expect((await loadPackage(files, "installed")).ok).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -76,7 +79,7 @@ describe("plugin:check and plugin:pack", () => {
 
   // The verifier wrote a plugin outside plugins/ from the docs; plugin:check skipped its
   // type check there. Now a folder anywhere has its // @ts-check modules checked.
-  it("type-check a plugin folder outside plugins/, and pass the guide's first plugin", () => {
+  it("type-check a plugin folder outside plugins/, and pass the guide's first plugin", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "sawhorse-plugin-"));
     try {
       const manifest = { id: "org.example.hello-box", name: "Hello box", version: "1.0.0", api: 1, description: "Puts a 12 in cube at the origin.", author: "You", license: "MIT", permissions: ["model.write", "ui"], contributes: { commands: [{ id: "cube", title: "Add a Cube" }], menus: [{ command: "cube" }] }, entry: "main.js" };
@@ -120,7 +123,7 @@ await ui.registerCommand({
     }
   }, 60_000);
 
-  it("respects the plugin project's own tsconfig.json (lane 15)", () => {
+  it("respects the plugin project's own tsconfig.json (lane 15)", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "sawhorse-plugin-project-"));
     try {
       const manifest = { id: "org.example.loose", name: "Loose", version: "1.0.0", api: 1, description: "", author: "You", license: "MIT", permissions: ["ui"], contributes: { commands: [{ id: "hi", title: "Hi" }] }, entry: "main.js" };

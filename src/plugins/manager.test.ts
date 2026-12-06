@@ -371,7 +371,7 @@ describe("loading and grants", () => {
     t.m.dispose();
   });
 
-  it("a bundled sample keeps its grant when the app updates it; an unpacked folder keeps its grant while it is edited", () => {
+  it("a bundled sample keeps its grant when the app updates it; an unpacked folder keeps its grant while it is edited", async () => {
     const digest = "a".repeat(64);
     // Same files: always.
     expect(grantMatches({ version: "1", permissions: [], digest, source: "installed" }, { digest, source: "installed" })).toBe(true);
@@ -389,7 +389,7 @@ describe("loading and grants", () => {
     expect(grantMatches(undefined, { digest, source: "bundled" })).toBe(false);
   });
 
-  it("the digest covers every file, its path and its contents", () => {
+  it("the digest covers every file, its path and its contents", async () => {
     const base = { "plugin.json": "{}", "main.js": "export {};", "README.md": "# Hi" };
     const d = packageDigest(base);
     expect(packageDigest({ ...base })).toBe(d);
@@ -720,15 +720,15 @@ describe("consent, attribution and grants (lane 17, F4 to F9)", () => {
 
   it("F8: a grant shrinks to what the files ask for, so a permission dropped and asked for again needs the person again", async () => {
     const t = setup();
-    const e = t.m.add(files({ permissions: ["model.read", "ui", "net"], net: ["api.example.com"] }), "bundled");
+    const e = await t.m.add(files({ permissions: ["model.read", "ui", "net"], net: ["api.example.com"] }), "bundled");
     await t.m.enable(e.id);
     expect(loadGrants()[e.id]).toMatchObject({ permissions: ["model.read", "ui", "net"], net: ["api.example.com"] });
     // The sample (it keeps its grant across updates) drops model.read and the network ...
-    t.m.add(files({ permissions: ["ui"] }), "bundled");
+    await t.m.add(files({ permissions: ["ui"] }), "bundled");
     expect(loadGrants()[e.id]).toMatchObject({ permissions: ["ui"], net: [] });
     expect(t.m.get(e.id)!.enabled).toBe(true);
     // ... and asks for them again: off until the person says yes.
-    const back = t.m.add(files({ permissions: ["model.read", "ui", "net"], net: ["api.example.com"] }), "bundled");
+    const back = await t.m.add(files({ permissions: ["model.read", "ui", "net"], net: ["api.example.com"] }), "bundled");
     expect(back.enabled).toBe(false);
     expect(back.lastError).toContain("asks for more (model.read, net, net api.example.com)");
     t.m.dispose();
@@ -736,9 +736,9 @@ describe("consent, attribution and grants (lane 17, F4 to F9)", () => {
 
   it("F8: a new net entry is a new grant too, even with the same permissions", async () => {
     const t = setup();
-    const e = t.m.add(files({ permissions: ["net"], net: ["api.example.com"] }), "bundled");
+    const e = await t.m.add(files({ permissions: ["net"], net: ["api.example.com"] }), "bundled");
     await t.m.enable(e.id);
-    const more = t.m.add(files({ permissions: ["net"], net: ["api.example.com", "localhost"] }), "bundled");
+    const more = await t.m.add(files({ permissions: ["net"], net: ["api.example.com", "localhost"] }), "bundled");
     expect(more.enabled).toBe(false);
     expect(more.lastError).toContain("asks for more (net localhost)");
     expect(grantCovers({ version: "1", permissions: ["net"] }, ["net"], ["api.example.com"])).toBe(false);
@@ -768,7 +768,7 @@ describe("consent, attribution and grants (lane 17, F4 to F9)", () => {
 });
 
 describe("one batch limit for the plugin and the app (lane 17)", () => {
-  it("the runtime stops adding ops where the app would refuse the batch", () => {
+  it("the runtime stops adding ops where the app would refuse the batch", async () => {
     expect(BATCH_MAX_OPS).toBe(MAX_BATCH_OPS);
   });
 });
@@ -802,7 +802,7 @@ describe("the model's count limits hold for a plugin's batch (lane 16b)", () => 
     expect(await req(c, "model.batch", { name: "Hide", ops: [hiding] })).toMatchObject({ ok: false, code: "too_large" });
   });
 
-  it("the counts a batch adds: each named thing once, and nothing the model already holds", () => {
+  it("the counts a batch adds: each named thing once, and nothing the model already holds", async () => {
     const c = batchCounts(
       [add, add, { op: "add_dimension" }, { op: "create_tag", name: "Shelves" }, { op: "tag_items", tag: "Shelves" }, { op: "set_tag", tag: "Legs" }, { op: "define_material", name: "Oak" }, { op: "define_material", name: "Ash" }, { op: "add_section" }, { op: "add_sheet" }, { op: "import", materials: [{ name: "Ash" }, { name: "Elm" }], scenes: [{ name: "Top" }], hidden_tags: ["Legs", "Rails"] }],
       state,
