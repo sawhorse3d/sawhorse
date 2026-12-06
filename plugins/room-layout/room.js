@@ -647,6 +647,53 @@ export function kindOf(c) {
   return "base";
 }
 
+/** A base frame (ladder) standing in the model, as the room reads it: its box in its own axes and where it stands.
+ * @typedef {{ id: number, name: string, min: V3, max: V3, world: Frame }} FrameBox */
+
+/** How far a cabinet's bottom may be off a frame's top and still stand on it: 1/8 in (a drawing tolerance, not a cut). */
+export const ON_FRAME = 0.125 * IN;
+/** The tallest a base frame is taken to be: higher than this under a cabinet is not a frame. 12 in, as `kindOf`'s hung line. */
+const FRAME_MAX = 12 * IN;
+
+/** The frames a footprint stands over (overlapping it in plan), each with its height range. @param {ReturnType<typeof footprint>} fp @param {FrameBox[]} frames */
+function framesUnder(fp, frames) {
+  return frames.map((f) => ({ f, ...footprint(f) })).filter((x) => x.z1 - x.z0 <= FRAME_MAX + TOL && overlaps(fp.corners, x.corners));
+}
+
+/** Where a base or tall cabinet's bottom belongs: the floor (0), or a base frame's top. Going to
+ * `target` (Place, Add to run, Pack), a frame standing on the floor there gives its top. Else the
+ * frame the cabinet stands on now (over it in plan, the frame's top within 1/8 in of its bottom)
+ * gives the frame's own height, where its top is once the frame is on the floor. Staying put (the
+ * check), a frame on the floor under it gives its top. Else 0. Never the height the cabinet happens
+ * to be at: a cabinet left an inch up by a move is not copied an inch up to the next one.
+ * @param {Cab} c @param {FrameBox[]} frames @param {Frame | null} [target] where the cabinet is going (its height there is not read) */
+export function floorFor(c, frames, target = null) {
+  const standing = (/** @type {ReturnType<typeof footprint>} */ fp) => {
+    const list = framesUnder(fp, frames).filter((x) => Math.abs(x.z0) <= TOL);
+    return list.length ? Math.max(...list.map((x) => x.z1)) : null;
+  };
+  if (target) {
+    const there = standing(footprint({ ...c, world: target }));
+    if (there != null) return there;
+  }
+  const fp = footprint(c);
+  const on = framesUnder(fp, frames).find((x) => Math.abs(x.z1 - fp.z0) <= ON_FRAME);
+  if (on) return on.z1 - on.z0;
+  return (target ? null : standing(fp)) ?? 0;
+}
+
+/** The straight-down (or up) moves that put a cabinet where `floorFor` says: the cabinet by `dz`,
+ * and the frame it stands on by the same `dz` when that frame is off the floor, so the two stay
+ * together. Empty when the cabinet is already there. @param {Cab} c @param {FrameBox[]} frames @returns {{ id: number, dz: number }[]} */
+export function floorMoves(c, frames) {
+  const fp = footprint(c);
+  const dz = floorFor(c, frames) - fp.z0;
+  if (Math.abs(dz) <= TOL) return [];
+  const out = [{ id: c.id, dz }];
+  for (const x of framesUnder(fp, frames)) if (Math.abs(x.z1 - fp.z0) <= ON_FRAME && Math.abs(x.z0) > TOL) out.push({ id: x.f.id, dz });
+  return out;
+}
+
 /** Where a cabinet stands against a run: its left and right along the run (from its left end),
  * and how far its back is off the wall. @param {Room} room @param {Run} r @param {Cab} c */
 export function alongRun(room, r, c) {
@@ -958,8 +1005,9 @@ export function whyNot(room, r, moved, others) {
  * its doors to the room (on a peninsula line, a cabinet deeper than the run has its front in line with the run's
  * fronts and its back past the line). Null when the run does not take it by kind, it is tilted or scaled, nothing
  * fits, or it would stand in another cabinet. @param {Room} room @param {Run} r @param {Cab} c @param {Cab[]} cabs every cabinet
+ * @param {FrameBox[]} [frames] the base frames standing in the model (its floor is one's top, or 0)
  * @returns {{ t: number, frame: Frame } | null} */
-export function addSpot(room, r, c, cabs) {
+export function addSpot(room, r, c, cabs, frames = []) {
   if (!runTakes(r, c) || !isPlain(c.world)) return null;
   const others = cabs.filter((x) => x.id !== c.id);
   const list = membership(room, others).byRun.get(r.id) ?? [];
@@ -976,11 +1024,10 @@ export function addSpot(room, r, c, cabs) {
   }
   const t = freeAt(r.to - r.from, list.map((m) => /** @type {[number, number]} */ ([m.t0, m.t1])), block, c.max[0] - c.min[0]);
   if (t == null) return null;
-  // On the floor, or the base frame it stood on (under 12 in); one that hung on a wall comes down.
-  const stood = footprint(c).z0;
-  const z0 = r.kind === "wall" ? r.bottom : stood > 12 * IN ? 0 : Math.max(stood, 0);
   const total = c.max[1] - c.min[1];
   const back = lineOf(room, r.wall) && total > r.depth + TOL ? frontLine(room, r, others) - total : 0;
+  // On the floor, or on a base frame (floorFor): never at whatever height it was left at.
+  const z0 = r.kind === "wall" ? r.bottom : floorFor(c, frames, frameOnRun(room, r, c, t, 0, back));
   const frame = frameOnRun(room, r, c, t, z0, back);
   return whyNot(room, r, { ...c, world: frame }, others) ? null : { t, frame };
 }
@@ -1362,17 +1409,32 @@ export function runFor(room, wall, cabs) {
 }
 
 /** One thing the check found. `fix` names a one-click fix the panel offers: `lower` a half wall
- * to `to` high. @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "run", run?: string, half?: number, to?: number, cab?: number, what?: string, wall?: WallKey, cabs?: number[] } }} Finding */
+ * to `to` high; `floor` puts cabinet `cab` on the floor (`what` "frame": on its base frame).
+ * @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor" | "run", run?: string, half?: number, to?: number, cab?: number, what?: string, wall?: WallKey, cabs?: number[] } }} Finding */
 
 /** Everything that would not fit, or would not be cut as meant: cabinets past their run's ends,
  * cabinets in each other (in corners too), base and tall cabinets in front of a door or walkway,
  * cabinets over a window, labels out of date, and what is left over on each run.
  * `fmt` writes a length. `project` is what the app keeps (its `heights`, when sensible, add the checks against them).
- * @param {Room} room @param {Cab[]} cabs @param {(m: number) => string} fmt @param {unknown} [project] @returns {Finding[]} */
-export function check(room, cabs, fmt, project = null) {
+ * `frames` are the base frames standing in the model: a base or tall cabinet off its floor (floorFor) is an error with a fix.
+ * @param {Room} room @param {Cab[]} cabs @param {(m: number) => string} fmt @param {unknown} [project] @param {FrameBox[]} [frames] @returns {Finding[]} */
+export function check(room, cabs, fmt, project = null, frames = []) {
   /** @type {Finding[]} */
   const out = [];
   const heights = readHeights(project);
+  // Off the floor: a base or tall cabinet whose bottom is not on the floor or on its base frame. A move that
+  // carried a height (or a frame left behind) shows here, not three hours later in the cut.
+  for (const c of cabs) {
+    if (kindOf(c) === "wall") continue;
+    const moves = floorMoves(c, frames);
+    if (!moves.length) continue;
+    const want = floorFor(c, frames);
+    const dz = want - footprint(c).z0;
+    const way = dz < 0 ? "above" : "below";
+    const withFrame = moves.length > 1;
+    const text = withFrame ? `${c.name} and its base frame are ${fmt(Math.abs(dz))} ${way} the floor.` : want > TOL ? `${c.name} is ${fmt(Math.abs(dz))} ${way} its base frame's top.` : `${c.name} is ${fmt(Math.abs(dz))} ${way} the floor.`;
+    out.push({ tone: "error", text, fix: { kind: "floor", cab: c.id, ...(want > TOL && !withFrame ? { what: "frame" } : {}) } });
+  }
   const { byRun, loose } = membership(room, cabs);
   const heldAll = heldIds(room, cabs, byRun);
   for (const r of room.runs) {

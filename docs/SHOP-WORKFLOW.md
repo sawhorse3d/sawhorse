@@ -2,7 +2,7 @@
 
 Each step: where to click, what you get, and the section of the long guide that covers it. The long guide is [CNC-CABINETS.md](CNC-CABINETS.md).
 
-1. **Project setup.** Click **Shop > Project setup…** (or the machine chip at the top right). Answer the hardware questions (the machine, the router or spindle). Under **Stock**, name each carcass sheet and type its caliper thickness. Under **Cabinets**, pick **Base**: toe kicks, or **Ladder base, no toe kicks**. Under **Edges**, set **Laminate facing** if you face edges with laminate. Click **Apply**.
+1. **Project setup.** Click **Shop > Project setup…** (or the machine chip at the top right). Answer the hardware questions (the machine, the router or spindle). Under **Stock**, name each carcass sheet and type its caliper thickness. On the **Cabinets** step, under **Base**, pick **Toe kick in each cabinet** or **Ladder base, no toe kicks**. Further down, under the **Edges** heading, pick **Laminate facing** if you face edges with laminate. Click **Apply**.
    You get: the sheets, CNC setup and the new-cabinet thicknesses set once, as one undo step.
    Guide: [Set up your shop once](CNC-CABINETS.md#set-up-your-shop-once).
 
@@ -10,8 +10,8 @@ Each step: where to click, what you get, and the section of the long guide that 
    You get: walls, runs lettered A, B, C, and openings, all on the room's tags.
    Guide: [Lay out the whole kitchen](CNC-CABINETS.md#lay-out-the-whole-kitchen).
 
-3. **Make cabinets.** In the **Cabinet** section of the **Cabinet generator** panel, pick **Start from**, for example **Base · door and shelf**. Under **4 · Materials**, pick **Sheet**. Click **Generate cabinet**. For a row, pick **Place** > **Right of** or **Left of** the last cabinet. Around a corner, pick **Around the corner, right of the row** (or left). For a dead corner, pick **Dead corner, right of X's row** or **left**. For a blind end, pick **Blind corner base · door, blind right** under **Start from**, or set **11 · Ends, fillers and openings > Blind corner**.
-   You get: a cabinet, selected. Each later change rebuilds it in place.
+3. **Make cabinets.** In the **Cabinet** section of the **Cabinet generator** panel, pick **Start from**, for example **Base · door and shelf**. Under **4 · Materials**, pick **Sheet**. Click **Generate** (the button says where the cabinet goes). The new cabinet is selected, so the panel now edits it. To make the next one, press **New cabinet** at the top of the panel (or click empty space), then pick **Start from** and click **Generate** again. For a row, pick **Where it goes** > **Right of** or **Left of** the last cabinet. Around a corner, pick **Around the corner, right of the row** (or left). For a dead corner, pick **Closing a dead corner, right of X** or **left**. For a blind end, pick **Blind corner base · door, blind right** under **Start from**, or set **11 · Ends, fillers and openings > Blind corner**.
+   You get: a cabinet, selected. Each later change rebuilds it in place until you press **New cabinet**.
    Guide: [Make and edit a cabinet](CNC-CABINETS.md#make-and-edit-a-cabinet), [Build a row of cabinets](CNC-CABINETS.md#build-a-row-of-cabinets), [Blind corner base](CNC-CABINETS.md#blind-corner-base).
 
 4. **Put them on runs.** Select the cabinet. In the **Room layout** panel, open **Cabinets** and click **Place a cabinet** (or the **Place** tool). Click the cabinet, then move it over the run and click to drop it. Or, for a cabinet on no run, press **Add Base 3 to run A**: it goes to the first free space that fits. Read the check at the top of the room panel. For space left over at a run's end, open **Rows and base frames** and press **Filler**, **Scribe filler**, **Make X wider**, **End panel** or **New cabinet**.
@@ -19,7 +19,7 @@ Each step: where to click, what you get, and the section of the long guide that 
    You get: each cabinet on its run, labelled (for example **A1 · Base 1**). Red lines in the check are things that do not fit.
    Guide: [Lay out the whole kitchen](CNC-CABINETS.md#lay-out-the-whole-kitchen), [End panels, fillers and appliance openings](CNC-CABINETS.md#end-panels-fillers-and-appliance-openings).
 
-5. **Check rows and base frames.** Select a cabinet of the row and open **Rows and base frames**. Read **Not the project's** at its top. Press the button under the line that matches: **Remove its toe kick**, **Use the laminate facing**, or choose its sheet in **4 · Materials**. For a base frame under the row, press **Put the row on a base frame** after reading its cut list.
+5. **Check rows and base frames.** Select a cabinet of the row and open **Rows and base frames**. Read **Differs from Project setup** at its top: it lists every cabinet in the model that differs, not only the row's. Press the button under the line that matches: **Remove its toe kick**, **Use the laminate facing**, or choose its sheet in **4 · Materials**. For a base frame under the row, press **Put the row on a base frame** after reading its cut list.
    You get: the row named with its length and depth. Each fix is one undo step.
    Guide: [Put a row on a base frame](CNC-CABINETS.md#put-a-row-on-a-base-frame).
 
@@ -56,7 +56,7 @@ Each step: where to click, what you get, and the section of the long guide that 
 | Rows and base frames: "has a toe kick" under a ladder base | **Remove its toe kick** |
 | Rows and base frames: "edges are not the facing" | **Use the laminate facing** |
 | Rows and base frames: a thickness is not a project sheet | Choose its sheet in **4 · Materials** |
-| Blind corner warning: a cabinet stands round a corner in front of another's fronts | **Make Base 1 blind right** |
+| Blind corner warning: a cabinet stands round a corner in front of another's fronts | **Make Base 1 blind: right end in the corner** |
 | A cabinet's label is gone after a rebuild | **Label cabinets** in the room check |
 | Carbide Create files or CNC files refused | Read the reason in the Nesting section and fix that item; nothing is saved until it passes |
 | The save gives one .zip, not a folder | Use Chrome or Edge, which ask for a folder once |

@@ -11,6 +11,8 @@ export interface NameRequest {
   value: string;
   ok: string;
   onOk: (name: string) => void;
+  /** Closed without a name: Cancel, Escape, or the platform closing the dialog. */
+  onCancel?: () => void;
 }
 
 export function NameDialog({ req, onClose }: { req: NameRequest; onClose: () => void }) {
@@ -21,8 +23,12 @@ export function NameDialog({ req, onClose }: { req: NameRequest; onClose: () => 
     onClose();
     req.onOk(name);
   };
+  const cancel = () => {
+    onClose();
+    req.onCancel?.();
+  };
   return (
-    <Modal className="name-dialog" label={req.title} onCancel={onClose}>
+    <Modal className="name-dialog" label={req.title} onCancel={cancel}>
       <header>
         <b>{req.title}</b>
       </header>
@@ -37,7 +43,7 @@ export function NameDialog({ req, onClose }: { req: NameRequest; onClose: () => 
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === "Enter") ok();
-            if (e.key === "Escape") onClose();
+            if (e.key === "Escape") cancel();
           }}
         />
       </label>
@@ -45,7 +51,7 @@ export function NameDialog({ req, onClose }: { req: NameRequest; onClose: () => 
         <button type="button" className="btn primary" disabled={!v.trim()} onClick={ok}>
           {req.ok}
         </button>
-        <button type="button" className="btn" onClick={onClose}>
+        <button type="button" className="btn" onClick={cancel}>
           Cancel
         </button>
       </div>

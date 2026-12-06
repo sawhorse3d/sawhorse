@@ -65,8 +65,8 @@ test("fill what is left on a run: a filler at each end, then a wider cabinet; ea
   // An 8 in gap: a filler, a scribe filler and a wider end cabinet; no end panel (not 23/32 in) and no new cabinet (under 9 in).
   expect(await ids(page, "right")).toEqual(["filler", "scribe", "wider"]);
   expect(await ids(page, "left")).toEqual(["filler", "scribe", "wider"]);
-  await expect(fill(page, "right", "wider")).toHaveText("Make A2 · Base 2 wider");
-  await expect(fill(page, "left", "wider")).toHaveText("Make A1 · Base 1 wider");
+  await expect(fill(page, "right", "wider")).toHaveText("Make A2 · Base 2 8 in wider");
+  await expect(fill(page, "left", "wider")).toHaveText("Make A1 · Base 1 4 in wider");
   const start0 = await shape(page);
 
   // Right end, Filler: Base 2 gets a Right filler exactly 8 in wide, at x from 0 to 8; the line is gone; the left stays.
@@ -129,13 +129,13 @@ test("a 12 in gap offers a new cabinet: it sets the width and Place, and generat
   await expect(line(page, "right")).toHaveText(/^Run A: 12( in)? left over at the right end$/);
   await expect(line(page, "left")).toHaveCount(0);
   expect(await ids(page, "right")).toEqual(["filler", "scribe", "wider", "new"]);
-  await expect(fill(page, "right", "new")).toHaveText("New cabinet");
+  await expect(fill(page, "right", "new")).toHaveText("New cabinet, 12 in wide");
   // The panel starts from the draft: a Base 10 in wide.
   const before = await shape(page);
   // (Back on the Select tool: the Place tool's own status would replace the message in the hint line.)
   await page.locator('button.tool[data-tool="select"]').click();
   await fill(page, "right", "new").click();
-  await expect(hint(page)).toContainText(/Place is right of A2 · Base 2's row, the width 12\. Generate to add it\./);
+  await expect(hint(page)).toContainText(/Where it goes: right of A2 · Base 2's row, the width 12( in)?\. Generate to add it\./);
   await expect(fld(page, panel, "width")).toHaveValue(/^12/);
   await expect(fld(page, panel, "place")).toHaveValue("right");
   await expect(note(page, panel, "status")).toContainText("Adds");
@@ -163,7 +163,7 @@ test("a narrow cabinet: the Rows panel draws its row (the base frame's picture s
     await generate(page, name);
     // Not "Can't do that. Cabinet generator: body[..].src is 1280 x 2314 pixels; at most 2048 on a side".
     await expect(hint(page)).not.toContainText("Can't do that");
-    await expect(note(page, rows, "row")).toContainText(`Row of 1: ${name} · ${w} long`);
+    await expect(note(page, rows, "row")).toContainText(`Row of 1: ${name} · ${w} in long`);
     const pic = page.locator(`[data-panel="${rows}"] [data-field="ladderPic"] , [data-panel="${rows}"] img`).first();
     await expect(pic).toBeVisible();
     const side = await pic.evaluate((el) => Math.max((el as HTMLImageElement).naturalWidth, (el as HTMLImageElement).naturalHeight));

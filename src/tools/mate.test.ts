@@ -35,8 +35,10 @@ describe("Mate tool", () => {
     expect(op.op).toBe("transform");
     expect(op.objects).toEqual([1]);
     const x: Xform = op.xform;
+    // The clicked point lands on the wall's clicked point in plan; the cabinet keeps its height
+    // (the clicks were 0.3 and 0.1 up: the cabinet does not come down 0.2).
     const p = applyX(x, [0.2, 0.5, 0.3]);
-    [2, 4, 0.1].forEach((c, k) => expect(p[k]).toBeCloseTo(c, 9));
+    [2, 4, 0.3].forEach((c, k) => expect(p[k]).toBeCloseTo(c, 9));
     // The side's outward normal now points +y, back into the wall (the room face points -y).
     expect(x.linear[2]).toEqual([0, 0, 1]);
     expect(x.linear[1][0]).toBeCloseTo(1, 9);

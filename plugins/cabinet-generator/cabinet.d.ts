@@ -290,7 +290,7 @@ export function backClearance(s: Sizes): number;
 export function isMetric(system: string): boolean;
 export function defaults(metric: boolean): Sizes;
 export function normalize(saved: (Partial<Sizes> & Record<string, unknown>) | null | undefined, metric: boolean): Sizes;
-export function phrase(s: Sizes, format: (m: number) => string, metric: boolean): string;
+export function phrase(s: Sizes, format: (m: number) => string, metric: boolean, unit?: (text: string) => string): string;
 export function issue(s: Sizes, metric: boolean): string | null;
 /** The planner's checks on the settings alone, before any part is laid out: the message, or null. */
 export function validate(s: Sizes, metric: boolean): string | null;

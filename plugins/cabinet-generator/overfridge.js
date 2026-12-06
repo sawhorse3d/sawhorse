@@ -18,14 +18,14 @@ export const FRIDGE_ABOVE = 1 * IN;
 /** The space over a refrigerator: the new cabinet's inner faces along the wall, its bottom and height.
  * The cabinets beside it are the nearest ones in the refrigerator's side space that reach up into the new cabinet's
  * height; with none, the refrigerator's box plus its side clearance is the edge (`left`/`right` null: no cabinet there).
- * @param {{ left: number, right: number, top: number, upperTop: number, side?: number, above?: number, beside: Beside[] }} p
+ * @param {{ left: number, right: number, top: number, upperTop: number, side?: number, above?: number, beside: Beside[], fmt?: (m: number) => string }} p  `fmt` writes a length with the document's unit (none: eighths of an inch)
  * @returns {{ error: string } | { x0: number, x1: number, width: number, z0: number, height: number, left: Beside | null, right: Beside | null }}
  */
 export function overFridgeSpace(p) {
   const side = p.side ?? FRIDGE_SIDE;
   const above = p.above ?? FRIDGE_ABOVE;
   const z0 = p.top + above;
-  const fmt = (/** @type {number} */ m) => `${Math.round((m / IN) * 8) / 8} in`;
+  const fmt = p.fmt ?? ((/** @type {number} */ m) => `${Math.round((m / IN) * 8) / 8} in`);
   if (!(p.upperTop > z0 + TOUCH)) return { error: `There is no room above the refrigerator: its top with its clearance is ${fmt(z0)}, the upper top ${fmt(p.upperTop)}: set the project's ceiling higher, or the gap smaller.` };
   // Beside it: reaching up into the new cabinet's height (its span up the wall overlaps z0..upperTop).
   const reaches = p.beside.filter((c) => Math.min(c.z1, p.upperTop) - Math.max(c.z0, z0) > TOUCH);

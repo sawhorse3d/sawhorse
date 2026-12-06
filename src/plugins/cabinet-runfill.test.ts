@@ -141,7 +141,7 @@ describe("what fits", () => {
     const e = at(offers(row, run(0, 73), [], draft), "right");
     expect(ids(e)).toEqual(["filler", "scribe", "wider"]);
     expect(e?.line).toBe("Run A: 1 in left over at the right end");
-    expect(e?.offers.map((o) => o.label)).toEqual(["Filler", "Scribe filler", "Make Base 3 wider"]);
+    expect(e?.offers.map((o) => o.label)).toEqual(["Filler", "Scribe filler", "Make Base 3 1 in wider"]);
     expect(at(offers(row, run(0, 73), [], draft), "left")).toBeUndefined();
   });
   it("exactly the stock's thickness: the end panel appears; within half a millimetre too", () => {

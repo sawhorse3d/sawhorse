@@ -12,6 +12,75 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 - **The room offers to make the run for cabinets that have none.** Cabinets with their backs on a wall and on no run (the uppers just made, say) get one line in the Room panel: "3 uppers on wall 2 have no run." (or "2 cabinets on wall 2 have no run.") with the button **Make run C for them**: one run spanning exactly those cabinets, their depth and height, labelled in the same undo step. Refused in one line, with no button: uppers on a half wall ("Uppers hang on a full wall."), cabinets past the wall's end, over a run already there, or base cabinets in a door or walkway. Cabinets on a run, or not against a wall, are checked as before.
 - **How to use it, in the docs.** [Build a row of cabinets](docs/CNC-CABINETS.md#build-a-row-of-cabinets) has "Uppers over a row" (what it makes, what it leaves out, what stops it, and that the cabinet side cannot see windows: the room check flags an upper in one afterwards); the shop workflow's step 4 and the roadmap's layout helpers say it in a line.
 
+### Fixed (Cabinet generator: browser specs follow the panel's new words, 2026-12-06)
+
+- **The browser specs read what the panel now says.** Lengths on the row line and the test-cut line carry the unit ("24 in long", "457.2 mm long"), and a new cabinet starts without the last one's end panel, so the dead-corner spec sets it again. No saved cabinet or cut file changes. `docs/PROJECT-DEFAULTS.md` now says a new cabinet starts from the project.
+
+### Added (Cabinet generator: a New cabinet button, 2026-12-06)
+
+- **New cabinet, one button.** While a cabinet is selected, the Cabinet panel edits it and starts with a "New cabinet" button: press it and the panel leaves that cabinet (a change still waiting is built on it first), clears the selection and shows the next cabinet, numbered on, with the status "New cabinet: Base 2. Generate adds it." Picking a Start from then changes nothing in the model. Clicking empty space still does the same. The status while editing now reads "Base 1 is selected: this panel edits it. New cabinet starts the next one." (it said "Editing Base 1: changes apply as you make them"; every change still applies as you make it, with one undo step each).
+
+### Changed (Cabinet generator: plainer words on the panel, 2026-12-06)
+
+- **A refusal is on the line, its reason under Why?.** Through dados: "Refused with inset fronts, fixed shelves or carcass edge banding.", then why the rails are plain rectangles.
+- **Words that match the controls.** "Pull holes are drilled when Drill hinge, runner and pull holes (6 · Hardware) is on." (it said "Hardware > Drill holes"). "Opening on the left" and "Opening on the right" (they were "Left of it", "Right of it"). "A microwave over the range hangs under this cabinet". "Shared with the section below". Where it goes reads "Right of Pantry 1 (the end of its row)", "Closing a dead corner, right of Pantry 1" and "Not on a row: beside the model". The Rows panel says "Build a row with Where it goes: each new cabinet goes against the last, backs in line."
+- **No repo path, no source by its first word on the panel.** The dowel stretcher note says "for the three dowels in each end", not "Häfele's three", and gives its width in the document's unit. The pull-out pantry and sink base notes no longer name a file in `docs/research`. A clearance reason reads "(source: JLC, 2 1/2 in)"; the end-panel and scribe notes say "(source: ...)", and AWS is spelled out once.
+- **Start from keeps the preset's name** after you pick it (it went back to "Choose a cabinet..."), until another cabinet is selected or New cabinet is pressed.
+- **The next step after a cabinet with a room drawn and no run** is "Next: Room layout, to place it on a run." (it said "Next: Cut list > Nesting." only when no room was drawn, and nothing here).
+- **Guides.** SHOP-WORKFLOW's steps 1, 3 and 5 quote the Project setup dialog's own words, say that Generate selects the new cabinet and that New cabinet starts the next, and that "Differs from Project setup" lists every cabinet in the model. CNC-CABINETS's toe kick row now agrees with the Rows check ("has a toe kick"), and "Cabinet over the fridge" is described.
+
+### Changed (Cabinet generator: one name for one thing, 2026-12-06)
+
+- **One word for each action.** The button that builds a cabinet again is **Rebuild it** (it was "Replace it with these settings" for a cabinet from an older version and "Rebuild it anyway" for one holding parts the panel did not make). The select that says where a new cabinet goes reads **Where it goes** whether the panel makes a new cabinet or a copy (it said "Place" and "Place a copy"). The blind-corner fix reads **Make Base 1 blind: right end in the corner**, as the Blind corner select does. In Rows and base frames, the **Base frame** heading and **Put the row on a base frame** are **Ladder base** and **Put the row on a ladder base**, and the list of what differs from the project is headed **Differs from Project setup** (it said "Not the project's"). Button ids, part names (sleeper, rail), the frame's node name ("Base frame 1") and saved models are unchanged.
+
+### Fixed (Cabinet generator: every length carries the unit, 2026-12-06)
+
+- **Every length the Cabinet panel prints now carries the document's unit.** The Size, Fronts, Materials, Ends and edge-banding summaries ("24 × 34 1/2 × 23 1/4 in · 4 in toe kick", "1/8 in gaps", "23/32 in carcass"; a metric document reads "600 × 870 × 560 mm"), the status "Adds ...", the project line, the finished size, the Rows panel ("78 in long", "Tops at 34 1/2 in above the floor"), what fills a run ("Make Base 3 2 3/8 in wider", "New cabinet, 12 in wide"), the project's height warning and its button ("96 in tall", "Make it 93 in tall") and the refusal over a refrigerator. The banding summary used a hard-coded "mm" in every document: an inch document now reads its band in inches. A document in feet and inches keeps its own marks and gets no unit added. The tables' numbers (cut lists, ladder lengths) have none, their columns say what they are.
+
+### Fixed (Cabinet generator: a typed thickness keeps the sheet, 2026-12-06)
+
+- **Typing a thickness no longer drops the sheet's name** while the carcass and the faces are still a project sheet's thickness: the Sheet select keeps showing that sheet. Typed to anything else, it reads "Typed by hand" (it said "Typed below"; the Fronts sheet select said "Typed above"). A cabinet made with no project, or with no sheet named, is as it was.
+- **A new cabinet starts on the project's main sheet when it has a name**, so the Sheet select shows it from the start.
+
+### Fixed (Cabinet generator: Generate says where the cabinet goes, 2026-12-06)
+
+- **The Generate button names the place.** It reads "Generate right of Pantry 1", "Generate left of ...", "Generate around the corner, right of ...", "Generate closing a dead corner, right of ..." or "Generate apart", from the Place choice, so a cabinet no longer lands beside a cabinet the panel did not name. With nothing to go against it still says "Generate cabinet", and for a cabinet being edited, "Add another like this".
+- **Place, the corner filler and the depth over the fridge are kept with the document.** They were kept for the app, so a corner cabinet changed them for every model. A document with none takes the app's value and keeps it from then on. A stored value that makes no sense is the starting value.
+
+### Changed (Cabinet generator: a new cabinet starts from the project, 2026-12-06)
+
+- **A new cabinet starts from Project setup, not from the last cabinet.** After **Generate**, the next cabinet takes the project's sheet and its name, the drawer box and back thicknesses, a ladder base's no-toe-kick box, the height for its kind (base, wall or tall), the pulls and the laminate facing. From the cabinet before it keeps only the width, height, depth, layout, shelves, drawers, doors and hinge side. Its end pieces, fillers, appliance openings, blind corner, sink and microwave start over, so a sink base's sink or a blind corner no longer turns up on the next cabinet. A width typed before a **Start from** pick now stays. With no project, and for the first cabinet, nothing changes: a test plans every starting point as before. Project setup now also passes the main sheet's name (when it has one) to new cabinets.
+
+### Fixed (plugins: a base frame goes where another plugin moves its cabinet, 2026-12-05)
+
+- **A plugin's move is followed like the person's.** When the room's Place, Add to run, Pack or Put on the floor moves a cabinet, the plugins that follow transforms (the cabinet generator, for a base frame) are asked the same way the Move tool asks them: the frame goes with the cabinet, in the same undo step. Before, only the app's own tools asked, and the frame was left behind. A plugin never follows its own batch. A follower's refusal refuses the batch, in one line.
+
+### Changed (docs: what a walk through the screens found, 2026-12-05)
+
+- **The layout plan, part two.** [docs/ONE-FLOW.md](docs/ONE-FLOW.md) gains two flows (uppers over a selected row or a base under it; a new cabinet that starts from the project, not the last cabinet), the counts from walking the room and cabinet screens, seventeen silent changes to stop, one name for each thing, and the sections in the order you work. [docs/ONE-FLOW-TEXT.md](docs/ONE-FLOW-TEXT.md) lists every line on the screen to change, with its rewrite.
+### Fixed (Files: Save As asks for a name in every browser, 2026-12-05)
+
+- **Save As always asks where the file goes.** In a browser with its own save dialog (Chrome, Edge) the dialog opens on the click itself, before the model is serialised, so it is never refused for coming too late. In a browser with no such dialog (Firefox, Safari), or when the dialog is refused, Save As asks the file's name in the app's own dialog and downloads it under that name; Escape cancels. Before, these cases downloaded the file at once under the name it had, with no question. File > Save still downloads at once there, and the status line now says the file went to the browser's downloads and that Save As names it. The desktop app is unchanged.
+### Fixed (Cabinet generator: a base frame stays with its cabinet, 2026-12-06)
+
+- **A frame goes with a cabinet that sits a little off its seat.** A cabinet counted as standing on its frame only when its bottom was on the frame's top to half a millimetre and square to a millionth of a degree: one set down by hand, or carried off its seat by a tool that kept a click's height, was treated as standing elsewhere, so a move left the frame behind and made a new one (the owner's trash cabinet lost its ladder this way). Now a cabinet within 1/8 in of the frame's top and back line, turned within half a degree, stands on it (`follow.js` SEAT and SEAT_TURN, placement tolerances, not cut dimensions). Cut geometry keeps its own tolerance.
+- **A frame follows across a group boundary.** A cabinet inside a group whose group is moved, or moved inside its open group, carries the frame at the top of the model under it, by the same motion of the model worked out in the frame's own axes. A frame the kernel cannot move from where you are (inside a closed group, or locked) refuses the move in one line that says what to open or unlock, instead of carrying the cabinet off alone.
+- **A cabinet's own new frame goes under it, on the floor.** A cabinet moved off its frame (or one with no frame, in a document with frames) got a frame built at its bottom, so the frame stood inside the cabinet. Now the frame goes under it: a cabinet that stood on a frame keeps its height, one on the floor is lifted onto the frame as Make does, and a frame is never built below the floor.
+- **A frame off the floor is named in Rows and base frames, with "Put it on the floor".** Each base frame whose bottom is not on the floor (above or below) gets a line saying how far, and one button moves it and the cabinets standing on it straight down (or up) to the floor, one undo step.
+- **A document without base frames pays one storage read per committed move**, not a full read of the model and the document's stores, before the follower finds nothing to do.
+
+### Added (Room layout: a cabinet off the floor is flagged, with one button, 2026-12-05)
+
+- **"Base 3 and its base frame are 0.95 in above the floor." with Put it on the floor.** The room check now says when a base or tall cabinet's bottom is not on the floor or on its base frame, however it got there (a move, a mate, a file from before). One button moves the cabinet, and the frame it stands on, straight down (or up onto the frame standing under it) in one undo step. Wall cabinets are not checked.
+
+### Fixed (Room layout: a placed cabinet stands on the floor or its base frame, 2026-12-05)
+
+- **Place, Add to run and Pack put a cabinet on the floor, or on a base frame.** The floor is 0, or the top of a base frame standing there, or the height of the frame the cabinet stands on now. Before, a cabinet 12 in up or less kept whatever height it had, so one left an inch off the floor by a move put every cabinet placed after it an inch up too. Wall runs keep their bottom. A cabinet already on the floor or on its frame places exactly as before.
+
+### Fixed (Mate keeps a part's height, 2026-12-05)
+
+- **Mate (G) no longer moves a part up or down.** Two upright faces meet in plan: the point you clicked lands on the point you clicked on the wall, but at the part's own height. Before, the height difference of the two clicks moved the cabinet with it, so a cabinet mated to a wall could float an inch off its base frame or sink below the floor, and every cabinet then placed beside it inherited that height. Level faces (a bottom onto a frame's top) move as before.
+
 ### Changed (docs: the kitchen in one flow, 2026-12-05)
 
 - **The layout plan.** [docs/ONE-FLOW.md](docs/ONE-FLOW.md) says how the room and cabinet tools become one flow: click a wall for a run with its cabinets, ladders and top; click a cabinet's side to add a cabinet, an appliance or a filler; a snap switch and catch distance; one list of checks. With what else to streamline after it. The roadmap's "Next" table points to it.
