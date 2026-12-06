@@ -26,7 +26,7 @@ import { clearanceText, areaText, fitFromPicks, ladderRecord, liveLadders, partA
 import { apply, applyVector, BASE_LUMBER, boxesOf, cncLength, edgesOf, freeName, ladderPicture, nextName, rigid, sawStripDefaults, compose, cutRows, IDENTITY, invert, lineUp, lumberDefaults, normalizeBase, placeNext, planBase, reach, rightOf, rowLayout, rowOf, TOUCH, translation, unturned } from "./row.js";
 import { APPLIANCES, finishedLine, KCMA, openingStart, OTR, planCabinet, trimChecks, trimEnds } from "./trim.js";
 import { blindOn } from "./blind.js";
-import { planFollow, standsOn } from "./follow.js";
+import { followXform, planFollow, standsOn } from "./follow.js";
 import { blindFixes, checksAround, cornerPlace, stripDefault } from "./blindrow.js";
 import { deadCorner, deadSide } from "./deadcorner.js";
 import { fillOffers, withUnit } from "./filloffers.js";
@@ -2849,20 +2849,50 @@ events.on("unitsChanged", () => {
 // to what is left; a cabinet that lands flush with a frame joins it, else it gets a frame of its own.
 /** @param {import("sawhorse").TransformMove} move @param {import("sawhorse").FollowBatch} batch the follower adds to it; the app commits it with the transform */
 async function followMove(move, batch) {
+  // No base frame kept in the document: nothing to follow, and nothing else is read (a document
+  // without frames pays one storage read per committed move, not the whole snapshot).
+  if (!Object.keys(await bases()).length) return null;
   const snap = await snapshot();
-  const bases = await placedBases(snap.byId, snap);
-  // No base frame in the document: nothing to follow, nothing to read.
-  if (!bases.length) return null;
+  const bases_ = await placedBases(snap.byId, snap);
+  if (!bases_.length) return null;
   const { list: cabs } = await placed(snap);
-  const plan = planFollow({ cabs, bases, moved: new Set(move.nodes), xform: /** @type {Frame} */ (move.transform) });
+  // What moves: the nodes the transform names and everything inside them (a cabinet in a moved group moves too).
+  const moved = new Set();
+  const stack = [...move.nodes];
+  while (stack.length) {
+    const id = /** @type {number} */ (stack.pop());
+    if (moved.has(id)) continue;
+    moved.add(id);
+    for (const k of snap.kids.get(id) ?? []) stack.push(k);
+  }
+  // The transform is in the moved nodes' parent's axes (the open context's).
+  const axes = worldOf(snap.byId, snap.byId.get(move.nodes[0])?.parent);
+  const xform = /** @type {Frame} */ (move.transform);
+  const plan = planFollow({ cabs, bases: bases_, moved, xform, axes });
   if (plan.refused) throw new Error(plan.refused);
   if (!plan.translate.length && !plan.rebuild.length) return null;
-  for (const id of plan.translate) batch.transform([{ node: id }], move.transform);
+  // A frame can be moved or made again only where the kernel lets a batch work: directly in the open context, unlocked. One
+  // in a closed group under a cabinet outside it is refused with the way round, so the cabinet is never carried off alone.
+  const reach = (/** @type {PlacedBase} */ f) => {
+    if (f.node.locked) return `${f.node.name ?? "A base frame"} is locked: unlock it first, or move the cabinet with it.`;
+    if ((f.node.parent ?? null) !== (snap.context ?? null)) return `${f.node.name ?? "A base frame"} is inside ${snap.byId.get(/** @type {number} */ (f.node.parent))?.label ?? "a group"}: open that group and move the cabinet there, or move the group.`;
+    return null;
+  };
+  for (const id of plan.translate) {
+    const f = /** @type {PlacedBase} */ (bases_.find((x) => x.id === id));
+    const why = reach(f);
+    if (why) throw new Error(why);
+    batch.transform([{ node: id }], /** @type {import("sawhorse").Transform} */ (followXform(f, xform, axes)));
+  }
+  for (const r of plan.rebuild) {
+    const why = r.old ? reach(r.old.base) : null;
+    if (why) throw new Error(why);
+  }
   const add = await materialsToAdd();
   const ctx = await contextFrame();
   /** @type {{ ref: import("sawhorse").Ref, name: string, frame: Frame, b: BaseSizes, p: ReturnType<typeof planBase>, row: Placed[], was: PlacedBase | null }[]} */
   const made = [];
-  const taken = new Set(bases.map((x) => x.node.name ?? ""));
+  const taken = new Set(bases_.map((x) => x.node.name ?? ""));
   for (const r of plan.rebuild) {
     const row = /** @type {Placed[]} */ (r.cabs);
     const old = r.old;
@@ -2880,8 +2910,8 @@ async function followMove(move, batch) {
     // The first frame a frame is refit to keeps its name; the rest (a split) are numbered after the frames.
     /** @type {string} */
     let name;
-    if (old && !made.some((m) => m.was?.id === old.base.id)) name = old.base.node.name ?? freeName(`Base frame ${bases.length + 1}`, taken);
-    else name = freeName(`Base frame ${bases.length + made.length + 1}`, taken);
+    if (old && !made.some((m) => m.was?.id === old.base.id)) name = old.base.node.name ?? freeName(`Base frame ${bases_.length + 1}`, taken);
+    else name = freeName(`Base frame ${bases_.length + made.length + 1}`, taken);
     taken.add(name);
     const ref = batch.makeComponent(items, `${name} ${f(p.length)}`);
     batch.rename({ node: ref.node }, name);

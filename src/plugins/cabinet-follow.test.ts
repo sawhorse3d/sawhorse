@@ -2,7 +2,7 @@
 // (plugins/cabinet-generator/follow.js). The numbers here are worked out by hand, not with the
 // plugin's own compose: a rotation of t degrees about z is [[c, -s, 0], [s, c, 0], [0, 0, 1]].
 import { describe, expect, it } from "vitest";
-import { afterWorld, planFollow, standsOn } from "../../plugins/cabinet-generator/follow.js";
+import { afterWorld, followXform, planFollow, SEAT, SEAT_TURN, standsOn } from "../../plugins/cabinet-generator/follow.js";
 import { baseDefaults, planBase } from "../../plugins/cabinet-generator/row.js";
 
 type V = [number, number, number];
@@ -169,5 +169,92 @@ describe("only a rigid transform is carried", () => {
     const scale: M = { linear: [[2, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [0, 0, 0] };
     const plan = planFollow({ cabs: [cab(2, 0), cab(3, W)], bases: [f], moved: new Set([2, 3]), xform: scale });
     expect(plan.refused).toMatch(/scaled or mirrored/);
+  });
+});
+
+// Placement tolerances (follow.js SEAT, SEAT_TURN): a cabinet set down by hand is rarely on its frame
+// to the half millimetre the cut geometry keeps. The owner's trash cabinet sat 32 mm above its frame's
+// record after a Mate had carried a click's height; a frame must still go with its cabinet when the
+// cabinet is a little off its seat, and be left behind only when it clearly stands elsewhere.
+describe("a cabinet a little off its seat still stands on its frame", () => {
+  const f = frame(1, W);
+  it("1/8 in is the seat: 2 mm above the top stands, 4 mm does not (3.175 mm by hand)", () => {
+    expect(SEAT).toBeCloseTo(0.003175, 12);
+    expect(standsOn(f as never, cab(2, 0, "Cab 2", [0, 0, H + 0.002]))).toBe(true);
+    expect(standsOn(f as never, cab(2, 0, "Cab 2", [0, 0, H - 0.002]))).toBe(true);
+    expect(standsOn(f as never, cab(2, 0, "Cab 2", [0, 0, H + 0.004]))).toBe(false);
+    expect(standsOn(f as never, cab(2, 0, "Cab 2", [0, 0, 0]))).toBe(false);
+  });
+  it("the back line has the same seat: 2 mm off the frame's back stands, 4 mm does not", () => {
+    expect(standsOn(f as never, cab(2, 0, "Cab 2", [0, 0.002, H]))).toBe(true);
+    expect(standsOn(f as never, cab(2, 0, "Cab 2", [0, 0.004, H]))).toBe(false);
+  });
+  it("turned 0.3 degrees stands; turned 1 degree does not (half a degree by hand)", () => {
+    expect(SEAT_TURN).toBeCloseTo(Math.sin((0.5 * Math.PI) / 180), 12);
+    const turned = (deg: number) => ({ ...cab(2, 0), world: turnZ(deg, [0, 0, H]) }) as ReturnType<typeof cab>;
+    expect(standsOn(f as never, turned(0.3))).toBe(true);
+    expect(standsOn(f as never, turned(1))).toBe(false);
+  });
+  it("a cabinet 2 mm above its frame is moved: the frame goes with it, not left behind with a new frame made", () => {
+    const c = cab(2, 0, "Cab 2", [0, 0, H + 0.002]);
+    const plan = planFollow({ cabs: [c], bases: [f], moved: new Set([2]), xform: move([0.5, 0, 0]) });
+    expect(plan).toEqual({ refused: null, translate: [1], rebuild: [] });
+  });
+  it("a cabinet on the floor beside its frame (not on it) moved away: its own frame, and the old one untouched", () => {
+    const c = cab(2, 0, "Cab 2", [0, 0, 0]);
+    const plan = planFollow({ cabs: [c], bases: [f], moved: new Set([2]), xform: move([0.5, 0, 0]) });
+    expect(plan.translate).toEqual([]);
+    expect(plan.rebuild.map((r) => ({ ids: r.cabs.map((x) => x.id), old: r.old }))).toEqual([{ ids: [2], old: null }]);
+  });
+});
+
+// A cabinet in a group and a frame at the top of the model (or the reverse): the transform the
+// person commits is in the moved node's parent's axes; the frame's follow is the same motion of
+// the model, in its own parent's axes (follow.js followXform).
+describe("a frame follows across a group boundary", () => {
+  // The group stands turned a quarter turn at (2, 1, 0): a cabinet at the group's origin is at (2, 1, H) in the model.
+  const G = turnZ(90, [2, 1, 0]);
+  /** A cabinet inside group 9 (its node transform the identity), standing where the group puts it. */
+  function grouped(id: number): ReturnType<typeof cab> {
+    const node = { id, name: `Cab ${id}`, kind: "instance", parent: 9, transform: ID };
+    return { id, name: `Cab ${id}`, width: W, depth: D, height: 0.9, world: compose(G, move([0, 0, H])), parent: G, frame: ID, node, sizes: {}, owner: id } as unknown as ReturnType<typeof cab>;
+  }
+  const compose = (a: M, b: M): M => ({
+    linear: a.linear.map((row) => [0, 1, 2].map((c) => row[0] * b.linear[0][c] + row[1] * b.linear[1][c] + row[2] * b.linear[2][c])),
+    translation: [0, 1, 2].map((r) => a.linear[r][0] * b.translation[0] + a.linear[r][1] * b.translation[1] + a.linear[r][2] * b.translation[2] + a.translation[r]) as V,
+  });
+  it("the group moves (its parent the model): the top-level frame under its cabinet translates by the same motion", () => {
+    const c = grouped(2);
+    // The frame at the top of the model, under the cabinet: at the group's origin, turned with it.
+    const f = { ...frame(1, W), world: G, node: { id: 1, name: "Base frame 1", kind: "instance", parent: null, transform: G } } as ReturnType<typeof frame>;
+    expect(standsOn(f as never, c)).toBe(true);
+    const X = move([0, 0.7, 0]);
+    // The group (node 9) is moved; its cabinet is inside it (main.js puts everything inside a moved node in `moved`).
+    const plan = planFollow({ cabs: [c], bases: [f], moved: new Set([9, 2]), xform: X, axes: ID });
+    expect(plan).toEqual({ refused: null, translate: [1], rebuild: [] });
+    // The frame's own transform (its parent the model): the same move.
+    expect(near(followXform(f, X, ID).translation, [0, 0.7, 0])).toBe(true);
+    expect(near(followXform(f, X, ID).linear.flat(), ID.linear.flat())).toBe(true);
+  });
+  it("the cabinet moves inside its open group: the top-level frame follows in the model's axes (the group's x is the model's y)", () => {
+    const c = grouped(2);
+    const f = { ...frame(1, W), world: G, node: { id: 1, name: "Base frame 1", kind: "instance", parent: null, transform: G } } as ReturnType<typeof frame>;
+    // 0.3 along the group's x, which the quarter turn makes the model's +y.
+    const X = move([0.3, 0, 0]);
+    const plan = planFollow({ cabs: [c], bases: [f], moved: new Set([2]), xform: X, axes: G });
+    expect(plan.translate).toEqual([1]);
+    const fx = followXform(f, X, G);
+    expect(near(fx.translation, [0, 0.3, 0])).toBe(true);
+    // And the frame lands under the cabinet still.
+    const fa = afterWorld(f, X, G);
+    expect(standsOn({ ...f, world: fa } as never, { ...c, world: afterWorld(c, X, G) })).toBe(true);
+  });
+  it("a frame inside a group under a top-level cabinet (the reverse) is found too: it translates rather than being rebuilt", () => {
+    const c = { ...cab(2, 0), world: compose(G, move([0, 0, H])) };
+    const f = { ...frame(1, W), world: G, parent: G, node: { id: 1, name: "Base frame 1", kind: "instance", parent: 9, transform: ID } } as ReturnType<typeof frame>;
+    const plan = planFollow({ cabs: [c], bases: [f], moved: new Set([2]), xform: move([0, 0.7, 0]), axes: ID });
+    expect(plan).toEqual({ refused: null, translate: [1], rebuild: [] });
+    // In the group's axes the model's +y is the group's +x.
+    expect(near(followXform(f, move([0, 0.7, 0]), ID).translation, [0.7, 0, 0])).toBe(true);
   });
 });
