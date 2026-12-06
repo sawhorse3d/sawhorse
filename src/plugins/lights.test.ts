@@ -2,7 +2,7 @@
 // hand here, from the formulas the sources give, not read back from the planner.
 import { describe, expect, it } from "vitest";
 import { emptyRoom, frameOnRun, membership, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
-import { class2Watts, DATA_M, driverWatts, END, gaugeFor, GAUGES, BOTTOM_PLATE, HEADER, litLengths, MARGIN, planLights, SILL, TOP_PLATES, SERVICE, SLACK, STRIPS, stripError, wirePath, type Strip } from "../../plugins/room-layout/lights.js";
+import { class2Watts, DATA_M, driverWatts, END, gaugeFor, GAUGES, BOTTOM_PLATE, HEADER, litLengths, MARGIN, planLights, SILL, TOP_PLATES, SERVICE, SLACK, STRIPS, stripError, TIED_WHY, wirePath, type Strip } from "../../plugins/room-layout/lights.js";
 
 const IN = 0.0254;
 const FT = 12 * IN;
@@ -350,7 +350,10 @@ describe("long lengths, Class 2 drivers kept apart, and 5 or 12 V", () => {
     expect(a.sections[1].from).toBeCloseTo(49 * 0.0625, 12);
     expect(p.drivers.length).toBe(2);
     expect(new Set(a.sections.map((s) => s.driver)).size).toBe(2);
-    expect(a.warnings.join()).toMatch(/2 pieces, each on its own driver and controller.*NEC 725\.121\(B\)/);
+    expect(a.warnings.join()).toMatch(/2 pieces, each on its own driver and controller/);
+    // The code citation is the reason, folded under "Why?": not in the line itself.
+    expect(a.warnings.join()).not.toContain("NEC");
+    expect(TIED_WHY).toContain("NEC 725.121(B)");
     expect(p.buy.find((b) => /SPI pixel controller/.test(b.item))!.qty).toBe("2");
     // Two pieces, 3.0625 and 3.0 m: one reel each (the 2 m left of a reel takes neither).
     expect(p.reels).toBe(2);

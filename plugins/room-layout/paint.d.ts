@@ -8,4 +8,4 @@ export function paintRoom(
   room: Room,
   strokes: Stroke[],
   o: { closed: boolean; half: { thickness: number; height: number }; sizes: Record<OpeningKind, { sill: number; head: number }> },
-): { room: Room; walls: number; halves: number[]; openings: number } | { error: string };
+): { room: Room; walls: number; halves: number[]; openings: number; clamped: number | null } | { error: string };

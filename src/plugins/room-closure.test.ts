@@ -130,7 +130,7 @@ describe("what a sketch says", () => {
     r.sketch = true;
     r.walls.pts = [P(0, 0), P(144, 0), P(143.5, 120), P(0, 120)];
     r.walls.closed = true;
-    expect(sketchFindings(r, fmt).map((f) => f.text)).toEqual(["The walls close.", "Walls 1 and 3 should match but are 144 in and 143.5 in."]);
+    expect(sketchFindings(r, fmt).map((f) => f.text)).toEqual(["The walls close.", "Walls 1 and 3 are meant to be the same length: 144 in and 143.5 in. Change one with Pick."]);
   });
   it("says nothing for a raised room, or under two walls", () => {
     expect(sketchFindings(lRoom(), fmt)).toEqual([]);

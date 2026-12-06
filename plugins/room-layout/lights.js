@@ -89,6 +89,9 @@ export function driverWatts(volts) {
   return volts > 20 && volts <= 30 ? Math.min(cap, 4 * volts) : cap;
 }
 
+/** The reason Class 2 outputs are not tied together, with its code citation: shown folded under "Why?", never in the line itself. */
+export const TIED_WHY = "Class 2 outputs may not be tied together (NEC 725.121(B)).";
+
 /**
  * A strip: its voltage, watts per metre at full output, cut interval and width (mm), the longest
  * run one feed takes (m), its reel (m), and whether it is addressable (a data wire from a controller).
@@ -397,7 +400,7 @@ export function planLights(room, byRun, opts) {
       continue;
     }
     one.parts = parts.length;
-    if (parts.length > 1) one.warnings.push(`${id} draws ${watts.toFixed(0)} W, more than one ${rating} W Class 2 driver at ${MARGIN * 100}%: it is ${parts.length} pieces, each on its own driver${strip.data ? " and controller" : ""}. Cut the + and − between them${strip.data ? "; the data too, each piece wired to its own controller" : ""}: Class 2 outputs may not be tied together (NEC 725.121(B)).`);
+    if (parts.length > 1) one.warnings.push(`${id} draws ${watts.toFixed(0)} W, more than one ${rating} W Class 2 driver at ${MARGIN * 100}%: it is ${parts.length} pieces, each on its own driver${strip.data ? " and controller" : ""}. Cut the + and − between them${strip.data ? "; the data too, each piece wired to its own controller" : ""}.`);
     // Each piece fed from whichever of its own ends has the shorter wire (a piece's feeds may not
     // come out of the wall over a window: its other end may). Its sections then run from there.
     const wall = /** @type {number} */ (L.run.wall);

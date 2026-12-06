@@ -67,11 +67,12 @@ function merge(chain) {
  * The room with a painted line in it. `strokes` follow on from each other. `closed`: the line came back to its first
  * corner. `half` the size of a new half wall; `sizes` a new door's, window's and walkway's sill and top. A walkway with
  * no wall in line (between two invisible walls, say) is open floor: nothing is made for it. Refused, with why, when a
- * window's top is not above its sill.
+ * window's top is not above its sill. `clamped`: the wall's height when a door's, window's or walkway's top was higher
+ * than the wall and was set to it, else null.
  * @param {Room} room
  * @param {Stroke[]} strokes
  * @param {{ closed: boolean, half: { thickness: number, height: number }, sizes: Record<OpeningKind, { sill: number, head: number }> }} o
- * @returns {{ room: Room, walls: number, halves: number[], openings: number } | { error: string }}
+ * @returns {{ room: Room, walls: number, halves: number[], openings: number, clamped: number | null } | { error: string }}
  */
 export function paintRoom(room, strokes, o) {
   const kept = strokes.filter((s) => len(s.a, s.b) > TOL);
@@ -90,11 +91,13 @@ export function paintRoom(room, strokes, o) {
     else chains.push([s]);
   }
   for (const k of /** @type {const} */ (["door", "window", "walkway"])) {
-    if (kept.some((s) => s.kind === k) && o.sizes[k].head <= o.sizes[k].sill) return { error: `The ${k}'s top must be above its sill.` };
+    if (kept.some((s) => s.kind === k) && o.sizes[k].head <= o.sizes[k].sill) return { error: `Raise the ${k}'s top, or lower its sill.` };
   }
   let r = room;
   let walls = 0;
   let openings = 0;
+  /** @type {number | null} */
+  let clamped = null;
   for (const chain of chains) {
     if (chain.every((s) => s.kind === "walkway")) continue;
     const ms = merge(chain);
@@ -116,7 +119,9 @@ export function paintRoom(room, strokes, o) {
       for (const h of m.holes) {
         const [from, to] = back ? [g.len - h.to, g.len - h.from] : [h.from, h.to];
         const sill = h.kind === "window" ? o.sizes.window.sill : 0;
-        add.push({ id: ++id, wall: g.i, from, to, kind: h.kind, sill, head: Math.min(o.sizes[h.kind].head, r.walls.height) });
+        const head = Math.min(o.sizes[h.kind].head, r.walls.height);
+        if (head < o.sizes[h.kind].head) clamped = r.walls.height;
+        add.push({ id: ++id, wall: g.i, from, to, kind: h.kind, sill, head });
       }
     }
     openings += add.length;
@@ -130,5 +135,5 @@ export function paintRoom(room, strokes, o) {
     return { id: hid, a: s.a, b: s.b, thickness: s.kind === "line" ? 0 : o.half.thickness, height: o.half.height };
   });
   if (newHalves.length) r = { ...r, halves: [...r.halves, ...newHalves] };
-  return { room: r, walls, halves: made, openings };
+  return { room: r, walls, halves: made, openings, clamped };
 }

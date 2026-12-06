@@ -37,7 +37,7 @@ test("a cabinet made before is fixed with a button, and new ones start at the pr
   }
 });
 
-test("Set runs to the project's heights moves a run's countertop, and the line goes away", async ({ page }) => {
+test("Set runs and top to the project's heights moves a run's countertop, and the line goes away", async ({ page }) => {
   test.setTimeout(120_000);
   await start(page, true);
   await drawRoom(page);
@@ -48,7 +48,7 @@ test("Set runs to the project's heights moves a run's countertop, and the line g
   await generateAny(page);
   await applyProject(page, PROJECT);
 
-  const set = page.locator(`[data-panel="${roomPanel}"]`).getByRole("button", { name: "Set runs to the project's heights" });
+  const set = page.locator(`[data-panel="${roomPanel}"]`).getByRole("button", { name: "Set runs and top to the project's heights" });
   await set.click();
   await expect.poll(counter).toBeCloseTo(TOP, 2);
   await expect(set).toHaveCount(0);

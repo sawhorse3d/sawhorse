@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { roomItems } from "../../plugins/room-layout/items.js";
 import { at, emptyRoom, face, readRoom, seg, segs, wallCount, type Room, type Run, type V2 } from "../../plugins/room-layout/room.js";
-import { addWalls, flipWalls, removeWall } from "../../plugins/room-layout/walledit.js";
+import { addWalls, flipWalls, goesLine, removeRoomLine, removeWall, standingOn } from "../../plugins/room-layout/walledit.js";
 
 const base = (id: string, wall: number | string, from: number, to: number): Run => ({ id, wall, from, to, kind: "base", depth: 0.6, height: 0.9, bottom: 0 });
 /** Where a run's two ends are on the floor, in no order: what must not move when walls are renumbered. */
@@ -82,5 +82,46 @@ describe("walls drawn one at a time", () => {
     const r = addWalls(emptyRoom(false), [[0, 0], [4, 0], [4, 3], [0, 3]], true);
     const e = emptyRoom(false);
     expect(JSON.stringify(r)).toBe(JSON.stringify({ ...e, walls: { ...e.walls, pts: [[0, 0], [4, 0], [4, 3], [0, 3]], closed: true } }));
+  });
+});
+
+describe("what a destructive click removes is said first", () => {
+  const door = (id: number, wall: number, kind: "door" | "window" | "walkway" = "door") => ({ id, wall, from: 0.5, to: 1.4, kind, sill: 0, head: 2 });
+  /** Two pieces: walls 1-2 (an L), and wall 3 alone; a run on a half wall stands on neither. */
+  const two = (): Room => {
+    let r: Room = addWalls(emptyRoom(false), [[0, 0], [4, 0], [4, 3]], false);
+    r = addWalls(r, [[0, 5], [4, 5]], false);
+    return { ...r, halves: [{ id: 1, a: [1, 2], b: [3, 2], thickness: 0, height: 0.9 }], runs: [base("A", 0, 1, 3), base("B", 1, 0, 2), base("C", 2, 0, 2), base("H", "h1a", 0, 2)], openings: [door(1, 1, "window"), door(2, 2)] };
+  };
+
+  it("turning a piece round takes everything on its walls; one wall alone takes only its own", () => {
+    const r = two();
+    const flip = standingOn(r, 0);
+    expect(flip.runs.map((x) => x.id)).toEqual(["A", "B"]);
+    expect(flip.openings.map((o) => o.id)).toEqual([1]);
+    const one = standingOn(r, 1, true);
+    expect(one.runs.map((x) => x.id)).toEqual(["B"]);
+    expect(one.openings.map((o) => o.id)).toEqual([1]);
+    // What the line names is what flipWalls and removeWall take away.
+    expect(flipWalls(r, 0).runs.map((x) => x.id)).toEqual(["C", "H"]);
+    expect(removeWall(r, 1).runs.map((x) => x.id).sort()).toEqual(["A", "C", "H"]);
+  });
+
+  it("the confirm's line names each run and opening, and is empty when nothing stands there", () => {
+    const r = two();
+    expect(goesLine(r, 0)).toBe("Run A, run B and the window on wall 2 go too. Undo brings them back. Cabinets stay.");
+    expect(goesLine(r, 1, true)).toBe("Run B and the window on wall 2 go too. Undo brings them back. Cabinets stay.");
+    expect(goesLine({ ...r, openings: [] }, 1, true)).toBe("Run B goes too. Undo brings it back. Cabinets stay.");
+    expect(goesLine(r, 2)).toBe("Run C and the door on wall 3 go too. Undo brings them back. Cabinets stay.");
+    expect(goesLine({ ...r, runs: [], openings: [] }, 0)).toBe("");
+    expect(goesLine({ ...r, runs: [base("H", "h1a", 0, 2)], openings: [] }, 0, true)).toBe("");
+  });
+
+  it("removing the room names its appliances", () => {
+    const r = two();
+    expect(removeRoomLine(r)).toBe("Walls, half walls, runs, doors and windows go. Undo brings them back. Cabinets stay.");
+    const fridge = { id: 1, kind: "refrigerator" as const, name: "Refrigerator", run: "A", at: 0, width: 0.9, height: 1.8, depth: 0.7, bottom: 0, clear: { left: 0, right: 0, above: 0 }, counter: "stop" as const, opens: "front" as const };
+    expect(removeRoomLine({ ...r, appliances: [fridge] })).toBe("Walls, half walls, runs, doors and windows, and Refrigerator, go. Undo brings them back. Cabinets stay.");
+    expect(removeRoomLine({ ...r, appliances: [fridge, { ...fridge, id: 2, kind: "range", name: "Range" }] })).toBe("Walls, half walls, runs, doors and windows, and Refrigerator and Range, go. Undo brings them back. Cabinets stay.");
   });
 });

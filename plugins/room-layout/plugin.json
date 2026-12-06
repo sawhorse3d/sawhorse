@@ -28,7 +28,7 @@
       {
         "id": "run",
         "title": "Run",
-        "hint": "Click on a wall where a run of cabinets starts, then where it ends (or type its length). Base, wall or tall: Room layout › Runs.",
+        "hint": "Click on a wall where a run of cabinets starts, then where it ends (or type its length). Base, uppers or tall: Room layout › Runs.",
         "vcb": "Length",
         "icon": "M3 4h18v2H3z M4 9h5v10H4z M10 9h5v10h-5z M16 9h4v10h-4z"
       },
