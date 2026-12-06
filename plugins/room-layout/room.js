@@ -1347,17 +1347,32 @@ function lineDepth(room, r, span, byRun) {
 }
 
 /** One thing the check found. `fix` names a one-click fix the panel offers: `lower` a half wall
- * to `to` high. @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops", run?: string, half?: number, to?: number, cab?: number, what?: string } }} Finding */
+ * to `to` high; `floor` puts cabinet `cab` on the floor (`what` "frame": on its base frame).
+ * @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor", run?: string, half?: number, to?: number, cab?: number, what?: string } }} Finding */
 
 /** Everything that would not fit, or would not be cut as meant: cabinets past their run's ends,
  * cabinets in each other (in corners too), base and tall cabinets in front of a door or walkway,
  * cabinets over a window, labels out of date, and what is left over on each run.
  * `fmt` writes a length. `project` is what the app keeps (its `heights`, when sensible, add the checks against them).
- * @param {Room} room @param {Cab[]} cabs @param {(m: number) => string} fmt @param {unknown} [project] @returns {Finding[]} */
-export function check(room, cabs, fmt, project = null) {
+ * `frames` are the base frames standing in the model: a base or tall cabinet off its floor (floorFor) is an error with a fix.
+ * @param {Room} room @param {Cab[]} cabs @param {(m: number) => string} fmt @param {unknown} [project] @param {FrameBox[]} [frames] @returns {Finding[]} */
+export function check(room, cabs, fmt, project = null, frames = []) {
   /** @type {Finding[]} */
   const out = [];
   const heights = readHeights(project);
+  // Off the floor: a base or tall cabinet whose bottom is not on the floor or on its base frame. A move that
+  // carried a height (or a frame left behind) shows here, not three hours later in the cut.
+  for (const c of cabs) {
+    if (kindOf(c) === "wall") continue;
+    const moves = floorMoves(c, frames);
+    if (!moves.length) continue;
+    const want = floorFor(c, frames);
+    const dz = want - footprint(c).z0;
+    const way = dz < 0 ? "above" : "below";
+    const withFrame = moves.length > 1;
+    const text = withFrame ? `${c.name} and its base frame are ${fmt(Math.abs(dz))} ${way} the floor.` : want > TOL ? `${c.name} is ${fmt(Math.abs(dz))} ${way} its base frame's top.` : `${c.name} is ${fmt(Math.abs(dz))} ${way} the floor.`;
+    out.push({ tone: "error", text, fix: { kind: "floor", cab: c.id, ...(want > TOL && !withFrame ? { what: "frame" } : {}) } });
+  }
   const { byRun, loose } = membership(room, cabs);
   const heldAll = heldIds(room, cabs, byRun);
   for (const r of room.runs) {

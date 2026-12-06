@@ -18,7 +18,7 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, startOn, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, startOn, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
 import { roomItems } from "./items.js";
 import { applianceAction, applianceChange, applianceFindings, applianceSection } from "./appliances.js";
 import { flipWalls, removeWall } from "./walledit.js";
@@ -375,6 +375,25 @@ async function addToRun(id, runId) {
   }
 }
 
+/** Put a cabinet on the floor, or on its base frame (room.js floorMoves): it and the frame it stands on
+ * move straight down (or up) together, one undo step. A plugin's batch is not followed by the cabinet
+ * generator (model.followTransforms hears the person's tools only), so the frame is moved here, once.
+ * @param {number} id */
+async function putOnFloor(id) {
+  const { cabs, frames } = await scan();
+  const c = cabs.find((x) => x.id === id);
+  if (!c) return;
+  const moves = floorMoves(c, frames);
+  if (!moves.length) return void (await ui.notify(`${bareName(c.name)} is where it belongs already.`));
+  const b = model.batch(`Put ${bareName(c.name)} on the floor`);
+  for (const m of moves) b.transform([{ node: m.id }], /** @type {import("sawhorse").Transform} */ ({ ...IDENTITY, translation: [0, 0, m.dz] }));
+  try {
+    await b.commit();
+  } catch (e) {
+    await ui.notify(`Put on the floor: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
+  }
+}
+
 async function relabelAll() {
   const b = model.batch("Label cabinets by run");
   const n = relabel(b, await cabinets(), room);
@@ -484,7 +503,7 @@ function body() {
   if (planNow) out.push({ type: "image", id: "plan", src: planNow, alt: "The room from above: walls solid, half walls dotted, invisible walls dashed, runs filled", width: 276 });
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
-    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : "Label cabinets", primary: f.tone === "error" });
+    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : f.fix.kind === "floor" ? (f.fix.what === "frame" ? "Put it on its base frame" : "Put it on the floor") : "Label cabinets", primary: f.tone === "error" });
   });
 
   out.push(section("room", "1 · Room", roomSummary(), open === "room"));
@@ -678,7 +697,7 @@ function refresh() {
       const solids = await model.solids();
       const walls = solids.filter((x) => x.tag === WALLS_TAG);
       wallsShown = !walls.length || walls.some((x) => x.visible);
-      findings = [...sketchFindings(room, fmt), ...check(room, lastCabs, fmt, proj), ...applianceFindings(room, lastCabs, fmt)];
+      findings = [...sketchFindings(room, fmt), ...check(room, lastCabs, fmt, proj, lastFrames), ...applianceFindings(room, lastCabs, fmt)];
       // The tops in the model are as the cabinets stand when the room was last built: say so when they have moved since.
       if (groupId != null && topsStale(tops(room, lastCabs), solids.filter((x) => x.tag === TOPS_TAG))) findings.push({ tone: "info", text: "The countertops do not match the cabinets as they stand now.", fix: { kind: "tops" } });
       const loose = membership(room, lastCabs).loose.filter((c) => isPlain(c.node.transform));
@@ -825,6 +844,7 @@ panel = await ui.registerPanel({
         editRun = f.run;
       }
       else if (f?.kind === "tops") await build(room, "Fit the countertops to the cabinets");
+      else if (f?.kind === "floor" && f.cab != null) await putOnFloor(f.cab);
       else if (f?.kind === "close") {
         const c = closeGap(room);
         if ("error" in c) await ui.notify(c.error, { kind: "error" });

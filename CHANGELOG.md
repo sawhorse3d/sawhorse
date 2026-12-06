@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: a cabinet off the floor is flagged, with one button, 2026-12-05)
+
+- **"Base 3 and its base frame are 0.95 in above the floor." with Put it on the floor.** The room check now says when a base or tall cabinet's bottom is not on the floor or on its base frame, however it got there (a move, a mate, a file from before). One button moves the cabinet, and the frame it stands on, straight down (or up onto the frame standing under it) in one undo step. Wall cabinets are not checked.
+
 ### Fixed (Room layout: a placed cabinet stands on the floor or its base frame, 2026-12-05)
 
 - **Place, Add to run and Pack put a cabinet on the floor, or on a base frame.** The floor is 0, or the top of a base frame standing there, or the height of the frame the cabinet stands on now. Before, a cabinet 12 in up or less kept whatever height it had, so one left an inch off the floor by a move put every cabinet placed after it an inch up too. Wall runs keep their bottom. A cabinet already on the floor or on its frame places exactly as before.
