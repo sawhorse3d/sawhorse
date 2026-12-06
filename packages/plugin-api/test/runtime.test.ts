@@ -384,3 +384,134 @@ describe("followTransforms", () => {
     expect(seen).toBe(9);
   });
 });
+
+describe("plugin.ask and plugin.answer", () => {
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const doneOf = (sent: PluginMessage[], id: number) => sent.find((m) => m.t === "done" && m.id === id) as Extract<PluginMessage, { t: "done" }> | undefined;
+
+  it("ask sends one plugins.ask with the two ids and the data, and resolves to the answer", async () => {
+    const { rt, api, last } = setup(["plugins"]);
+    const p = api.plugin.ask("com.sawhorse3d.cabinet-generator", "make-on-run", { run: "B", count: 2 }) as Promise<unknown>;
+    const m = last() as Extract<PluginMessage, { t: "req" }>;
+    expect(m).toMatchObject({ t: "req", method: "plugins.ask", params: { plugin: "com.sawhorse3d.cabinet-generator", request: "make-on-run", data: { run: "B", count: 2 } } });
+    rt.receive({ t: "res", id: m.id, ok: true, value: { made: 2 } });
+    await expect(p).resolves.toEqual({ made: 2 });
+  });
+
+  it("ask without data sends null, and rejects with the host's typed refusals", async () => {
+    const { rt, api, last } = setup(["plugins"]);
+    for (const code of ["permission", "not_found", "refused", "stopped", "timeout", "too_large", "invalid", "busy"]) {
+      const p = api.plugin.ask("org.example.x", "y") as Promise<unknown>;
+      const m = last() as Extract<PluginMessage, { t: "req" }>;
+      expect(m.params).toEqual({ plugin: "org.example.x", request: "y", data: null });
+      rt.receive({ t: "res", id: m.id, ok: false, error: `no (${code})`, code });
+      await expect(p).rejects.toMatchObject({ name: "PluginApiError", code, message: `no (${code})` });
+    }
+  });
+
+  it("ask refuses what is not plain data or not ids before sending, by rejecting", async () => {
+    const { api, sent } = setup(["plugins"]);
+    await expect(api.plugin.ask("org.example.x", "y", { f: () => 1 }) as Promise<unknown>).rejects.toMatchObject({ code: "invalid" });
+    await expect(api.plugin.ask("org.example.x", "y", new Map()) as Promise<unknown>).rejects.toMatchObject({ code: "invalid" });
+    await expect(api.plugin.ask("org.example.x", "y", "x".repeat(5 * 1024 * 1024)) as Promise<unknown>).rejects.toMatchObject({ code: "too_large" });
+    await expect(api.plugin.ask(5, "y") as Promise<unknown>).rejects.toMatchObject({ code: "invalid" });
+    await expect(api.plugin.ask("org.example.x", undefined) as Promise<unknown>).rejects.toMatchObject({ code: "invalid" });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("answer registers with the app, and the handler runs on a request call with the data and the asker", async () => {
+    const { rt, api, sent, answer } = setup(["plugins"]);
+    const seen: unknown[] = [];
+    const reg = api.plugin.answer("make-on-run", (data: unknown, from: unknown) => (seen.push([data, from]), { made: 2 })) as Promise<unknown>;
+    expect(sent[sent.length - 1]).toMatchObject({ t: "req", method: "plugins.answer", params: { id: "make-on-run" } });
+    answer(null);
+    await expect(reg).resolves.toBeUndefined();
+    rt.receive({ t: "call", id: 70, fn: "request", args: ["make-on-run", { run: "B" }, { id: "org.example.room", name: "Room" }] });
+    await tick();
+    expect(seen).toEqual([[{ run: "B" }, { id: "org.example.room", name: "Room" }]]);
+    expect(doneOf(sent, 70)).toEqual({ t: "done", id: 70, ok: true, value: { made: 2 } });
+  });
+
+  it("a handler may be async, and one that returns nothing answers null", async () => {
+    const { rt, api, sent, answer } = setup(["plugins"]);
+    void api.plugin.answer("a", async () => {
+      await tick();
+      return { late: true };
+    });
+    answer(null);
+    void api.plugin.answer("b", () => undefined);
+    answer(null);
+    rt.receive({ t: "call", id: 1, fn: "request", args: ["a", null, { id: "x.y", name: "X" }] });
+    rt.receive({ t: "call", id: 2, fn: "request", args: ["b", null, { id: "x.y", name: "X" }] });
+    await tick();
+    await tick();
+    expect(doneOf(sent, 1)).toMatchObject({ ok: true, value: { late: true } });
+    expect(doneOf(sent, 2)).toMatchObject({ ok: true, value: null });
+  });
+
+  it("registering again replaces the handler", async () => {
+    const { rt, api, sent, answer } = setup(["plugins"]);
+    void api.plugin.answer("a", () => "first");
+    answer(null);
+    void api.plugin.answer("a", () => "second");
+    answer(null);
+    rt.receive({ t: "call", id: 1, fn: "request", args: ["a", null, { id: "x.y", name: "X" }] });
+    await tick();
+    expect(doneOf(sent, 1)).toMatchObject({ ok: true, value: "second" });
+  });
+
+  it("a handler that throws answers the call with its message, and logs it", async () => {
+    const { rt, api, sent, answer } = setup(["plugins"]);
+    void api.plugin.answer("a", () => {
+      throw new Error("no room on that run");
+    });
+    answer(null);
+    rt.receive({ t: "call", id: 1, fn: "request", args: ["a", null, { id: "x.y", name: "X" }] });
+    await tick();
+    expect(doneOf(sent, 1)).toEqual({ t: "done", id: 1, ok: false, error: "no room on that run" });
+    expect(sent.some((m) => m.t === "log" && m.level === "error" && m.text.includes("request failed"))).toBe(true);
+  });
+
+  it("a request for an id nothing was registered for fails, and one the app refused to register is not kept", async () => {
+    const { rt, api, sent, last } = setup(["plugins"]);
+    rt.receive({ t: "call", id: 1, fn: "request", args: ["nope", null, { id: "x.y", name: "X" }] });
+    const reg = api.plugin.answer("a", () => "x") as Promise<unknown>;
+    const m = last() as Extract<PluginMessage, { t: "req" }>;
+    rt.receive({ t: "res", id: m.id, ok: false, error: "not declared", code: "invalid" });
+    await expect(reg).rejects.toMatchObject({ code: "invalid" });
+    rt.receive({ t: "call", id: 2, fn: "request", args: ["a", null, { id: "x.y", name: "X" }] });
+    await tick();
+    expect(doneOf(sent, 1)).toMatchObject({ ok: false, error: 'no answer is registered for "nope"' });
+    expect(doneOf(sent, 2)).toMatchObject({ ok: false, error: 'no answer is registered for "a"' });
+  });
+
+  it("an answer that cannot cross is refused with the reason, not passed on as null", async () => {
+    const { rt, api, sent, answer } = setup(["plugins"]);
+    void api.plugin.answer("big", () => "x".repeat(5 * 1024 * 1024));
+    answer(null);
+    void api.plugin.answer("odd", () => ({ f: () => 1 }));
+    answer(null);
+    rt.receive({ t: "call", id: 1, fn: "request", args: ["big", null, { id: "x.y", name: "X" }] });
+    rt.receive({ t: "call", id: 2, fn: "request", args: ["odd", null, { id: "x.y", name: "X" }] });
+    await tick();
+    await tick();
+    for (const id of [1, 2]) expect(doneOf(sent, id), String(id)).toMatchObject({ ok: false });
+    expect((doneOf(sent, 1) as { error: string }).error).toContain("its answer could not be sent");
+    // A command's result that cannot cross is still answered as null, as it was.
+    void api.ui.registerCommand({ id: "c", run: () => ({ f: () => 1 }) });
+    answer(null);
+    rt.receive({ t: "call", id: 3, fn: "command", args: ["c"] });
+    await tick();
+    await tick();
+    expect(doneOf(sent, 3)).toMatchObject({ ok: true, value: null });
+  });
+
+  it("answer needs an id and a function; plugin keeps its id, name, version and permissions", async () => {
+    const { api, sent } = setup(["plugins"]);
+    await expect(api.plugin.answer("a", "no" as never) as Promise<unknown>).rejects.toMatchObject({ code: "invalid" });
+    await expect(api.plugin.answer(3 as never, () => 1) as Promise<unknown>).rejects.toMatchObject({ code: "invalid" });
+    expect(sent).toHaveLength(0);
+    expect(api.plugin).toMatchObject({ id: "org.example.t", name: "T", version: "1.0.0", permissions: ["plugins"] });
+    expect(Object.isFrozen(api.plugin)).toBe(true);
+  });
+});

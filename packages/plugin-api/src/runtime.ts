@@ -359,6 +359,8 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
   let follower: ((move: unknown, batch: Batch) => unknown) | null = null;
   const afters = new Map<number, (result: unknown) => unknown>();
   let planSeq = 0;
+  /** What this plugin answers when another plugin asks (plugin.answer), by request id. */
+  const answers = new Map<string, (data: unknown, from: unknown) => unknown>();
 
   /** Serialize and post; throws what serializing or posting threw. */
   const send = (msg: PluginMessage) => opts.post(encodePluginMessage(msg));
@@ -533,9 +535,32 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
     },
   };
 
+  // One plugin asking another, through the app (needs "plugins"; the app checks both lists).
+  const pluginCalls = {
+    /** Ask `pluginId` for `requestId` with `data` (plain data); resolves to its answer (null when it gives none). */
+    ask: (pluginId: string, requestId: string, data?: unknown): Promise<Data> => {
+      if (typeof pluginId !== "string" || typeof requestId !== "string") return refuse(new TypeError("plugin.ask needs (pluginId, requestId, data?)"));
+      return request("plugins.ask", { plugin: pluginId, request: requestId, data: (data === undefined ? null : data) as Data });
+    },
+    /** Answer `requestId` (declared under contributes.requests) with `handler(data, from)`; registering again replaces the handler. */
+    answer: (requestId: string, handler: (data: unknown, from: unknown) => unknown): Promise<void> => {
+      if (typeof requestId !== "string" || typeof handler !== "function") return refuse(new TypeError("plugin.answer needs (requestId, handler)"));
+      const before = answers.get(requestId);
+      answers.set(requestId, handler);
+      return request("plugins.answer", { id: requestId }).then(
+        () => undefined,
+        (e) => {
+          // Refused (no permission, not declared): the handler is not kept.
+          if (answers.get(requestId) === handler) before ? answers.set(requestId, before) : answers.delete(requestId);
+          throw e;
+        },
+      );
+    },
+  };
+
   const api = Object.freeze({
     apiVersion: 1,
-    plugin: Object.freeze({ ...opts.plugin, permissions: Object.freeze([...opts.plugin.permissions]) }),
+    plugin: Object.freeze({ ...opts.plugin, permissions: Object.freeze([...opts.plugin.permissions]), ask: pluginCalls.ask, answer: pluginCalls.answer }),
     log: (...args: unknown[]) => log("log", args),
     model: Object.freeze(model),
     ui: Object.freeze(ui),
@@ -590,6 +615,13 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
         if (typeof after === "function") afters.set(id, after as (result: unknown) => unknown);
         return { id, ops: batch.planned() as Data[] };
       }
+      // Another plugin asked this one (the app checked that it may): run the handler with the
+      // data and who asked, as the app knows them. Its answer, or the reason it threw, goes back.
+      case "request": {
+        const h = answers.get(String(args[0]));
+        if (!h) throw new Error(`no answer is registered for "${String(args[0])}"`);
+        return ((await h(args[1], args[2])) ?? null) as Data;
+      }
       case "transform.after": {
         const id = Number(args[0]);
         const after = afters.get(id);
@@ -636,11 +668,13 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
           .then(() => run(msg.fn, msg.args))
           .then(
             (value) => {
-              // A result that cannot cross (not plain data, too large) is answered as null.
+              // A result that cannot cross (not plain data, too large) is answered as null, except
+              // an answer to another plugin's ask: null would pass for an answer, so it is refused.
               try {
                 send({ t: "done", id, ok: true, value: (value === undefined ? null : value) as Data });
-              } catch {
-                done({ t: "done", id, ok: true, value: null });
+              } catch (e) {
+                if (msg.fn === "request") done({ t: "done", id, ok: false, error: `its answer could not be sent: ${e instanceof Error ? e.message : String(e)}`.slice(0, 10_000) });
+                else done({ t: "done", id, ok: true, value: null });
               }
             },
             (e) => {
