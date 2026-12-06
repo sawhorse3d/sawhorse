@@ -271,10 +271,11 @@ pub enum DocumentError {
     /// Lane 15: soft, smooth and hidden edges.
     #[error("{0}")]
     EdgeFlags(String),
-    /// #149: a guarded replay ([`crate::document::Document::replay_guarded`]) met a step
-    /// whose result differs from what the rule before #149 gave: what was drawn in one copy
-    /// inside a group or nested component the definition lost is kept now, and was removed
-    /// then.
+    /// #149: a guarded replay ([`crate::document::Document::replay_marked`]) met a step
+    /// whose result differs from what the rules of the build that wrote the log gave: what
+    /// was drawn in one copy inside a group or nested component the definition lost is kept
+    /// now, and was removed before #149; a group or instance left with only section planes
+    /// is kept now, and was removed with them before #123.
     #[error(
         "an older version set it aside, and one of its steps gives a different result in this version"
     )]

@@ -408,6 +408,623 @@ fn planes_live_in_groups_and_move_with_them() {
     assert_eq!(d.model().sections().len(), 2);
 }
 
+fn grouped(d: &mut Document, o: u64, name: &str) -> u64 {
+    match ok(
+        d,
+        Op::MakeGroup {
+            items: vec![Item::Object(o)],
+            name: Some(name.into()),
+        },
+    ) {
+        OpOutcome::GroupCreated { group } => group,
+        o => panic!("{o:?}"),
+    }
+}
+
+/// The solids directly in `parent`.
+fn solids_in(m: &Model, parent: u64) -> Vec<u64> {
+    m.objects()
+        .iter()
+        .filter(|(_, o)| o.membership().parent() == Some(parent))
+        .map(|(id, _)| *id)
+        .collect()
+}
+
+/// The groups and instances directly in `parent`.
+fn nodes_in(m: &Model, parent: u64) -> Vec<u64> {
+    m.nodes()
+        .iter()
+        .filter(|(_, n)| n.member.parent() == Some(parent))
+        .map(|(id, _)| *id)
+        .collect()
+}
+
+/// The planes directly in `parent`.
+fn planes_in(m: &Model, parent: u64) -> Vec<u64> {
+    m.sections()
+        .iter()
+        .filter(|(_, s)| s.parent.map(sawhorse_kernel::ids::to_public) == Some(parent))
+        .map(|(id, _)| *id)
+        .collect()
+}
+
+/// #123: a group that holds a section plane is not empty. Its last solid deleted, it stays
+/// with its plane, open or not, whether the plane cuts or is hidden; with the plane deleted
+/// too it goes, as an empty group does.
+#[test]
+fn a_group_holding_a_plane_stays_when_its_last_solid_is_deleted() {
+    let mut d = Document::with_ground_sketch();
+    let a = board(&mut d, 0.0, 0.0, 0.0, 10.0, 10.0, 10.0);
+    let g = grouped(&mut d, a, "Box");
+    ok(&mut d, Op::SetContext { node: Some(g) });
+    let s = add(&mut d, [5.0 * IN, 0.0, 0.0], [-1.0, 0.0, 0.0]);
+    // A plane switched off and hidden counts as much as one that cuts.
+    ok(
+        &mut d,
+        Op::SetSectionActive {
+            section: s,
+            active: false,
+        },
+    );
+    ok(
+        &mut d,
+        Op::SetSectionHidden {
+            section: s,
+            hidden: true,
+        },
+    );
+    ok(&mut d, Op::DeleteObject { object: a });
+    assert!(d.model().node(g).is_some());
+    ok(&mut d, Op::LeaveContext);
+    let m = d.model();
+    assert!(m.node(g).is_some(), "the group stays");
+    assert_eq!(planes_in(m, g), vec![s], "with its plane");
+    assert!(solids_in(m, g).is_empty());
+    let kept = d.hash();
+    d.undo().unwrap();
+    assert_eq!(solids_in(d.model(), g), vec![a]);
+    d.redo().unwrap();
+    assert_eq!(d.hash(), kept);
+    // The plane deleted: nothing is left in the group, so it goes once it is closed.
+    ok(&mut d, Op::SetContext { node: Some(g) });
+    ok(&mut d, Op::DeleteSection { section: s });
+    assert!(d.model().node(g).is_some(), "still open");
+    ok(&mut d, Op::LeaveContext);
+    assert!(d.model().node(g).is_none());
+}
+
+/// #123: a group holding only a plane goes on Delete, plane and all, and Explode moves its
+/// plane up a level, as for any group.
+#[test]
+fn delete_and_explode_of_a_group_holding_only_a_plane() {
+    let mut d = Document::with_ground_sketch();
+    let a = board(&mut d, 0.0, 0.0, 0.0, 10.0, 10.0, 10.0);
+    let g = grouped(&mut d, a, "Box");
+    ok(&mut d, Op::SetContext { node: Some(g) });
+    let s = add(&mut d, [5.0 * IN, 0.0, 0.0], [-1.0, 0.0, 0.0]);
+    ok(&mut d, Op::DeleteObject { object: a });
+    ok(&mut d, Op::LeaveContext);
+    let before = d.hash();
+    ok(&mut d, Op::DeleteNode { node: g });
+    assert!(d.model().node(g).is_none());
+    assert!(d.model().sections().is_empty(), "Delete takes the plane");
+    d.undo().unwrap();
+    assert_eq!(d.hash(), before);
+    ok(&mut d, Op::Explode { node: g });
+    let m = d.model();
+    assert!(m.node(g).is_none());
+    assert_eq!(m.section(s).unwrap().parent, None, "Explode moves it out");
+}
+
+/// #123: a group inside a component is the same member in every copy, and a plane belongs to
+/// one copy. A member group holding a plane in one copy stays in every copy when its last
+/// solid goes (removing an empty counterpart removes it from the definition, plane and all).
+/// With the plane deleted, the group goes from every copy.
+#[test]
+fn a_member_group_holding_a_plane_in_one_copy_stays_in_every_copy() {
+    let mut d = Document::with_ground_sketch();
+    let a = board(&mut d, 0.0, 0.0, 0.0, 10.0, 10.0, 10.0);
+    let keep = board(&mut d, 0.0, 20.0, 0.0, 10.0, 10.0, 10.0);
+    let g = grouped(&mut d, a, "Shelf");
+    let (i1, _) = match ok(
+        &mut d,
+        Op::MakeComponent {
+            items: vec![Item::Node(g), Item::Object(keep)],
+            name: "Unit".into(),
+        },
+    ) {
+        OpOutcome::ComponentCreated {
+            instance,
+            definition,
+        } => (instance, definition),
+        o => panic!("{o:?}"),
+    };
+    let i2 = match ok(
+        &mut d,
+        Op::Copy {
+            objects: vec![],
+            nodes: vec![i1],
+            xform: by(40.0, 0.0, 0.0),
+        },
+    ) {
+        OpOutcome::Copied { nodes, .. } => nodes[0],
+        o => panic!("{o:?}"),
+    };
+    let g1 = group_in(d.model(), i1)[0];
+    let g2 = group_in(d.model(), i2)[0];
+    ok(&mut d, Op::SetContext { node: Some(g1) });
+    let s = add(&mut d, [5.0 * IN, 0.0, 0.0], [-1.0, 0.0, 0.0]);
+    let a1 = solids_in(d.model(), g1)[0];
+    ok(&mut d, Op::DeleteObject { object: a1 });
+    ok(&mut d, Op::SetContext { node: None });
+    let m = d.model();
+    assert_eq!(group_in(m, i1), vec![g1], "the group with the plane stays");
+    assert_eq!(
+        group_in(m, i2),
+        vec![g2],
+        "and its counterpart in the other copy"
+    );
+    assert!(solids_in(m, g1).is_empty() && solids_in(m, g2).is_empty());
+    assert_eq!(planes_in(m, g1), vec![s]);
+    assert!(planes_in(m, g2).is_empty(), "the plane is the one copy's");
+    // A file of it opens as it is.
+    let json = serde_json::to_string(&d.model().snapshot()).unwrap();
+    let back: sawhorse_kernel::snapshot::Snapshot = serde_json::from_str(&json).unwrap();
+    let opened = Model::from_snapshot(&back).unwrap();
+    assert_eq!(opened.hash(), d.model().hash());
+    assert_eq!(group_in(&opened, i2), vec![g2]);
+    // The plane deleted: the group goes from both copies.
+    ok(&mut d, Op::SetContext { node: Some(g1) });
+    ok(&mut d, Op::DeleteSection { section: s });
+    ok(&mut d, Op::SetContext { node: None });
+    let m = d.model();
+    assert!(group_in(m, i1).is_empty() && group_in(m, i2).is_empty());
+    assert_eq!(
+        solids_in(m, i1).len(),
+        1,
+        "the copies keep their other solid"
+    );
+    assert_eq!(solids_in(m, i2).len(), 1);
+}
+
+/// Two copies of a component holding a group "Shelf" (one solid) and a loose solid; a plane
+/// placed in the first copy's group, with a line drawn there too when `line`, and the group's
+/// solid deleted, then the model opened. Returns the document, the copies, their groups and
+/// the plane.
+fn two_copies_with_a_plane(line: bool) -> (Document, [u64; 2], [u64; 2], u64) {
+    let mut d = Document::with_ground_sketch();
+    let a = board(&mut d, 0.0, 0.0, 0.0, 10.0, 10.0, 10.0);
+    let keep = board(&mut d, 0.0, 20.0, 0.0, 10.0, 10.0, 10.0);
+    let g = grouped(&mut d, a, "Shelf");
+    let i1 = match ok(
+        &mut d,
+        Op::MakeComponent {
+            items: vec![Item::Node(g), Item::Object(keep)],
+            name: "Unit".into(),
+        },
+    ) {
+        OpOutcome::ComponentCreated { instance, .. } => instance,
+        o => panic!("{o:?}"),
+    };
+    let i2 = match ok(
+        &mut d,
+        Op::Copy {
+            objects: vec![],
+            nodes: vec![i1],
+            xform: by(40.0, 0.0, 0.0),
+        },
+    ) {
+        OpOutcome::Copied { nodes, .. } => nodes[0],
+        o => panic!("{o:?}"),
+    };
+    let g1 = group_in(d.model(), i1)[0];
+    let g2 = group_in(d.model(), i2)[0];
+    ok(&mut d, Op::SetContext { node: Some(g1) });
+    let s = add(&mut d, [5.0 * IN, 0.0, 0.0], [-1.0, 0.0, 0.0]);
+    if line {
+        let draw: Op = serde_json::from_value(serde_json::json!({
+            "op": "draw",
+            "target": {"on": "plane", "origin": [0, 0, 0], "normal": [0, 0, 1]},
+            "points": [[0.05, 0.05, 0], [0.15, 0.05, 0]],
+            "closed": false
+        }))
+        .unwrap();
+        ok(&mut d, draw);
+    }
+    let a1 = solids_in(d.model(), g1)[0];
+    ok(&mut d, Op::DeleteObject { object: a1 });
+    ok(&mut d, Op::SetContext { node: None });
+    (d, [i1, i2], [g1, g2], s)
+}
+
+/// The groups directly in `i`.
+fn group_in(m: &Model, i: u64) -> Vec<u64> {
+    nodes_in(m, i)
+        .into_iter()
+        .filter(|&n| m.node(n).unwrap().kind == sawhorse_kernel::nodes::NodeKind::Group)
+        .collect()
+}
+
+/// #123: Make Unique gives a copy its own definition, so the rule then reads each definition
+/// alone. Made unique, the copy without the plane loses its empty group (nothing in its own
+/// definition holds a plane), and the copy with the plane keeps its group while the other
+/// copy's empty one goes. Undo gives back the model before either.
+#[test]
+fn make_unique_of_either_copy_reads_the_rule_per_definition() {
+    let (mut d, [i1, i2], [g1, g2], s) = two_copies_with_a_plane(false);
+    let before = d.hash();
+    ok(&mut d, Op::MakeUnique { node: i2 });
+    let m = d.model();
+    assert!(
+        group_in(m, i2).is_empty(),
+        "the copy made unique has no plane: its group goes"
+    );
+    assert_eq!(
+        group_in(m, i1),
+        vec![g1],
+        "the copy with the plane keeps it"
+    );
+    assert_eq!(planes_in(m, g1), vec![s]);
+    d.undo().unwrap();
+    assert_eq!(d.hash(), before);
+    assert_eq!(group_in(d.model(), i2), vec![g2]);
+    ok(&mut d, Op::MakeUnique { node: i1 });
+    let m = d.model();
+    assert_eq!(
+        group_in(m, i1),
+        vec![g1],
+        "made unique, the copy with the plane keeps it"
+    );
+    assert_eq!(planes_in(m, g1), vec![s]);
+    assert!(
+        group_in(m, i2).is_empty(),
+        "and the other copy's empty group goes"
+    );
+    assert_eq!(solids_in(m, i2).len(), 1, "with its other solid kept");
+    d.undo().unwrap();
+    assert_eq!(d.hash(), before);
+}
+
+/// #123, unsaved work: where the group holding the plane also holds a line, the rule before
+/// #123 kept it for the line, but removed its empty counterpart in the other copy (and with it
+/// the member, #149 handing the line and plane up). Here the counterpart stays for the plane.
+/// Only the counterpart differs, and a log marked before #123 is refused at the step that
+/// left the group; marked 2 it replays to the same model.
+#[test]
+fn a_log_marked_before_123_is_refused_where_only_a_counterpart_is_kept() {
+    use sawhorse_kernel::document::LOG_RULES;
+    let (d, [_, i2], [g1, g2], _) = two_copies_with_a_plane(true);
+    let m = d.model();
+    assert_eq!(group_in(m, i2), vec![g2], "the empty counterpart stays");
+    assert!(m.node(g1).is_some());
+    let log = d.log().to_vec();
+    let at = log.len() - 1;
+    assert!(matches!(log[at], Op::SetContext { node: None }));
+    for mark in 0..LOG_RULES {
+        match Document::replay_marked(&log, mark) {
+            Err((i, e)) => {
+                assert_eq!(
+                    i, at,
+                    "mark {mark}: refused at the step that left the group"
+                );
+                assert_eq!(
+                    e.to_string(),
+                    "an older version set it aside, and one of its steps gives a different result in this version"
+                );
+            }
+            Ok(_) => panic!("mark {mark}: accepted a log whose tidying differs here"),
+        }
+    }
+    let r = Document::replay_marked(&log, LOG_RULES).unwrap_or_else(|(i, e)| panic!("op {i}: {e}"));
+    assert_eq!((r.hash(), r.log_hash()), (d.hash(), d.log_hash()));
+}
+
+/// #123: an instance left with nothing but a plane stays, as a group does. A copy of it
+/// without a plane is empty and goes.
+#[test]
+fn an_instance_left_with_only_a_plane_stays() {
+    let mut d = Document::with_ground_sketch();
+    let a = board(&mut d, 0.0, 0.0, 0.0, 10.0, 10.0, 10.0);
+    let i1 = match ok(
+        &mut d,
+        Op::MakeComponent {
+            items: vec![Item::Object(a)],
+            name: "Unit".into(),
+        },
+    ) {
+        OpOutcome::ComponentCreated { instance, .. } => instance,
+        o => panic!("{o:?}"),
+    };
+    let i2 = match ok(
+        &mut d,
+        Op::Copy {
+            objects: vec![],
+            nodes: vec![i1],
+            xform: by(40.0, 0.0, 0.0),
+        },
+    ) {
+        OpOutcome::Copied { nodes, .. } => nodes[0],
+        o => panic!("{o:?}"),
+    };
+    ok(&mut d, Op::SetContext { node: Some(i1) });
+    let s = add(&mut d, [5.0 * IN, 0.0, 0.0], [-1.0, 0.0, 0.0]);
+    let a1 = solids_in(d.model(), i1)[0];
+    ok(&mut d, Op::DeleteObject { object: a1 });
+    ok(&mut d, Op::LeaveContext);
+    let m = d.model();
+    assert!(m.node(i1).is_some(), "the instance with the plane stays");
+    assert_eq!(planes_in(m, i1), vec![s]);
+    assert!(m.node(i2).is_none(), "the empty copy goes");
+}
+
+/// #123, unsaved work: a build before #123 removed a group left with only a plane, and gave
+/// its freed id to the next group made, so a log that went through it names other things
+/// here. Marked older than this build (`AutosaveMeta.rules` below 2), it is refused at the
+/// step whose tidying differs; marked with this build's rules it replays to the model it
+/// was. A log that never left such a group replays alike under every mark.
+#[test]
+fn a_log_written_before_123_is_refused_where_tidying_now_keeps_a_group() {
+    use sawhorse_kernel::document::LOG_RULES;
+    let mut d = Document::with_ground_sketch();
+    let a = board(&mut d, 0.0, 0.0, 0.0, 10.0, 10.0, 10.0);
+    let b = board(&mut d, 20.0, 0.0, 0.0, 10.0, 10.0, 10.0);
+    let g = grouped(&mut d, a, "Box");
+    let plain_end = d.log().len();
+    ok(&mut d, Op::SetContext { node: Some(g) });
+    add(&mut d, [5.0 * IN, 0.0, 0.0], [-1.0, 0.0, 0.0]);
+    ok(&mut d, Op::DeleteObject { object: a });
+    ok(&mut d, Op::LeaveContext);
+    let at = d.log().len() - 1;
+    let h = grouped(&mut d, b, "Other");
+    ok(
+        &mut d,
+        Op::Rename {
+            item: Item::Node(h),
+            name: Some("Named".into()),
+        },
+    );
+    d.undo().unwrap();
+    d.redo().unwrap();
+    let log = d.log().to_vec();
+    assert!(matches!(log[at], Op::LeaveContext));
+    for mark in 0..LOG_RULES {
+        match Document::replay_marked(&log, mark) {
+            Err((i, e)) => {
+                assert_eq!(
+                    i, at,
+                    "mark {mark}: refused at the step that left the group"
+                );
+                assert_eq!(
+                    e.to_string(),
+                    "an older version set it aside, and one of its steps gives a different result in this version"
+                );
+            }
+            Ok(_) => panic!("mark {mark}: accepted a log whose tidying differs here"),
+        }
+    }
+    for mark in [LOG_RULES, LOG_RULES + 1] {
+        let r = Document::replay_marked(&log, mark).unwrap_or_else(|(i, e)| panic!("op {i}: {e}"));
+        assert_eq!((r.hash(), r.log_hash()), (d.hash(), d.log_hash()));
+    }
+    // The guard is off again after it refused.
+    let r = Document::replay(&log).unwrap();
+    assert_eq!(r.hash(), d.hash());
+    // The log up to before the plane: nothing differs, every mark replays it alike.
+    let head = &log[..plain_end];
+    let want = Document::replay(head).unwrap();
+    for mark in 0..=LOG_RULES {
+        let r = Document::replay_marked(head, mark).unwrap_or_else(|(i, e)| panic!("op {i}: {e}"));
+        assert_eq!((r.hash(), r.log_hash()), (want.hash(), want.log_hash()));
+    }
+    // A group emptied with no plane in it goes in both builds: accepted under mark 1.
+    let mut e = Document::with_ground_sketch();
+    let c = board(&mut e, 0.0, 0.0, 0.0, 10.0, 10.0, 10.0);
+    board(&mut e, 20.0, 0.0, 0.0, 10.0, 10.0, 10.0);
+    let k = grouped(&mut e, c, "Box");
+    ok(&mut e, Op::SetContext { node: Some(k) });
+    ok(&mut e, Op::DeleteObject { object: c });
+    ok(&mut e, Op::LeaveContext);
+    assert!(e.model().node(k).is_none());
+    let r = Document::replay_marked(e.log(), 1).unwrap_or_else(|(i, e)| panic!("op {i}: {e}"));
+    assert_eq!(r.hash(), e.hash());
+}
+
+/// #123: a plane two groups deep keeps both groups when the inner group's last solid goes,
+/// and a group holding only a plane stays hidden, then locked, as any group does.
+#[test]
+fn a_plane_two_groups_deep_and_a_hidden_locked_group_holding_one() {
+    let mut d = Document::with_ground_sketch();
+    let a = board(&mut d, 0.0, 0.0, 0.0, 10.0, 10.0, 10.0);
+    let g = grouped(&mut d, a, "Inner");
+    let k = match ok(
+        &mut d,
+        Op::MakeGroup {
+            items: vec![Item::Node(g)],
+            name: Some("Outer".into()),
+        },
+    ) {
+        OpOutcome::GroupCreated { group } => group,
+        o => panic!("{o:?}"),
+    };
+    ok(&mut d, Op::SetContext { node: Some(k) });
+    ok(&mut d, Op::SetContext { node: Some(g) });
+    let s = add(&mut d, [5.0 * IN, 0.0, 0.0], [-1.0, 0.0, 0.0]);
+    ok(&mut d, Op::DeleteObject { object: a });
+    ok(&mut d, Op::SetContext { node: None });
+    let m = d.model();
+    assert_eq!(
+        nodes_in(m, k),
+        vec![g],
+        "the outer group holds the inner one"
+    );
+    assert_eq!(planes_in(m, g), vec![s], "which holds the plane");
+    for flag in [
+        Op::SetHidden {
+            items: vec![Item::Node(k)],
+            hidden: true,
+        },
+        Op::SetLocked {
+            items: vec![Item::Node(k)],
+            locked: true,
+        },
+    ] {
+        ok(&mut d, flag);
+        let m = d.model();
+        assert!(m.node(k).is_some() && m.node(g).is_some());
+        assert_eq!(planes_in(m, g), vec![s]);
+    }
+    // A locked group is not deleted; unlocked, Delete takes both groups and the plane.
+    let before = d.hash();
+    assert!(d.apply(&Op::DeleteNode { node: k }).is_err());
+    assert_eq!(d.hash(), before);
+    ok(
+        &mut d,
+        Op::SetLocked {
+            items: vec![Item::Node(k)],
+            locked: false,
+        },
+    );
+    ok(&mut d, Op::DeleteNode { node: k });
+    assert!(d.model().nodes().is_empty() && d.model().sections().is_empty());
+}
+
+/// #123, the component case further: a copy made after the plane gets the member group,
+/// empty; Delete of the copy holding the plane takes the plane, and the other copies' empty
+/// groups then go; Explode of that copy moves the plane up with its group, and Explode of
+/// its group inside it moves the plane to the copy.
+#[test]
+fn copies_of_a_component_whose_member_group_holds_a_plane_in_one() {
+    let (mut d, [i1, i2], [g1, _], s) = two_copies_with_a_plane(false);
+    let start = d.hash();
+    let i3 = match ok(
+        &mut d,
+        Op::Copy {
+            objects: vec![],
+            nodes: vec![i2],
+            xform: by(40.0, 0.0, 0.0),
+        },
+    ) {
+        OpOutcome::Copied { nodes, .. } => nodes[0],
+        o => panic!("{o:?}"),
+    };
+    let m = d.model();
+    let g3 = group_in(m, i3);
+    assert_eq!(g3.len(), 1, "the new copy has the member group");
+    assert!(solids_in(m, g3[0]).is_empty() && planes_in(m, g3[0]).is_empty());
+    d.undo().unwrap();
+    assert_eq!(d.hash(), start);
+    // Delete of the copy with the plane: the plane goes with it, and no copy holds one.
+    ok(&mut d, Op::DeleteNode { node: i1 });
+    let m = d.model();
+    assert!(m.sections().is_empty());
+    assert!(
+        group_in(m, i2).is_empty(),
+        "the other copy's empty group goes"
+    );
+    assert_eq!(solids_in(m, i2).len(), 1);
+    d.undo().unwrap();
+    assert_eq!(d.hash(), start);
+    // Explode of the copy with the plane: its group comes out holding the plane.
+    ok(&mut d, Op::Explode { node: i1 });
+    let m = d.model();
+    assert!(m.node(i1).is_none());
+    assert_eq!(
+        m.section(s)
+            .unwrap()
+            .parent
+            .map(sawhorse_kernel::ids::to_public),
+        Some(g1)
+    );
+    assert_eq!(m.node(g1).unwrap().member.parent(), None);
+    assert!(
+        group_in(m, i2).is_empty(),
+        "the other copy's empty group goes"
+    );
+    d.undo().unwrap();
+    assert_eq!(d.hash(), start);
+    // Explode of the group inside the copy: the plane moves to the copy.
+    ok(&mut d, Op::SetContext { node: Some(i1) });
+    ok(&mut d, Op::Explode { node: g1 });
+    ok(&mut d, Op::SetContext { node: None });
+    let m = d.model();
+    assert_eq!(planes_in(m, i1), vec![s]);
+    assert!(group_in(m, i1).is_empty() && group_in(m, i2).is_empty());
+}
+
+/// #123 and #149 together: Delete of the empty counterpart row in the other copy removes the
+/// member from the definition, so the group goes from the copy with the plane too; the plane
+/// stays in that copy, handed up to the copy itself (#149), at the same place with its id.
+#[test]
+fn delete_of_the_empty_counterpart_hands_the_plane_up() {
+    let (mut d, [i1, i2], [g1, g2], s) = two_copies_with_a_plane(false);
+    let origin = d.model().section(s).unwrap().origin;
+    let start = d.hash();
+    ok(&mut d, Op::SetContext { node: Some(i2) });
+    ok(&mut d, Op::DeleteNode { node: g2 });
+    ok(&mut d, Op::SetContext { node: None });
+    let m = d.model();
+    assert!(m.node(g1).is_none() && m.node(g2).is_none());
+    assert_eq!(
+        planes_in(m, i1),
+        vec![s],
+        "the plane is handed up to its copy"
+    );
+    assert_eq!(m.section(s).unwrap().origin, origin);
+    // Undo gives back both groups and the plane in its group, with the copy still open.
+    d.undo().unwrap();
+    let m = d.model();
+    assert_eq!((group_in(m, i1), group_in(m, i2)), (vec![g1], vec![g2]));
+    assert_eq!(planes_in(m, g1), vec![s]);
+    ok(&mut d, Op::SetContext { node: None });
+    assert_eq!(d.hash(), start);
+}
+
+/// #123, files saved before it: the model part of two `.shz` files the code before #123
+/// wrote (`tests/saved/`), each with a group left holding only a plane while it was open
+/// (alone, and as a member of one of two copies of a component), with the hash that code
+/// gave it. Open does not tidy, so each opens as saved, group and plane open; closed here,
+/// the group stays with its plane (that code removed it, plane and all), and the result
+/// saves and opens again.
+#[test]
+fn files_saved_before_123_with_an_open_group_holding_only_a_plane() {
+    for (name, hash, copies) in [
+        (
+            "2026-12-02-an-open-group-holding-only-a-plane",
+            "bd0fa3285529ffe3",
+            1,
+        ),
+        (
+            "2026-12-02-an-open-member-group-holding-only-a-plane-in-one-copy",
+            "07d40c87299b667f",
+            2,
+        ),
+    ] {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/saved")
+            .join(format!("{name}.json"));
+        let snap: sawhorse_kernel::snapshot::Snapshot =
+            serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+        let mut d = Document::open(snap).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(d.model().hash_hex(), hash, "{name}: opens as saved");
+        let (s, sp) = d.model().sections()[0];
+        let g = sp.parent.map(sawhorse_kernel::ids::to_public).unwrap();
+        assert!(solids_in(d.model(), g).is_empty(), "{name}");
+        let groups = |m: &Model| {
+            m.nodes()
+                .iter()
+                .filter(|(_, n)| n.kind == sawhorse_kernel::nodes::NodeKind::Group)
+                .count()
+        };
+        assert_eq!(groups(d.model()), copies, "{name}");
+        ok(&mut d, Op::SetContext { node: None });
+        let m = d.model();
+        assert_eq!(groups(m), copies, "{name}: closed, the group stays");
+        assert_eq!(planes_in(m, g), vec![s], "{name}: with its plane");
+        let again = Model::from_snapshot(&m.snapshot()).unwrap();
+        assert_eq!(again.hash(), m.hash(), "{name}");
+    }
+}
+
 #[test]
 fn moving_and_copying_planes() {
     let mut d = bookshelf();

@@ -22,8 +22,8 @@
 //! Make Component in another copy turns the group there into an instance: this copy's
 //! group is replaced by a new instance, and what was drawn in the group goes to the
 //! group's parent, not into that instance. Tidying is as it was: a copy left with nothing
-//! but a kept line stays, and one left with nothing but a kept plane is removed with it,
-//! as a group or copy holding only a plane of its own is (tidying does not count planes).
+//! but a kept line stays. #123 made a section plane count too: a copy left with nothing but
+//! a kept plane stays, as a group or copy holding only a plane of its own does.
 //!
 //! Solids and open meshes the definition loses go from every copy too (each its own test).
 //!
@@ -631,10 +631,10 @@ fn a_kept_line_arrives_beside_the_copys_own_line_untouched() {
 
 /// The definition emptied in one copy (its group and solid deleted there, the copy open):
 /// the other copy, left with only the line kept from its group, stays with the line; left
-/// with only a kept plane, it is removed with the plane, as a copy holding only a plane of
-/// its own is (tidying does not count planes, ADR-0005).
+/// with only a kept plane, it stays with the plane, as a copy holding only a plane of its own
+/// does (#123: tidying counts planes, ADR-0005).
 #[test]
-fn an_emptied_copy_stays_with_a_kept_line_and_goes_with_a_kept_plane() {
+fn an_emptied_copy_stays_with_a_kept_line_or_a_kept_plane() {
     let run = |what: Value, own: bool| {
         let mut v = two_solids();
         v.extend([
@@ -662,12 +662,24 @@ fn an_emptied_copy_stays_with_a_kept_line_and_goes_with_a_kept_plane() {
     );
     assert_eq!(sketches(&d), vec![(1, None), (2, Some(3))]);
     let d = run(section(0.1), false);
-    assert_eq!(nodes(&d), vec![(2, "instance", None)]);
-    assert!(planes(&d).is_empty());
+    assert_eq!(
+        nodes(&d),
+        vec![(2, "instance", None), (3, "instance", None)]
+    );
+    assert_eq!(
+        planes(&d).iter().map(|p| p.1).collect::<Vec<_>>(),
+        vec![Some(3)]
+    );
     // A plane of the copy's own, not kept from anywhere: the same.
     let d = run(section(0.1), true);
-    assert_eq!(nodes(&d), vec![(2, "instance", None)]);
-    assert!(planes(&d).is_empty());
+    assert_eq!(
+        nodes(&d),
+        vec![(2, "instance", None), (3, "instance", None)]
+    );
+    assert_eq!(
+        planes(&d).iter().map(|p| p.1).collect::<Vec<_>>(),
+        vec![Some(3)]
+    );
 }
 
 /// Explode of a group in one copy: the other copy's group goes, and what was drawn in it
@@ -832,6 +844,21 @@ fn the_guarded_replay_refuses_a_log_whose_step_differs_in_this_build() {
     );
     // The guard is off again after it refused: a plain replay and live edits are as before.
     assert!(Document::replay(&log).is_ok());
+}
+
+/// #123: a log marked 1 was written by a build with #149, so the #149 case is not guarded
+/// for it: the log above, refused unmarked, replays under mark 1 to the model of a plain
+/// replay (it leaves no group with only a plane, the one case mark 1 is guarded for).
+#[test]
+fn a_log_marked_after_149_replays_the_149_case_plainly() {
+    let log = base_log(&[line(5.0, 5.0)], 3, false);
+    let plain = Document::replay(&log).unwrap();
+    let marked = Document::replay_marked(&log, 1).unwrap_or_else(|(i, e)| panic!("op {i}: {e}"));
+    assert_eq!(
+        (marked.hash(), marked.log_hash()),
+        (plain.hash(), plain.log_hash())
+    );
+    assert!(Document::replay_marked(&log, 0).is_err());
 }
 
 /// A log with no such case (nothing drawn in the copy), and one where only the plane move of
@@ -1412,4 +1439,99 @@ after {:?} {:?}",
             "no {k} accepted: {accepted:?}"
         );
     }
+}
+
+/// Whether the model holds a group or instance that the rule before #123 removed: one with
+/// nothing in it (no solid, open mesh, line or group; a section plane does not count), off
+/// the open path and not a counterpart of a node on it. Which node of another copy is the
+/// same member is not in the graph; a node at the same depth inside another copy of the
+/// same component as an open node is taken to be one (so this can only miss such a node,
+/// never name one that was not left).
+fn left_by_the_older_rule(d: &Document) -> bool {
+    let g = d.model().graph();
+    let def: BTreeMap<u64, Option<u64>> = g.nodes.iter().map(|n| (n.id, n.definition)).collect();
+    let parent: BTreeMap<u64, Option<u64>> = g.nodes.iter().map(|n| (n.id, n.parent)).collect();
+    // The nearest instance holding `n` (itself excluded) and how deep below it `n` is.
+    let place = |n: u64| {
+        let (mut at, mut depth) = (parent[&n], 1usize);
+        while let Some(k) = at {
+            if let Some(dd) = def[&k] {
+                return Some((dd, k, depth));
+            }
+            at = parent[&k];
+            depth += 1;
+        }
+        None
+    };
+    let open: Vec<(u64, u64, usize)> = g.path.iter().filter_map(|&p| place(p)).collect();
+    g.nodes.iter().any(|n| {
+        let here = Some(n.id);
+        let bare = !g.nodes.iter().any(|m| m.parent == here)
+            && !g.objects.iter().any(|o| o.parent == here)
+            && !g.meshes.iter().any(|o| o.parent == here)
+            && !g.sketches.iter().any(|(_, p)| *p == here);
+        let counterpart = place(n.id).is_some_and(|(dd, i, depth)| {
+            open.iter()
+                .any(|&(od, oi, odepth)| od == dd && oi != i && odepth == depth)
+        });
+        bare && !g.path.contains(&n.id) && !counterpart
+    })
+}
+
+/// #123, against the rule before it over the seeded models above: the log of each, marked 1
+/// (a build before #123), is refused at the first step after which a group or instance
+/// stands that the rule before removed (only a section plane, in it or in the same member
+/// of another copy, keeps it now: the step where the two builds part), and otherwise
+/// replays to this build's model; marked 2 it replays plainly. Every step is applied in
+/// turn and looked at. Its edits are the family's (Delete of a group or instance, Make
+/// Component, Make Group, Explode, Make Unique, Undo, Redo): no solid is deleted or moved
+/// out on its own, so a group is emptied here by a member going, not by its last solid
+/// (that case is in `sections.rs` and `move_into.rs`).
+#[test]
+fn seeded_logs_marked_before_123_are_refused_where_the_older_rule_parts() {
+    use sawhorse_kernel::document::LOG_RULES;
+    let (mut refused, mut accepted) = (0usize, 0usize);
+    for seed in 1..=MODELS {
+        let (mut d, mut log) = family(seed);
+        let mut r = Rng(seed ^ 0x5eed_0148);
+        for _ in 0..EDITS {
+            for e in edit(&mut r, &mut d, &mut log) {
+                if d.apply(&op(&e)).is_ok() {
+                    log.push(e);
+                }
+            }
+        }
+        let ops = d.log().to_vec();
+        let mut step = Document::new();
+        let mut first = None;
+        for (i, o) in ops.iter().enumerate() {
+            step.apply(o)
+                .unwrap_or_else(|e| panic!("seed {seed}: op {i}: {e}"));
+            if first.is_none() && left_by_the_older_rule(&step) {
+                first = Some(i);
+            }
+        }
+        let mine = Document::replay_marked(&ops, LOG_RULES)
+            .unwrap_or_else(|(i, e)| panic!("seed {seed}: marked {LOG_RULES}: op {i}: {e}"));
+        assert_eq!(mine.hash(), d.hash(), "seed {seed}: marked {LOG_RULES}");
+        match (Document::replay_marked(&ops, 1), first) {
+            (Ok(old), None) => {
+                assert_eq!(old.hash(), d.hash(), "seed {seed}: marked 1");
+                accepted += 1;
+            }
+            (Err((i, _)), Some(f)) => {
+                assert_eq!(i, f, "seed {seed}: refused at another step");
+                refused += 1;
+            }
+            (Ok(_), Some(f)) => {
+                panic!("seed {seed}: marked 1 accepted, op {f} left a node the older rule removed")
+            }
+            (Err((i, e)), None) => panic!(
+                "seed {seed}: marked 1 refused at op {i} ({e}), no node the older rule removed"
+            ),
+        }
+    }
+    println!("marked 1: {accepted} accepted, {refused} refused of {MODELS}");
+    // The seeded models reach both: logs the two builds replay alike, and logs where they part.
+    assert!(accepted > 0 && refused > 0);
 }

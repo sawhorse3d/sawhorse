@@ -988,14 +988,15 @@ pub fn document_replay(ops_json: &str) -> Result<Doc, JsError> {
     })
 }
 
-/// [`document_replay`] for unsaved work an older build set aside (#149): refused at the
-/// first step whose result differs in this build ([`Document::replay_guarded`]). That
+/// [`document_replay`] for unsaved work an older build set aside (#149), its record marked
+/// `rules` (`AutosaveMeta.rules`, 0 when it has none): refused at the first step whose
+/// result differs in this build ([`Document::replay_marked`]; #123 added mark 2). That
 /// refusal reads as its own sentence, with no step number; any other is "op N: ...".
 #[wasm_bindgen]
-pub fn document_replay_guarded(ops_json: &str) -> Result<Doc, JsError> {
+pub fn document_replay_guarded(ops_json: &str, rules: u32) -> Result<Doc, JsError> {
     too_big("an op log", ops_json, MAX_LOG_JSON).map_err(js)?;
     let ops: Vec<Op> = serde_json::from_str(ops_json).map_err(|e| JsError::new(&e.to_string()))?;
-    let doc = Document::replay_guarded(&ops).map_err(|(i, e)| match e {
+    let doc = Document::replay_marked(&ops, rules).map_err(|(i, e)| match e {
         sawhorse_kernel::error::KernelError::Document(
             sawhorse_kernel::error::DocumentError::OlderRule,
         ) => JsError::new(&e.to_string()),

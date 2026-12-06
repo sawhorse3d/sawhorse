@@ -470,13 +470,16 @@ fn the_landing_places_section_planes_cut_it() {
     assert_eq!(d.model().sections_cutting(b), vec![s]);
 }
 
-/// A group left with only a section plane goes, and the plane with it, as tidying does
-/// after any step. Undo brings both back.
+/// #123: a group left with only a section plane stays, with its plane, once it is closed: a
+/// plane is content. Undo puts the solid back in it, Redo takes it out again. A group beside
+/// it left with nothing goes.
 #[test]
-fn a_group_left_with_only_a_plane_goes_with_it() {
+fn a_group_left_with_only_a_plane_stays() {
     let mut d = Document::with_ground_sketch();
     let a = board(&mut d, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0);
+    let b = board(&mut d, 3.0, 0.0, 0.0, 1.0, 1.0, 1.0);
     let g = group(&mut d, vec![Item::Object(a)], "Box");
+    let h = group(&mut d, vec![Item::Object(b)], "Bare");
     ok(&mut d, Op::SetContext { node: Some(g) });
     ok(
         &mut d,
@@ -490,11 +493,28 @@ fn a_group_left_with_only_a_plane_goes_with_it() {
     );
     ok(&mut d, move_into(vec![Item::Object(a)], None));
     ok(&mut d, Op::LeaveContext);
-    assert!(d.model().node(g).is_none());
-    assert!(d.model().sections().is_empty());
-    d.undo().unwrap();
     assert!(d.model().node(g).is_some());
     assert_eq!(d.model().sections().len(), 1);
+    assert_eq!(object_parent(d.model(), a), None);
+    // The kept group holds no solid, so it is no part in the cut list; the solid is one.
+    let r = rows(d.model());
+    assert!(!r.iter().any(|x| x.2.contains(&Item::Node(g))), "{r:?}");
+    assert!(r.iter().any(|x| x.2 == vec![Item::Object(a)]), "{r:?}");
+    let kept = d.hash();
+    d.undo().unwrap();
+    assert_eq!(object_parent(d.model(), a), Some(g));
+    assert_eq!(d.model().sections().len(), 1);
+    // Redo takes it out again, the group kept.
+    d.redo().unwrap();
+    assert_eq!(d.hash(), kept);
+    assert_eq!(object_parent(d.model(), a), None);
+    d.undo().unwrap();
+    // The same move from a group with no plane: it goes once it is closed.
+    ok(&mut d, Op::SetContext { node: Some(h) });
+    ok(&mut d, move_into(vec![Item::Object(b)], None));
+    ok(&mut d, Op::LeaveContext);
+    assert!(d.model().node(h).is_none());
+    assert!(d.model().node(g).is_some());
 }
 
 /// A scene whose open group is tidied away falls back to the model, as after Explode.

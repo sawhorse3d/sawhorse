@@ -2,13 +2,18 @@ import { expect, test, type Page } from "@playwright/test";
 
 // #117: drag rows in the Outliner onto a group to move them into it, or onto the strip
 // below the rows to move them out to the model. Read back from window.__sawhorse.graph().
-import { box, clickAt, point, ready, type } from "./helpers";
+import { at, box, clickAt, hover, point, ready, type } from "./helpers";
 
 const hud = (page: Page) => page.locator(".vp .hud");
 const hint = (page: Page) => page.locator("#hint");
 const row = (page: Page, key: string) => page.locator(`.outline li[data-row="${key}"]`);
 
-type Graph = { context: number | null; nodes: { id: number; parent: number | null }[]; objects: { id: number; parent: number | null }[] };
+type Graph = {
+  context: number | null;
+  nodes: { id: number; parent: number | null }[];
+  objects: { id: number; parent: number | null }[];
+  sections?: { id: number; parent: number | null }[];
+};
 const graph = (page: Page) => page.evaluate(() => (window as unknown as { __sawhorse: { graph(): Graph } }).__sawhorse.graph());
 const parentOf = async (page: Page, object: number) => (await graph(page)).objects.find((o) => o.id === object)?.parent ?? null;
 
@@ -21,6 +26,16 @@ async function settled(page: Page) {
     await new Promise((r) => setTimeout(r, 250));
     await w.__sawhorse.cutList();
   });
+}
+
+/** Escape until the model is open, each press landed before the next (the first may only
+ * clear a selection). */
+async function closeToModel(page: Page) {
+  for (let i = 0; i < 3 && !((await hud(page).textContent()) ?? "").includes("Edit: Model ·"); i++) {
+    await page.keyboard.press("Escape");
+    await settled(page);
+  }
+  await expect(hud(page)).toContainText("Edit: Model ·");
 }
 
 /** The undo depth the viewport's HUD shows. */
@@ -108,6 +123,118 @@ test("the last solid out of a group: the group goes, and the status line names i
   await expect(hint(page)).toContainText("'Group' was left empty and removed, with any section plane in it.");
   await expect(row(page, "n:1")).toHaveCount(0);
   await expect.poll(() => parentOf(page, 1)).toBe(null);
+});
+
+test("the last solid out of a group holding a section plane: the group stays with its plane, and nothing is said removed (#123)", async ({ page }) => {
+  await threeBoxesOneGrouped(page);
+  // Open the group and lay a section plane on its box's top face.
+  await row(page, "n:1").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Edit Group / Component" }).click();
+  await expect(hud(page)).toContainText("Edit: Model › Group ·");
+  await page.getByRole("button", { name: "Tools" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Section Plane" }).click();
+  await hover(page, [3, 4, 6], /on-face|from-point/);
+  await page.mouse.click(...(await at(page, [3, 4, 6], 1, -1)));
+  await expect(hint(page)).toContainText("Section plane placed");
+  await page.keyboard.press("Space");
+  await closeToModel(page);
+  const plane = (await graph(page)).sections?.[0];
+  expect(plane?.parent).toBe(1);
+  // Drag the solid out to the model (the group is still unfolded from editing it).
+  await expect(row(page, "o:1")).toBeVisible();
+  const a = (await row(page, "o:1").boundingBox())!;
+  await page.mouse.move(a.x + 20, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + 20, a.y + a.height / 2 + 8, { steps: 3 });
+  const s = (await page.getByTestId("outliner-drop-model").boundingBox())!;
+  await page.mouse.move(s.x + 20, s.y + s.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(hint(page)).toContainText("Moved 1 item into the model.");
+  await expect.poll(() => parentOf(page, 1)).toBe(null);
+  await settled(page);
+  await expect(hint(page)).not.toContainText("removed");
+  // The group and its plane are still there, the plane still in the group.
+  await expect(row(page, "n:1")).toBeVisible();
+  expect((await graph(page)).nodes.some((n) => n.id === 1)).toBe(true);
+  expect((await graph(page)).sections?.map((x) => [x.id, x.parent])).toEqual([[plane!.id, 1]]);
+  await expect(row(page, `s:${plane!.id}`)).toBeVisible();
+  // Undo puts the solid back in the group, Redo takes it out again: the group kept each time.
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => parentOf(page, 1)).toBe(1);
+  await page.keyboard.press("Control+y");
+  await expect.poll(() => parentOf(page, 1)).toBe(null);
+  await settled(page);
+  expect((await graph(page)).sections?.map((x) => [x.id, x.parent])).toEqual([[plane!.id, 1]]);
+  // The plane deleted (the right-click opens its group), the group holds nothing: closed, it goes.
+  await row(page, `s:${plane!.id}`).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect.poll(async () => (await graph(page)).sections ?? []).toEqual([]);
+  await closeToModel(page);
+  await expect(row(page, "n:1")).toHaveCount(0);
+  expect((await graph(page)).nodes.some((n) => n.id === 1)).toBe(false);
+  expect((await graph(page)).sections ?? []).toEqual([]);
+});
+
+test("the last solid dropped from the open group holding a plane onto another group, then the group closed: it stays with its plane (#123)", async ({ page }) => {
+  await threeBoxesOneGrouped(page);
+  await row(page, "o:2").click({ button: "right" });
+  await page.getByRole("menuitem", { name: /Make Group/ }).click();
+  await expect(row(page, "n:2")).toBeVisible();
+  await row(page, "n:1").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Edit Group / Component" }).click();
+  await expect(hud(page)).toContainText("Edit: Model › Group ·");
+  await page.getByRole("button", { name: "Tools" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Section Plane" }).click();
+  await hover(page, [3, 4, 6], /on-face|from-point/);
+  await page.mouse.click(...(await at(page, [3, 4, 6], 1, -1)));
+  await expect(hint(page)).toContainText("Section plane placed");
+  const plane = (await graph(page)).sections?.[0];
+  expect(plane?.parent).toBe(1);
+  await page.keyboard.press("Space");
+  await drag(page, row(page, "o:1"), row(page, "n:2"));
+  await expect(hint(page)).toContainText("Moved 1 item into");
+  await expect.poll(() => parentOf(page, 1)).toBe(2);
+  await settled(page);
+  await closeToModel(page);
+  expect((await graph(page)).nodes.some((n) => n.id === 1)).toBe(true);
+  expect((await graph(page)).sections?.map((x) => [x.id, x.parent])).toEqual([[plane!.id, 1]]);
+  await expect(row(page, "n:1")).toBeVisible();
+  await expect(hint(page)).not.toContainText("removed");
+});
+
+test("the last solid dragged out of the open group holding a section plane, then the group closed: it stays with its plane (#123)", async ({ page }) => {
+  await threeBoxesOneGrouped(page);
+  await row(page, "n:1").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Edit Group / Component" }).click();
+  await expect(hud(page)).toContainText("Edit: Model › Group ·");
+  await page.getByRole("button", { name: "Tools" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Section Plane" }).click();
+  await hover(page, [3, 4, 6], /on-face|from-point/);
+  await page.mouse.click(...(await at(page, [3, 4, 6], 1, -1)));
+  await expect(hint(page)).toContainText("Section plane placed");
+  const plane = (await graph(page)).sections?.[0];
+  expect(plane?.parent).toBe(1);
+  await page.keyboard.press("Space");
+  // The group still open, its solid dragged out to the model: the group is put back open.
+  const a = (await row(page, "o:1").boundingBox())!;
+  await page.mouse.move(a.x + 20, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + 20, a.y + a.height / 2 + 8, { steps: 3 });
+  const s = (await page.getByTestId("outliner-drop-model").boundingBox())!;
+  await page.mouse.move(s.x + 20, s.y + s.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(hint(page)).toContainText("Moved 1 item into the model.");
+  await expect.poll(() => parentOf(page, 1)).toBe(null);
+  await settled(page);
+  await expect(hud(page)).toContainText("Edit: Model › Group ·");
+  // Closed now, holding only its plane: it stays.
+  await closeToModel(page);
+  await settled(page);
+  expect((await graph(page)).context).toBe(null);
+  expect((await graph(page)).nodes.some((n) => n.id === 1)).toBe(true);
+  expect((await graph(page)).sections?.map((x) => [x.id, x.parent])).toEqual([[plane!.id, 1]]);
+  await expect(row(page, "n:1")).toBeVisible();
+  await expect(hint(page)).not.toContainText("removed");
 });
 
 test("the selected rows move together; a drop beside rows in their own group moves nothing (#117)", async ({ page }) => {
