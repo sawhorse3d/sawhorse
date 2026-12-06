@@ -102,7 +102,7 @@ test("Shop menu: its five entries; Build plans gives the job .zip with both PDFs
 
 const card = (page: Page) => page.getByTestId("start-card");
 
-test("start card: on an empty model under the empty text; its buttons go to the Plugins and Cut list tabs; the setup shows a tick; Hide stays hidden after a reload", async ({ page }) => {
+test("start card: on an empty model under the empty text; its buttons go to the Kitchen and Cut list tabs; the setup shows a tick; Hide stays hidden after a reload", async ({ page }) => {
   await ready(page);
   await page.getByRole("tab", { name: "Outliner" }).click();
   const outliner = page.getByTestId("outliner");
@@ -115,7 +115,7 @@ test("start card: on an empty model under the empty text; its buttons go to the 
   await expect(page.getByTestId("start-setup")).toHaveCount(0);
 
   await card(page).getByRole("button", { name: "Make cabinets" }).click();
-  await expect(page.getByRole("tab", { name: "Plugins" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Kitchen" })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("tab", { name: "Outliner" }).click();
   await card(page).getByRole("button", { name: "Nest and save files" }).click();
   await expect(page.getByRole("tab", { name: "Cut list" })).toHaveAttribute("aria-selected", "true");

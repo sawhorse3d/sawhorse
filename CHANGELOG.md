@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (app: the last side tab has a name, 2026-12-06)
+
+- **The side panel's last tab reads "Kitchen".** It was a puzzle-piece icon named Plugins; it holds the Room layout and Cabinets panels (and the plugin list), so it is named for what a person goes there for. Its tab pad is a pixel narrower so seven tabs still fit at the narrowest panel. The Plugins menu and the pane's own title stay "Plugins". Nothing saved changes.
+
 ### Fixed (app: Project setup's steps in order, 2026-12-05)
 
 - **Check is the last step.** Project setup runs 1 Hardware, 2 Router, 3 Stock, 4 Bits, 5 Cabinets, 6 Check (Bits was last, after Check), so Apply and the line saying what is missing sit on the summary. Without the CNC it is Hardware, Stock, Cabinets, Check, numbered 1 to 4. What each step holds is unchanged.

@@ -29,7 +29,7 @@ export async function openProjectSetup(page: Page) {
   return dlg;
 }
 
-/** The model emptied (Select all, Delete), with the Cabinet generator's panel still the one on the Plugins tab. */
+/** The model emptied (Select all, Delete), with the Cabinet generator's panel still the one on the Kitchen tab. */
 export async function clearModel(page: Page) {
   await page.keyboard.press("Escape");
   await page.locator('button.tool[data-tool="select"]').click();
@@ -40,7 +40,7 @@ export async function clearModel(page: Page) {
   await expect(page.locator("main.vp")).toHaveAttribute("data-objects", "0");
 }
 
-/** Fill Project setup's Stock and Cabinets steps, go on to the end and Apply; back on the Plugins tab. */
+/** Fill Project setup's Stock and Cabinets steps, go on to the end and Apply; back on the Kitchen tab. */
 export async function applyProject(page: Page, a: ProjectAnswers) {
   const dlg = await openProjectSetup(page);
   await dlg.getByRole("tab", { name: /Stock/ }).click();
@@ -75,7 +75,7 @@ export async function applyProject(page: Page, a: ProjectAnswers) {
   }
   await dlg.locator('[data-action="project-apply"]').click();
   await expect(dlg).toHaveCount(0);
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   const row = page.locator(`.plugin-row[data-plugin="${CABINET}"]`);
   await expect(row).toHaveAttribute("data-status", "running", { timeout: 10_000 });
 }

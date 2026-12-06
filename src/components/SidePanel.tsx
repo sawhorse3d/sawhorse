@@ -5,7 +5,6 @@ import type { RenderPasses } from "../render/passes";
 import { MaterialsPane, type MaterialsPaneProps } from "./MaterialsPane";
 import { Outliner, type OutlinerProps } from "./Outliner";
 import { PluginsPane, type PluginsPaneProps } from "./PluginsPane";
-import { PLUGIN_GLYPH } from "./glyphs";
 import { RenderPane } from "./RenderPane";
 import { StylesPane, type StylesPaneProps } from "./StylesPane";
 import { TagsPane, type TagsPaneProps } from "./TagsPane";
@@ -60,15 +59,15 @@ function saveSideWidth(w: number): void {
 
 const windowWidth = () => (typeof window === "undefined" ? 1440 : window.innerWidth);
 
-// Plugins (lane 11) is a glyph tab at the end, so the named tabs keep the mock's widths.
-const TABS: { id: PaneId; label: string; glyph?: boolean }[] = [
+// The last tab holds the Room layout and Cabinets panels (and the plugin list): named for what a person goes there for.
+const TABS: { id: PaneId; label: string }[] = [
   { id: "outliner", label: "Outliner" },
   { id: "tags", label: "Tags" },
   { id: "cutlist", label: "Cut list" },
   { id: "materials", label: "Materials" },
   { id: "styles", label: "Styles" },
   { id: "render", label: "Render" },
-  { id: "plugins", label: "Plugins", glyph: true },
+  { id: "plugins", label: "Kitchen" },
 ];
 
 export interface SidePanelProps {
@@ -219,18 +218,9 @@ export function SidePanel({ credits, renderOn = true, capture, focusRender = 0, 
             aria-selected={pane === t.id}
             aria-controls={`pane-${t.id}`}
             data-pane={t.id}
-            className={t.glyph ? "glyph-tab" : undefined}
-            aria-label={t.glyph ? t.label : undefined}
-            title={t.glyph ? t.label : undefined}
             onClick={() => setPane(t.id)}
           >
-            {t.glyph ? (
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                {PLUGIN_GLYPH}
-              </svg>
-            ) : (
-              t.label
-            )}
+            {t.label}
           </button>
         ))}
       </div>

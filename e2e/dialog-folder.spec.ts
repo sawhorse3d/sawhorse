@@ -247,7 +247,7 @@ test("Linux: the Plugins pane's Install from .zip button starts where Open start
   await desktopBridge(page, "Linux x86_64", { start: SHELF, files: { [SHELF]: shelf, [PLUGIN_ZIP]: zip }, folders: [MODELS, DOWNLOADS, DOCUMENTS, HOME] });
   await ready(page);
   await expect(page).toHaveTitle("shelf - Sawpeoko");
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   await setBridge(page, { pick: PLUGIN_ZIP });
   await page.locator('[data-do="install"]').click();
   // The zip was picked and read (the stand-in has no plugin folder, so the install ends there).
