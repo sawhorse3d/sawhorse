@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { bundledPlugins } from "./bundled";
 import { loadPackage } from "./loader";
 import { readPluginZip } from "./zip";
@@ -12,7 +12,10 @@ const root = path.resolve(__dirname, "../..");
 const node = (args: string[]) => spawnSync(process.execPath, args, { cwd: root, encoding: "utf8" });
 
 describe("bundled samples", () => {
-  const all = bundledPlugins();
+  let all: Awaited<ReturnType<typeof bundledPlugins>>;
+  beforeAll(async () => {
+    all = await bundledPlugins();
+  });
 
   it("are the four samples, each valid, MIT, by Sawhorse, with a README and a licence", () => {
     expect(Object.keys(all).sort()).toEqual(["cabinet-generator", "model-report", "room-layout", "shelf-pin-holes"]);
