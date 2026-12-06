@@ -345,3 +345,28 @@ describe("a batch's limits hold while it is built (lane 17)", () => {
     expect(b.length).toBeLessThan(4);
   });
 });
+
+describe("followTransforms", () => {
+  it("a follower's ops are planned as a batch of their own, and its after-step gets its own outcomes", async () => {
+    const { rt, api, sent } = setup();
+    let seen: unknown = null;
+    void (api.model.followTransforms as (f: unknown) => Promise<unknown>)((move: { nodes: number[] }, batch: unknown) => {
+      const b = batch as { op(o: unknown): { get(p: string): unknown } };
+      const made = b.op({ op: "make_component", items: [{ node: move.nodes[0] }] });
+      return (result: { value(p: unknown): unknown }) => {
+        seen = result.value(made.get("node"));
+        return null;
+      };
+    });
+    const req = sent.find((m) => m.t === "req" && m.method === "model.followTransforms") as Extract<PluginMessage, { t: "req" }>;
+    rt.receive({ t: "res", id: req.id, ok: true, value: null });
+    const T = { linear: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [0, 0, 0] };
+    rt.receive({ t: "call", id: 1, fn: "transform.plan", args: [{ nodes: [4], transform: T }] } as never);
+    await new Promise((r) => setTimeout(r, 0));
+    const done = sent.filter((m) => m.t === "done").pop() as unknown as { ok: boolean; value: { id: number; ops: unknown[] } };
+    expect(done.value.ops).toEqual([{ op: "make_component", items: [{ node: 4 }] }]);
+    rt.receive({ t: "call", id: 2, fn: "transform.after", args: [done.value.id, [{ kind: "made", node: 9 }]] } as never);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(seen).toBe(9);
+  });
+});

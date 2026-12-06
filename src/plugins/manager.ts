@@ -24,6 +24,24 @@ import { checkToolView, type PluginToolView } from "./toolView";
 import { readPluginZip } from "./zip";
 
 /** Ops a plugin batch may not hold: history, nesting batches, navigation, whole-document replacement. */
+/** What the followers add to a transform (PluginManager.planTransform). */
+export interface PlannedFollow {
+  /** The ops after the transform, in one batch. */
+  ops: unknown[];
+  /** Called with the batch's outcomes (null when the batch was refused). */
+  after(outcomes: unknown[] | null): Promise<void>;
+}
+
+/** Each placeholder in a follower's op, moved along by `by` (its ops come after the transform in one batch). */
+export function shiftRefs(v: unknown, by: number): unknown {
+  if (Array.isArray(v)) return v.map((x) => shiftRefs(x, by));
+  if (!isObj(v)) return v;
+  if (typeof v.$ref === "number" && typeof v.path === "string" && Object.keys(v).length === 2) return { $ref: v.$ref + by, path: v.path };
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v)) out[k] = shiftRefs(x, by);
+  return out;
+}
+
 export const FORBIDDEN_OPS = new Set(["undo", "redo", "batch", "set_context", "leave_context", "restore"]);
 /** Most ops one batch may hold (crates/kernel/src/refbatch.rs MAX_OPS; lane 16: was 10,000). */
 export const MAX_BATCH_OPS = 2_000;
@@ -276,6 +294,8 @@ export class PluginManager {
   /** Bytes each plugin downloaded in the current minute (net.fetch). */
   private netUsage = new Map<string, { start: number; bytes: number }>();
   private hosts = new Map<string, PluginHost>();
+  /** The plugins that follow transforms (model.followTransforms), by id. */
+  private followers = new Set<string>();
   private grants: Record<string, Grant> = loadGrants();
   readonly doc = new DocStore();
   readonly commands = new Map<string, CommandState>();
@@ -552,6 +572,7 @@ export class PluginManager {
   }
 
   private stop(id: string, reason: string | null, status: HostStatus = "stopped"): void {
+    this.followers.delete(id);
     const host = this.hosts.get(id);
     if (host) {
       host.stop(reason, status);
@@ -613,6 +634,44 @@ export class PluginManager {
     } catch (e) {
       this.bridge.status(`${p.pluginName}: ${e instanceof Error ? e.message : String(e)}`, "error");
     }
+  }
+
+  /** Whether any plugin follows transforms (so a transform is checked for their ops first). */
+  hasFollowers(): boolean {
+    return this.followers.size > 0;
+  }
+
+  /**
+   * The ops the followers add to a transform the person is committing (model.followTransforms),
+   * for one batch with the transform as op 0: `ops` are after it, with their placeholders moved
+   * along; `after` hears the outcomes of that batch (null when it was refused). Null when no
+   * follower adds anything. A follower that refuses (or stops) refuses the transform: it throws.
+   */
+  async planTransform(move: { nodes: number[]; transform: unknown }): Promise<PlannedFollow | null> {
+    const hosts = [...this.followers].map((id) => this.hosts.get(id)).filter((h): h is PluginHost => !!h && h.alive);
+    const ops: unknown[] = [];
+    const parts: { host: PluginHost; plan: number; from: number; count: number }[] = [];
+    for (const host of hosts) {
+      const name = this.entries.get(host.id)?.name ?? host.id;
+      const got = (await host.call("transform.plan", [move as unknown as Data], `${name}: follow`)) as { id: number; ops: unknown[] } | null;
+      if (!got || !Array.isArray(got.ops) || !got.ops.length) continue;
+      const from = 1 + ops.length;
+      ops.push(...got.ops.map((op) => shiftRefs(op, from)));
+      parts.push({ host, plan: got.id, from, count: got.ops.length });
+    }
+    if (!parts.length) return null;
+    return {
+      ops,
+      after: async (outcomes) => {
+        for (const p of parts) {
+          try {
+            await p.host.call("transform.after", [p.plan, outcomes ? outcomes.slice(p.from, p.from + p.count) : null] as Data[]);
+          } catch (e) {
+            this.bridge.status(`${this.entries.get(p.host.id)?.name ?? p.host.id}: ${e instanceof Error ? e.message : String(e)}`, "error");
+          }
+        }
+      },
+    };
   }
 
   /** Whether a plugin tool's events may carry the model (its plugin has `model.read`). */
@@ -727,6 +786,10 @@ export class PluginManager {
         if (!["sixteenth", "thirty_second", "half_mm"].includes(rounding)) throw new PluginRefusal('rounding must be "sixteenth", "thirty_second" or "half_mm"', "invalid");
         const c: CutList = await k.cutList({ rounding, visible_only: !!p.visibleOnly });
         return cutListOf(c) as unknown as Data;
+      }
+      case "model.followTransforms": {
+        this.followers.add(host.id);
+        return null;
       }
       case "model.batch": {
         const name = p.name;
