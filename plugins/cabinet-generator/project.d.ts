@@ -60,4 +60,5 @@ export function facingPatch(facing: ProjectFacing): { band: true; bandCount: 1; 
 export function heightsOf(h: Heights, base: "toekick" | "frame"): { cabinetTop: number; baseBox: number; upperTop: number; upperHeight: number; tallBox: number };
 export function heightKind(s: { top: string; nailers: string; height: number }): "base" | "wall" | "tall";
 export function projectHeight(project: { heights?: Heights | null; base: "toekick" | "frame" } | null, kind: "base" | "wall" | "tall"): number | null;
+export function ladderFor<T extends { height: number }>(draft: T, project: { heights?: Heights | null; base: "toekick" | "frame" } | null): T;
 export function ladderStart(project: { heights?: Heights | null; base: "toekick" | "frame" } | null, kept: unknown, lumber: Record<string, unknown>): Record<string, unknown>;

@@ -1,4 +1,4 @@
-import type { Cab, Frame, Room, Run } from "./room.js";
+import type { Cab, Frame, FrameBox, Room, Run } from "./room.js";
 
 export interface Offer {
   count: number;
@@ -12,16 +12,25 @@ export const MAKE: string;
 export const COUNTS: number[];
 export const LEAVE_ID: string;
 export function withUnit(shown: string, system: string, short: string): string;
-export function offersAsk(r: Run): { kind: string; length: number; counts: number[] };
+export interface Span {
+  a: number;
+  b: number;
+}
+export function offersAsk(r: Run, length?: number): { kind: string; length: number; counts: number[] };
+export function spanFree(room: Room, r: Run, cabs: Cab[], a: number, b: number): boolean;
 export function readOffers(answer: unknown, length: number): { offers: Offer[] | null; why: string };
 export function ladderOf(answer: unknown): string | null;
-export function fillNote(id: string, length: string, offers: Offer[] | null, why?: string): { text: string; more?: string };
+export function fillNote(id: string, length: string, offers: Offer[] | null, why?: string, where?: string): { text: string; more?: string };
 export function fillButtons(offers: Offer[], fmt: (m: number) => string): { id: string; label: string }[];
 export function doneLine(id: string, count: number, width: string, ladder: string | null): string;
+export function emptySpans(room: Room, cabs: Cab[]): { run: string; a: number; b: number; where: string }[];
+export function emptyLine(s: { run: string; a: number; b: number; where: string }, fmt: (m: number) => string): string;
 export function runNeeds(room: Room, r: Run, cabs: Cab[]): number | null;
 export function fillPlan(
   room: Room,
   r: Run,
   offer: Offer,
   cabs: Cab[],
+  span?: Span,
+  floor?: { frames: FrameBox[]; ladder: boolean },
 ): { error: string } | { error?: undefined; data: { kind: string; count: number; width: number; frames: Frame[]; labels: string[]; title: string }; cabs: Cab[] };

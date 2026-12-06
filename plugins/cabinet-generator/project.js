@@ -211,3 +211,16 @@ export function ladderStart(project, kept, lumber) {
   const want = { height: project.heights.ladder, ...(project.heights.ladderStock === "lumber" ? { stock: "lumber", ...lumber } : {}) };
   return Object.fromEntries(Object.entries(want).filter(([k]) => !(k in had)));
 }
+
+/**
+ * The settings of a ladder made for the project without the person pressing for it (Generate on a ladder project, a run the Room
+ * layout fills): the frame draft, at the project's ladder height when the project has heights. The project's cabinets are sized
+ * to stand on that ladder, so a draft kept from before the project was opened would leave their tops off its height.
+ * Without a frame base or heights, the draft as it is.
+ * @template {{ height: number }} T
+ * @param {T} draft @param {{ heights?: Heights | null, base: "toekick" | "frame" } | null} project @returns {T}
+ */
+export function ladderFor(draft, project) {
+  const h = project?.base === "frame" ? project.heights?.ladder : undefined;
+  return typeof h === "number" && Number.isFinite(h) && h > 0 && h !== draft.height ? { ...draft, height: h } : draft;
+}

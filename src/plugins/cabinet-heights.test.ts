@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { applyPreset, defaults, normalize, plan, PRESETS, type Sizes } from "../../plugins/cabinet-generator/cabinet.js";
 import { differences } from "../../plugins/cabinet-generator/differ.js";
-import { heightKind, heightsOf, ladderStart, projectHeight, readProject, withoutKick } from "../../plugins/cabinet-generator/project.js";
+import { heightKind, heightsOf, ladderFor, ladderStart, projectHeight, readProject, withoutKick } from "../../plugins/cabinet-generator/project.js";
 import { lumberDefaults, normalizeBase } from "../../plugins/cabinet-generator/row.js";
 
 const IN = 0.0254;
@@ -145,6 +145,15 @@ describe("the base frame's start", () => {
     expect(start).toEqual({ height: 3.5 * IN, stock: "lumber", ...lumber });
     const n = normalizeBase({ ...normalizeBase(null, false), ...start }, false);
     expect(n).toMatchObject({ height: 3.5 * IN, stock: "lumber", thickness: 1.5 * IN, maxLength: 96 * IN, joints: "butt" });
+  });
+  it("a ladder made for the project is the project's height whatever the draft kept, and the draft's own without heights or a ladder base", () => {
+    const draft = normalizeBase({ height: 4 * IN }, false);
+    expect(ladderFor(draft, make("frame"))).toEqual({ ...draft, height: 3.5 * IN });
+    const same = normalizeBase({ height: 3.5 * IN }, false);
+    expect(ladderFor(same, make("frame"))).toBe(same);
+    expect(ladderFor(draft, make("toekick"))).toBe(draft);
+    expect(ladderFor(draft, make("frame", null))).toBe(draft);
+    expect(ladderFor(draft, null)).toBe(draft);
   });
   it("leaves a field the draft already held, and everything without heights or a ladder base", () => {
     expect(ladderStart(make("frame"), { height: 0.1 }, lumber)).toEqual({});

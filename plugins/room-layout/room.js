@@ -1367,13 +1367,14 @@ export function tops(room, cabs = []) {
 // --- The check --------------------------------------------------------------------------
 
 /** Where free space `a` to `b` on a run is, in a few words: at its right or left end, or between
- * the two things on either side (a cabinet's label, or "the corner" for another run's cabinet).
- * @param {number} a @param {number} b @param {number} length @param {{ t0: number, t1: number, label: string }[]} list @param {[number, number][]} block */
-function spaceAt(a, b, length, list, block) {
+ * the two things on either side (a cabinet's label, an appliance's name, or "the corner" for another run's cabinet).
+ * @param {number} a @param {number} b @param {number} length @param {{ t0: number, t1: number, label: string }[]} list @param {[number, number][]} block
+ * @param {{ t0: number, t1: number, label: string }[]} [named] the run's appliances, each with the room it needs round it */
+function spaceAt(a, b, length, list, block, named = []) {
   if (b >= length - TOL) return "at its right end";
   if (a <= TOL) return "at its left end";
   /** @param {number} x @param {boolean} endsAtX */
-  const beside = (x, endsAtX) => list.find((m) => Math.abs((endsAtX ? m.t1 : m.t0) - x) <= TOL)?.label ?? (block.some(([p, q]) => Math.abs((endsAtX ? q : p) - x) <= TOL) ? "the corner" : null);
+  const beside = (x, endsAtX) => [...list, ...named].find((m) => Math.abs((endsAtX ? m.t1 : m.t0) - x) <= TOL)?.label ?? (block.some(([p, q]) => Math.abs((endsAtX ? q : p) - x) <= TOL) ? "the corner" : null);
   const l = beside(a, true);
   const r = beside(b, false);
   return l && r && !(l === "the corner" && r === "the corner") ? `between ${l} and ${r}` : "between cabinets";
@@ -1469,7 +1470,7 @@ export function runFor(room, wall, cabs) {
 
 /** One thing the check found. `fix` names a one-click fix the panel offers: `lower` a half wall
  * to `to` high; `floor` puts cabinet `cab` on the floor (`what` "frame": on its base frame).
- * @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor" | "run" | "tall" | "depth", run?: string, half?: number, to?: number, cab?: number, what?: string, wall?: WallKey, cabs?: number[] } }} Finding */
+ * @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor" | "run" | "tall" | "depth", run?: string, half?: number, to?: number, cab?: number, what?: string, wall?: WallKey, cabs?: number[] }, fill?: { run: string, a: number, b: number, where: string } }} Finding */
 
 /** Everything that would not fit, or would not be cut as meant: cabinets past their run's ends,
  * cabinets in each other (in corners too), base and tall cabinets in front of a door or walkway,
@@ -1521,12 +1522,18 @@ export function check(room, cabs, fmt, project = null, frames = []) {
       // What is free: the run less its cabinets and what stands in its way. Pack is offered once, on
       // the first space that is not at the right end, and only when it would move a cabinet.
       let offered = false;
+      // An appliance is named, not called "the corner": "between A1 and Range".
+      const named = (room.appliances ?? []).filter((x) => x.run === r.id).map((x) => ({ t0: x.at - x.clear.left, t1: x.at + x.width + x.clear.right, label: x.name || "the appliance" }));
       for (const [a, b] of spansLeft(length, [...list.map((m) => /** @type {[number, number]} */ ([m.t0, m.t1])), ...block])) {
         const atEnd = b >= length - TOL;
         const fix = p.moves && !atEnd && !offered ? { fix: { kind: /** @type {const} */ ("pack"), run: r.id } } : {};
         if (fix.fix) offered = true;
         const room2 = lineDepth(room, r, [a, b], byRun);
-        out.push({ tone: "info", text: `Run ${r.id}: ${fmt(b - a)} left over ${spaceAt(a, b, length, list, block)}${room2 ? `, up to ${fmt(room2.depth)} deep here, through to run ${room2.run}'s fronts` : ""} (select a cabinet of that row: its checks offer what fills the gap).`, ...fix });
+        const where = spaceAt(a, b, length, list, block, named);
+        // Space a cabinet could stand in is offered to be filled where it is said (fillrun.js); less is a filler's or a wider neighbour's, which the row's checks offer.
+        // Never beside a cabinet that sticks out past the run's end (a tall one is not said to): what it takes of the run is not what is free.
+        const fill = b - a >= MIN_RUN - TOL && !list.some((m) => m.t0 < -TOL || m.t1 > length + TOL) ? { fill: { run: r.id, a, b, where } } : {};
+        out.push({ tone: "info", text: `Run ${r.id}: ${fmt(b - a)} left over ${where}${room2 ? `, up to ${fmt(room2.depth)} deep here, through to run ${room2.run}'s fronts` : ""}${fill.fill ? "" : " (select a cabinet of that row: its checks offer what fills the gap)"}.`, ...fix, ...fill });
       }
     }
     /** @param {typeof list[number]} m */
