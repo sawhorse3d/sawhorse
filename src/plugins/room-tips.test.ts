@@ -1,10 +1,12 @@
 // The opt-in design tips (plugins/room-layout/tips.js): each tip fires where its measure is short of the quoted limit, and does
 // not fire at the limit. Rooms are built here from walls, runs and cabinets; inch rooms and metric rooms (the limits are the
 // same lengths, the metric ones a few tenths of a millimetre inside a tape's reading).
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { KINDS, type Appliance, type ApplianceKind } from "../../plugins/room-layout/appliancekinds.js";
-import { emptyRoom, frameOnRun, runEnds, type Cab, type Room, type Run, type WallKey } from "../../plugins/room-layout/room.js";
-import { tips } from "../../plugins/room-layout/tips.js";
+import { check, emptyRoom, frameOnRun, runEnds, type Cab, type Room, type Run, type WallKey } from "../../plugins/room-layout/room.js";
+import { MOST, tips } from "../../plugins/room-layout/tips.js";
 import { WHY } from "../../plugins/room-layout/tipswhy.js";
 
 const IN = 0.0254;
@@ -280,5 +282,152 @@ describe.each(KITS)("countertop beside a sink, a range, a refrigerator (%s)", (_
     expect(list[0].more).toBe(WHY.cooktop);
     expect(range(k.inch(12, 305), k.inch(14.9, 380))).toHaveLength(1);
     expect(range(0, k.len(40))).toHaveLength(1);
+  });
+});
+
+describe.each(KITS)("refrigerator (%s)", (_n, metric) => {
+  const k = kit(metric);
+  /** A refrigerator 36 in wide in a tall run with `l` of countertop on its left and `r` on its right; wall 3 gets a counter run across when `d` (the room's depth). */
+  const fridge = (l: number, r: number, d = k.inch(120, 3000)) => {
+    const rm = k.room(k.inch(144, 3600), d);
+    const clear = k.len(0.5);
+    const w = k.len(36);
+    const a = k.run("A", 0, 0, l);
+    const t = k.run("T", 0, l, l + w + 2 * clear, "tall");
+    const b = k.run("B", 0, l + w + 2 * clear, l + w + 2 * clear + r);
+    rm.runs = [a, t, b];
+    rm.appliances = [k.app(rm, t, "refrigerator", l + clear, w, clear)];
+    const cabs = [...(l > 0 ? k.row(rm, a, 0, [l]) : []), ...(r > 0 ? k.row(rm, b, l + w + 2 * clear, [r]) : [])];
+    return { rm, cabs };
+  };
+  const fridges = (l: number, r: number, d?: number) => {
+    const { rm, cabs } = fridge(l, r, d);
+    return named(tips(rm, cabs, k.fmt), "Refrigerator");
+  };
+  it("tip 8: 15 in (381 mm) on either side is enough, since the handle side is not known", () => {
+    expect(fridges(k.inch(15, 381), 0)).toEqual([]);
+    expect(fridges(0, k.inch(15, 381))).toEqual([]);
+  });
+  it("tip 8 fires with less than 15 in on both sides, and says which quote", () => {
+    const list = fridges(k.inch(14.9, 380), k.inch(14.9, 380));
+    expect(list).toHaveLength(1);
+    expect(list[0].text).toContain("NKBA-KPG 16 asks 15 in (381 mm) on the handle side");
+    expect(list[0].more).toBe(WHY.fridge);
+    expect(fridges(0, 0)).toHaveLength(1);
+  });
+  it("tip 8 does not fire with a 15 in counter across within 48 in (1219 mm) of its front, and does just past that", () => {
+    const withAcross = (d: number) => {
+      const { rm, cabs } = fridge(k.inch(14.9, 380), k.inch(14.9, 380), d);
+      const c = k.run("C", 2, k.inch(84, 2100), k.inch(124, 3100));
+      rm.runs.push(c);
+      return named(tips(rm, [...cabs, ...k.row(rm, c, k.inch(84, 2100), [k.inch(40, 1000)])], k.fmt), "Refrigerator");
+    };
+    expect(withAcross(k.inch(77, 1955))).toEqual([]);
+    expect(withAcross(k.inch(77.1, 1957))).toHaveLength(1);
+  });
+});
+
+describe.each(KITS)("dishwasher (%s)", (_n, metric) => {
+  const k = kit(metric);
+  const dw = (dwAt: number, withSink = true) => {
+    const rm = k.room(k.inch(144, 3600), k.inch(120, 3000));
+    const a = k.run("A", 0, 0, k.inch(144, 3600));
+    rm.runs = [a];
+    const w = k.len(24);
+    rm.appliances = [k.app(rm, a, "dishwasher", dwAt, w)];
+    const first = withSink ? k.cab(rm, a, "Sink base", k.len(36), 0, [k.len(6), k.len(30)]) : k.cab(rm, a, "Base", k.len(36), 0);
+    const cabs = [first, k.cab(rm, a, "Base", dwAt - k.len(36), k.len(36))];
+    return named(tips(rm, cabs, k.fmt), "Dishwasher");
+  };
+  const bowlEnd = k.len(30);
+  it("tip 9: within 36 in (914 mm) of the nearest sink edge is enough", () => {
+    expect(dw(bowlEnd + k.inch(36, 914))).toEqual([]);
+  });
+  it("tip 9 fires farther than that, and not with no sink to measure from", () => {
+    const list = dw(bowlEnd + k.inch(36.1, 916));
+    expect(list).toHaveLength(1);
+    expect(list[0].text).toContain(`${k.fmt(k.inch(36.1, 916) * k.u)} from the nearest sink`);
+    expect(list[0].text).toContain("NKBA-KPG 13");
+    expect(list[0].more).toBe(WHY.dishwasher);
+    expect(dw(bowlEnd + k.inch(36.1, 916), false)).toEqual([]);
+  });
+  /** Run A from the corner with a dishwasher `room` of standing space past run B's front (B up wall 4, its cabinet 21 in wide at its end). */
+  const corner = (standing: number) => {
+    const rm = k.room(k.inch(144, 3600), k.inch(120, 3000));
+    const a = k.run("A", 0, 0, k.inch(144, 3600));
+    const bTo = k.inch(120, 3000) - k.depth;
+    const b = k.run("B", 3, bTo - k.len(21), bTo);
+    rm.runs = [a, b];
+    const at = k.depth + standing;
+    rm.appliances = [k.app(rm, a, "dishwasher", at, k.len(24))];
+    const cabs = [k.cab(rm, a, "Base", at, 0), k.cab(rm, a, "Sink base", k.len(36), at + k.len(24), [k.len(6), k.len(30)]), k.cab(rm, b, "Base", k.len(21), b.from / k.u)];
+    return named(tips(rm, cabs, k.fmt), "Dishwasher");
+  };
+  it("tip 9: 21 in (533 mm) of standing room to a run at a right angle is enough, less fires", () => {
+    expect(corner(k.inch(21, 533))).toEqual([]);
+    const list = corner(k.inch(20.9, 532));
+    expect(list).toHaveLength(1);
+    expect(list[0].text).toContain(`${k.fmt(k.inch(20.9, 532) * k.u)} of standing room to the cabinet at a right angle`);
+  });
+});
+
+describe("the tips as a whole", () => {
+  const k = kit(false);
+  /** An L with a 2 in gap at wall 1's far end, a plain cabinet in one corner and an empty one in the other, and a run across from run A 22 in away: three kinds of tip, six cabinets. */
+  const kitchen = () => {
+    const rm = k.room(144, 70);
+    const a = k.run("A", 0, 0, 144);
+    const b = k.run("B", 3, 0, 70 - 24);
+    const c = k.run("C", 2, 0, 144);
+    rm.runs = [a, b, c];
+    return { rm, cabs: [...k.row(rm, a, 0, [36, 36, 70]), ...k.row(rm, b, 0, [24]), ...k.row(rm, c, 0, [40, 40])] };
+  };
+  it("is empty for a room with no runs, and for runs with nothing built", () => {
+    expect(tips(emptyRoom(false), [], (m) => `${m}`)).toEqual([]);
+    const { rm } = kitchen();
+    expect(tips(rm, [], k.fmt)).toEqual([]);
+  });
+  it("lists wall ends, then corners, then aisles, one note each with its Why", () => {
+    const { rm, cabs } = kitchen();
+    const list = tips(rm, cabs, k.fmt);
+    expect(list.map((t) => t.text.split(":")[0])).toEqual(["2 in left at wall 1", "Corner between runs C and B", "Corner between runs B and A", "Aisle between runs A and C is 22 in"]);
+    for (const t of list) {
+      expect(t.text.length).toBeLessThan(260);
+      expect(t.more).toContain("docs/research/design-tips-sources.md");
+      expect(t.more).toMatch(/BK-BF|BLUM-HNG|AWS-10|NKBA-KPG/);
+    }
+    expect(MOST).toBe(6);
+  });
+  it("changes nothing: the room, the cabinets and the check's findings are as they were, and a second call says the same", () => {
+    const { rm, cabs } = kitchen();
+    const before = JSON.stringify({ rm, cabs });
+    const found = check(rm, cabs, k.fmt);
+    const first = tips(rm, cabs, k.fmt);
+    expect(JSON.stringify({ rm, cabs })).toBe(before);
+    expect(check(rm, cabs, k.fmt)).toEqual(found);
+    expect(tips(rm, cabs, k.fmt)).toEqual(first);
+  });
+  it("every quote under Why is in the research file, word for word", () => {
+    const file = readFileSync(join(process.cwd(), "docs/research/design-tips-sources.md"), "utf8");
+    let quotes = 0;
+    for (const [key, why] of Object.entries(WHY)) {
+      for (const line of why.split("\n").filter((l) => l.includes(': "'))) {
+        for (const q of line.slice(line.indexOf(': "') + 3, line.lastIndexOf('"')).split('" and "')) {
+          quotes++;
+          expect(file.includes(q), `${key}: ${q}`).toBe(true);
+        }
+      }
+    }
+    expect(quotes).toBeGreaterThan(15);
+  });
+  it("is quick: a six-cabinet room", () => {
+    const { rm, cabs } = kitchen();
+    expect(cabs).toHaveLength(6);
+    const runs = 500;
+    const t0 = performance.now();
+    for (let i = 0; i < runs; i++) tips(rm, cabs, k.fmt);
+    const ms = (performance.now() - t0) / runs;
+    console.log(`tips() on a 6-cabinet room: ${ms.toFixed(3)} ms a call (mean of ${runs})`);
+    expect(ms).toBeLessThan(25);
   });
 });

@@ -9,6 +9,7 @@
 // plugin's business or already checked. The oven landing (Guideline 23) is left out too: the refrigerator's is the only one of 17.
 
 import { context } from "./tipsctx.js";
+import { dishwasherTips, fridgeTips } from "./tipsapp.js";
 import { aisles } from "./tipsaisle.js";
 import { cornerTips, wallEnds } from "./tipsends.js";
 import { cooktopTips, sinkTips } from "./tipsland.js";
@@ -26,5 +27,5 @@ export const MOST = 6;
 export function tips(room, cabs, fmt, project = null) {
   if (!room.runs.length) return [];
   const x = context(room, cabs, fmt);
-  return [...wallEnds(x), ...cornerTips(x), ...aisles(x), ...sinkTips(x), ...cooktopTips(x)];
+  return [...wallEnds(x), ...cornerTips(x), ...aisles(x), ...sinkTips(x), ...cooktopTips(x), ...fridgeTips(x), ...dishwasherTips(x)];
 }
