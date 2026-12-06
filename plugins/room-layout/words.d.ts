@@ -11,3 +11,4 @@ export function placeLabel(name: string): string;
 export const NO_WALL_TO_PLACE: string;
 export function placeMore(n: number): string;
 export function afterRun(several?: boolean): string;
+export function uppersMadeLine(runs: { id: string; length: string }[], sizes: { depth: string; height: string; bottom: string }): string;

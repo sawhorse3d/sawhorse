@@ -52,3 +52,9 @@ export const placeMore = (n) => `${n} more in Cabinets, below.`;
 
 /** The last words of the status after a run is drawn: what to do next. Its block at the top of the panel asks what to fill it with. @param {boolean} [several] more than one run was drawn */
 export const afterRun = (several = false) => (several ? "Pick one in Runs to fill it from the top of this panel." : "Fill it from the top of the Room panel, or leave it empty.");
+
+/** What "Add uppers over the base runs" made, said as it is made: each run with its length, then the sizes they were given (the
+ * panel's "New run: Uppers" ones, which are not on screen while another kind is picked), then what to do next.
+ * @param {{ id: string, length: string }[]} runs @param {{ depth: string, height: string, bottom: string }} sizes each written with its unit */
+export const uppersMadeLine = (runs, sizes) =>
+  `Uppers ${runs.map((r) => `${r.id} ${r.length}`).join(", ")}: ${sizes.depth} deep, ${sizes.height} high, bottoms ${sizes.bottom} above the floor. ${afterRun(runs.length > 1)}`;

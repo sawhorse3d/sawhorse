@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Room layout: Add uppers says what it made, 2026-12-06)
+
+- **Add uppers over the base runs says what it made.** It made empty runs with the uppers' own depth and heights, which are not on screen while Base is the kind picked, and said nothing. Now: "Uppers D 12 in: 12 in deep, 30 in high, bottoms 54 in above the floor. Fill it from the top of the Room panel, or leave it empty." One new run asks what to fill it with at the top of the panel, as a run you draw does; several say to pick one. The runs themselves are what they were. The plan's table of silent changes (docs/ONE-FLOW.md) now says which are done and which are open.
+
 ### Fixed (Room layout and Cabinet generator: every length is written with its unit, 2026-12-06)
 
 - **Every length the Room panel writes carries its unit.** Before, a status line or a note said "The walls do not close: the last corner is 128 from the first." and "B1's top is at 93". Now it says "128 in from the first" and "B1's top is at 93 in". A metric document gets "mm", a feet-and-inches one keeps its own marks, and the measurement boxes and length fields stay bare.

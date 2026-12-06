@@ -28,7 +28,7 @@ The rewrites are proposals. A builder changing a line checks the browser spec th
 | "Uppers (wall cabinets)" / "wall run" / "Click on a wall where the wall run starts." | main.js, run kind and tool status | Two words for one kind | "Uppers" everywhere: "Click on a wall where the uppers start." |
 | "Depth" (new run) and "Depth" (the picked run) | main.js | Same label, two different stores | "Depth of new runs" / "Depth of run B" |
 | "Along" and "Run along it" | main.js | "Along" is not a thing to read; "it" is unclear | "Wall to fill" and "Fill wall 2 with a run" |
-| "Add uppers over the base runs (36 in, 42 in)" | main.js | The numbers are the base runs' lengths; it makes empty runs and says nothing | "Add empty upper runs over the base runs" and a message naming the depth and heights (F6 replaces it) |
+| "Add uppers over the base runs (36 in, 42 in)" | main.js | The numbers are the base runs' lengths; it makes empty runs and says nothing | Done in part (2026-12-06): the message, "Uppers D 12 in: 12 in deep, 30 in high, bottoms 54 in above the floor. Fill it from the top of the Room panel, or leave it empty."; the label is as it was (F6 replaces it) |
 | "Every base run already has uppers over it (or a window there)." | main.js | Also shown when the space is under 9 in or a tall run is there; no next step | "No uppers fit: each base run's free span is under 9 in, or a window or tall run is there." |
 | "Remove run B" | main.js | Its cabinets become loose without a word | "Remove run B (its cabinets stay, off any run)" |
 | "Mark a" (select) in 3 · Doors and windows | main.js | Reads as half a sentence; the painter already does this | Section 3 goes; the painter stays |
