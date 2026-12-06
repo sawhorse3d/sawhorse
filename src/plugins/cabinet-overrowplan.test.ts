@@ -56,7 +56,7 @@ describe("uppers over a row of base cabinets", () => {
 
   it("takes the next free numbers, and the typed depth", () => {
     const row = row3();
-    const o = good(offer(row, { taken: new Set([...row.map((c) => c.name), "Wall 1", "Wall 3"]), depth: 15 * IN }));
+    const o = good(offer(row, { taken: new Set([...row.map((c) => c.name), "Wall 1", "Wall 3"]), depths: { uppers: 15 * IN } }));
     expect(o.made.map((m) => m.sizes.name)).toEqual(["Wall 2", "Wall 4", "Wall 5"]);
     expect(o.made.map((m) => inch(m.sizes.depth))).toEqual([15, 15, 15]);
     expect(o.made[0].frame.translation.map(inch)).toEqual([0, 8.25, 54]);
@@ -136,7 +136,7 @@ describe("what is refused, in one line, before anything is made", () => {
     expect(o?.error).toBe("This row has base and wall cabinets together: select a row of one kind.");
   });
   it("a depth of nothing, a cabinet the planner refuses, and a cabinet already there", () => {
-    expect(offer(row3(), { depth: 0 })?.error).toBe("Type a depth more than 0.");
+    expect(offer(row3(), { depths: { uppers: 0 } })?.error).toBe("Type a depth more than 0.");
     // A 300 in wall cabinet the planner will not take: its line names the cabinet and what it says.
     const wide = offer([stand(1, "Base 1", "base", 0, 300)]);
     expect(wide?.error).toMatch(/^Wall 1 \(300 in over Base 1\): /);

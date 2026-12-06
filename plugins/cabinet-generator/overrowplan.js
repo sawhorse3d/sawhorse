@@ -43,7 +43,7 @@ const box = (w, c) => {
 /**
  * The offer for a selected row. Null when it is not a row of one kind (all base, or all wall; talls are left out) so there is
  * nothing to offer; else the line the note says and what is made, or the one line saying what to change.
- * @param {{ row: Standing[], others: Standing[], project: import("./project.js").Project | null, draft: Sizes, metric: boolean, taken: Set<string>, say: (m: number) => string, depth?: number | null }} p
+ * @param {{ row: Standing[], others: Standing[], project: import("./project.js").Project | null, draft: Sizes, metric: boolean, taken: Set<string>, say: (m: number) => string, depths?: { uppers?: number | null, base?: number | null } }} p
  * @returns {Offer | null}
  */
 export function overRowOffer(p) {
@@ -62,7 +62,7 @@ export function overRowOffer(p) {
   if (!spans.length) return { mode, error: `Nothing to make here. ${gone.join(" ")}`.trim() };
   const bottom = mode === "uppers" ? heights.upperBottom : 0;
   const names = new Set(p.taken);
-  const first = startedOver(p.draft, preset, p.project, p.metric, "x", spans[0].x1 - spans[0].x0, p.depth ?? null);
+  const first = startedOver(p.draft, preset, p.project, p.metric, "x", spans[0].x1 - spans[0].x0, p.depths?.[mode] ?? null);
   if (!(first.depth > 0 && Number.isFinite(first.depth))) return { mode, error: "Type a depth more than 0." };
   const frames = framesOverRow(row, spans, first.depth, bottom);
   /** @type {Made[]} */
