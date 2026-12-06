@@ -32,10 +32,10 @@ test("two carcass sheets: both in the stock library, a Sheet select, each cabine
   await projectStart(page, { carcass: "0.780", name: "Laminated birch", more: [{ name: "Baltic birch", thickness: "0.709" }] });
   await fld(page, panel, "preset").selectOption("base");
   await openSection(page, "secMaterials");
-  // Sheet: both, and "Typed below" (no sheet picked yet).
+  // Sheet: both, and "Typed by hand"; the named main sheet is the one a new cabinet starts on.
   const opts = await sheetOptions(page);
-  expect(opts.map((o) => o.text)).toEqual(["Laminated birch · 0.780 in", "Baltic birch · 0.709 in", "Typed below"]);
-  expect(opts.find((o) => o.on)!.text).toBe("Typed below");
+  expect(opts.map((o) => o.text)).toEqual(["Laminated birch · 0.780 in", "Baltic birch · 0.709 in", "Typed by hand"]);
+  expect(opts.find((o) => o.on)!.text).toBe("Laminated birch · 0.780 in");
 
   await fld(page, panel, "sheet").selectOption({ label: "Baltic birch · 0.709 in" });
   await expect(fld(page, panel, "thickness")).toHaveValue(/0\.709/);
@@ -220,7 +220,7 @@ test("saved with the document: the .shz carries the project (the app's own copy 
   await empty(page);
   await openSection(page, "secMaterials");
   await expect(fld(page, panel, "sheet")).toHaveCount(1, { timeout: 10_000 });
-  expect((await sheetOptions(page)).map((o) => o.text)).toEqual(["Laminated birch · 0.780 in", "Baltic birch · 0.709 in", "Typed below"]);
+  expect((await sheetOptions(page)).map((o) => o.text)).toEqual(["Laminated birch · 0.780 in", "Baltic birch · 0.709 in", "Typed by hand"]);
 });
 
 test("pulls from the project: a cabinet made before with other pulls is listed, and Use the project's pulls changes only it, in one undo", async ({ page }) => {

@@ -35,7 +35,7 @@ test("laminated by hand: the carcass is the typed width less the laminate, in fr
   await openSection(page, "secSize");
   // The depth is the box 23 1/4 plus the doors 23/32 (checked in the model below): the document's 1/16 rounding
   // would say "~ 24", so the line is exact where it would round.
-  await expect(note(page, panel, "finishedSize")).toHaveText("Finished: 24 wide, 34 1/2 tall, 23 31/32 deep with the doors");
+  await expect(note(page, panel, "finishedSize")).toHaveText("Finished: 24 in wide, 34 1/2 in tall, 23 31/32 in deep with the doors");
   await generate(page, "Base 1");
   const plain = await carcass(page);
   const all0 = await solidsNow(page);
@@ -80,7 +80,7 @@ test("laminated by hand: the carcass is the typed width less the laminate, in fr
   // The closed summary, and the read-out's note.
   await expect(trimHead(page)).toContainText(/right laminate 0\.035 in/i);
   await openSection(page, "secSize");
-  await expect(note(page, panel, "finishedSize")).toHaveText("Finished: 24 wide (laminate included), 34 1/2 tall, 23 31/32 deep with the doors");
+  await expect(note(page, panel, "finishedSize")).toHaveText("Finished: 24 in wide (laminate included), 34 1/2 in tall, 23 31/32 in deep with the doors");
   expect(await undoDepth(page)).toBe(depth0 + 1);
   // One undo step takes the laminate off: the 24 in carcass again.
   await page.keyboard.press("Escape");
@@ -141,5 +141,5 @@ test("laminated by hand: the carcass is the typed width less the laminate, in fr
   await openSection(page, "secSize");
   await setUnits(page, "mm");
   await expect(trimHead(page)).toContainText(/right laminate 1\.5 mm/i);
-  await expect(note(page, panel, "finishedSize")).toHaveText("Finished: 609.6 wide (laminate included), 876.3 tall, 608.81 deep with the doors");
+  await expect(note(page, panel, "finishedSize")).toHaveText("Finished: 609.6 mm wide (laminate included), 876.3 mm tall, 608.81 mm deep with the doors");
 });

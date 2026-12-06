@@ -100,7 +100,7 @@ test("cabinet generator: a 30 x 72 x 12 in cabinet with 3 shelves; the Outliner 
   await field(page, panel, "height", "72");
   await field(page, panel, "depth", "12");
   await field(page, panel, "shelves", "3");
-  await expect(page.locator(`[data-panel="${panel}"] [data-note="status"]`)).toContainText("Adds Cabinet 1: 30 × 72 × 12, open, 3 adjustable shelves");
+  await expect(page.locator(`[data-panel="${panel}"] [data-note="status"]`)).toContainText("Adds Cabinet 1: 30 × 72 × 12 in, open, 3 adjustable shelves");
   await page.locator(`[data-panel="${panel}"] [data-action="generate"]`).click();
   await expect(page.locator("#hint")).toContainText("Made Cabinet 1: Left side, Right side, Top, Bottom, Shelf x 3, Back, Toe kick");
 
@@ -111,7 +111,7 @@ test("cabinet generator: a 30 x 72 x 12 in cabinet with 3 shelves; the Outliner 
   const hi = [0, 1, 2].map((k) => Math.max(...s.map((x) => x.max[k])));
   expect(hi.map((h, k) => h - lo[k]).map((d) => Math.round(d * 1e6) / 1e6)).toEqual([30, 12, 72]);
   // It is selected, so the panel edits it (changes apply as they are made); the button adds another.
-  await expect(page.locator(`[data-panel="${panel}"] [data-note="status"]`)).toContainText("Editing Cabinet 1");
+  await expect(page.locator(`[data-panel="${panel}"] [data-note="status"]`)).toContainText("Cabinet 1 is selected");
   await expect(page.locator(`[data-panel="${panel}"] [data-action="generate"]`)).toHaveText("Add another like this");
 
   // The Outliner: the cabinet, unfolded, shows its named parts.
@@ -186,7 +186,7 @@ test("cabinet generator: the selected cabinet changes as its settings do, in pla
   // Same place: the same overall box.
   const box = (ss: typeof first) => [0, 1, 2].map((k) => [Math.min(...ss.map((x) => x.min[k])), Math.max(...ss.map((x) => x.max[k]))].map((v) => Math.round(v * 1e6) / 1e6));
   expect(box(second)).toEqual(box(first));
-  await expect(status).toContainText("Editing Cabinet 1");
+  await expect(status).toContainText("Cabinet 1 is selected");
   // Empty space: a new cabinet, numbered on, beside the first.
   const vp = (await page.locator("main.vp").boundingBox())!;
   await page.keyboard.press("Escape");
@@ -198,7 +198,7 @@ test("cabinet generator: the selected cabinet changes as its settings do, in pla
   await page.getByRole("tab", { name: "Outliner" }).click();
   await page.locator('.outline li[data-kind="instance"]', { hasText: "Cabinet 1" }).first().locator(".label").first().click();
   await page.getByRole("tab", { name: "Plugins" }).click();
-  await expect(status).toContainText("Editing Cabinet 1");
+  await expect(status).toContainText("Cabinet 1 is selected");
   await expect(page.locator(`[data-panel="${panel}"] [data-field="shelves"]`)).toHaveValue("2");
 });
 
@@ -233,10 +233,10 @@ test("cabinet generator: new cabinets stand in a row; the row goes on a base fra
   await page.getByRole("tab", { name: "Outliner" }).click();
   await page.locator('.outline li[data-kind="instance"]', { hasText: "Cabinet 2" }).first().locator(".label").first().click();
   await page.getByRole("tab", { name: "Plugins" }).click();
-  await expect(page.locator(`[data-panel="${rows}"] [data-note="row"]`)).toContainText("Row of 3: Cabinet 1, Cabinet 2, Cabinet 3 · 78 long");
+  await expect(page.locator(`[data-panel="${rows}"] [data-note="row"]`)).toContainText("Row of 3: Cabinet 1, Cabinet 2, Cabinet 3 · 78 in long");
   await expect(page.locator(`[data-panel="${rows}"] [data-note="baseStatus"]`)).toContainText("2 ladders");
   await expect(page.locator(`[data-panel="${rows}"] [data-note="baseStatus"]`)).toContainText("toe kicks come off");
-  await expect(page.locator(`[data-panel="${rows}"] [data-note="baseStatus"]`)).toContainText("Tops at 34 1/2 above the floor");
+  await expect(page.locator(`[data-panel="${rows}"] [data-note="baseStatus"]`)).toContainText("Tops at 34 1/2 in above the floor");
   // Ladders break at the joint between the 18 and the 36: 42 and 36 in, each inside a 4 x 4 sheet.
   const cuts = page.locator(`[data-panel="${rows}"] [data-table="baseCuts"] tbody tr`);
   await expect(cuts.first()).toContainText("Base back rail");
@@ -625,7 +625,7 @@ test("cabinet generator: a wider cabinet moves its row along; Line up butts cabi
   await page.getByRole("tab", { name: "Outliner" }).click();
   await outline("Cabinet 1").click();
   await page.getByRole("tab", { name: "Plugins" }).click();
-  await expect(page.locator(`[data-panel="${panel}"] [data-note="status"]`)).toContainText("Editing Cabinet 1");
+  await expect(page.locator(`[data-panel="${panel}"] [data-note="status"]`)).toContainText("Cabinet 1 is selected");
   await field(page, panel, "width", "30");
   await expect.poll(async () => (await extent())[0]).toBe(48);
   // Made shallower, it keeps its back on the wall: still in the row with Cabinet 2.
@@ -634,7 +634,7 @@ test("cabinet generator: a wider cabinet moves its row along; Line up butts cabi
   await page.waitForTimeout(800);
   expect((await extent())[1]).toBe(23.25);
   await field(page, panel, "depth", "23 1/4");
-  await expect(page.locator(`[data-panel="${CABINET}/rows"] [data-note="row"]`)).toContainText("23 1/4 deep");
+  await expect(page.locator(`[data-panel="${CABINET}/rows"] [data-note="row"]`)).toContainText("23 1/4 in deep");
   await page.waitForTimeout(800);
   // One apart, 2 in off the end; then lined up against the row.
   await empty();
@@ -648,7 +648,7 @@ test("cabinet generator: a wider cabinet moves its row along; Line up butts cabi
   await page.locator(`[data-panel="${rows}"] [data-action="lineUp"]`).click();
   await expect(page.locator("#hint")).toContainText("Lined up 2 cabinets");
   await expect.poll(async () => (await extent())[0]).toBe(63);
-  await expect(page.locator(`[data-panel="${rows}"] [data-note="row"]`)).toContainText("Row of 3: Cabinet 1, Cabinet 2, Cabinet 3 · 63 long");
+  await expect(page.locator(`[data-panel="${rows}"] [data-note="row"]`)).toContainText("Row of 3: Cabinet 1, Cabinet 2, Cabinet 3 · 63 in long");
   // Around the corner at the right end: its back on the next wall, 3 in in front of the row's carcass.
   await empty();
   await choose(page, panel, "place", "cornerRight");
@@ -694,7 +694,7 @@ test("cabinet generator: a cabinet updated in place saves and opens as the same 
   await page.getByRole("tab", { name: "Outliner" }).click();
   await page.locator('.outline li[data-kind="instance"]', { hasText: "Cabinet" }).first().locator(".label").first().click();
   await page.getByRole("tab", { name: "Plugins" }).click();
-  await expect(page.locator(`[data-panel="${panel}"] [data-note="status"]`)).toContainText("Editing Cabinet 1");
+  await expect(page.locator(`[data-panel="${panel}"] [data-note="status"]`)).toContainText("Cabinet 1 is selected");
   await field(page, panel, "shelves", "3");
   await expect.poll(async () => (await solids(page)).length).toBe(9);
   // And the model saves again.
@@ -849,7 +849,7 @@ test("cabinet generator: 45 changes in a row keep the cabinet editable; a row on
     await expect(page.locator(`[data-panel="${panel}"] [data-field="width"]`)).toHaveValue(w);
     await page.waitForTimeout(250);
   }
-  await expect(status).toContainText("Editing Cabinet 1");
+  await expect(status).toContainText("Cabinet 1 is selected");
   await expect(page.locator("#hint")).not.toContainText("could not be kept");
   // A second cabinet beside it, the row on a base frame.
   await page.keyboard.press("Escape");
@@ -872,14 +872,14 @@ test("cabinet generator: 45 changes in a row keep the cabinet editable; a row on
   await page.getByRole("tab", { name: "Outliner" }).click();
   await page.locator('.outline li[data-kind="instance"]', { hasText: "Cabinet 2" }).first().locator(".label").first().click();
   await page.getByRole("tab", { name: "Plugins" }).click();
-  await expect(status).toContainText("Editing Cabinet 2");
+  await expect(status).toContainText("Cabinet 2 is selected");
   await field(page, panel, "width", "30");
-  await expect(page.locator(`[data-panel="${rows}"] [data-note="row"]`)).toContainText(/Row of 2: .* · 54 long, .* · on Base frame 1/);
+  await expect(page.locator(`[data-panel="${rows}"] [data-note="row"]`)).toContainText(/Row of 2: .* · 54 in long, .* · on Base frame 1/);
   await page.getByRole("tab", { name: "Outliner" }).click();
   await page.locator('.outline li[data-kind="instance"]', { hasText: "Base frame 1" }).first().locator(".label").first().click();
   await page.getByRole("tab", { name: "Plugins" }).click();
   await expect(page.locator(`[data-panel="${rows}"] [data-note="baseStatus"]`)).toContainText("The row has changed");
   await page.locator(`[data-panel="${rows}"] [data-action="refit"]`).click();
   await expect(page.locator(`[data-panel="${rows}"] [data-note="baseStatus"]`)).toContainText("Changes apply as you make them");
-  await expect(page.locator(`[data-panel="${rows}"] [data-note="row"]`)).toContainText(/ 54 long/);
+  await expect(page.locator(`[data-panel="${rows}"] [data-note="row"]`)).toContainText(/ 54 in long/);
 });
