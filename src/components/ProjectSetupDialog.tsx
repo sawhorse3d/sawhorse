@@ -4,8 +4,9 @@
 import { Fragment, useMemo, useState } from "react";
 import type { Nesting } from "../kernel/types";
 import { FACING_NAME, MORE_CARCASS, NAME_MAX, ROLES, SAVED_PULLS_MAX, defaultBits, drawnCheck, heightsOf, setupProblem, startHeights, startPulls, stockPlan, type DoorPull, type DrawerPull, type Head, type ProjectHeights, type ProjectPulls, type ProjectSetup, PROJECT_BITS } from "../cam/project";
+import { KNOWN_PULLS, knownPull } from "../cam/pulls";
 import type { Tool } from "../cam/tools";
-import { exactU, len, type Units } from "../nesting/format";
+import { exactU, lenU, type Units } from "../nesting/format";
 import type { UnitSystem } from "../lib/units";
 import { LenInput, NumInput, fieldText } from "./CncSetupDialog";
 
@@ -20,7 +21,7 @@ export interface ProjectSetupDialogProps {
   onClose: () => void;
 }
 
-type Step = "hardware" | "head" | "stock" | "cabinets" | "check" | "bits";
+type Step = "hardware" | "head" | "stock" | "bits" | "cabinets" | "check";
 
 const IN = 0.0254;
 const isMetric = (u: UnitSystem) => u === "mm" || u === "cm" || u === "m";
@@ -47,6 +48,9 @@ function NoGrain({ checked, onChange, field }: { checked: boolean; onChange: (v:
   );
 }
 
+/** A known pull's option value, so a saved pull's name never matches it. */
+const KNOWN_PREFIX = "known:";
+
 /** The three kinds of door, each with the words for its nearer hole's end (src/cam/project.ts DoorPull). */
 const DOOR_KINDS: { key: "base" | "wall" | "tall"; label: string; end: string }[] = [
   { key: "base", label: "Base doors", end: "top" },
@@ -61,21 +65,43 @@ function PullsFields({ p, units, onChange }: { p: ProjectPulls; units: UnitSyste
   const [spacing, setSpacing] = useState<number | null>(null);
   const door = (key: "base" | "wall" | "tall", patch: Partial<DoorPull>) => onChange({ ...p, [key]: { ...p[key], ...patch } });
   const drawer = (patch: Partial<DrawerPull>) => onChange({ ...p, drawer: { ...p.drawer, ...patch } });
-  /** A select that takes a rule's spacing from a saved pull, when there is one. */
-  const fromSaved = (label: string, apply: (spacing: number) => void) =>
-    p.saved.length ? (
-      <select aria-label={`${label}: saved pull`} value="" onChange={(e) => {
-        const x = p.saved.find((k) => k.name === e.currentTarget.value);
-        if (x) apply(x.spacing);
-      }}>
-        <option value="">Use a saved pull</option>
-        {p.saved.map((k) => (
-          <option key={k.name} value={k.name}>
-            {k.name}
-          </option>
-        ))}
-      </select>
-    ) : null;
+  /** Which known pull each rule took, by the rule's label; its note shows while the rule still has its spacing. */
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  /** A select that takes a rule's spacing from a saved pull or a known one (a known pull also sets the project's pull hole when it has one). */
+  const fromSaved = (label: string, current: number, withSpacing: (spacing: number) => ProjectPulls) => {
+    const k = knownPull(picked[label] ?? "");
+    return (
+      <>
+        <select aria-label={`${label}: saved pull`} value="" onChange={(e) => {
+          const v = e.currentTarget.value;
+          const known = v.startsWith(KNOWN_PREFIX) ? knownPull(v.slice(KNOWN_PREFIX.length)) : undefined;
+          if (known) {
+            const next = withSpacing(known.spacing);
+            onChange(known.hole === undefined ? next : { ...next, hole: known.hole });
+            setPicked((m) => ({ ...m, [label]: known.id }));
+            return;
+          }
+          const x = p.saved.find((q) => q.name === v);
+          if (x) onChange(withSpacing(x.spacing));
+        }}>
+          <option value="">Use a saved pull</option>
+          {p.saved.map((q) => (
+            <option key={q.name} value={q.name}>
+              {q.name}
+            </option>
+          ))}
+          <optgroup label="Known pulls">
+            {KNOWN_PULLS.map((q) => (
+              <option key={q.id} value={KNOWN_PREFIX + q.id}>
+                {q.name}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+        {k && Math.abs(current - k.spacing) < 1e-9 ? <p className="note" data-pull-note={k.id}>{k.note}</p> : null}
+      </>
+    );
+  };
   const save = () => {
     const n = name.trim();
     if (!n || spacing === null || p.saved.length >= SAVED_PULLS_MAX || p.saved.some((k) => k.name === n)) return;
@@ -101,7 +127,7 @@ function PullsFields({ p, units, onChange }: { p: ProjectPulls; units: UnitSyste
               </select>
             </label>
             <LenInput label={`${label}: hole spacing`} value={p[key].spacing} units={units} onCommit={(v) => v !== null && door(key, { spacing: v })} field={`pull-${key}-spacing`} />
-            {fromSaved(`${label}: hole spacing`, (x) => door(key, { spacing: x }))}
+            {fromSaved(`${label}: hole spacing`, p[key].spacing, (x) => ({ ...p, [key]: { ...p[key], spacing: x } }))}
             <LenInput label={`${label}: nearer hole from the ${end}`} value={p[key].end} units={units} onCommit={(v) => v !== null && door(key, { end: v })} field={`pull-${key}-end`} />
             <LenInput label={`${label}: from the edge`} value={p[key].edge} units={units} onCommit={(v) => v !== null && door(key, { edge: v })} field={`pull-${key}-edge`} />
           </div>
@@ -118,7 +144,7 @@ function PullsFields({ p, units, onChange }: { p: ProjectPulls; units: UnitSyste
           </select>
         </label>
         <LenInput label="Drawers: hole spacing" value={p.drawer.spacing} units={units} onCommit={(v) => v !== null && drawer({ spacing: v })} field="pull-drawer-spacing" />
-        {fromSaved("Drawers: hole spacing", (x) => drawer({ spacing: x }))}
+        {fromSaved("Drawers: hole spacing", p.drawer.spacing, (x) => ({ ...p, drawer: { ...p.drawer, spacing: x } }))}
         {p.drawer.type === "top" ? <LenInput label="Drawers: from the top" value={p.drawer.fromTop} units={units} onCommit={(v) => v !== null && drawer({ fromTop: v })} field="pull-drawer-from-top" /> : null}
         <LenInput label="Drawers: two pulls from" value={p.drawer.twoAt > 0 ? p.drawer.twoAt : null} units={units} placeholder="never" onCommit={(v) => drawer({ twoAt: v ?? 0 })} field="pull-drawer-two" />
       </div>
@@ -156,14 +182,16 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
   const [step, setStep] = useState<Step>("hardware");
   const metric = isMetric(p.units);
   const set = (patch: Partial<ProjectSetup>) => setS((x) => ({ ...x, ...patch }));
-  const steps: [Step, string][] = [
-    ["hardware", "1 · Hardware"],
-    ...(s.cnc ? ([["head", "2 · Router"]] as [Step, string][]) : []),
-    ["stock", `${s.cnc ? 3 : 2} · Stock`],
-    ["cabinets", `${s.cnc ? 4 : 3} · Cabinets`],
-    ["check", `${s.cnc ? 5 : 4} · Check`],
-    ...(s.cnc ? ([["bits", "6 · Bits"]] as [Step, string][]) : []),
+  // The numbers run in order, with the CNC steps (Router, Bits) or without.
+  const order: [Step, string][] = [
+    ["hardware", "Hardware"],
+    ...(s.cnc ? ([["head", "Router"]] as [Step, string][]) : []),
+    ["stock", "Stock"],
+    ...(s.cnc ? ([["bits", "Bits"]] as [Step, string][]) : []),
+    ["cabinets", "Cabinets"],
+    ["check", "Check"],
   ];
+  const steps: [Step, string][] = order.map(([id, name], i) => [id, `${i + 1} · ${name}`]);
   const at = Math.max(0, steps.findIndex(([id]) => id === step));
   const last = at === steps.length - 1;
   const problem = setupProblem(s, p.tools);
@@ -171,8 +199,8 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
   const plan = useMemo(() => (p.nesting && s.thickness.carcass !== null ? stockPlan(p.nesting.library, s, metric, toolOf(s.profile)?.diameter ?? null) : null), [p.nesting, s, metric]); // eslint-disable-line react-hooks/exhaustive-deps
   // With more than one carcass sheet, the ones already right are listed too.
   const unchanged = plan && s.moreCarcass.length ? plan.measured.filter((m) => !plan.lines.some((l) => l.name === m.stock)) : [];
-  // "Base boxes 31 5/16, uppers 39, tall 89 1/2", from the one place the arithmetic lives.
-  const readout = s.heights ? (() => { const r = heightsOf(s.heights, s.base); return `${s.base === "frame" ? "Base boxes" : "Base cabinets"} ${len(r.baseBox, p.rounding)}${s.base === "frame" ? "" : " with the kick"}, uppers ${len(r.upperHeight, p.rounding)}, tall ${len(r.tallBox, p.rounding)}`; })() : null;
+  // "Base boxes 31 5/16 in, uppers 39 in, tall 89 1/2 in", from the one place the arithmetic lives.
+  const readout = s.heights ? (() => { const r = heightsOf(s.heights, s.base); return `${s.base === "frame" ? "Base boxes" : "Base cabinets"} ${lenU(r.baseBox, p.rounding)}${s.base === "frame" ? "" : " with the kick"}, uppers ${lenU(r.upperHeight, p.rounding)}, tall ${lenU(r.tallBox, p.rounding)}`; })() : null;
   const setHeight = (patch: Partial<ProjectHeights>) => s.heights && set({ heights: { ...s.heights, ...patch } });
   const drawn = useMemo(() => drawnCheck(p.nesting, s), [p.nesting, s]);
 

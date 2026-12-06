@@ -48,11 +48,11 @@ export interface TopBarProps {
   onSetup?: () => void;
 }
 
-/** The machine chip's one line: "Shapeoko 5 Pro · 4 x 4 · track saw", or a prompt with no setup. */
+/** The machine chip's one line: "Shapeoko 5 Pro · 4 × 4 ft · track saw", or a prompt with no setup. */
 export function machineLine(s: ProjectSetup | null | undefined, metric = false): string {
   if (!s) return "Set up the project";
   const parts: string[] = [];
-  if (s.cnc) parts.push("Shapeoko 5 Pro", metric ? millimetres(s.sheet.width, s.sheet.length) : feet(s.sheet.width, s.sheet.length));
+  if (s.cnc) parts.push("Shapeoko 5 Pro", metric ? `${millimetres(s.sheet.width, s.sheet.length).replace(" x ", " × ")} mm` : `${feet(s.sheet.width, s.sheet.length).replace(" x ", " × ")} ft`);
   if (s.cnc && s.head === "spindle") parts.push("spindle");
   if (s.trackSaw) parts.push("track saw");
   if (s.tableSaw) parts.push("table saw");

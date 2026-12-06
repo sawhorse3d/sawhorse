@@ -572,6 +572,8 @@ export function App() {
   const [stockOpen, setStockOpen] = useState(false);
   // CNC setup: shop data kept on this device (src/cam/store.ts), never the model's.
   const [cncSetupOpen, setCncSetupOpen] = useState(false);
+  /** The tab CNC setup opens on: Bits when a nest problem sends you there for a bit, else its first tab. */
+  const [cncTab, setCncTab] = useState<"tools" | undefined>(undefined);
   const [projectOpen, setProjectOpen] = useState(false);
   const [finishes, setFinishes] = useState(loadFinishes);
   const [finishesOpen, setFinishesOpen] = useState(false);
@@ -3305,7 +3307,7 @@ export function App() {
               },
             });
           }
-          setProblemRequest({ what, problems, onSave: proceed, onStock: () => setStockOpen(true), onCnc: () => setCncSetupOpen(true), fixes });
+          setProblemRequest({ what, problems, onSave: proceed, onStock: () => setStockOpen(true), onCnc: () => { setCncTab("tools"); setCncSetupOpen(true); }, fixes });
         },
         refuse: (why) => setMessage({ text: why, error: true }),
         save,
@@ -3367,7 +3369,7 @@ export function App() {
   }, [nesting, nestUnits, measureNesting]);
   /** Nothing is saved: say what failed the last check, with the re-nest when it is the spacing. */
   const blockSave = useCallback(
-    (what: string, problems: NestProblem[]) => setProblemRequest({ what, problems, onSave: () => {}, onStock: () => setStockOpen(true), onCnc: () => setCncSetupOpen(true), fixes: problems.some((x) => x.kind === "spacing") ? [{ label: "Re-nest for my bit", run: renest }] : [] }),
+    (what: string, problems: NestProblem[]) => setProblemRequest({ what, problems, onSave: () => {}, onStock: () => setStockOpen(true), onCnc: () => { setCncTab("tools"); setCncSetupOpen(true); }, fixes: problems.some((x) => x.kind === "spacing") ? [{ label: "Re-nest for my bit", run: renest }] : [] }),
     [renest],
   );
   const saveNestDxf = useCallback(
@@ -4260,7 +4262,7 @@ export function App() {
       <CutListReport list={printing ? cutList : null} title={cutTitle} />
       {cncSetupOpen ? (
         <Deferred what="CNC setup" fail={(text) => { setCncSetupOpen(false); setMessage({ text, error: true }); }}>
-          <CncSetupDialog units={units} onClose={() => setCncSetupOpen(false)} stocks={nesting ? [...new Set(nesting.pieces.filter((p) => !p.saw).map((p) => p.stock))] : []} />
+          <CncSetupDialog units={units} tab={cncTab} onClose={() => { setCncSetupOpen(false); setCncTab(undefined); }} stocks={nesting ? [...new Set(nesting.pieces.filter((p) => !p.saw).map((p) => p.stock))] : []} />
         </Deferred>
       ) : null}
       {finishesOpen ? (

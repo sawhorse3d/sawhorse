@@ -607,7 +607,7 @@ export function cabinetProject(s: ProjectSetup): CabinetProject {
 /** A setting of the cabinet panel for new cabinets (`sizes` in its app store). */
 export type DraftValue = number | string | boolean;
 
-/** The cabinet panel's settings for new cabinets: the measured thicknesses, the bit that
+/** The cabinet panel's settings for new cabinets: the measured thicknesses (and the main sheet's name), the bit that
  * cuts the dados (its notches and "Change bit" notes read it), and, with a laminate facing, edge
  * banding on with one measured band of that thickness and name on the edges the panel bands by
  * default (band 1 on the doors and fronts, the carcass's front edges and the shelves). With pulls,
@@ -618,6 +618,8 @@ export function cabinetDraft(s: ProjectSetup, tools: Tool[]): Record<string, Dra
   if (t.carcass !== null) {
     out.thickness = t.carcass;
     out.frontThickness = t.carcass;
+    // The main sheet's name, when it has one: the default sheet is named on the materials.
+    if (s.carcassName.trim()) out.stock = s.carcassName.trim();
   }
   if (t.box !== null) out.drawerThickness = t.box;
   if (t.back !== null) out.backThickness = t.back;

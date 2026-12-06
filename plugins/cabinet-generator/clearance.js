@@ -182,7 +182,7 @@ export function frontLines(self, obstacles, say) {
       const clears = !tight(leaf, leaf.hinge, obs) && !doorHit(flipped, obs);
       out.push({
         text: `${self.name}: ${label}'s pull side is ${say(Math.max(0, pull.gap))} from ${pull.ob.name}`,
-        why: `It needs ${say(CLEARANCE)} to open and pull clear of ${pull.ob.name}, which stands deeper than the front (JLC: 2 1/2 in). Pulls are not counted.`,
+        why: `It needs ${say(CLEARANCE)} to open and pull clear of ${pull.ob.name}, which stands deeper than the front (source: JLC, 2 1/2 in). Pulls are not counted.`,
         ...(clears ? { fix: /** @type {"hinge"} */ ("hinge") } : {}),
       });
     }
@@ -190,7 +190,7 @@ export function frontLines(self, obstacles, say) {
     if (hinge && hinge.gap < CLEARANCE - TOUCH)
       out.push({
         text: `${self.name}: ${label}'s hinge side is ${say(Math.max(0, hinge.gap))} from ${hinge.ob.name}: add a filler`,
-        why: `The hinges need ${say(CLEARANCE)} at the hinge edge to open clear of ${hinge.ob.name}, which stands deeper than the front (JLC: 2 1/2 in; Sutherland: a filler of at least 1 in).`,
+        why: `The hinges need ${say(CLEARANCE)} at the hinge edge to open clear of ${hinge.ob.name}, which stands deeper than the front (sources: JLC, 2 1/2 in; Sutherland, a filler of at least 1 in).`,
       });
   }
   // A cabinet turned across the corner from one of the fronts, nearer than the clearance. The clearance is a filler's
@@ -203,7 +203,7 @@ export function frontLines(self, obstacles, say) {
     if (!corner || gap >= CLEARANCE - TOUCH) continue;
     out.push({
       text: `${self.name}: ${corner.ob.name} stands at the inside corner, ${say(Math.max(0, gap))} from its ${f.label}`,
-      why: `Fronts that meet at a corner need ${say(CLEARANCE)} of filler between this ${f.label} and ${corner.ob.name}'s carcass (JLC: a 2 1/2 in filler strip on each side; Decor: a filler holds the door and handle off the neighbour). Its fronts face across this one's.`,
+      why: `Fronts that meet at a corner need ${say(CLEARANCE)} of filler between this ${f.label} and ${corner.ob.name}'s carcass (sources: JLC, a 2 1/2 in filler strip on each side; Decor, a filler holds the door and handle off the neighbour). Its fronts face across this one's.`,
     });
     break;
   }

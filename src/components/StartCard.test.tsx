@@ -39,7 +39,7 @@ describe("StartCard", () => {
     expect(screen.queryByTestId("start-setup")).toBeNull();
     unmount();
     render(<StartCard start={data({ setup })} />);
-    expect(screen.getByTestId("start-setup").textContent).toBe("✓ Shapeoko 5 Pro · 4 x 4 · track saw");
+    expect(screen.getByTestId("start-setup").textContent).toBe("✓ Shapeoko 5 Pro · 4 × 4 ft · track saw");
   });
 
   it("Hide keeps it hidden on this device", () => {
@@ -93,7 +93,7 @@ describe("what the project specifies, on the start card", () => {
       "Sheets: Laminated birch 0.780 in, Baltic birch 0.709 in, backs 0.227 in.",
       "Base: ladder base, no toe kicks.",
       "Edges: Laminate facing, 0.90 mm.",
-      "Heights: counter 36, base boxes 31 5/16, uppers 54 to 93.",
+      "Heights: counter 36 in, base boxes 31 5/16 in, uppers 54 in to 93 in.",
       "Sizes: width and height are finished. Depth is the box; Size shows it with the doors.",
     ]);
   });
