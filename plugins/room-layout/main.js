@@ -17,7 +17,7 @@
 // The room is one locked group, "Room", on the tag Room, left out of the cut list and the
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
-import { events, model, storage, ui, units } from "sawhorse";
+import { events, model, plugin, storage, ui, units } from "sawhorse";
 import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runFor, runRect, runTakes, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, startOn, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, wrongKind, isPlain } from "./room.js";
 import { MOST, tips } from "./tips.js";
 import { aimHeight, faceLines, wallUnderRay } from "./aim.js";
@@ -36,6 +36,8 @@ import { drawPlan } from "./planimage.js";
 import { sayArea, topAreas, topCost, topFinish, topsStale } from "./countertops.js";
 import { planLights, STRIPS, TIED_WHY } from "./lights.js";
 import { afterRun, NO_WALL, NO_WALL_TO_PLACE, noRoomLine, onlyLeftLine, overlapLine, placeLabel, placeMore, placeNo, roomStatus, spanStatus, topSetLine } from "./words.js";
+import { createFill } from "./fillblock.js";
+import { withUnit } from "./fillrun.js";
 import { caughtLine, gridOf, nearOf, penTail, readSnap, sayAfter, snapDefaults } from "./snap.js";
 
 /** @typedef {import("./room.js").Room} Room */
@@ -464,6 +466,8 @@ let painter = null;
 let picking = false;
 let open = /** @type {"room" | "runs" | "appliances" | "openings" | "cabinets" | "tops" | "lights" | null} */ ("room");
 let editRun = "";
+/** The block at the top of the panel that asks what to fill an empty run with (fillblock.js). */
+const fill = createFill({ ask: (id, request, data) => plugin.ask(id, request, data), notify: (text, kind) => ui.notify(text, kind ? { kind } : undefined), fmt: (m) => withUnit(fmt(m), units.system(), units.short()), redraw: () => refresh() });
 /** What the Walls control says, as the model has it (refresh reads it back): Full is the walls' tag shown, Low the tag hidden
  * with short stand-ins (lowwall.js) shown in their place, Hidden neither. @typedef {"full" | "low" | "hidden"} WallsMode
  * @type {WallsMode} */
@@ -544,6 +548,7 @@ function body() {
     loose.slice(0, 3).forEach((c, k) => out.push({ type: "button", id: `placeIt_${c.id}`, label: placeLabel(bareName(c.name)), primary: k === 0 }));
     if (loose.length > 3) out.push({ type: "note", id: "placeMore", text: placeMore(loose.length - 3), tone: "info" });
   }
+  out.push(...fill.fields(room, lastCabs, editRun));
   out.push({ type: "checkbox", id: "tips", label: "Tips", value: settings.tipsOn }, help("Tips from kitchen guidelines, woodwork standards and makers; Why? says who. Off: nothing changes.", undefined, "tipsNote"));
   if (planNow) out.push({ type: "image", id: "plan", src: planNow, alt: "The room from above: walls solid, half walls dotted, invisible walls dashed, runs filled", width: 276 });
   findings.slice(0, 12).forEach((f, k) => {
@@ -766,6 +771,7 @@ function refresh() {
         if (runs.length) adds.offers.push(...runs.map((run) => ({ cab: c, run })));
         else adds.none.push(c);
       }
+      fill.sync(room, lastCabs, editRun);
       planNow = await planSrc();
       await panel?.setBody(body());
     })
@@ -977,7 +983,8 @@ panel = await ui.registerPanel({
       const k = settings.runKind;
       const { runs, why } = runsAlong(room, g.i, k, settings[k]);
       if (!runs.length) return ui.notify(`${faceLabel(g)}: ${why}`, { kind: "error" });
-      if (await rebuild({ ...room, runs: [...room.runs, ...runs] }, `Run ${runs.map((r) => r.id).join(", ")}`)) await ui.notify(`Run ${runs.map((r) => `${r.id} ${fmt(r.to - r.from)}`).join(", ")} on ${faceLabel(g).split(" · ")[0].toLowerCase()}. ${afterRun({ cabinets: lastCabs.length, loose: membership(room, lastCabs).loose.length })}`);
+      if (runs.length === 1) fill.drawn(runs[0].id);
+      if (await rebuild({ ...room, runs: [...room.runs, ...runs] }, `Run ${runs.map((r) => r.id).join(", ")}`)) await ui.notify(`Run ${runs.map((r) => `${r.id} ${fmt(r.to - r.from)}`).join(", ")} on ${faceLabel(g).split(" · ")[0].toLowerCase()}. ${afterRun(runs.length > 1)}`);
       return;
     }
     if (id === "drawOpening") return ui.activateTool("opening");
@@ -994,6 +1001,7 @@ panel = await ui.registerPanel({
       return rebuild({ ...room, halves: room.halves.filter((x) => x.id !== h.id), runs: room.runs.filter((r) => halfOf(room, r.wall)?.half.id !== h.id) }, `Remove half wall H${h.id}`);
     }
     if (id === "place") return ui.activateTool("place");
+    if (id.startsWith("fillRun_")) return fill.press(id, room, lastCabs, editRun);
     const placeIt = /^placeIt_(\d+)$/.exec(id);
     if (placeIt) return placeCabinet(Number(placeIt[1]));
     const add = /^add_(\d+)_([A-Z]{1,2})$/.exec(id);
@@ -1244,7 +1252,8 @@ async function addSpan(which, wall, a, b, keep) {
     const r = clearOfDoors(room, draftRun(wall, a, b), keep);
     if (!r) return ui.notify("Start the run past the door or walkway: base and tall runs stop at them.", { kind: "error" });
     const cut = r.to - r.from < b - a - TOL;
-    if (await rebuild({ ...room, runs: [...room.runs, r] }, `Run ${r.id}`)) await ui.notify(`Run ${r.id}: ${fmt(r.to - r.from)} on wall ${wallName(wall)}${cut ? ", stopped at the door" : ""}. ${afterRun({ cabinets: lastCabs.length, loose: membership(room, lastCabs).loose.length })}`);
+    fill.drawn(r.id);
+    if (await rebuild({ ...room, runs: [...room.runs, r] }, `Run ${r.id}`)) await ui.notify(`Run ${r.id}: ${fmt(r.to - r.from)} on wall ${wallName(wall)}${cut ? ", stopped at the door" : ""}. ${afterRun()}`);
     return;
   }
   const k = settings.openKind;

@@ -83,9 +83,8 @@ describe("the Room panel's place lines", () => {
   it("counts the cabinets past the three buttons", () => {
     expect(placeMore(2)).toBe("2 more in Cabinets, below.");
   });
-  it("says what to do after a run, from the cabinets there are", () => {
-    expect(afterRun({ cabinets: 0, loose: 0 })).toBe("It is empty: make a cabinet in the Cabinet panel, then press Place at the top of this panel.");
-    expect(afterRun({ cabinets: 2, loose: 1 })).toBe("Press Place at the top of this panel to put a cabinet on it.");
-    expect(afterRun({ cabinets: 2, loose: 0 })).toBe("Every cabinet is on another run: make one in the Cabinet panel, then press Place at the top of this panel.");
+  it("says to fill the run from the top of the panel, or leave it empty; for several runs, to pick one", () => {
+    expect(afterRun()).toBe("Fill it from the top of the Room panel, or leave it empty.");
+    expect(afterRun(true)).toBe("Pick one in Runs to fill it from the top of this panel.");
   });
 });

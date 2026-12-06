@@ -1,0 +1,176 @@
+// The block at the top of the Room panel that asks what to fill an empty run with: which run it is for, asked once for each run and
+// length (and never waited for), the fields, and what a press does, against a stand-in for the Cabinet generator.
+import { describe, expect, it, vi } from "vitest";
+import { createFill } from "../../plugins/room-layout/fillblock.js";
+import { emptyRoom, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
+
+const IN = 0.0254;
+const P = (x: number, y: number): [number, number] => [x * IN, y * IN];
+const say = (m: number) => `${Math.round((m / IN) * 1e4) / 1e4} in`.replace(/^28\.5 in$/, "28 1/2 in");
+const run = (id: string, from: number, to: number, kind: Run["kind"] = "base"): Run => ({ id, wall: 0, from: from * IN, to: to * IN, kind, depth: 24 * IN, height: kind === "wall" ? 30 * IN : 34.5 * IN, bottom: kind === "wall" ? 54 * IN : 0 });
+const room = (...runs: Run[]): Room => {
+  const r = emptyRoom(false);
+  r.walls.pts = [P(0, 0), P(144, 0), P(144, 96), P(0, 96)];
+  r.walls.closed = true;
+  return { ...r, runs };
+};
+const offers = (length: number, ok = [1, 2, 3]) => ({ offers: ok.map((count) => ({ count, width: (length * IN) / count, depth: 23.25 * IN, height: 34.8189 * IN })) });
+/** A stand-in for the Cabinet generator. */
+function stand(answer: (request: string, data: unknown) => unknown) {
+  const asks: { request: string; data: unknown }[] = [];
+  const notes: [string, string | undefined][] = [];
+  const redraw = vi.fn();
+  const fill = createFill({
+    ask: async (plugin, request, data) => {
+      expect(plugin).toBe("com.sawhorse3d.cabinet-generator");
+      asks.push({ request, data });
+      return answer(request, data);
+    },
+    notify: (t, k) => void notes.push([t, k]),
+    fmt: say,
+    redraw,
+  });
+  return { fill, asks, notes, redraw };
+}
+const settle = () => new Promise((r) => setTimeout(r, 0));
+const ids = (f: { id?: string }[]) => f.map((x) => x.id);
+
+describe("which run the block is for", () => {
+  it("a run just drawn: asked once, then a note and a button for each offer and Leave it empty", async () => {
+    const { fill, asks, redraw } = stand(() => offers(57));
+    const r = room(run("B", 10, 67));
+    fill.drawn("B");
+    expect(fill.fields(r, [], "")).toEqual([]);
+    fill.sync(r, [], "");
+    expect(asks).toEqual([{ request: "run-offers", data: { kind: "base", length: 57 * IN, counts: [1, 2, 3] } }]);
+    // Not shown until the answer has come, and never waited for.
+    expect(fill.fields(r, [], "")).toEqual([]);
+    await settle();
+    expect(redraw).toHaveBeenCalledTimes(1);
+    const f = fill.fields(r, [], "");
+    expect(f[0]).toEqual({ type: "note", id: "fillRun", text: "Run B is empty · 57 in. Fill with:", tone: "info" });
+    expect(f.slice(1)).toEqual([
+      { type: "button", id: "fillRun_1", label: "1 × 57 in" },
+      { type: "button", id: "fillRun_2", label: "2 × 28 1/2 in" },
+      { type: "button", id: "fillRun_3", label: "3 × 19 in" },
+      { type: "button", id: "fillRun_0", label: "Leave it empty" },
+    ]);
+  });
+
+  it("never asked again for the same run and length, however often the panel is redrawn; asked again when the length changes", async () => {
+    const { fill, asks } = stand((_r, d) => offers((d as { length: number }).length / IN));
+    fill.drawn("B");
+    for (let i = 0; i < 5; i++) fill.sync(room(run("B", 10, 67)), [], "");
+    await settle();
+    for (let i = 0; i < 5; i++) fill.sync(room(run("B", 10, 67)), [], "");
+    expect(asks.length).toBe(1);
+    fill.sync(room(run("B", 10, 60)), [], "");
+    expect(asks.length).toBe(2);
+  });
+
+  it("a run picked in Runs gets the block too, and a run with a cabinet on it, or one left empty, does not", async () => {
+    const { fill } = stand(() => offers(57));
+    const r = room(run("A", 0, 40), run("B", 50, 107));
+    fill.sync(r, [], "B");
+    await settle();
+    expect(ids(fill.fields(r, [], "B"))).toEqual(["fillRun", "fillRun_1", "fillRun_2", "fillRun_3", "fillRun_0"]);
+    expect(fill.fields(r, [], "")).toEqual([]);
+    // A cabinet standing on B: not empty.
+    const on: Cab = { id: 1, name: "B1 · Base 1", min: [0, 0, 0], max: [28 * IN, 23.25 * IN, 34.5 * IN], world: { linear: [[-1, 0, 0], [0, -1, 0], [0, 0, 1]], translation: [100 * IN, 23.25 * IN, 0] } };
+    expect(fill.fields(r, [on], "B")).toEqual([]);
+    // Leave it empty puts the line away for that run.
+    await fill.press("fillRun_0", r, [], "B");
+    expect(fill.fields(r, [], "B")).toEqual([]);
+  });
+
+  it("the cabinet plugin refuses (or is not running): make one there, then Place it, and only Leave it empty", async () => {
+    const { fill } = stand(() => {
+      throw new Error("not running");
+    });
+    const r = room(run("B", 10, 67));
+    fill.drawn("B");
+    fill.sync(r, [], "");
+    await settle();
+    expect(fill.fields(r, [], "")).toEqual([
+      { type: "note", id: "fillRun", text: "Run B is empty · 57 in. Make a cabinet in the Cabinet panel, then Place it.", tone: "info" },
+      { type: "button", id: "fillRun_0", label: "Leave it empty" },
+    ]);
+  });
+
+  it("an answer that is not offers is treated as no answer", async () => {
+    const { fill } = stand(() => ({ nonsense: true }));
+    const r = room(run("B", 10, 67));
+    fill.drawn("B");
+    fill.sync(r, [], "");
+    await settle();
+    expect(fill.fields(r, [], "")[0]).toMatchObject({ text: "Run B is empty · 57 in. Make a cabinet in the Cabinet panel, then Place it." });
+  });
+
+  it("no offers: one line, the planner's under Why?", async () => {
+    const { fill } = stand(() => ({ offers: [], why: "The pull lands on a hinge cup." }));
+    const r = room(run("B", 10, 16));
+    fill.drawn("B");
+    fill.sync(r, [], "");
+    await settle();
+    expect(fill.fields(r, [], "")).toEqual([
+      { type: "note", id: "fillRun", text: "Run B is 6 in: no cabinet fits it.", more: "The pull lands on a hinge cup.", tone: "info" },
+      { type: "button", id: "fillRun_0", label: "Leave it empty" },
+    ]);
+  });
+});
+
+describe("pressing a button", () => {
+  async function ready(answer: (request: string, data: unknown) => unknown, ...more: Run[]) {
+    const s = stand(answer);
+    const r = room(run("B", 10, 67), ...more);
+    s.fill.drawn("B");
+    s.fill.sync(r, [], "");
+    await settle();
+    return { ...s, r };
+  }
+  it("2 × 28 1/2 in asks the cabinet plugin to make them, and says what was made, with the ladder", async () => {
+    const { fill, asks, notes, r, redraw } = await ready((request) => (request === "run-offers" ? offers(57) : { ids: [7, 8], names: ["B1 · Base 1", "B2 · Base 2"], ladder: "Base frame 1" }));
+    redraw.mockClear();
+    await fill.press("fillRun_2", r, [], "");
+    const made = asks.at(-1)!;
+    expect(made.request).toBe("make-on-run");
+    const d = made.data as { kind: string; count: number; width: number; labels: string[]; frames: { translation: number[] }[]; title: string };
+    expect([d.kind, d.count, d.labels, d.title]).toEqual(["base", 2, ["B1", "B2"], "Fill run B with 2 cabinets"]);
+    expect(d.width).toBeCloseTo(28.5 * IN, 12);
+    expect(d.frames.map((f) => f.translation.map((v) => Math.round((v / IN) * 1e4) / 1e4 + 0))).toEqual([[67, 23.25, 0], [38.5, 23.25, 0]]);
+    expect(notes).toEqual([["Run B: 2 cabinets, 28 1/2 in each, on Base frame 1.", undefined]]);
+    expect(redraw).toHaveBeenCalled();
+  });
+  it("no ladder: the line stops at 'each'", async () => {
+    const { fill, notes, r } = await ready((request) => (request === "run-offers" ? offers(57) : { ids: [7, 8], names: ["B1 · Base 1", "B2 · Base 2"], ladder: null }));
+    await fill.press("fillRun_2", r, [], "");
+    expect(notes.at(-1)).toEqual(["Run B: 2 cabinets, 28 1/2 in each.", undefined]);
+  });
+  it("a refusal of the cabinet plugin is one warning line and nothing else", async () => {
+    const { fill, notes, r } = await ready((request) => {
+      if (request === "run-offers") return offers(57);
+      throw new Error("Cabinet generator: B1 · Base 1 already stands where Base 2 would go: move it, or delete it first.");
+    });
+    await fill.press("fillRun_2", r, [], "");
+    expect(notes).toEqual([["Run B: Cabinet generator: B1 · Base 1 already stands where Base 2 would go: move it, or delete it first.", "warning"]]);
+  });
+  it("a run the room would not take them on is refused before the cabinet plugin is asked", async () => {
+    const door = { id: 1, wall: 0, from: 30 * IN, to: 60 * IN, kind: "door" as const, sill: 0, head: 80 * IN };
+    const s = stand((request) => (request === "run-offers" ? offers(57) : { ids: [], names: [], ladder: null }));
+    const r = { ...room(run("B", 10, 67)), openings: [door] };
+    s.fill.drawn("B");
+    s.fill.sync(r, [], "");
+    await settle();
+    await s.fill.press("fillRun_2", r, [], "");
+    expect(s.asks.map((a) => a.request)).toEqual(["run-offers"]);
+    expect(s.notes).toEqual([["B1 would stand in the door on wall 1: pick another fill, or shorten run B.", "warning"]]);
+  });
+  it("a button for a count that was not offered does nothing", async () => {
+    const { fill, asks, notes, r } = await ready(() => offers(57, [2]));
+    await fill.press("fillRun_1", r, [], "");
+    await fill.press("fillRun_9", r, [], "");
+    await fill.press("nonsense", r, [], "");
+    expect(asks.map((a) => a.request)).toEqual(["run-offers"]);
+    expect(notes).toEqual([]);
+  });
+});

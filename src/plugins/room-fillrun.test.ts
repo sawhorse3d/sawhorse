@@ -3,7 +3,7 @@
 // is the bottom, wall 2 the right, wall 3 the top, wall 4 the left) and checked again by reading each cabinet back with
 // alongRun, the way the room finds a cabinet on a run.
 import { describe, expect, it } from "vitest";
-import { COUNTS, doneLine, fillButtons, fillNote, fillPlan, LEAVE_ID, offersAsk, type Offer } from "../../plugins/room-layout/fillrun.js";
+import { COUNTS, doneLine, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, offersAsk, readOffers, withUnit, type Offer } from "../../plugins/room-layout/fillrun.js";
 import { alongRun, apply, emptyRoom, membership, runEnds, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
 
 const IN = 0.0254;
@@ -172,5 +172,39 @@ describe("the words", () => {
   it("what the room asks for", () => {
     expect(offersAsk(run(0, 10, 67))).toEqual({ kind: "base", length: 57 * IN, counts: [1, 2, 3] });
     expect(offersAsk(run(0, 10, 67, "wall")).kind).toBe("wall");
+  });
+});
+
+describe("what the Cabinet generator answers is checked before it is used", () => {
+  const length = 57 * IN;
+  const good = [1, 2, 3].map((count) => ({ count, width: length / count, depth: 23.25 * IN, height: 34.8189 * IN }));
+  it("a good answer is read as it is, in order of count", () => {
+    expect(readOffers({ offers: [good[2], good[0], good[1]] }, length)).toEqual({ offers: good, why: "" });
+  });
+  it("an offer that is not a count asked, is twice, or whose widths do not make the run is left out", () => {
+    const bad = [{ ...good[0], count: 4 }, { ...good[0], count: 1.5 }, { ...good[0], count: "1" }, { ...good[1], width: good[1].width * 1.5 }, { ...good[2], depth: 0 }, { ...good[2], height: NaN }, { ...good[2], width: Infinity }, null, 5, "x", [], { count: 1 }];
+    expect(readOffers({ offers: [...bad, good[0], good[0]] }, length).offers).toEqual([good[0]]);
+  });
+  it("not a list of offers at all is no answer", () => {
+    for (const a of [null, undefined, 5, "x", [], {}, { offers: "x" }, { offers: { 0: good[0] } }]) expect(readOffers(a, length)).toEqual({ offers: null, why: "" });
+  });
+  it("an empty list says why, as one clipped line", () => {
+    expect(readOffers({ offers: [], why: "A door sags.\nMake it narrower." }, length)).toEqual({ offers: [], why: "A door sags. Make it narrower." });
+    expect(readOffers({ offers: [], why: "x".repeat(500) }, length).why.length).toBe(300);
+    expect(readOffers({ offers: [], why: 7 }, length).why).toBe("");
+  });
+  it("the ladder's name is shown only when it is a line of text", () => {
+    expect(ladderOf({ ids: [1], names: ["B1"], ladder: "Base frame 1" })).toBe("Base frame 1");
+    for (const a of [null, 5, {}, { ladder: null }, { ladder: "  " }, { ladder: 4 }, { ladder: {} }]) expect(ladderOf(a)).toBeNull();
+    expect(ladderOf({ ladder: "a\nb" })).toBe("a b");
+  });
+});
+
+describe("a length with its unit", () => {
+  it("an inch or metric document reads '57 in', '1450 mm'; feet and inches carry their own marks", () => {
+    expect(withUnit("57", "frac-in", "in")).toBe("57 in");
+    expect(withUnit("1450", "mm", "mm")).toBe("1450 mm");
+    expect(withUnit(`4'-9"`, "ft-in", "ft")).toBe(`4'-9"`);
+    expect(withUnit("57", "frac-in", "")).toBe("57");
   });
 });

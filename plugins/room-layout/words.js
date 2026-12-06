@@ -50,9 +50,5 @@ export const NO_WALL_TO_PLACE = "Draw a wall first: a cabinet is placed against 
 /** The note after the buttons for the cabinets on no run, when there are more than the buttons show. @param {number} n how many more */
 export const placeMore = (n) => `${n} more in Cabinets, below.`;
 
-/** The last words of the status after a run is drawn: what to do next. @param {{ cabinets: number, loose: number }} o `cabinets`: how many the model has; `loose`: how many are on no run */
-export function afterRun({ cabinets, loose }) {
-  if (!cabinets) return "It is empty: make a cabinet in the Cabinet panel, then press Place at the top of this panel.";
-  if (loose > 0) return "Press Place at the top of this panel to put a cabinet on it.";
-  return "Every cabinet is on another run: make one in the Cabinet panel, then press Place at the top of this panel.";
-}
+/** The last words of the status after a run is drawn: what to do next. Its block at the top of the panel asks what to fill it with. @param {boolean} [several] more than one run was drawn */
+export const afterRun = (several = false) => (several ? "Pick one in Runs to fill it from the top of this panel." : "Fill it from the top of the Room panel, or leave it empty.");

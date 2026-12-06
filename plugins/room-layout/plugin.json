@@ -7,7 +7,11 @@
   "description": "Sketch a kitchen before its walls are up (solid, dotted and dashed lines on the floor), then raise them. Add cabinet runs (base, uppers, tall), doors, windows, walkways and half walls for a peninsula under one top. Then place cabinets on the runs: each snaps to the wall or its neighbour and is named by its place (A1, A2 ...). A check stops for a cabinet past its run, in another, in a doorway or over a window. The room is left out of the cut list.",
   "author": "Sawhorse",
   "license": "MIT",
-  "permissions": ["model.read", "model.write", "ui", "storage"],
+  "permissions": ["model.read", "model.write", "ui", "storage", "plugins"],
+  "asks": [
+    { "plugin": "com.sawhorse3d.cabinet-generator", "request": "run-offers" },
+    { "plugin": "com.sawhorse3d.cabinet-generator", "request": "make-on-run" }
+  ],
   "contributes": {
     "panels": [{ "id": "room", "title": "Room layout" }],
     "tools": [

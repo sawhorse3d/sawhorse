@@ -1,0 +1,13 @@
+import type { Cab, Room } from "./room.js";
+
+export function createFill(host: {
+  ask: (plugin: string, request: string, data: unknown) => Promise<unknown>;
+  notify: (text: string, kind?: "warning") => unknown;
+  fmt: (m: number) => string;
+  redraw: () => unknown;
+}): {
+  drawn(id: string): void;
+  sync(room: Room, cabs: Cab[], picked: string): void;
+  fields(room: Room, cabs: Cab[], picked: string): ({ type: "note"; id: string; text: string; more?: string; tone: "info" } | { type: "button"; id: string; label: string })[];
+  press(id: string, room: Room, cabs: Cab[], picked: string): Promise<unknown>;
+};

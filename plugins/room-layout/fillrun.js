@@ -21,6 +21,9 @@ export const COUNTS = [1, 2, 3];
 /** The button that puts the block away; the others are `fillRun_<count>`. */
 export const LEAVE_ID = "fillRun_0";
 
+/** A length as the document shows it with its unit after it, for a line that stands alone ("57 in", "1450 mm"): `units.format` writes a number with no unit, and feet and inches carry their own marks. Same rule as the Cabinet panel's (cabinet-generator unitsay.js). @param {string} shown units.format's text @param {string} system units.system() @param {string} short units.short() */
+export const withUnit = (shown, system, short) => (system === "ft-in" || !short ? shown : `${shown} ${short}`);
+
 /** The question for the Cabinet generator. @param {Run} r */
 export const offersAsk = (r) => ({ kind: r.kind, length: r.to - r.from, counts: COUNTS });
 
@@ -34,6 +37,35 @@ export function fillNote(id, length, offers, why) {
   if (offers === null) return { text: `Run ${id} is empty · ${length}. Make a cabinet in the Cabinet panel, then Place it.` };
   if (!offers.length) return { text: `Run ${id} is ${length}: no cabinet fits it.`, ...(why ? { more: why } : {}) };
   return { text: `Run ${id} is empty · ${length}. Fill with:` };
+}
+
+/** The longest line of the planner's the block shows. */
+const WHY_MAX = 300;
+/**
+ * The Cabinet generator's answer to "run-offers", checked (it is another plugin's data): each offer a whole count of the ones asked
+ * with a width, depth and height that are finite and more than 0 and whose count of widths is the run's length. Anything else is
+ * left out; an answer that is not a list of offers at all is no answer (`offers` null, as when the plugin does not answer).
+ * @param {unknown} answer @param {number} length the run's, in metres
+ * @returns {{ offers: Offer[] | null, why: string }}
+ */
+export function readOffers(answer, length) {
+  const a = answer && typeof answer === "object" ? /** @type {{ offers?: unknown, why?: unknown }} */ (answer) : {};
+  if (!Array.isArray(a.offers)) return { offers: null, why: "" };
+  const num = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+  /** @type {Offer[]} */
+  const offers = [];
+  for (const o of a.offers) {
+    if (!o || typeof o !== "object" || !COUNTS.includes(o.count) || offers.some((x) => x.count === o.count)) continue;
+    if (num(o.width) && num(o.depth) && num(o.height) && Math.abs(o.width * o.count - length) < 1e-6) offers.push({ count: o.count, width: o.width, depth: o.depth, height: o.height });
+  }
+  offers.sort((x, y) => x.count - y.count);
+  return { offers, why: typeof a.why === "string" ? a.why.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim().slice(0, WHY_MAX) : "" };
+}
+
+/** The name of the ladder base the Cabinet generator says it put the row on, or null (it is shown, never used). @param {unknown} answer */
+export function ladderOf(answer) {
+  const l = answer && typeof answer === "object" ? /** @type {{ ladder?: unknown }} */ (answer).ladder : null;
+  return typeof l === "string" && l.trim() ? l.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim().slice(0, 60) : null;
 }
 
 /** The buttons under the note: one for each offer ("2 × 28 1/2 in"), then "Leave it empty". @param {Offer[]} offers @param {(m: number) => string} fmt */
