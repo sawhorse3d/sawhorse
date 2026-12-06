@@ -27,7 +27,7 @@ const IN = 0.0254;
 /** A thickness as the calipers read it: 0.780 in, 19.81 mm. */
 const caliper = (m: number, metric: boolean) => (metric ? `${(m * 1000).toFixed(2)} mm` : `${(m / IN).toFixed(3)} in`);
 
-/** A height as a tape reads it: the nearest 1/16 in ("31 5/16"), or whole millimetres. */
+/** A height as a tape reads it: the nearest 1/16 in ("31 5/16 in"), or whole millimetres. */
 function height(m: number, metric: boolean): string {
   if (metric) return `${Math.round(m * 1000)} mm`;
   const sixteenths = Math.round((m / IN) * 16);
@@ -38,7 +38,7 @@ function height(m: number, metric: boolean): string {
     n /= 2;
     den /= 2;
   }
-  return n ? `${whole} ${n}/${den}` : `${whole}`;
+  return `${n ? `${whole} ${n}/${den}` : `${whole}`} in`;
 }
 
 /** What the kept project specifies, a line each: the sheets by name and caliper thickness, the

@@ -12,7 +12,7 @@ const IN = 0.0254;
 const MM = 0.001;
 /** A scribe allowance of 0 is a plain filler: it starts at 1/2 in, or 12 mm (the owner's setting). */
 const scribeStart = (/** @type {boolean} */ metric) => (metric ? 12 * MM : 0.5 * IN);
-/** The narrowest cabinet worth adding: 9 in (229 mm), as the Room layout's smallest. */
+/** The narrowest cabinet worth adding: 9 in (229 mm), as the Room layout's smallest. A starting value: no maker's or standard's figure was found (audit 2026-12-05). */
 const newLeast = (/** @type {boolean} */ metric) => (metric ? 229 * MM : 9 * IN);
 
 /** @typedef {import("./cabinet.js").Sizes} Sizes */

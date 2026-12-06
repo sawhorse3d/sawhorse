@@ -149,10 +149,10 @@ describe("TopBar machine chip", () => {
   });
 
   it("CNC with the track saw: the machine, the sheet in feet, the saw", () => {
-    expect(chip({ ...base, trackSaw: true }).textContent).toBe("Shapeoko 5 Pro · 4 x 4 · track saw");
+    expect(chip({ ...base, trackSaw: true }).textContent).toBe("Shapeoko 5 Pro · 4 × 4 ft · track saw");
   });
 
   it("the spindle head, and the sheet in millimetres in a metric document", () => {
-    expect(chip({ ...base, head: "spindle", tableSaw: true }, vi.fn(), true).textContent).toBe("Shapeoko 5 Pro · 1219 x 1219 · spindle · table saw");
+    expect(chip({ ...base, head: "spindle", tableSaw: true }, vi.fn(), true).textContent).toBe("Shapeoko 5 Pro · 1219 × 1219 mm · spindle · table saw");
   });
 });

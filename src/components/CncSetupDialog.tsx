@@ -1144,7 +1144,7 @@ function JobsTab({ shop, set, units, stocks = [] }: { shop: Shop; set: (s: Shop)
 
 export function CncSetupDialog(p: CncSetupDialogProps) {
   const [shop, setShop] = useState<Shop>(() => p.initial ?? loadShop());
-  const [tab, setTab] = useState<CncTab>(p.tab ?? "tools");
+  const [tab, setTab] = useState<CncTab>(p.tab ?? "machine");
   const keep = p.onShop ?? saveShop;
   const set = (s: Shop) => {
     setShop(s);
