@@ -128,10 +128,10 @@ test("a farmhouse sink's apron stands in front of its cabinet, and the counterto
   await placeAt(page, 18, 12);
   await expect.poll(async () => await topNames(page)).toEqual(["A1 · Sink base 1"]);
   await expect(room(page)).not.toContainText(/not square|faces the wall|past the run/);
-  // The top was drawn before the sink was there: one button opens it over the bowl.
+  // The top was drawn before the sink was there: placing the sink opens it over the bowl in the same step, with nothing left to press.
   const slab = async () => (await solidsNow(page)).filter((x) => Math.abs(x.min[2] - 34.5) < 0.01 && x.max[2] < 37);
-  await room(page).getByRole("button", { name: "Fit the countertops to the cabinets" }).click();
   await expect(room(page)).not.toContainText("The countertops do not match");
+  await expect(room(page).getByRole("button", { name: "Fit the countertops to the cabinets" })).toHaveCount(0);
   await openRoomSection(page, "tops");
   // The apron is out at 25 1/2 in; the top ends at the run's 24 in and its 1 in overhang.
   const all = await solidsNow(page);

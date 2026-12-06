@@ -548,6 +548,15 @@ export function moveTo(parent, now, target) {
 /** The eight corners of a box. @param {{ min: V3, max: V3 }} b @returns {V3[]} */
 const cornersOf = (b) => /** @type {V3[]} */ ([0, 1].flatMap((i) => [0, 1].flatMap((j) => [0, 1].map((k) => [(i ? b.max : b.min)[0], (j ? b.max : b.min)[1], (k ? b.max : b.min)[2]]))));
 
+/** A box in the model's axes (the hull of some of a cabinet's solids: its farmhouse sink) once the cabinet has gone from `now`
+ * to `target`: the hull of its eight corners, moved with it. Exact for a slide and for a turn by quarters; a little large for
+ * any other angle. @param {{ min: V3, max: V3 }} box @param {Frame} now @param {Frame} target @returns {{ min: V3, max: V3 }} */
+export function movedBox(box, now, target) {
+  const m = compose(target, invert(now));
+  const pts = cornersOf(box).map((p) => apply(m, p));
+  return { min: /** @type {V3} */ ([0, 1, 2].map((k) => Math.min(...pts.map((q) => q[k])))), max: /** @type {V3} */ ([0, 1, 2].map((k) => Math.max(...pts.map((q) => q[k])))) };
+}
+
 /** A cabinet's own axes read from its parts, which are in the model's axes: x runs across from the
  * Left side's centre to the Right side's (the horizontal part of it), z is up, y = z x x runs from the
  * front to the back. The origin is the carcass's left, front, bottom corner (the sides' low corner in

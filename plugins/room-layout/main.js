@@ -18,7 +18,7 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, plugin, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, nearestWall, nextRunId, packPlan, readHeights, readRoom, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, movedBox, nearestWall, nextRunId, packPlan, readHeights, readRoom, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain } from "./room.js";
 import { MOST, tips } from "./tips.js";
 import { aimHeight, faceLines, wallUnderRay } from "./aim.js";
 import { LOW_TAG, lowItems, lowWall } from "./lowwall.js";
@@ -348,7 +348,41 @@ function relabel(b, cabs, r) {
 }
 
 /** The cabinets moved as `moves` says, standing there, for labelling in the same step. @param {Cab[]} cabs @param {Map<number, import("./room.js").Frame>} moves */
-const movedCabs = (cabs, moves) => cabs.map((c) => (moves.has(c.id) ? { ...c, world: /** @type {import("./room.js").Frame} */ (moves.get(c.id)) } : c));
+const movedCabs = (cabs, moves) =>
+  cabs.map((c) => {
+    const to = moves.get(c.id);
+    // Its farmhouse sink goes with it: the countertop is opened over the bowl where it will be.
+    return to ? { ...c, world: to, ...(c.sink ? { sink: movedBox(c.sink, c.world, to) } : {}) } : c;
+  });
+
+/** Move cabinets on the room's runs (the Place tool's click, Add to run, Close gaps): one undo step, with their labels. When the
+ * countertops in the model would not match the cabinets where they will stand, the room is built again in the same step (as
+ * a run started by Place is), so the tops follow and no "Fit the countertops to the cabinets" is left to press. A room whose
+ * tops stay as they are is not built again: the step is the moves and the labels alone, as it was. Inside an open group or
+ * component the room cannot be built: the moves are made, and the room says the tops do not match.
+ * @param {string} title @param {Cab[]} cabs @param {Map<number, import("./room.js").Frame>} moves where each moved cabinet will stand
+ * @returns {Promise<boolean>} whether it was done (a refusal is said) */
+async function moveOnRuns(title, cabs, moves) {
+  const after = movedCabs(cabs, moves);
+  /** @param {import("sawhorse").Batch} b */
+  const ops = (b) => {
+    for (const c of cabs) {
+      const to = moves.get(c.id);
+      if (to) b.transform([{ node: c.id }], /** @type {import("sawhorse").Transform} */ (moveTo(IDENTITY, c.world, to)));
+    }
+    relabel(b, after, room);
+  };
+  if (groupId != null && (await model.document()).context == null && topsStale(tops(room, after), (await model.solids()).filter((x) => x.tag === TOPS_TAG))) return build(room, title, ops, after);
+  const b = model.batch(title);
+  ops(b);
+  try {
+    await b.commit();
+    return true;
+  } catch (e) {
+    await ui.notify(`${title}: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
+    return false;
+  }
+}
 
 /** Pack a run: its cabinets side by side from its left end (against a corner cabinet that is in
  * another run's way, which never moves), in the order they stand, each on its own height, and
@@ -366,24 +400,15 @@ async function packRun(id) {
   if (!p.moves) return void (await ui.notify(`Run ${id}: nothing to pack.`));
   /** @type {Map<number, import("./room.js").Frame>} */
   const moves = new Map();
-  const b = model.batch(`Pack run ${id}`);
   list.forEach((m, k) => {
     if (plan.held.has(m.cab.id)) return;
     const back = alongRun(room, r, m.cab).back;
     // On the floor or its base frame (a wall run's cabinets keep their height).
     const off = back < -TOL && lineOf(room, r.wall) ? back : 0;
     const z0 = r.kind === "wall" ? footprint(m.cab).z0 : floorFor(m.cab, lastFrames, frameOnRun(room, r, m.cab, p.t[k], 0, off));
-    const target = frameOnRun(room, r, m.cab, p.t[k], z0, off);
-    moves.set(m.cab.id, target);
-    b.transform([{ node: m.cab.id }], /** @type {import("sawhorse").Transform} */ (moveTo(IDENTITY, m.cab.world, target)));
+    moves.set(m.cab.id, frameOnRun(room, r, m.cab, p.t[k], z0, off));
   });
-  relabel(b, movedCabs(cabs, moves), room);
-  try {
-    await b.commit();
-    await ui.notify(p.anyHeld ? `Run ${id} packed against its corner cabinet.` : `Run ${id} packed: ${fmtU(p.left)} left at its right end.`);
-  } catch (e) {
-    await ui.notify(`Pack run ${id}: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
-  }
+  if (await moveOnRuns(`Pack run ${id}`, cabs, moves)) await ui.notify(p.anyHeld ? `Run ${id} packed against its corner cabinet.` : `Run ${id} packed: ${fmtU(p.left)} left at its right end.`);
 }
 
 /** Put a cabinet on a run at the first space that fits it, labelled with the run in the same undo step (as the Place tool's click). @param {number} id @param {string} runId */
@@ -394,14 +419,7 @@ async function addToRun(id, runId) {
   if (!c || !r || !isPlain(c.node.transform)) return;
   const spot = addSpot(room, r, c, cabs, lastFrames);
   if (!spot) return void (await ui.notify(`No room for ${bareName(c.name)} on run ${runId} now.`, { kind: "warning" }));
-  const b = model.batch(`Add ${bareName(c.name)} to run ${runId}`);
-  b.transform([{ node: c.id }], /** @type {import("sawhorse").Transform} */ (moveTo(IDENTITY, c.world, spot.frame)));
-  relabel(b, movedCabs(cabs, new Map([[c.id, spot.frame]])), room);
-  try {
-    await b.commit();
-  } catch (e) {
-    await ui.notify(`Add to run: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
-  }
+  await moveOnRuns(`Add ${bareName(c.name)} to run ${runId}`, cabs, new Map([[c.id, spot.frame]]));
 }
 
 /** Put a cabinet on the floor, or on its base frame (room.js floorMoves): it and the frame it stands on
@@ -1637,14 +1655,7 @@ async function drop(c, s) {
     await refresh();
     return;
   }
-  const b = model.batch(title);
-  b.transform([{ node: c.id }], /** @type {import("sawhorse").Transform} */ (moveTo(IDENTITY, me.world, s.frame)));
-  relabel(b, movedCabs(cabs, new Map([[c.id, s.frame]])), room);
-  try {
-    await b.commit();
-  } catch (e) {
-    await ui.notify(`Place: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
-  }
+  await moveOnRuns(title, cabs, new Map([[c.id, s.frame]]));
   await refresh();
 }
 

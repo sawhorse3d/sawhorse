@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Room layout: the countertop follows a cabinet as it is placed, 2026-12-06)
+
+- **Place, Add to run and Close gaps fit the countertop in the same step.** A cabinet placed on a run that was already there was moved and the countertop left as it was: every placement ended with "The countertops do not match the cabinets as they stand now." and **Fit the countertops to the cabinets** to press. Now the top is built again with the move, in one undo step (as it already was when Place started the run), and a farmhouse sink's opening goes with its cabinet. One Ctrl+Z takes the move and the top back. A room whose tops would not change is not built again: the step is the move and the labels, as it was. The line and its button stay for a cabinet made or moved outside the room's own tools. (`moveOnRuns` in `plugins/room-layout/main.js`, `movedBox` in `room.js`; `e2e/tops-follow.spec.ts`, `src/plugins/room-movedbox.test.ts`.)
+
 ### Fixed (Room layout and Cabinet generator: every length is written with its unit, 2026-12-06)
 
 - **Every length the Room panel writes carries its unit.** Before, a status line or a note said "The walls do not close: the last corner is 128 from the first." and "B1's top is at 93". Now it says "128 in from the first" and "B1's top is at 93 in". A metric document gets "mm", a feet-and-inches one keeps its own marks, and the measurement boxes and length fields stay bare.

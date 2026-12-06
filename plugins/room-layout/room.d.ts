@@ -155,6 +155,8 @@ export function compose(a: Frame, b: Frame): Frame;
 export function invert(m: Frame): Frame;
 export function frameOnRun(room: Room, r: Run, box: { min: V3; max: V3 }, t: number, z0: number, back?: number): Frame;
 export function moveTo(parent: Frame, now: Frame, target: Frame): Frame;
+/** A box in the model's axes once its cabinet has gone from `now` to `target`: the hull of its corners, moved with it. */
+export function movedBox(box: { min: V3; max: V3 }, now: Frame, target: Frame): { min: V3; max: V3 };
 export function frameFromParts(left: { min: V3; max: V3 }, right: { min: V3; max: V3 }, all: { min: V3; max: V3 }[]): { world: Frame; min: V3; max: V3 } | null;
 export function cabinetFrame(world: Frame, box: { min: V3; max: V3 }, parts?: { left?: { min: V3; max: V3 }; right?: { min: V3; max: V3 }; all: { min: V3; max: V3 }[]; shown?: boolean } | null): { world: Frame; min: V3; max: V3 };
 export function footprint(c: Cab): { corners: V2[]; z0: number; z1: number };
