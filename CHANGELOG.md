@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Cabinet generator: one starting width for a filler, 2026-12-06)
+
+- **The corner filler starts at 50 mm in a metric document, like every other filler.** It started at 75 mm while the row's fillers started at 50 mm (both 3 in in an inch document); both now read one value (`fillerStart` in `trimsizes.js`). A width already stored on the device is read first and kept, and an inch document is unchanged.
+
 ### Fixed (Project setup: the shop starts on a ladder base, 2026-12-06)
 
 - **A new Project setup starts with no toe kicks.** When nothing is kept on the device, the dialog opens on the ladder base (every row on a frame of 2x4s on edge) with the track saw on, as the shop builds. A setup already kept, a toe-kick one included, is read back exactly as it was saved; the plain `defaultSetup()` is unchanged.

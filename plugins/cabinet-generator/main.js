@@ -26,6 +26,7 @@ import { clearanceText, areaText, fitFromPicks, ladderRecord, liveLadders, partA
 import { apply, applyVector, BASE_LUMBER, boxesOf, cncLength, edgesOf, freeName, ladderPicture, nextName, rigid, sawStripDefaults, compose, cutRows, IDENTITY, invert, lineUp, lumberDefaults, normalizeBase, placeNext, planBase, reach, rightOf, rowLayout, rowOf, TOUCH, translation, unturned } from "./row.js";
 import { APPLIANCES, finishedLine, KCMA, openingStart, OTR, planCabinet, trimChecks, trimEnds } from "./trim.js";
 import { blindOn } from "./blind.js";
+import { fillerStart } from "./trimsizes.js";
 import { followXform, offFloor, planFollow, standsOn } from "./follow.js";
 import { blindFixes, checksAround, cornerPlace, stripDefault } from "./blindrow.js";
 import { deadCorner, deadSide } from "./deadcorner.js";
@@ -307,7 +308,7 @@ const slide = (parent, v) => /** @type {import("sawhorse").Transform} */ (compos
  * `deadRight` and `deadLeft`: at a dead corner, a filler strip on each row closing the corner (deadcorner.js).
  * @typedef {import("./row.js").Place | "deadRight" | "deadLeft" | "apart"} PlaceNew */
 let place = /** @type {PlaceNew} */ ((await storage.app.get("place")) ?? "right");
-let filler = /** @type {number} */ ((await storage.app.get("filler")) ?? (metric() ? 75 * MM : 3 * IN));
+let filler = /** @type {number} */ ((await storage.app.get("filler")) ?? fillerStart(metric()));
 /** The depth of a cabinet over the room's refrigerator (kept for next time): 24 in to start, the owner's figure. */
 let overDepth = /** @type {number} */ (Number(await storage.app.get("overDepth")) || 24 * IN);
 /** The cabinet a new one goes against (the one edited, else the last made or edited), named. @type {{ id: number, name: string } | null} */
