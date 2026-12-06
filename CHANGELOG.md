@@ -8,6 +8,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **Where a part has wood along a line, to the face.** The first piece of the fit report (`docs/ASSEMBLY-GUIDE-PLAN.md`): `src/fit/runs.ts` reads a part's shape and gives the stretches of wood along any straight line through it, exactly, by every face the line crosses. Nothing in the app uses it yet; a test holds it against the older sampled measure.
 - **A cabinet's parts as pieces in groups, each with its edge bands.** `src/fit/pieces.ts` turns the planner's parts into one piece for each cut copy, sorted into Box, Drawer 1 …, Tray 1 …, Doors, and Ends and fillers. A banded part's bands are added as boxes on its edges, so the piece is the size it is when built, not the blank the model draws. Nothing in the app uses it yet.
+- **Every pair of facing faces between two pieces, with the gap between them.** `src/fit/facing.ts` finds, along each axis, where a face of one piece looks at a face of another, and gives the gap, the area and the place. A gap below zero means the two are in each other. Nothing in the app uses it yet.
 
 ### Changed (docs: the guides name the Kitchen tab and Shop > Stock…, 2026-12-06)
 
