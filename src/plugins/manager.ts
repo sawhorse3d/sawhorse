@@ -3,6 +3,7 @@
 // PluginHost per running plugin, what each has added (commands, panels, tools), and the
 // answers to their requests (the model, the window, storage, files, the network). React
 // reads it through `subscribe` / `version` (usePlugins.ts); the app gives it an AppBridge.
+import { askKey, describeAsk, pluginsItems } from "../../packages/plugin-api/src/asks.ts";
 import { describeNetEntry, originAllowed, PERMISSION_TEXT, type Manifest, type Permission, type ToolContribution } from "../../packages/plugin-api/src/manifest.ts";
 import type { Data } from "../../packages/plugin-api/src/rpc.ts";
 import type { KernelClient } from "../kernel/client";
@@ -16,10 +17,12 @@ import { DEFAULT_HOST_OPTIONS, PluginHost, PluginRefusal, workerChannel, type Ch
 import { preparePackage, type Prepared } from "./checker";
 import { loadPackage, type PluginPackage, type PluginSource } from "./loader";
 import { boundsOf, cutListOf, definitionsOf, entitiesOfTargets, nodesOf, selectionOf, solidOf, solidsOf, statsOf, treeOf } from "./model";
+import { Answers, ask } from "./asking";
 import { checkBody, isInput, patchFields, valuesOf, type FieldValue, type PanelField } from "./panel";
 import type { PluginPlatform } from "./platform";
 import { AppStore, DocStore, grantCovers, grantMatches, loadGrants, saveGrants, trimGrant, type Grant } from "./store";
 import { redactToolEvent } from "./toolEvent";
+import { viewLinesOf, type ViewLine } from "./viewLines";
 import { checkToolView, type PluginToolView } from "./toolView";
 import { readPluginZip } from "./zip";
 
@@ -295,10 +298,12 @@ export function batchCounts(ops: unknown[], state: DocState | null | undefined, 
 }
 
 /** What the permission dialog lists for a manifest. */
-export function permissionLines(m: Manifest): { permission: Permission; title: string; detail: string }[] {
+export function permissionLines(m: Manifest): { permission: Permission; title: string; detail: string; items?: string[] }[] {
   // Lane 17: each net entry as what it reaches ("https://api.example.com", "any port on
-  // localhost (http or https)"), not as written.
-  return m.permissions.map((p) => ({ permission: p, ...PERMISSION_TEXT[p], detail: p === "net" ? `${PERMISSION_TEXT.net.detail}: ${m.net.map(describeNetEntry).join(", ")}` : PERMISSION_TEXT[p].detail }));
+  // localhost (http or https)"), not as written. "Work with other plugins" lists each ask
+  // ("Ask <plugin id>: <request id>") and each answer ("Answer: <title>") on a line of its own:
+  // titles are the plugin's own words, so they are not run together with the app's.
+  return m.permissions.map((p) => ({ permission: p, ...PERMISSION_TEXT[p], detail: p === "net" ? `${PERMISSION_TEXT.net.detail}: ${m.net.map(describeNetEntry).join(", ")}` : PERMISSION_TEXT[p].detail, ...(p === "plugins" ? { items: pluginsItems(m) } : {}) }));
 }
 
 export class PluginManager {
@@ -308,6 +313,8 @@ export class PluginManager {
   private hosts = new Map<string, PluginHost>();
   /** The plugins that follow transforms (model.followTransforms), by id. */
   private followers = new Set<string>();
+  /** The requests each running plugin has registered an answer for (plugin.answer). */
+  private answers = new Answers();
   private grants: Record<string, Grant> = loadGrants();
   /** The sample plugins: loading them (bundled.ts) and whether they are listed yet. */
   private samples: Promise<void> | null = null;
@@ -454,13 +461,13 @@ export class PluginManager {
     // Lane 17: a grant that holds for these files shrinks to what they ask for, so a
     // permission (or a net entry) dropped and asked for again later needs the person again.
     if (r.ok && grant && matches) {
-      const trimmed = trimGrant(grant, r.pkg.manifest.permissions, r.pkg.manifest.net);
+      const trimmed = trimGrant(grant, r.pkg.manifest.permissions, r.pkg.manifest.net, r.pkg.manifest.asks);
       if (trimmed !== grant) {
         this.grants[id] = grant = trimmed;
         saveGrants(this.grants);
       }
     }
-    const covers = r.ok && grantCovers(grant, r.pkg.manifest.permissions, r.pkg.manifest.net);
+    const covers = r.ok && grantCovers(grant, r.pkg.manifest.permissions, r.pkg.manifest.net, r.pkg.manifest.asks);
     const entry: PluginEntry = r.ok
       ? { id, name: r.pkg.manifest.name, version: r.pkg.manifest.version, source, pkg: r.pkg, digest, errors: [], location, enabled: covers && matches, status: "disabled", lastError: null, logs: prev?.logs ?? [] }
       : { id, name: r.name, version: "", source, pkg: null, digest, errors: r.errors, location, enabled: false, status: "invalid", lastError: r.errors[0] ?? null, logs: prev?.logs ?? [] };
@@ -468,7 +475,7 @@ export class PluginManager {
     // Asking for more than was granted turns it off until granted again.
     if (r.ok && grant && !covers) {
       const g = grant;
-      const more = [...r.pkg.manifest.permissions.filter((p) => !g.permissions.includes(p)), ...r.pkg.manifest.net.filter((n) => !(g.net ?? []).includes(n)).map((n) => `net ${n}`)];
+      const more = [...r.pkg.manifest.permissions.filter((p) => !g.permissions.includes(p)), ...r.pkg.manifest.net.filter((n) => !(g.net ?? []).includes(n)).map((n) => `net ${n}`), ...r.pkg.manifest.asks.filter((a) => !(g.asks ?? []).includes(askKey(a))).map(describeAsk)];
       entry.lastError = `This version asks for more (${more.join(", ")}): enable it again to allow that.`;
     }
     // A grant is for the package the person enabled, not for its id: other files with the
@@ -535,7 +542,7 @@ export class PluginManager {
     if (!this.entries.has(id)) await this.loadSamples();
     const e = this.entries.get(id);
     if (!e?.pkg) throw new Error(e ? e.errors.join("; ") : `no plugin ${id}`);
-    this.grants[id] = { version: e.pkg.manifest.version, permissions: [...e.pkg.manifest.permissions], ...(e.pkg.manifest.net.length ? { net: [...e.pkg.manifest.net] } : {}), digest: e.digest, source: e.source, ...(e.location ? { location: e.location } : {}) };
+    this.grants[id] = { version: e.pkg.manifest.version, permissions: [...e.pkg.manifest.permissions], ...(e.pkg.manifest.net.length ? { net: [...e.pkg.manifest.net] } : {}), ...(e.pkg.manifest.asks.length ? { asks: e.pkg.manifest.asks.map(askKey) } : {}), digest: e.digest, source: e.source, ...(e.location ? { location: e.location } : {}) };
     saveGrants(this.grants);
     e.enabled = true;
     e.lastError = null;
@@ -623,6 +630,7 @@ export class PluginManager {
 
   private stop(id: string, reason: string | null, status: HostStatus = "stopped"): void {
     this.followers.delete(id);
+    this.answers.drop(id);
     const host = this.hosts.get(id);
     if (host) {
       host.stop(reason, status);
@@ -633,6 +641,7 @@ export class PluginManager {
   }
 
   private dropContributions(id: string): void {
+    this.answers.drop(id);
     for (const m of [this.commands, this.panels, this.tools] as Map<string, { plugin: string }>[]) for (const [k, v] of m) if (v.plugin === id) m.delete(k);
     const active = this.bridge.activeTool();
     if (active.startsWith(`plugin:${id}/`)) this.bridge.activateTool("select");
@@ -666,6 +675,28 @@ export class PluginManager {
     if (!c) return;
     try {
       await this.hosts.get(c.plugin)?.call("command", [c.id], c.title);
+    } catch (e) {
+      this.bridge.status(`${c.pluginName}: "${c.title}" failed: ${e instanceof Error ? e.message : String(e)}`, "error");
+    }
+  }
+
+  /** The lines running plugins add to the 3D view's right-click menu for a right-click (worked out from the manifests; no plugin is called). */
+  viewLines(onFace: boolean): ViewLine[] {
+    const running = [...this.hosts.values()].filter((h) => h.alive && h.has("model.read")).map((h) => h.pkg.manifest);
+    return viewLinesOf(running, this.commands, onFace);
+  }
+
+  /** Run a plugin's command from its line in the view's menu, told what was clicked (`at`, from `viewClick`). */
+  async runViewLine(line: ViewLine, at: Data): Promise<void> {
+    const c = this.commands.get(line.key);
+    const host = c ? this.hosts.get(c.plugin) : undefined;
+    // The plugin stopped since the menu opened (its commands went with it), or is not allowed what `at` tells.
+    if (!c || !host || !host.alive || !host.has("model.read")) {
+      this.bridge.status(`${line.plugin} is not running.`, "warning");
+      return;
+    }
+    try {
+      await host.call("command", [c.id, at], c.title);
     } catch (e) {
       this.bridge.status(`${c.pluginName}: "${c.title}" failed: ${e instanceof Error ? e.message : String(e)}`, "error");
     }
@@ -772,7 +803,7 @@ export class PluginManager {
     const m = host.pkg.manifest;
     const b = this.bridge;
     const state = () => b.scene()?.state ?? null;
-    const declared = (kind: "commands" | "panels" | "tools", id: unknown) => {
+    const declared = (kind: "commands" | "panels" | "tools" | "requests", id: unknown) => {
       const found = typeof id === "string" ? (m.contributes[kind] as { id: string }[]).find((c) => c.id === id) : undefined;
       if (!found) throw new PluginRefusal(`plugin.json declares no ${kind.slice(0, -1)} ${JSON.stringify(id)} under contributes.${kind}`, "invalid");
       return found;
@@ -905,13 +936,22 @@ export class PluginManager {
         }
       }
 
+      // -- other plugins (asking.ts)
+      case "plugins.answer": {
+        const r = declared("requests", p.id) as { id: string };
+        this.answers.add(m.id, r.id);
+        return null;
+      }
+      case "plugins.ask":
+        return ask(host, p, (id) => this.hosts.get(id), this.answers);
+
       // -- the window
       case "ui.registerCommand": {
         const c = declared("commands", p.id) as { id: string; title: string };
         const key = `${m.id}/${c.id}`;
         // Registering the same command again changes nothing (and redraws nothing).
         if (this.commands.has(key)) return null;
-        this.commands.set(key, { key, plugin: m.id, pluginName: m.name, id: c.id, title: c.title, group: m.contributes.menus.find((x) => x.command === c.id)?.group, shortcut: shortcutFor("command", c.id) });
+        this.commands.set(key, { key, plugin: m.id, pluginName: m.name, id: c.id, title: c.title, group: m.contributes.menus.find((x) => x.command === c.id && x.where !== "view")?.group, shortcut: shortcutFor("command", c.id) });
         this.changed();
         return null;
       }

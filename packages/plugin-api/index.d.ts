@@ -32,13 +32,45 @@ declare module "sawhorse" {
     normal: Vec3;
   }
 
-  export type Permission = "model.read" | "model.write" | "ui" | "storage" | "file" | "net";
+  export type Permission = "model.read" | "model.write" | "ui" | "storage" | "file" | "net" | "plugins";
 
   /** The API version this module speaks. */
   export const apiVersion: 1;
 
-  /** This plugin, as its manifest declares it. */
-  export const plugin: { readonly id: string; readonly name: string; readonly version: string; readonly permissions: readonly Permission[] };
+  /** Who asked: the asking plugin's id and name, as the app knows them (not as the plugin says). */
+  export interface Asker {
+    readonly id: string;
+    readonly name: string;
+  }
+
+  /** This plugin, as its manifest declares it, and the calls between plugins. */
+  export const plugin: {
+    readonly id: string;
+    readonly name: string;
+    readonly version: string;
+    readonly permissions: readonly Permission[];
+    /**
+     * plugins. Ask another plugin to do what it offers. `pluginId` and `requestId` must be one of
+     * the pairs in this plugin's manifest `asks`, and the other plugin must be running, declare the
+     * request under `contributes.requests` and have registered an answer for it. `data` is plain
+     * data (at most 4 MB); the answer is plain data too, or null when the handler returned nothing.
+     * The answering plugin acts under its own permissions, as its own undo step; this plugin gets
+     * none of them and the app adds nothing to `data` or to the answer. Rejects with a
+     * PluginApiError: "permission" (the pair is not in `asks`), "not_found" (not running, does not
+     * declare the request, or has not registered an answer: the message says which), "refused"
+     * (the handler threw: the message is its error, with the plugin's name first), "stopped" (the
+     * answering plugin stopped while this waited), "timeout" (no answer in 5 minutes; the answering
+     * plugin may still finish what it was doing), "too_large", "invalid", "busy" (4 asks at once).
+     */
+    ask(pluginId: string, requestId: string, data?: unknown): Promise<unknown>;
+    /**
+     * plugins. Answer `requestId`, declared in contributes.requests, when another plugin asks. The
+     * handler gets the asker's data and who asked, and returns the answer (plain data) or a promise
+     * of it; a handler that throws refuses the ask with its message. Registering the same id again
+     * replaces the handler. Call it at the top level, as registerCommand.
+     */
+    answer(requestId: string, handler: (data: unknown, from: Asker) => unknown): Promise<void>;
+  };
 
   /** A line in the plugin's developer console (Plugins pane). `console.log` goes there too. No permission. */
   export function log(...args: unknown[]): void;
@@ -445,6 +477,20 @@ declare module "sawhorse" {
     picked: { entity: SelectionItem | null; point: Vec3; surface: SurfaceHit | null } | null;
   }
 
+  /**
+   * What a command is told when it was chosen from the 3D view's right-click menu (a `menus` entry
+   * with `"where": "view"`): `undefined` from the Plugins menu or a shortcut. `ray`, `snap` and
+   * `picked` are what a tool's click event carries for that point; `selection` is what was
+   * selected before the right-click (a right-click on something outside the selection selects it
+   * first, so `model.selection()` is no longer that).
+   */
+  export interface ViewClick {
+    ray: { origin: Vec3; dir: Vec3 };
+    snap: ToolEvent["snap"];
+    picked: ToolEvent["picked"];
+    selection: SelectionItem[];
+  }
+
   /** A face (or sketch region) under the cursor with its plane frame. */
   export interface SurfaceHit {
     at: { kind: "face"; solid: number; face: number } | { kind: "region"; sketch: number; region: number };
@@ -488,7 +534,7 @@ declare module "sawhorse" {
 
   export const ui: {
     /** ui. Declared in contributes.commands; shown in the Plugins menu. */
-    registerCommand(spec: { id: string; run(): unknown }): Promise<void>;
+    registerCommand(spec: { id: string; run(at?: ViewClick): unknown }): Promise<void>;
     /** ui. Declared in contributes.panels; shown in the Plugins pane under the plugin's name. */
     registerPanel(spec: PanelSpec): Promise<Panel>;
     /** ui. Declared in contributes.tools; shown in the rail's plugin group. */

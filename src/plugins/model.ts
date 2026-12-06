@@ -320,10 +320,24 @@ export function cutListOf(c: CutList) {
   };
 }
 
+/** Whether a surface under the cursor is a face of a solid (not a sketch region): the one test
+ * a plugin's `snap.surface.at.kind === "face"` is made from, and the view menu's `on: "face"`. */
+const isFaceAt = (a: SurfaceHit["at"]): a is Extract<SurfaceHit["at"], { kind: "face" }> => a.kind === "face";
+export function isFaceHit(s: SurfaceHit | null | undefined): boolean {
+  return !!s && isFaceAt(s.at);
+}
+
 function surfaceOf(s: SurfaceHit | null | undefined) {
   if (!s) return null;
-  const at = s.at.kind === "face" ? { kind: "face" as const, solid: s.at.object, face: s.at.face } : { kind: "region" as const, sketch: s.at.sketch, region: s.at.region };
+  const at = isFaceAt(s.at) ? { kind: "face" as const, solid: s.at.object, face: s.at.face } : { kind: "region" as const, sketch: s.at.sketch, region: s.at.region };
   return { at, frame: s.frame, point: s.point };
+}
+
+/** What a resolved pointer event carries of the model, plugin-shaped: the eye ray, the snap and the
+ * pick. A plugin tool's event and a view-menu command's `at` are both made here. */
+export function pointOfEvent(e: { ray: { origin: V3; dir: V3 }; snap: Parameters<typeof snapOfEvent>[0]; picked: Picked | null }, state: DocState | null) {
+  const pick = snapOfEvent(e.snap, e.picked, state);
+  return { ray: { origin: e.ray.origin, dir: e.ray.dir }, snap: pick.snap, picked: pick.picked };
 }
 
 /** A tool event's picture (snap and pick), plugin-shaped. */

@@ -15,6 +15,7 @@ import { batchCounts, batchRefusedWithoutRead, MAX_BATCH_OPS, permissionLines, P
 import { isLimitRefusal, MODEL_LIMITS } from "../kernel/limits";
 import { grantCovers, grantMatches, loadGrants, packageDigest, trimGrant } from "./store";
 import { checkToolView } from "./toolView";
+import { clickedFace, viewClick } from "./viewLines";
 
 const flush = async () => {
   for (let i = 0; i < 6; i++) await Promise.resolve();
@@ -210,6 +211,107 @@ describe("contributions", () => {
     expect(m.tools.size + m.commands.size).toBe(0);
     expect(c.terminated).toBe(true);
     expect(m.get(id)!.status).toBe("disabled");
+  });
+});
+
+describe("lines in the 3D view's right-click menu (ADR-0016)", () => {
+  const lined = (permissions = ["ui", "model.read"]) => ({
+    permissions,
+    contributes: {
+      commands: [{ id: "snap", title: "Snap to face" }, { id: "size", title: "Show size" }, { id: "plain", title: "Plain" }],
+      menus: [{ command: "snap", where: "view", on: "face" }, { command: "size", where: "view" }, { command: "plain", group: "Make" }],
+    },
+  });
+  const register = async (r: Awaited<ReturnType<typeof running>>, ids = ["snap", "size", "plain"]) => {
+    for (const id of ids) expect(await r.req(r.c, "ui.registerCommand", { id })).toMatchObject({ ok: true });
+  };
+  const calls = (c: FakeChannel) => c.posted.filter((p) => p.t === "call") as Extract<HostMessage, { t: "call" }>[];
+  // A right-click on solid 7's face 3, as the app resolves it.
+  const surface = { at: { kind: "face" as const, object: 7, face: 3 }, frame: { origin: [0, 0, 0.1], normal: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] }, point: [0.1, 0.05, 0.1], t: 1 };
+  const click = {
+    ray: { origin: [1, -5, 2], dir: [0, 1, 0] },
+    snap: { point: [0.1, 0.05, 0.1], kind: "on-face", tip: "On Face", surface, entity: { kind: "face", object: 7, face: 3 }, lines: [] },
+    picked: { entity: { kind: "object", object: 7 }, point: [0.1, 0.05, 0.1], surface },
+  };
+
+  it("are worked out from the manifest for what was clicked, in manifest order, and name the plugin", async () => {
+    const r = await running(lined());
+    await register(r);
+    expect(r.m.viewLines(true).map((l) => l.label)).toEqual(["Snap to face (Test)", "Show size (Test)"]);
+    expect(r.m.viewLines(false).map((l) => l.label)).toEqual(["Show size (Test)"]);
+    // Nothing was sent to the plugin to work them out.
+    expect(calls(r.c)).toHaveLength(0);
+    // The line in the Plugins menu is where it was, with its group.
+    expect([...r.m.commands.values()].find((c) => c.id === "plain")).toMatchObject({ group: "Make" });
+  });
+
+  it("a command the plugin has not registered, or a plugin that stopped, adds none", async () => {
+    const r = await running(lined());
+    await register(r, ["size"]);
+    expect(r.m.viewLines(true).map((l) => l.label)).toEqual(["Show size (Test)"]);
+    r.m.disable(r.id);
+    expect(r.m.viewLines(true)).toEqual([]);
+  });
+
+  it("a plugin with no view line adds none, and its command from the Plugins menu gets no argument", async () => {
+    const r = await running({ permissions: ["ui", "model.read"], contributes: { commands: [{ id: "go", title: "Go" }], menus: [{ command: "go" }] } });
+    await register(r, ["go"]);
+    expect(r.m.viewLines(true)).toEqual([]);
+    void r.m.runCommand("org.example.test/go");
+    await flush();
+    expect(calls(r.c).pop()).toMatchObject({ fn: "command", args: ["go"] });
+    expect(calls(r.c).pop()!.args).toHaveLength(1);
+  });
+
+  it("a line run from the view's menu calls the command with what was clicked and what was selected before; the Plugins menu still gives none", async () => {
+    const r = await running(lined());
+    await register(r);
+    const [line] = r.m.viewLines(true);
+    const at = viewClick(click as never, [{ kind: "object", object: 7 }], state);
+    void r.m.runViewLine(line, at);
+    await flush();
+    const call = calls(r.c).pop()!;
+    expect(call).toMatchObject({ fn: "command", args: ["snap", { ray: click.ray, snap: { kind: "on-face", surface: { at: { kind: "face", solid: 7, face: 3 } } }, picked: { entity: { kind: "solid", id: 7 } }, selection: [{ kind: "solid", id: 7 }] }] });
+    r.c.fromPlugin({ t: "done", id: call.id, ok: true, value: null });
+    await flush();
+    void r.m.runCommand("org.example.test/snap");
+    await flush();
+    expect(calls(r.c).pop()!.args).toEqual(["snap"]);
+  });
+
+  it("the view path builds the point as a plugin tool's click event does", async () => {
+    const r = await running({ permissions: ["ui", "model.read"], contributes: { commands: [{ id: "go", title: "Go" }], tools: [{ id: "t", title: "Tool" }] } });
+    await r.req(r.c, "ui.registerTool", { id: "t" });
+    const tool = new PluginTool(fakeHost(), r.m, "plugin:org.example.test/t");
+    tool.onEvent({ type: "click", x: 1, y: 2, shift: false, ctrl: false, alt: false, ...click } as never);
+    await flush();
+    const sent = (calls(r.c).find((p) => p.fn === "tool.event")!.args[1]) as Record<string, unknown>;
+    const at = viewClick(click as never, [], null) as Record<string, unknown>;
+    expect({ ray: at.ray, snap: at.snap, picked: at.picked }).toEqual({ ray: sent.ray, snap: sent.snap, picked: sent.picked });
+    expect(at.selection).toEqual([]);
+    expect(clickedFace(click.snap as never)).toBe(true);
+    expect(clickedFace({ surface: { ...surface, at: { kind: "region", sketch: 1, region: 2 } } } as never)).toBe(false);
+    expect(clickedFace({ surface: null })).toBe(false);
+    expect(clickedFace(null)).toBe(false);
+    tool.dispose();
+  });
+
+  it("a plugin that stopped after the menu opened: the status line says it is not running, and nothing is sent", async () => {
+    const r = await running(lined());
+    await register(r);
+    const [line] = r.m.viewLines(true);
+    r.m.disable(r.id);
+    await r.m.runViewLine(line, viewClick(click as never, [], state));
+    expect(r.statuses.at(-1)).toMatchObject({ text: "Test is not running.", kind: "warning" });
+    expect(calls(r.c)).toHaveLength(0);
+  });
+
+  it("a plugin whose manifest asks for a view line without model.read is refused, never run", async () => {
+    const t = setup();
+    const e = await t.m.loadSession(files(lined(["ui"])));
+    expect(e.status).toBe("invalid");
+    expect(e.errors.join()).toContain('"permissions" must include "model.read"');
+    expect(t.m.viewLines(true)).toEqual([]);
   });
 });
 
@@ -632,7 +734,7 @@ describe("the network allowlist is by origin (lane 17, F3)", () => {
   });
 
   it("the enable dialog says what each entry reaches, \"any port on localhost\" among them", () => {
-    const m = { ...JSON.parse(manifest({ permissions: ["net"], net: ["localhost", "*.example.org", "https://api.example.com:8443"] })), contributes: { commands: [], panels: [], tools: [], menus: [], shortcuts: [] }, entry: "main.js" };
+    const m = { ...JSON.parse(manifest({ permissions: ["net"], net: ["localhost", "*.example.org", "https://api.example.com:8443"] })), contributes: { commands: [], panels: [], tools: [], menus: [], shortcuts: [], requests: [] }, asks: [], entry: "main.js" };
     const net = permissionLines(m).find((l) => l.permission === "net")!;
     expect(net.detail).toBe("only the sites listed here: any port on localhost (http or https), https://*.example.org (any subdomain of example.org), https://api.example.com:8443");
   });
