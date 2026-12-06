@@ -18,7 +18,7 @@ import { loadPackage, type PluginPackage, type PluginSource } from "./loader";
 import { boundsOf, cutListOf, definitionsOf, entitiesOfTargets, nodesOf, selectionOf, solidOf, solidsOf, statsOf, treeOf } from "./model";
 import { checkBody, isInput, patchFields, valuesOf, type FieldValue, type PanelField } from "./panel";
 import type { PluginPlatform } from "./platform";
-import { AppStore, DocStore, grantCovers, grantMatches, loadGrants, packageDigest, saveGrants, trimGrant, type Grant } from "./store";
+import { AppStore, DocStore, grantCovers, grantMatches, loadGrants, saveGrants, trimGrant, type Grant } from "./store";
 import { redactToolEvent } from "./toolEvent";
 import { checkToolView, type PluginToolView } from "./toolView";
 import { readPluginZip } from "./zip";
@@ -398,8 +398,8 @@ export class PluginManager {
   loadSamples(): Promise<void> {
     if (!this.samples) {
       this.samples = bundledPlugins().then(
-        (all) => {
-          for (const files of Object.values(all)) this.add(files, "bundled");
+        async (all) => {
+          for (const files of Object.values(all)) await this.add(files, "bundled");
           this.samplesListed = true;
           this.changed();
         },
@@ -421,9 +421,8 @@ export class PluginManager {
 
   /** Add (or replace) a plugin from its files, checked here (the bundled samples: small).
    * Returns the entry. */
-  add(files: Record<string, string>, source: PluginSource, location?: string): PluginEntry {
-    const result = loadPackage(files, source, location);
-    return this.addPrepared({ result, digest: result.ok ? packageDigest(result.pkg.files) : "" }, source, location);
+  async add(files: Record<string, string>, source: PluginSource, location?: string): Promise<PluginEntry> {
+    return this.addPrepared(await preparePackage(files, source, location), source, location);
   }
 
   /** Add (or replace) a plugin already checked (lane 16: large packages are checked in a
@@ -569,8 +568,13 @@ export class PluginManager {
     new AppStore(id).clear();
     this.entries.delete(id);
     // A bundled sample of the same id comes back.
-    const bundled = Object.values(await bundledPlugins()).find((f) => loadPackage(f, "bundled").ok && (loadPackage(f, "bundled") as { pkg: PluginPackage }).pkg.manifest.id === id);
-    if (bundled) this.add(bundled, "bundled");
+    for (const files of Object.values(await bundledPlugins())) {
+      const r = await loadPackage(files, "bundled");
+      if (r.ok && r.pkg.manifest.id === id) {
+        await this.add(files, "bundled");
+        break;
+      }
+    }
     this.changed();
   }
 

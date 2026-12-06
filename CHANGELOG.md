@@ -15,6 +15,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **The setup dialogs are fetched when they open.** Stock, CNC setup, Finishes, Project setup, Settings, the nesting problem and the import report are no longer part of the first download; each arrives in a moment the first time it opens, and is not drawn before then. If that download fails (offline, or an old page after an update), the dialog closes and the status line says so with a reload. Nothing else changes.
 
+### Changed (Start-up: the plugin checker loads with the first plugin, 2026-12-05)
+
+- **The plugin checker is fetched when a plugin is first checked.** Its parser is about 35 KB of the start download and is needed only to check a plugin's code. A plugin that was enabled before still starts at launch, once the checker has arrived, and nothing a plugin adds (buttons, panels, menu items) appears before it is ready. If the checker cannot be fetched, the plugin is refused with one line saying to reload; the rest of the app works. The permission prompts, the refusals and the sandbox are unchanged.
+
 ### Changed (Start-up: the sample plugins load when they are needed, 2026-12-05)
 
 - **Start-up downloads about 310 KB less.** The four sample plugins' files are about a third of the app's start-up script, and they are now fetched when the Plugins pane opens, when one is enabled or installed, or at start only if a plugin was enabled before. The Plugins pane shows "Loading the sample plugins…" for the moment it takes. If the files cannot be fetched (offline, or an old page after an update), the app says so on one line and the pane can be opened again after a reload. Nothing else changes: the samples, their permissions and what they write are the same.
