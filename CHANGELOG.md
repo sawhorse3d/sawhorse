@@ -43,6 +43,35 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **A new cabinet starts from Project setup, not from the last cabinet.** After **Generate**, the next cabinet takes the project's sheet and its name, the drawer box and back thicknesses, a ladder base's no-toe-kick box, the height for its kind (base, wall or tall), the pulls and the laminate facing. From the cabinet before it keeps only the width, height, depth, layout, shelves, drawers, doors and hinge side. Its end pieces, fillers, appliance openings, blind corner, sink and microwave start over, so a sink base's sink or a blind corner no longer turns up on the next cabinet. A width typed before a **Start from** pick now stays. With no project, and for the first cabinet, nothing changes: a test plans every starting point as before. Project setup now also passes the main sheet's name (when it has one) to new cabinets.
 
+### Fixed (plugins: a base frame goes where another plugin moves its cabinet, 2026-12-05)
+
+- **A plugin's move is followed like the person's.** When the room's Place, Add to run, Pack or Put on the floor moves a cabinet, the plugins that follow transforms (the cabinet generator, for a base frame) are asked the same way the Move tool asks them: the frame goes with the cabinet, in the same undo step. Before, only the app's own tools asked, and the frame was left behind. A plugin never follows its own batch. A follower's refusal refuses the batch, in one line.
+
+### Changed (docs: what a walk through the screens found, 2026-12-05)
+
+- **The layout plan, part two.** [docs/ONE-FLOW.md](docs/ONE-FLOW.md) gains two flows (uppers over a selected row or a base under it; a new cabinet that starts from the project, not the last cabinet), the counts from walking the room and cabinet screens, seventeen silent changes to stop, one name for each thing, and the sections in the order you work. [docs/ONE-FLOW-TEXT.md](docs/ONE-FLOW-TEXT.md) lists every line on the screen to change, with its rewrite.
+### Fixed (Files: Save As asks for a name in every browser, 2026-12-05)
+
+- **Save As always asks where the file goes.** In a browser with its own save dialog (Chrome, Edge) the dialog opens on the click itself, before the model is serialised, so it is never refused for coming too late. In a browser with no such dialog (Firefox, Safari), or when the dialog is refused, Save As asks the file's name in the app's own dialog and downloads it under that name; Escape cancels. Before, these cases downloaded the file at once under the name it had, with no question. File > Save still downloads at once there, and the status line now says the file went to the browser's downloads and that Save As names it. The desktop app is unchanged.
+### Fixed (Cabinet generator: a base frame stays with its cabinet, 2026-12-06)
+
+- **A frame goes with a cabinet that sits a little off its seat.** A cabinet counted as standing on its frame only when its bottom was on the frame's top to half a millimetre and square to a millionth of a degree: one set down by hand, or carried off its seat by a tool that kept a click's height, was treated as standing elsewhere, so a move left the frame behind and made a new one (the owner's trash cabinet lost its ladder this way). Now a cabinet within 1/8 in of the frame's top and back line, turned within half a degree, stands on it (`follow.js` SEAT and SEAT_TURN, placement tolerances, not cut dimensions). Cut geometry keeps its own tolerance.
+- **A frame follows across a group boundary.** A cabinet inside a group whose group is moved, or moved inside its open group, carries the frame at the top of the model under it, by the same motion of the model worked out in the frame's own axes. A frame the kernel cannot move from where you are (inside a closed group, or locked) refuses the move in one line that says what to open or unlock, instead of carrying the cabinet off alone.
+- **A cabinet's own new frame goes under it, on the floor.** A cabinet moved off its frame (or one with no frame, in a document with frames) got a frame built at its bottom, so the frame stood inside the cabinet. Now the frame goes under it: a cabinet that stood on a frame keeps its height, one on the floor is lifted onto the frame as Make does, and a frame is never built below the floor.
+- **A frame off the floor is named in Rows and base frames, with "Put it on the floor".** Each base frame whose bottom is not on the floor (above or below) gets a line saying how far, and one button moves it and the cabinets standing on it straight down (or up) to the floor, one undo step.
+- **A document without base frames pays one storage read per committed move**, not a full read of the model and the document's stores, before the follower finds nothing to do.
+
+### Added (Room layout: a cabinet off the floor is flagged, with one button, 2026-12-05)
+
+- **"Base 3 and its base frame are 0.95 in above the floor." with Put it on the floor.** The room check now says when a base or tall cabinet's bottom is not on the floor or on its base frame, however it got there (a move, a mate, a file from before). One button moves the cabinet, and the frame it stands on, straight down (or up onto the frame standing under it) in one undo step. Wall cabinets are not checked.
+
+### Fixed (Room layout: a placed cabinet stands on the floor or its base frame, 2026-12-05)
+
+- **Place, Add to run and Pack put a cabinet on the floor, or on a base frame.** The floor is 0, or the top of a base frame standing there, or the height of the frame the cabinet stands on now. Before, a cabinet 12 in up or less kept whatever height it had, so one left an inch off the floor by a move put every cabinet placed after it an inch up too. Wall runs keep their bottom. A cabinet already on the floor or on its frame places exactly as before.
+
+### Fixed (Mate keeps a part's height, 2026-12-05)
+
+- **Mate (G) no longer moves a part up or down.** Two upright faces meet in plan: the point you clicked lands on the point you clicked on the wall, but at the part's own height. Before, the height difference of the two clicks moved the cabinet with it, so a cabinet mated to a wall could float an inch off its base frame or sink below the floor, and every cabinet then placed beside it inherited that height. Level faces (a bottom onto a frame's top) move as before.
 ### Changed (docs: the kitchen in one flow, 2026-12-05)
 
 - **The layout plan.** [docs/ONE-FLOW.md](docs/ONE-FLOW.md) says how the room and cabinet tools become one flow: click a wall for a run with its cabinets, ladders and top; click a cabinet's side to add a cabinet, an appliance or a filler; a snap switch and catch distance; one list of checks. With what else to streamline after it. The roadmap's "Next" table points to it.
