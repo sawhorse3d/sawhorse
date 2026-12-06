@@ -24,7 +24,7 @@ export type DrawerPull = "center" | "top" | "notch" | "none";
 export type DoorPull = "vertical" | "horizontal" | "none";
 export type DoorPullFrom = "top" | "bottom";
 export type Top = "full" | "stretchers";
-export type ShelfType = "fixed" | "adjustable";
+export type ShelfType = "fixed" | "adjustable" | "slots";
 export type DrawerFronts = "equal" | "graduated";
 /** Blum Inc. (US, inch lengths) or Blum's European catalogue (metric lengths). */
 export type Catalog = "us" | "eu";
@@ -84,8 +84,10 @@ export interface Sizes extends TrimSizes, ApronSizes, SectionSizes {
   backThickness: number;
   layout: Layout;
   shelves: number;
-  /** Adjustable shelves sit on 5 mm pins on the System 32 grid; fixed ones in dados. */
+  /** Adjustable shelves sit on 5 mm pins on the System 32 grid; fixed ones in dados; slots are dados open at the front that loose shelves slide into. */
   shelfType: ShelfType;
+  /** Shelf slots' spacing, stored only when the shelves are in slots. */
+  slotStep?: number;
   drawers: number;
   /** A drawer cabinet's fronts: all one height, or a shorter top drawer (drawerFront) and the rest equal. */
   drawerFronts: DrawerFronts;
@@ -325,6 +327,8 @@ export const BLUM: { insideDeduct: number; bottomRecess: number; minInside: numb
 export const CUP: { dia: number; depth: number; radius: number; minK: number; maxK: number; plateSetback: number; plateSpacing: number };
 /** Hinge mounting plate holes (mm). */
 export const PLATE_HOLE: { dia: number; depth: number };
+/** Shelf slots' spacing to start from (metres): a starting value, 2 in or 50 mm. */
+export function slotStepStart(metric: boolean): number;
 /** Shelf pin holes (mm). */
 export const PIN: { dia: number; depth: number; setback: number; pitch: number };
 /** Full-height line boring: the lowest hole above the box's bottom, the least room under the top (mm, Blum Process 32). */

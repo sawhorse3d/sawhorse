@@ -179,7 +179,7 @@ Click a group's title to open it; a closed group shows a one-line summary. Field
 | Kick height, Kick setback | 4 / 100, 3 / 75 | The height is at least 1 in (25 mm). The setback must leave the side standing. |
 
 **2 · Layout:** the **Style** (doors and shelves, drawers, drawers over a door, trash pull-out, open shelves), then:
-- **Shelves** (0 to 20) and **Shelf type**: **Adjustable, on 5 mm pins** (loose shelves, 1/32 in short of each side) or **Fixed, in dados**.
+- **Shelves** (0 to 20) and **Shelf type**: **Adjustable, on 5 mm pins** (loose shelves, 1/32 in short of each side), **Fixed, in dados**, or **Slots: slide in from the front** with its **Slot spacing** ([Shelf slots](#shelf-slots)).
 - **Drawers** (up to 8) and **Drawer heights**: **All equal**, or **Short top drawer, rest equal** with its **Top face height** (at least 3 in, 76 mm). In drawers over a door, **Drawer face height** is each front's height (at least 3 in).
 - **Doors**: **Automatic** (a pair over 24 in), **Single** or **Double**, and the **Hinge side** of a single door. A single door is at most 36 in (914 mm) wide.
 - A loose shelf rests on the nearest pin height where all four of its pins are drilled, clear of every hinge plate and above the shelf below it. A cabinet with no such height for a shelf is refused: fewer shelves, or fixed ones.
@@ -281,6 +281,15 @@ Click a group's title to open it; a closed group shows a one-line summary. Field
 - Of those, a hole is drilled where it keeps 3 mm of wood to the rails' faces (the bottom, the top, a fixed shelf) and is clear of the hinge plates, runner screws and joint holes, the same checks as around each shelf: the pin row in **8 · Cuts and holes** says how many were left out. In a drawer-over-door cabinet the rows stop in the door's space, below the drawers.
 - The holes are the same 5 mm x 10 mm holes on the same rows (37 mm from the front, the rear row on the same 32 mm grid). No maker gives a line-bore depth: 10 mm is the planner's, from shelf-pin lengths.
 - Many holes make the model slower to build: a tall pantry with full-height rows took about 1 s to import into the kernel against 0.2 s around each shelf (measured once, in Node, on one machine).
+
+### Shelf slots
+
+**Shelf type > Slots: slide in from the front** cuts a row of dados up each side instead of pin holes, and the shelves are loose: one slides into any slot from the front.
+- **Each slot** is a dado a shelf's thickness plus the joint clearance wide, at **Dado depth**, open at the front edge and stopped 3 mm in front of the back's groove (or the back), and at least **Dado stop** in from the rear edge. The bit leaves its radius at the stop. Cut by CNC as a pocket.
+- **Slot spacing** is from the floor of the shelves' space to each slot's bottom: 2 in (50 mm) to start, a starting value, not a maker's number. A slot is cut where it keeps 3 mm of wood to the rails' dados, clear of every hinge plate (26 mm each way of its centre, and 3 mm more), the runner strips, and every hole in either side. Both sides get the same slots.
+- **Each shelf** is the inside width plus a tongue each side (Dado depth less 0.5 mm), square-ended, and stops short of the slots' round ends by the bit's radius and 1/32 in. A shelf goes in the slot nearest its even place in the space; more shelves than slots is refused.
+- **With the front edges banded**, the band goes on over the slots' mouths: band the side, then clear each mouth with a flush-trim bit (the shop sheet says so).
+- **What holds the cabinet square** is still the back and the top and bottom rails: a loose shelf adds no stiffness, as with pins.
 
 ### Edit a cabinet
 

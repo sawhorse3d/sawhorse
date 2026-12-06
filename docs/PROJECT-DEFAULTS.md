@@ -11,6 +11,11 @@ thickness nobody typed stays empty and nothing is cut from it.
   3/4 in do not measure the same, so each is its own sheet in the stock library, named
   `<footprint> sheet, <nominal> (<name>)`, for example `4 x 4 sheet, 3/4 (Baltic birch)`. A main
   sheet with no name keeps its old name, `4 x 4 sheet, 3/4`.
+- **No grain** (`carcassNoGrain` for the main sheet, `noGrain` on each extra one; off to start,
+  absent in answers from before, which read as off). A laminate both sides has no grain: its parts
+  may turn 90 degrees when nested. Ticked, `stockPlan` sets the sheet's stock to grain `"none"` on
+  each footprint (the CNC's, and 4 x 8 with the track saw). Not ticked, the sheet keeps the grain it
+  has. `cabinetProject` does not carry it: the cabinet plugin does not read grain.
 - **Base**: `"toekick"` (each cabinet says) or `"frame"` (no toe kicks, every row on a ladder base).
 - **Facing**: laminate on the plywood edges instead of edge banding: its measured thickness
   (0.1 mm to 6.35 mm, the plugin's limits for a measured band) and a name (default "Laminate").
@@ -89,7 +94,8 @@ the store is written in the same step, before any save can read it.
 
 - **Stock library and nesting** (`stockPlan`): one sheet per carcass sheet at the CNC's footprint
   (and 4 x 8 with the track saw), set to its caliper thickness. An existing sheet within 1.5 mm is
-  renamed and retuned, not duplicated; two carcass sheets never claim the same one.
+  renamed and retuned, not duplicated; two carcass sheets never claim the same one. A sheet ticked
+  No grain is grain `"none"`; the summary line says so.
 - **Cabinet panel, new cabinets** (`cabinetDraft`, app store key `sizes`): as before
   (`thickness`, `frontThickness`, `drawerThickness`, `backThickness`, `bit`). With a facing it also
   sets edge banding to a measured band: `band: true`, `bandCount: 1`, `band1Size: "custom"`,

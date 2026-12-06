@@ -41,7 +41,7 @@ const MM = 0.001;
 /** @typedef {"toekick" | "none"} Base */
 /** @typedef {"tandem" | "movento"} Slides */
 /** @typedef {"full" | "stretchers"} Top */
-/** @typedef {"fixed" | "adjustable"} ShelfType */
+/** Fixed shelves glued in dados, loose ones on pins, or loose ones in slots: dados open at the front and stopped short of the back, a row of them up the sides. @typedef {"fixed" | "adjustable" | "slots"} ShelfType */
 /** @typedef {"equal" | "graduated"} DrawerFronts */
 /** @typedef {"vertical" | "horizontal"} Run */
 /** @typedef {"vertical" | "any"} SideGrain */
@@ -67,7 +67,7 @@ const MM = 0.001;
  *   name: string,
  *   width: number, height: number, depth: number,
  *   thickness: number, frontThickness: number, drawerThickness: number, backThickness: number,
- *   layout: Layout, shelves: number, shelfType: ShelfType, drawers: number, drawerFronts: DrawerFronts, drawerFront: number,
+ *   layout: Layout, shelves: number, shelfType: ShelfType, slotStep?: number, drawers: number, drawerFronts: DrawerFronts, drawerFront: number,
  *   top: Top, stretcher: number,
  *   grainDoors: Run, grainFronts: Run, grainSides: SideGrain, grainHidden: HiddenGrain, grainMatch: boolean,
  *   base: Base, toeKick: number, toeSetback: number,
@@ -316,6 +316,9 @@ export const PLATE_HOLE = { dia: 5, depth: 11.5 };
 const RELIEF = 0.5 * MM;
 /** Panels in grooves (backs, drawer bottoms) are this much smaller per edge than groove to groove. */
 const PANEL_GAP = (1 / 32) * IN;
+/** Shelf slots: how far apart, bottom to bottom, as a new cabinet with slots starts. A starting value
+ * (no maker's figure: a slot is a dado, and the spacing is the owner's choice), typed in the panel. @param {boolean} metric */
+export const slotStepStart = (metric) => (metric ? 50 * MM : 2 * IN);
 /** A shelf behind an inset door stops this far behind the door's back face: room for the
  * door's bumpers, so the door closes on the cabinet and not on the shelf. */
 const DOOR_ROOM = 3 * MM;
@@ -857,7 +860,9 @@ export function normalize(saved, metric) {
     trashBins: pick("trashBins", /** @type {const} */ (["one", "side", "deep"])),
     trashUnit: pick("trashUnit", /** @type {const} */ (["built", "rv-4vlwcsc"])),
     bin: pick("bin", /** @type {const} */ (["rv35", "rv50", "rv27", "custom"])),
-    shelfType: pick("shelfType", /** @type {const} */ (["fixed", "adjustable"])),
+    shelfType: pick("shelfType", /** @type {const} */ (["fixed", "adjustable", "slots"])),
+    // Only a cabinet with slots keeps their spacing: every other cabinet is stored as before.
+    ...(s.shelfType === "slots" ? { slotStep: typeof s.slotStep === "number" && Number.isFinite(s.slotStep) ? s.slotStep : slotStepStart(metric) } : {}),
     drawerFronts: pick("drawerFronts", /** @type {const} */ (["equal", "graduated"])),
     top: pick("top", /** @type {const} */ (["full", "stretchers"])),
     stretcher: num("stretcher"),
@@ -994,7 +999,7 @@ const atMost = (/** @type {number} */ m) => bound(m, false);
 export function phrase(s, format, metric) {
   void metric;
   const n = s.shelves;
-  const shelves = n ? `${n} ${s.shelfType === "adjustable" ? "adjustable" : "fixed"} ${n === 1 ? "shelf" : "shelves"}` : "no shelves";
+  const shelves = n ? `${n} ${s.shelfType === "adjustable" ? "adjustable" : s.shelfType === "slots" ? "loose" : "fixed"} ${n === 1 ? "shelf" : "shelves"}${s.shelfType === "slots" ? " in slots" : ""}` : "no shelves";
   const drawers = `${s.drawers} ${s.drawers === 1 ? "drawer" : "drawers"}`;
   const bins = s.trashBins === "one" ? "one bin" : s.trashBins === "side" ? "two bins side by side" : "two bins front to back";
   const layout =
@@ -1148,6 +1153,13 @@ export function validate(s, metric) {
     // The through hole is centred on the rail's thickness, so flush with the side's end it needs t/2 - 3.5 >= 3 mm too.
     const least = Math.max(CONFIRMAT.pilot, CONFIRMAT.through) + 2 * WEB_MM;
     if (!(t >= least * MM - 1e-9)) return `A Confirmat's ${CONFIRMAT.through} mm through hole in the side and ${CONFIRMAT.pilot} mm pilot in the rail are centred in the rail's thickness: the cabinet stock must be at least ${least} mm thick, for 3 mm of wood each side. Use blind dados, or thicker stock.`;
+  }
+  // Shelf slots: dados the dado settings size (depth, fit, bit), whatever holds the rails.
+  if (hasShelf && s.shelfType === "slots") {
+    if (!(s.dadoDepth > RELIEF + 0.5 * MM) || s.dadoDepth > t / 2 + 1e-9) return `Shelf slots are dados: their depth must be more than ${metric ? "1 mm" : "1/32 in"} and at most half the stock (${both(t / 2)}). Set Dado depth.`;
+    if (!(s.bit <= t + s.fit + 1e-9)) return `The bit (${both(s.bit)}) is wider than a shelf slot (${both(t + s.fit)}): use a smaller bit.`;
+    const least = t + s.fit + WEB;
+    if (!((s.slotStep ?? 0) >= least - 1e-9)) return `Shelf slots must be at least ${atLeast(least)} apart: a slot is ${both(t + s.fit)} wide and keeps 3 mm of wood to the next.`;
   }
   // Shelf pins are drilled whenever shelves are adjustable, hardware or not.
   if (hasShelf && s.shelfType === "adjustable" && !(t - PIN.depth * MM >= WEB - 1e-9)) return `Shelf pin holes are ${PIN.depth} mm deep: adjustable shelves need cabinet stock at least ${PIN.depth + 3} mm thick, for 3 mm of wood behind each hole. Use fixed shelves, or thicker stock.`;
@@ -1423,7 +1435,7 @@ const holeWhat = (h) => {
 export function bandPart(name, size, prisms, holes, edges, premill) {
   const thin = size.indexOf(Math.min(...size));
   const cuts = prisms
-    .map((p) => ({ min: p.min.map((v, k) => Math.max(0, Math.min(size[k], v))), max: p.max.map((v, k) => Math.max(0, Math.min(size[k], v))) }))
+    .map((p) => ({ min: p.min.map((v, k) => Math.max(0, Math.min(size[k], v))), max: p.max.map((v, k) => Math.max(0, Math.min(size[k], v))), trimOut: !!p.trimOut }))
     .filter((p) => p.min.every((v, k) => p.max[k] - v > 1e-9));
   /** @type {PartBand[]} */
   const bands = [];
@@ -1436,6 +1448,8 @@ export function bandPart(name, size, prisms, holes, edges, premill) {
     let z = size[long];
     for (const p of cuts) {
       const gap = hi ? size[k] - p.max[k] : p.min[k];
+      // A shelf slot: the band goes on over its mouth and is routed out after (a flush-trim bit).
+      if (gap <= 1e-9 && p.trimOut) continue;
       if (gap > 1e-9) {
         if (gap - b < WEB - 1e-9) throw new Error(`${name}: a dado or groove comes ${both(gap)} from its finished ${edge} edge; under ${bandWord(band)} that leaves ${both(gap - b)} of wood to the raw edge, less than the 3 mm the planner keeps. Use a thinner band.`);
         continue;
@@ -1827,6 +1841,17 @@ function build(s, metric) {
   /** A shelf stops at the back; with no back but nailers, at the nailers' face. */
   const shelfDepth = grooved ? yb0 - PANEL_GAP : !s.back && nailers.length ? s.depth - t - PANEL_GAP : innerD;
   if (shelfFront && !(shelfDepth - shelfFront > 2 * t)) throw new Error(blind ? "The shelves have no depth left behind the blind stile. Make the cabinet deeper." : "The shelves have no depth left behind the inset door. Make the cabinet deeper, or use overlay fronts.");
+  // Shelf slots: dados open at the front, stopped short of the back, a row of them up each side.
+  const slotted = s.shelfType === "slots" && shelfZs.length > 0;
+  const slotStep = s.slotStep ?? slotStepStart(metric);
+  /** Each slot's bottom face, laid out once the hinges are placed: no slot goes under a plate. @type {number[]} */
+  let slotZs = [];
+  /** Where a slot stops at the back: 3 mm in front of the back's groove (or the back), and at least the dado stop in from the rear edge. */
+  const slotEnd = Math.min(s.depth - s.dadoStop, (grooved ? backY[0] : yb0) - WEB);
+  const slotTongue = s.dadoDepth - RELIEF;
+  /** A loose shelf in slots stops short of their round ends (the bit's radius) and a sliver more. */
+  const slotShelfBack = Math.min(shelfDepth, slotEnd - s.bit / 2 - PANEL_GAP);
+  if (slotted && !(slotShelfBack - shelfFront > 2 * t)) throw new Error("The cabinet is too shallow for shelves in slots stopped short of the back. Make it deeper.");
 
   const sideSize = /** @type {V3} */ ([t, s.depth, s.height]);
   /** Prisms of a side whose inner face is at x = `inner` (0 or t). @param {number} inner */
@@ -1855,7 +1880,13 @@ function build(s, metric) {
       for (const nl of nailers) out.push({ min: [x0, front, nl.z0 - s.fit / 2], max: [x1, s.depth, nl.z1 + s.fit / 2] });
     }
     if (s.base === "toekick") out.push({ min: [0, 0, 0], max: [t, s.toeSetback, kick], why: "toe-kick notch", fix: "choose Toe kick > None (on a separate base) for straight sides" });
+    for (const z of slotZs) out.push(slotPrism(inner, z));
     return out;
+  };
+  /** One shelf slot in a side whose inner face is at `inner`: from the front edge to its stop. @param {number} inner @param {number} z its bottom face @returns {Prism} */
+  const slotPrism = (inner, z) => {
+    const [x0, x1] = inner === 0 ? [0, s.dadoDepth] : [t - s.dadoDepth, t];
+    return { min: [x0, 0, z - s.fit / 2], max: [x1, slotEnd, z + t + s.fit / 2], trimOut: true };
   };
   /** @type {{ left: Hole[], right: Hole[] }} */
   const sideHoles = { left: [], right: [] };
@@ -2601,7 +2632,42 @@ function build(s, metric) {
   /** @type {number[]} */
   const rests = [];
   let placed = 0;
-  for (const { z0, z1, zs } of fixedShelves ? [] : spaces) {
+  if (slotted) {
+    // Every slot that fits the space a step apart from its floor, keeps 3 mm of wood to the rails
+    // and the next slot, and stays off the hinge plates, the runner strips and every
+    // hole in either side: a shelf needs its slot in both.
+    for (const { z0, z1 } of spaces) {
+      for (let k = 1; z0 + k * slotStep + t + s.fit / 2 <= z1 - s.fit / 2 - WEB + 1e-9; k++) {
+        const z = z0 + k * slotStep;
+        const [lo, hi] = [z - s.fit / 2, z + t + s.fit / 2];
+        if (lo < z0 + s.fit / 2 + WEB - 1e-9) continue;
+        if (hingeAt.some((hz) => lo < hz + PLATE_HALF + WEB && hi > hz - PLATE_HALF - WEB)) continue;
+        if (strips.some((q) => lo < q.z1 + WEB && hi > q.z0 - WEB)) continue;
+        if (!sideHoles.left.every((h) => holeClear(sideSize, [slotPrism(t, z)], h)) || !sideHoles.right.every((h) => holeClear(sideSize, [slotPrism(0, z)], h))) continue;
+        slotZs.push(z);
+      }
+    }
+    // Each loose shelf goes in the free slot nearest its place in its space, above the one under it.
+    let n = 0;
+    for (const { z0, z1, zs } of spaces) {
+      const mine = slotZs.filter((z) => z >= z0 && z <= z1);
+      // Shelf i of n takes one of slots i to m - n + i, so every shelf above it still has one.
+      let from = 0;
+      zs.forEach((want, i) => {
+        n++;
+        const last = mine.length - zs.length + i;
+        if (last < from) throw new Error(`Shelf ${n}: no slot left for it${slotZs.length ? "" : " (none fits between the hinge plates and joints)"}. Use fewer shelves, or set the slots closer.`);
+        let k = from;
+        for (let j = from; j <= last; j++) if (Math.abs(mine[j] - want) < Math.abs(mine[k] - want)) k = j;
+        rests.push(mine[k]);
+        from = k + 1;
+      });
+    }
+    note("Sides", `${slotZs.length} shelf slots ${both(t + s.fit)} wide, ${both(slotStep)} apart, open at the front, stopped ${both(slotEnd)} from it (the bit leaves a ${both(s.bit / 2)} radius at the stop); none across a hinge plate or a joint`, "-", both(s.dadoDepth), "CNC (pocket)");
+    note(shelfZs.length === 1 ? "Shelf" : "Shelves", `${shelfZs.length} loose, slid in from the front: ${both(innerW + 2 * slotTongue)} wide (${both(slotTongue)} in each slot), ${both(slotShelfBack - shelfFront)} deep, stopping short of the slots' round ends. Any slot takes any shelf`, "-", "-", "CNC (profile)");
+    if (bandCarcass) note("Sides", "Face the front edge over the slots, then clear each slot's mouth with a flush-trim bit", "-", "-", "Hand");
+  }
+  for (const { z0, z1, zs } of fixedShelves || slotted ? [] : spaces) {
     const before = placed;
     placed += zs.length;
     // System 32: a row 37 mm from the front, and one at the rear on the same 32 mm grid, 37 mm
@@ -2735,7 +2801,10 @@ function build(s, metric) {
   addRail(kick, "Bottom", "Bottom", "bottom");
   dividers.forEach((z, i) => addRail(z, "Shelf", `Divider ${i + 1}`, "shelf"));
   if (fixedShelves) shelfZs.forEach((z, i) => addRail(z, "Shelf", `Shelf ${i + 1}`, "shelf"));
-  else {
+  else if (slotted) {
+    // Loose shelves in slots: a tongue in each side, square ends, banded on the front only.
+    shelfZs.forEach((_, i) => add("Shelf", carcassName, [innerW + 2 * slotTongue, slotShelfBack - shelfFront, t], [], [], { at: [t - slotTongue, shelfFront, rests[i]], name: `Shelf ${i + 1}` }, [], edgesIn(bandShelves, ["front"])));
+  } else {
     // Loose shelves on pins, a sliver narrower than the opening so they lift out, each resting
     // on its pins (placed with the pin holes).
     shelfZs.forEach((z, i) => {

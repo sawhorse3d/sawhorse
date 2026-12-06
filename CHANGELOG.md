@@ -7,6 +7,17 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Added (Room layout: a cabinet starts a run on a wall, 2026-12-05)
 
 - **Place a cabinet against a wall and it starts a run there.** Over no run, a cabinet on a room wall, a half wall or an invisible wall takes its back on that face and its ends from the wall's ends, doors, runs' ends and a half wall's end, lettered as a run is. Beside a run of its kind it joins that run end to end. A cabinet that does not fit says why in one line. Cabinets over a run place as before.
+### Added (Cabinet generator: shelf slots, 2026-12-05)
+
+- **Shelf type > Slots: slide in from the front.** A row of dados up each side, open at the front and stopped before the back, 2 in (50 mm) apart to start (**Slot spacing**). The shelves are loose and any one goes in any slot. No slot is cut across a hinge plate or a joint. With banded front edges, the shop sheet says to clear each slot's mouth with a flush-trim bit. Cabinets with pins or fixed shelves are unchanged.
+
+### Changed (Nesting: the footer on a sheet with no grain, 2026-12-05)
+
+- **The nesting footer says a part may turn only where a sheet has no grain.** It reads "grain runs along each sheet's and board's length, except a sheet with no grain, where a part may turn" when the nesting has one, and is unchanged otherwise. The kernel test (`src/nesting/nograin.wasm.test.ts`) shows three 24 x 40 in parts on one 4 x 8 sheet with no grain, two with grain along the length.
+
+### Added (Project setup: no grain on a carcass sheet, 2026-12-05)
+
+- **No grain** beside each carcass sheet in **Project setup > 3 · Stock**. A laminate has no grain, so with the box ticked a part cut from that sheet may turn 90 degrees when nested: fewer sheets. Apply sets the sheet to no grain on the CNC's footprint and on the track saw's 4 x 8. The summary line says "no grain". Plain birch keeps its grain: the box is off to start, and a sheet not ticked keeps the grain it has (one set to none by hand in the Stock dialog stays so). Projects that do not tick it are unchanged.
 
 ### Added (Room layout: pick a wall to change its length, 2026-12-05)
 

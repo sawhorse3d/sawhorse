@@ -370,7 +370,9 @@ export function settingsText(n: Nesting, r: Units): string {
 
 /** The footer every nesting output carries. */
 export function nestNote(n: Nesting, r: Units): string {
-  return `${settingsText(n, r)}. Parts at their exact finished sizes; grain runs along each sheet's and board's length. Sizes in ${sizeUnit(r)}.`;
+  // A sheet with no grain lets its parts turn: said only where one is in the nesting.
+  const grain = n.pieces.some((p) => p.grain === "none") ? "grain runs along each sheet's and board's length, except a sheet with no grain, where a part may turn" : "grain runs along each sheet's and board's length";
+  return `${settingsText(n, r)}. Parts at their exact finished sizes; ${grain}. Sizes in ${sizeUnit(r)}.`;
 }
 
 /** Lane 15: the actual thickness (inches) a nominal one comes to by default, as a lumber yard
