@@ -90,7 +90,8 @@ Everything is in metres, Z up, like the kernel. Show and read lengths with [`uni
 | `author`, `license` | yes | Shown in the pane. |
 | `permissions` | yes | What it may do (below). An empty list is fine. |
 | `net` | with `net` | What it may reach, each entry one origin: a host over https on the default port (`"api.example.com"`; `"*.example.org"` for its subdomains only), an origin with its scheme and port (`"https://api.example.com:8443"`, `"http://localhost:3000"`), or `"localhost"` for any port of it. No path; http only for localhost; no wildcard on a public suffix ([sawhorse.net](#sawhorsenet)). |
-| `contributes` | no | What it adds: `commands`, `panels`, `tools`, `menus`, `shortcuts` (below). Anything here needs the `ui` permission. |
+| `asks` | with `plugins` | What it may ask of other plugins: `[{ "plugin": "com.sawhorse3d.cabinet-generator", "request": "make-on-run" }]`, another plugin's id and the id of a request it answers. At most 16; no pair twice; never its own id. See [Asking another plugin](#asking-another-plugin). |
+| `contributes` | no | What it adds: `commands`, `panels`, `tools`, `menus`, `shortcuts` (below). Anything here but `requests` needs the `ui` permission. `requests`, what it answers when another plugin asks, needs `plugins` instead. |
 | `entry` | no | The module the app loads. Default `main.js`. |
 | `homepage` | no | An `https://` address. |
 
@@ -107,6 +108,7 @@ Everything is in metres, Z up, like the kernel. Show and read lengths with [`uni
 ```
 
 - Ids are lower-case letters, digits and dashes, starting with a letter.
+- `requests`, `[{ "id": "make-on-run", "title": "Make cabinets on a run" }]`, is what this plugin answers for other plugins (at most 16, ids unique, a title of 1 to 64 characters). It needs `plugins`, not `ui`: a plugin that only answers has no window. Both lists, `asks` and `requests`, are empty when left out, and a manifest without them reads exactly as it did.
 - A tool's `vcb` is the Value Control Box label while it is active (without one the box is read-only); `icon` is SVG path data in a 24 x 24 box, drawn with the app's stroke (no other markup is accepted).
 - Commands appear in the Plugins menu under the plugin's name (with their shortcut); tools appear there too, and in the rail's plugin group.
 - A shortcut needs Ctrl, Alt or Meta and one letter, digit or F1 to F12. Single keys belong to the built-in tools. The app's own Ctrl shortcuts (Z, Y, S, O, I, A, G) win.
@@ -123,6 +125,7 @@ Declared in `permissions`, listed in the dialog the person sees before enabling,
 | `storage` | a small store of its own: per app (256 KB) and inside the document (64 KB, saved in the `.shz`) | `storage.app`, `storage.document` |
 | `file` | save and open files, only through the app's save and open dialogs, where the person picks the file | `file.save`, `file.open` |
 | `net` | requests to the hosts in `net`, over https, without cookies or credentials, through the app | `net.fetch`, and a global `fetch` |
+| `plugins` | ask the plugins listed in `asks` to do what they offer, and answer plugins that ask (`contributes.requests`); what it tells them is up to it. Needs `asks` or `contributes.requests` to be listed, as `net` needs its hosts | `plugin.ask`, `plugin.answer` ([Asking another plugin](#asking-another-plugin)) |
 
 Without `net` there is no `fetch` in the sandbox at all, and no other way out (see [What a plugin cannot do](#what-a-plugin-cannot-do)).
 

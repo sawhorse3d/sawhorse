@@ -9,9 +9,9 @@
 /** The API version this package describes. */
 export const API_VERSION = 1;
 
-export type Permission = "model.read" | "model.write" | "ui" | "storage" | "file" | "net";
+export type Permission = "model.read" | "model.write" | "ui" | "storage" | "file" | "net" | "plugins";
 
-export const PERMISSIONS: readonly Permission[] = ["model.read", "model.write", "ui", "storage", "file", "net"];
+export const PERMISSIONS: readonly Permission[] = ["model.read", "model.write", "ui", "storage", "file", "net", "plugins"];
 
 /** What each permission lets a plugin do, in the words the enable dialog shows. */
 export const PERMISSION_TEXT: Record<Permission, { title: string; detail: string }> = {
@@ -23,6 +23,7 @@ export const PERMISSION_TEXT: Record<Permission, { title: string; detail: string
   storage: { title: "Keep settings", detail: "a small store of its own, for this app and inside the documents you save" },
   file: { title: "Save and open files", detail: "only through the save and open dialogs, where you pick the file (a browser without a save dialog asks you before each download); never programs or scripts" },
   net: { title: "Use the network", detail: "only the sites listed here" },
+  plugins: { title: "Work with other plugins", detail: "ask the plugins listed here to do what they offer, and answer plugins that ask it; what it tells them is up to it" },
 };
 
 export interface CommandContribution {
@@ -46,6 +47,18 @@ export interface ToolContribution {
   icon?: string;
 }
 
+/** A request this plugin answers for other plugins (`plugin.answer`); needs "plugins", not "ui". */
+export interface RequestContribution {
+  id: string;
+  title: string;
+}
+
+/** One request this plugin may ask of one other plugin (`plugin.ask`): that plugin's id and the request's id. */
+export interface AskEntry {
+  plugin: string;
+  request: string;
+}
+
 export interface MenuContribution {
   /** A command declared under `commands`. */
   command: string;
@@ -67,6 +80,8 @@ export interface Contributions {
   tools: ToolContribution[];
   menus: MenuContribution[];
   shortcuts: ShortcutContribution[];
+  /** What this plugin answers when another plugin asks (needs "plugins"). */
+  requests: RequestContribution[];
 }
 
 export interface Manifest {
@@ -82,6 +97,8 @@ export interface Manifest {
    * ("api.example.com", "*.example.org"), origins ("https://api.example.com:8443",
    * "http://localhost:3000") or "localhost" (any port). See `parseNetEntry`. */
   net: string[];
+  /** What this plugin may ask of other plugins (needs "plugins"); at most 16, no pair twice, never itself. */
+  asks: AskEntry[];
   contributes: Contributions;
   entry: string;
   homepage?: string;
@@ -175,8 +192,8 @@ export const ENTRY_PATTERN = /^(?!\/)(?!.*(^|\/)\.\.?(\/|$))[A-Za-z0-9_\-./]+\.m
 /** An SVG path: commands, numbers, separators. Nothing that could become markup. */
 export const ICON_PATTERN = /^[MmLlHhVvCcSsQqTtAaZz0-9eE.,\-+\s]{1,2000}$/;
 
-const TOP_KEYS = ["$schema", "id", "name", "version", "api", "description", "author", "license", "permissions", "net", "contributes", "entry", "homepage"];
-const CONTRIBUTION_KEYS = ["commands", "panels", "tools", "menus", "shortcuts"];
+const TOP_KEYS = ["$schema", "id", "name", "version", "api", "description", "author", "license", "permissions", "net", "asks", "contributes", "entry", "homepage"];
+const CONTRIBUTION_KEYS = ["commands", "panels", "tools", "menus", "shortcuts", "requests"];
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -290,8 +307,24 @@ export function validateManifest(raw: unknown): ManifestResult {
   if (permissions.includes("net") && net.length === 0) errors.push('the "net" permission needs "net": a list of the hosts it reaches');
   if (!permissions.includes("net") && net.length > 0) errors.push('"net" lists hosts but "permissions" does not ask for "net"');
 
+  // What this plugin may ask of others: each pair is shown before the plugin is enabled, and a grant records it.
+  const asks = list(errors, "asks", raw.asks, (x, at) => {
+    if (!isObject(x)) return errors.push(`${at} must be an object`), null;
+    unknownKeys(errors, at, x, ["plugin", "request"]);
+    let plugin = "";
+    if (typeof x.plugin !== "string" || x.plugin.length > 100 || !ID_PATTERN.test(x.plugin)) errors.push(`${at}.plugin must be another plugin's id, reverse-DNS like "org.example.cabinet-generator"`);
+    else if (x.plugin === id) errors.push(`${at}.plugin is this plugin: a plugin may not ask itself`);
+    else plugin = x.plugin;
+    return { plugin, request: contributionId(errors, `${at}.request`, x.request) };
+  }, 16);
+  const askSeen = new Set<string>();
+  for (const a of asks) {
+    if (askSeen.has(`${a.plugin} ${a.request}`)) errors.push(`asks lists "${a.plugin}: ${a.request}" twice`);
+    askSeen.add(`${a.plugin} ${a.request}`);
+  }
+
   const c = raw.contributes === undefined ? {} : raw.contributes;
-  const contributes: Contributions = { commands: [], panels: [], tools: [], menus: [], shortcuts: [] };
+  const contributes: Contributions = { commands: [], panels: [], tools: [], menus: [], shortcuts: [], requests: [] };
   if (!isObject(c)) errors.push("contributes must be an object");
   else {
     unknownKeys(errors, "contributes", c, CONTRIBUTION_KEYS);
@@ -335,6 +368,12 @@ export function validateManifest(raw: unknown): ManifestResult {
       if (x.tool !== undefined) s.tool = contributionId(errors, `${at}.tool`, x.tool);
       return s;
     }, 20);
+    contributes.requests = list(errors, "contributes.requests", c.requests, (x, at) => {
+      if (!isObject(x)) return errors.push(`${at} must be an object`), null;
+      unknownKeys(errors, at, x, ["id", "title"]);
+      return { id: contributionId(errors, `${at}.id`, x.id), title: text(errors, `${at}.title`, x.title, 1, 64) };
+    }, 16);
+    uniqueIds(errors, "contributes.requests", contributes.requests);
     uniqueIds(errors, "contributes.commands", contributes.commands);
     uniqueIds(errors, "contributes.panels", contributes.panels);
     uniqueIds(errors, "contributes.tools", contributes.tools);
@@ -350,9 +389,13 @@ export function validateManifest(raw: unknown): ManifestResult {
     const any = contributes.commands.length + contributes.panels.length + contributes.tools.length + contributes.menus.length + contributes.shortcuts.length;
     if (any > 0 && !permissions.includes("ui")) errors.push('contributes adds commands, panels, tools, menus or shortcuts: "permissions" must include "ui"');
   }
+  // Like `net`: the permission and the list go together. Requests are not counted for "ui".
+  if (permissions.includes("plugins") && asks.length === 0 && contributes.requests.length === 0) errors.push('the "plugins" permission is asked for but nothing is listed: list what it asks in "asks" or what it answers in "contributes.requests"');
+  if (!permissions.includes("plugins") && asks.length > 0) errors.push('"asks" lists requests but "permissions" does not ask for "plugins"');
+  if (!permissions.includes("plugins") && contributes.requests.length > 0) errors.push('contributes.requests answers other plugins but "permissions" does not ask for "plugins"');
 
   if (errors.length) return { ok: false, errors };
-  const manifest: Manifest = { id, name, version, api: 1, description, author, license, permissions, net, contributes, entry };
+  const manifest: Manifest = { id, name, version, api: 1, description, author, license, permissions, net, asks, contributes, entry };
   if (homepage) manifest.homepage = homepage;
   return { ok: true, manifest };
 }

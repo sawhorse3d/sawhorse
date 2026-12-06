@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (plugins: one plugin can ask another to do something, 2026-12-06)
+
+- **A manifest can list what a plugin asks of others and what it answers.** A new permission, `plugins` ("Work with other plugins"), with two lists: `asks` at the top of `plugin.json` (another plugin's id and one of its requests, at most 16, no pair twice, never its own id) and `contributes.requests` (an id and a title of 1 to 64 characters, at most 16, no `ui` needed). The permission with neither list is refused, as `net` without hosts is, and a list without the permission is too. A manifest without them reads exactly as before, with the two lists empty (a test reads every bundled plugin's). Nothing in the app uses the lists yet.
+
 ### Added (fit: a report of every joint, measured from the parts, 2026-12-06)
 
 - **Where a part has wood along a line, to the face.** The first piece of the fit report (`docs/ASSEMBLY-GUIDE-PLAN.md`): `src/fit/runs.ts` reads a part's shape and gives the stretches of wood along any straight line through it, exactly, by every face the line crosses. Nothing in the app uses it yet; a test holds it against the older sampled measure.
