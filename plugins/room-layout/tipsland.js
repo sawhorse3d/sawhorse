@@ -64,7 +64,7 @@ export function sinkTips(x) {
       const s = sides(x, e, lo, hi);
       const corner = (/** @type {number} */ len, /** @type {Reach | null} */ at, /** @type {"lo" | "hi"} */ end) => atLeast(len, 24 * IN) || (!!at && atLeast(len, 3 * IN) && onReturn(x, e, at, end) <= 21 * IN + TOL);
       const ok = (corner(s.left, s.cornerLo, "lo") && atLeast(s.right, 18 * IN)) || (corner(s.right, s.cornerHi, "hi") && atLeast(s.left, 18 * IN));
-      if (!ok) out.push({ text: `Sink in ${c.label}: ${x.fmt(s.left)} of countertop on one side, ${x.fmt(s.right)} on the other. NKBA-KPG 11 asks 24 in (610 mm) on one and 18 in (457 mm) on the other.`, more: WHY.sink });
+      if (!ok) out.push({ text: `Sink in ${c.label}: ${x.fmt(s.left)} of countertop on one side, ${x.fmt(s.right)} on the other. The kitchen planning guideline wants a landing area (a place to set things down) of 24 in (610 mm) on one side and 18 in (457 mm) on the other.`, more: WHY.sink });
     }
   return out;
 }
@@ -78,7 +78,7 @@ export function cooktopTips(x) {
       if (p.a.kind !== "range") continue;
       const s = sides(x, e, p.space[0], p.space[1]);
       if (!((atLeast(s.left, 12 * IN) && atLeast(s.right, 15 * IN)) || (atLeast(s.left, 15 * IN) && atLeast(s.right, 12 * IN))))
-        out.push({ text: `${p.a.name}: ${x.fmt(s.left)} of countertop on one side, ${x.fmt(s.right)} on the other. NKBA-KPG 17 asks 12 in (305 mm) on one and 15 in (381 mm) on the other.`, more: WHY.cooktop });
+        out.push({ text: `${p.a.name}: ${x.fmt(s.left)} of countertop on one side, ${x.fmt(s.right)} on the other. The kitchen planning guideline wants a landing area (a place to set a pan down) of 12 in (305 mm) on one side and 15 in (381 mm) on the other.`, more: WHY.cooktop });
     }
   return out;
 }

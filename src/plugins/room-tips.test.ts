@@ -73,8 +73,7 @@ describe.each(KITS)("wall end (%s)", (_n, metric) => {
     const list = say(metric ? 50 : 2);
     expect(list).toHaveLength(1);
     expect(list[0].text).toContain(`${metric ? "50 mm" : "2 in"} left at wall 1`);
-    expect(list[0].text).toContain("AWS-10");
-    expect(list[0].text).toContain("BK-BF");
+    expect(list[0].text).toContain("a gap that small is scribed away. Cut the end cabinet's side, or a filler, to the wall's line.");
     expect(list[0].more).toBe(WHY.wallEnd);
     expect(say(metric ? 12 : 0.5)).toHaveLength(1);
   });
@@ -82,17 +81,16 @@ describe.each(KITS)("wall end (%s)", (_n, metric) => {
     expect(say(0)).toEqual([]);
     const over = say(metric ? 52 : 2.1);
     expect(over).toHaveLength(1);
-    expect(over[0].text).toContain("a filler of");
-    expect(over[0].text).not.toContain("AWS-10");
+    expect(over[0].text).toContain("filler there");
+    expect(over[0].text).not.toContain("scribed away");
   });
   it("tip 2: from 2 in to under 9 in (230 mm) says a filler, or a wider end cabinet, and the door and drawer words", () => {
     const list = say(metric ? 200 : 8.9);
     expect(list).toHaveLength(1);
-    expect(list[0].text).toContain(`${metric ? "200 mm" : "8.9 in"} left at wall 1: a filler of ${metric ? "200 mm" : "8.9 in"}, or make the end cabinet ${metric ? "200 mm" : "8.9 in"} wider`);
-    expect(list[0].text).toContain("600 mm (23 5/8 in)");
-    expect(list[0].text).toContain("no drawer width limit was found");
+    expect(list[0].text).toContain(`${metric ? "200 mm" : "8.9 in"} left at wall 1: put a ${metric ? "200 mm" : "8.9 in"} filler there, or make the end cabinet ${metric ? "200 mm" : "8.9 in"} wider`);
+    expect(list[0].text).toContain("A drawer takes the width; a door over 23 5/8 in (600 mm) wants an extra hinge.");
     expect(list[0].more).toBe(WHY.deadSpace);
-    expect(list[0].more).toContain("NOT FOUND in a readable Blum, Grass or Hettich document.");
+    expect(list[0].more).toContain("No drawer width limit was found in any Blum, Grass or Hettich document that could be read.");
   });
   it("tip 2 does not fire at 9 in (230 mm): that is a cabinet's width", () => {
     expect(say(metric ? 230 : 9)).toEqual([]);
@@ -134,8 +132,7 @@ describe.each(KITS)("corner (%s)", (_n, metric) => {
       const list = named(tips(rm, cabs, k.fmt), "Corner");
       expect(list).toHaveLength(1);
       expect(list[0].text).toContain("Corner between runs B and A");
-      expect(list[0].text).toContain("NKBA-KPG 29");
-      expect(list[0].text).toContain("JLC-SC");
+      expect(list[0].text).toContain("nothing says what fills it. A blind corner or a lazy susan keeps the space; a dead corner (two fillers) gives it up on purpose, so the two runs' drawers do not meet.");
       expect(list[0].more).toBe(WHY.corner);
     }
   });
@@ -173,7 +170,7 @@ describe.each(KITS)("aisle and walkway (%s)", (_n, metric) => {
     const { rm, cabs } = across(D(k.inch(41.9, 1066)), true);
     const list = tips(rm, cabs, k.fmt);
     expect(list).toHaveLength(1);
-    expect(list[0].text).toBe(`Aisle between runs A and C is ${k.fmt(k.inch(41.9, 1066) * k.u)}: NKBA-KPG 6 asks 42 in (1067 mm) for one cook, 48 in (1219 mm) for two.`);
+    expect(list[0].text).toBe(`Aisle between runs A and C is ${k.fmt(k.inch(41.9, 1066) * k.u)}: the kitchen planning guideline is 42 in (1067 mm) for one cook and 48 in (1219 mm) for two, counter edge to counter edge.`);
     expect(list[0].more).toBe(WHY.aisle);
   });
   it("tip 4 does not fire at 42 in (1067 mm), or with the runs facing past each other", () => {
@@ -198,7 +195,7 @@ describe.each(KITS)("aisle and walkway (%s)", (_n, metric) => {
     const { rm, cabs } = across(k.depth + k.inch(35.9, 913), false);
     const list = tips(rm, cabs, k.fmt);
     expect(list).toHaveLength(1);
-    expect(list[0].text).toBe(`Walkway from run A to wall 3 is ${k.fmt(k.inch(35.9, 913) * k.u)}: NKBA-KPG 7 asks 36 in (914 mm).`);
+    expect(list[0].text).toBe(`Walkway from run A to wall 3 is ${k.fmt(k.inch(35.9, 913) * k.u)}: the kitchen planning guideline is 36 in (914 mm).`);
     expect(list[0].more).toBe(WHY.walkway);
   });
   it("tip 5 does not fire at 36 in (914 mm), and a run on that wall makes it an aisle instead", () => {
@@ -239,7 +236,7 @@ describe.each(KITS)("countertop beside a sink, a range, a refrigerator (%s)", (_
   it("tip 6 fires with 24 or 18 just short, or none at all on one side", () => {
     const short = sinks(k.inch(23.9, 609), k.inch(18, 457));
     expect(short).toHaveLength(1);
-    expect(short[0].text).toBe(`Sink in A2: ${k.fmt(k.inch(23.9, 609) * k.u)} of countertop on one side, ${k.fmt(k.inch(18, 457) * k.u)} on the other. NKBA-KPG 11 asks 24 in (610 mm) on one and 18 in (457 mm) on the other.`);
+    expect(short[0].text).toBe(`Sink in A2: ${k.fmt(k.inch(23.9, 609) * k.u)} of countertop on one side, ${k.fmt(k.inch(18, 457) * k.u)} on the other. The kitchen planning guideline wants a landing area (a place to set things down) of 24 in (610 mm) on one side and 18 in (457 mm) on the other.`);
     expect(short[0].more).toBe(WHY.sink);
     expect(sinks(k.inch(24, 610), k.inch(17.9, 456))).toHaveLength(1);
     expect(sinks(k.inch(17.9, 456), k.inch(24, 610))).toHaveLength(1);
@@ -278,7 +275,7 @@ describe.each(KITS)("countertop beside a sink, a range, a refrigerator (%s)", (_
   it("tip 7 fires with either side just short", () => {
     const list = range(k.inch(11.9, 304), k.inch(15, 381));
     expect(list).toHaveLength(1);
-    expect(list[0].text).toBe(`Range: ${k.fmt(k.inch(11.9, 304) * k.u)} of countertop on one side, ${k.fmt(k.inch(15, 381) * k.u)} on the other. NKBA-KPG 17 asks 12 in (305 mm) on one and 15 in (381 mm) on the other.`);
+    expect(list[0].text).toBe(`Range: ${k.fmt(k.inch(11.9, 304) * k.u)} of countertop on one side, ${k.fmt(k.inch(15, 381) * k.u)} on the other. The kitchen planning guideline wants a landing area (a place to set a pan down) of 12 in (305 mm) on one side and 15 in (381 mm) on the other.`);
     expect(list[0].more).toBe(WHY.cooktop);
     expect(range(k.inch(12, 305), k.inch(14.9, 380))).toHaveLength(1);
     expect(range(0, k.len(40))).toHaveLength(1);
@@ -311,7 +308,7 @@ describe.each(KITS)("refrigerator (%s)", (_n, metric) => {
   it("tip 8 fires with less than 15 in on both sides, and says which quote", () => {
     const list = fridges(k.inch(14.9, 380), k.inch(14.9, 380));
     expect(list).toHaveLength(1);
-    expect(list[0].text).toContain("NKBA-KPG 16 asks 15 in (381 mm) on the handle side");
+    expect(list[0].text).toContain("The kitchen planning guideline wants a 15 in (381 mm) landing area on the handle side; the room does not know the handle side, so either side counts.");
     expect(list[0].more).toBe(WHY.fridge);
     expect(fridges(0, 0)).toHaveLength(1);
   });
@@ -347,7 +344,7 @@ describe.each(KITS)("dishwasher (%s)", (_n, metric) => {
     const list = dw(bowlEnd + k.inch(36.1, 916));
     expect(list).toHaveLength(1);
     expect(list[0].text).toContain(`${k.fmt(k.inch(36.1, 916) * k.u)} from the nearest sink`);
-    expect(list[0].text).toContain("NKBA-KPG 13");
+    expect(list[0].text).toContain("The kitchen planning guideline puts a dishwasher within 36 in (914 mm) of the sink, with 21 in (533 mm) of standing space clear of the cabinets at a right angle to it.");
     expect(list[0].more).toBe(WHY.dishwasher);
     expect(dw(bowlEnd + k.inch(36.1, 916), false)).toEqual([]);
   });
@@ -393,8 +390,10 @@ describe("the tips as a whole", () => {
     expect(list.map((t) => t.text.split(":")[0])).toEqual(["2 in left at wall 1", "Corner between runs C and B", "Corner between runs B and A", "Aisle between runs A and C is 22 in"]);
     for (const t of list) {
       expect(t.text.length).toBeLessThan(260);
-      expect(t.more).toContain("docs/research/design-tips-sources.md");
-      expect(t.more).toMatch(/BK-BF|BLUM-HNG|AWS-10|NKBA-KPG/);
+      expect(t.more).toContain("docs/DESIGN-TIPS.md");
+      // No research key (a maker's initials, a dash, a short code) where a person reads.
+      expect(t.more).not.toMatch(/\b(NKBA|AWS|BK|JLC|BLUM)-[A-Z0-9]+\b/);
+      expect(t.text).not.toMatch(/\b(NKBA|AWS|BK|JLC|BLUM)-[A-Z0-9]+\b/);
     }
     expect(MOST).toBe(6);
   });

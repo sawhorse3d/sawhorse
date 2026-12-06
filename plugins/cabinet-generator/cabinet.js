@@ -2841,8 +2841,8 @@ function build(s, metric) {
     });
   }
   if (shelfFront) note(shelfZs.length === 1 ? "Shelf" : "Shelves", `Set back ${both(shelfFront)} from the cabinet's front: ${blind ? `behind the blind stile (${both(t)})` : `behind the inset door (${both(td)})`} and ${blind ? "clear of it" : "its bumpers"}`, "-", "-", "CNC (profile)");
-  // A wide shelf: advice only (AWS L/144 and JLC's span table, docs/research/design-tips-sources.md); no part changes.
-  if (shelfZs.length && innerW > SHELF_SPAN + 1e-9) note(shelfZs.length === 1 ? "Shelf" : "Shelves", `Shelf spans ${both(innerW)}: AWS allows a sag of the length over 144 (1/4 in in 36 in) and JLC puts a 3/4 in plywood shelf at 26 in (22 in for canned goods) before it sags visibly; a centre support or a front edge strip is the usual answer (docs/research/design-tips-sources.md).`, "-", "-", "Check");
+  // A wide shelf: advice only (the woodwork standards' L/144 and the trade magazine's span table, docs/research/design-tips-sources.md); no part changes.
+  if (shelfZs.length && innerW > SHELF_SPAN + 1e-9) note(shelfZs.length === 1 ? "Shelf" : "Shelves", `Shelf spans ${both(innerW)}: the Architectural Woodwork Standards allow a sag of the length over 144 (1/4 in in 36 in), and the Journal of Light Construction puts a 3/4 in plywood shelf at 26 in (22 in for canned goods) before it sags visibly. A centre support or a front edge strip is the usual answer (docs/DESIGN-TIPS.md).`, "-", "-", "Check");
   if (throughDados) {
     note("Sides", `Through dados ${both(t + s.fit)} wide, run out of the front edge; rails are plain rectangles (no notches)`, "-", both(s.dadoDepth), "CNC (pocket)");
     note("Rails", `Tongues ${both(tongue)} long, into dados that run out of the front edge: no front corner notch`, "-", "-", "CNC (profile)");

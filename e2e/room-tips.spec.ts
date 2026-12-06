@@ -21,24 +21,25 @@ test("Tips on shows the wall-end tip for a run 1 1/2 in short of a wall, with it
   // Off to start: the switch is there, no tip is.
   const tips = room(page).locator('[data-field="tips"]');
   await expect(tips).not.toBeChecked();
-  await expect(room(page)).toContainText("Design tips from NKBA, AWS, Blum and trade articles, each with its source under Why?. Off: nothing changes.");
+  await expect(room(page)).toContainText("Tips from kitchen guidelines, woodwork standards and makers; Why? says who. Off: nothing changes.");
   await expect(room(page)).not.toContainText("left at wall");
   await expect(room(page).locator('[data-note="tip0"]')).toHaveCount(0);
   const before = await room(page).locator('[data-note^="f"]').allTextContents();
 
-  // On: the tip, one line, its source key in it; its quote under Why?.
+  // On: the tip, one line, who says so in words under Why?, with its quote.
   // The panel redraws when the check is done, so the box is read after the click, not by it.
   await tips.click();
   await expect(tips).toBeChecked();
   const tip = room(page).locator('[data-note="tip0"]');
-  await expect(tip).toContainText(/1.?1\/2.* left at wall 1: the end cabinet or a filler scribes to the wall/);
-  await expect(tip).toContainText("AWS-10");
+  await expect(tip).toContainText(/1.?1\/2.* left at wall 1: a gap that small is scribed away/);
+  await expect(tip).not.toContainText(/\b(NKBA|AWS|BK|JLC|BLUM)-[A-Z0-9]+\b/);
   await expect(room(page).locator('[data-note="tipsHead"]')).toHaveText("Tips");
   const why = tip.locator("xpath=following-sibling::details[contains(@class,'pf-why')]");
   await why.locator("summary").click();
   await expect(why).toContainText('"scribes at wall to wall installations not exceeding 1-1/2” (38.1 mm) in width"');
-  await expect(why).toContainText("BK-BF");
-  await expect(why).toContainText("docs/research/design-tips-sources.md");
+  await expect(why).toContainText("Barker Cabinets, a frameless cabinet maker, on its base cabinet filler page");
+  await expect(why).not.toContainText(/\b(NKBA|AWS|BK|JLC|BLUM)-[A-Z0-9]+\b/);
+  await expect(why).toContainText("docs/DESIGN-TIPS.md");
   // The check's own findings are as they were.
   expect(await room(page).locator('[data-note^="f"]').allTextContents()).toEqual(before);
 

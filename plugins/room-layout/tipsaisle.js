@@ -55,10 +55,10 @@ export function aisles(x) {
       for (const o of faced) {
         const gap = f.d - e.front - o.front;
         if (o.run.kind === "base" && e.run.id > o.run.id) continue;
-        if (gap > TOL && gap < AISLE - TOL) out.push({ text: `Aisle between runs ${e.run.id} and ${o.run.id} is ${x.fmt(gap)}: NKBA-KPG 6 asks 42 in (1067 mm) for one cook, 48 in (1219 mm) for two.`, more: WHY.aisle });
+        if (gap > TOL && gap < AISLE - TOL) out.push({ text: `Aisle between runs ${e.run.id} and ${o.run.id} is ${x.fmt(gap)}: the kitchen planning guideline is 42 in (1067 mm) for one cook and 48 in (1219 mm) for two, counter edge to counter edge.`, more: WHY.aisle });
       }
       const gap = f.d - e.front;
-      if (!faced.length && gap > TOL && gap < WALKWAY - TOL) walk.push({ text: `Walkway from run ${e.run.id} to ${place(f.g.i)} is ${x.fmt(gap)}: NKBA-KPG 7 asks 36 in (914 mm).`, more: WHY.walkway });
+      if (!faced.length && gap > TOL && gap < WALKWAY - TOL) walk.push({ text: `Walkway from run ${e.run.id} to ${place(f.g.i)} is ${x.fmt(gap)}: the kitchen planning guideline is 36 in (914 mm).`, more: WHY.walkway });
     }
   }
   return [...out, ...walk];

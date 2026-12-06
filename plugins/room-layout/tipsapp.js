@@ -31,7 +31,7 @@ export function fridgeTips(x) {
           return atLeast(b - a, 15 * IN) && Math.min(d, p.s[1]) - Math.max(c, p.s[0]) > TOL;
         });
       });
-      if (!across) out.push({ text: `${p.a.name}: ${x.fmt(s.left)} and ${x.fmt(s.right)} of countertop beside it. NKBA-KPG 16 asks 15 in (381 mm) on the handle side (not known here, so either side counts).`, more: WHY.fridge });
+      if (!across) out.push({ text: `${p.a.name}: ${x.fmt(s.left)} and ${x.fmt(s.right)} of countertop beside it. The kitchen planning guideline wants a 15 in (381 mm) landing area on the handle side; the room does not know the handle side, so either side counts.`, more: WHY.fridge });
     }
   return out;
 }
@@ -59,7 +59,7 @@ export function dishwasherTips(x) {
       const room = [lo.partner ? p.s[0] - lo.at : Infinity, hi.partner ? hi.at - p.s[1] : Infinity];
       const least = Math.min(...room);
       if (least < 21 * IN - TOL) says.push(`${x.fmt(Math.max(0, least))} of standing room to the cabinet at a right angle`);
-      if (says.length) out.push({ text: `${p.a.name}: ${says.join(", ")}. NKBA-KPG 13 asks within 36 in (914 mm) of a sink and 21 in (533 mm) of standing room.`, more: WHY.dishwasher });
+      if (says.length) out.push({ text: `${p.a.name}: ${says.join(", ")}. The kitchen planning guideline puts a dishwasher within 36 in (914 mm) of the sink, with 21 in (533 mm) of standing space clear of the cabinets at a right angle to it.`, more: WHY.dishwasher });
     }
   return out;
 }

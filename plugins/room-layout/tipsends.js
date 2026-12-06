@@ -10,7 +10,7 @@ import { WHY } from "./tipswhy.js";
 /** @typedef {{ text: string, more: string }} Tip */
 
 const IN = 0.0254;
-/** A gap up to a 2 in filler (BK-BF) is scribed or filled; AWS-10 p. 290 keeps the scribe itself at or under 1-1/2 in. Over this, up to MIN, is dead space. */
+/** A gap up to a 2 in filler (Barker's most common width) is scribed or filled; the woodwork standards keep the scribe itself at or under 1-1/2 in. Over this, up to MIN, is dead space. */
 const SCRIBE = 2 * IN;
 /** The narrowest run worth making (room.js MIN_RUN): a gap at or over it is a cabinet's width. */
 const MIN = 9 * IN;
@@ -31,8 +31,8 @@ export function wallEnds(x) {
       if (x.room.openings.some((o) => o.wall === g.i && o.kind !== "window" && o.from < b - TOL && o.to > a + TOL)) continue;
       const L = b - a;
       const where = `${x.fmt(L)} left at wall ${wallName(g.i)}`;
-      if (L <= SCRIBE + TOL) out.push({ text: `${where}: the end cabinet or a filler scribes to the wall; AWS-10 keeps a scribe at or under 1-1/2 in (38.1 mm), BK-BF fillers are 2 in or more.`, more: WHY.wallEnd });
-      else if (L < MIN - TOL) out.push({ text: `${where}: a filler of ${x.fmt(L)}, or make the end cabinet ${x.fmt(L)} wider. BLUM-HNG: a door is good to 600 mm (23 5/8 in), wider takes an extra hinge; no drawer width limit was found.`, more: WHY.deadSpace });
+      if (L <= SCRIBE + TOL) out.push({ text: `${where}: a gap that small is scribed away. Cut the end cabinet's side, or a filler, to the wall's line.`, more: WHY.wallEnd });
+      else if (L < MIN - TOL) out.push({ text: `${where}: put a ${x.fmt(L)} filler there, or make the end cabinet ${x.fmt(L)} wider. A drawer takes the width; a door over 23 5/8 in (600 mm) wants an extra hinge.`, more: WHY.deadSpace });
     }
   }
   return out;
@@ -50,7 +50,7 @@ export function cornerTips(x) {
     const filled = cabs.some((cab) => CORNER_UNIT.test(bareName(cab.name)) && pointGap(footprint(cab).corners, c.p) <= ON_WALL + TOL);
     const appliance = x.es.some((e) => e.apps.some((p) => { const b = applianceBox(x.room, p.a); return !!b && pointGap(b.box.poly, c.p) <= ON_WALL + TOL; }));
     if (filled || appliance) continue;
-    out.push({ text: `Corner between runs ${c.a.run.id} and ${c.b.run.id}: say what fills it (a blind corner, a lazy susan or a dead corner). NKBA-KPG 29 wants a storage device in one corner cabinet; JLC-SC leaves 2 1/2 in of filler each way beside a drawer or appliance.`, more: WHY.corner });
+    out.push({ text: `Corner between runs ${c.a.run.id} and ${c.b.run.id}: nothing says what fills it. A blind corner or a lazy susan keeps the space; a dead corner (two fillers) gives it up on purpose, so the two runs' drawers do not meet.`, more: WHY.corner });
   }
   return out;
 }

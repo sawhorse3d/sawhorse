@@ -518,7 +518,7 @@ function body() {
   const out = [];
   const errors = findings.filter((f) => f.tone === "error").length;
   out.push({ type: "note", id: "status", text: !hasPlan() ? "Start in 1 · Room: pick Wall, then click the room's inside corners on the floor." : errors ? `${errors} problem${errors === 1 ? "" : "s"} to fix before cutting.` : `Fits. ${lastCabs.length - loose.length} cabinet${lastCabs.length - loose.length === 1 ? "" : "s"} on ${room.runs.length} run${room.runs.length === 1 ? "" : "s"}.`, tone: errors ? "error" : "info" });
-  out.push({ type: "checkbox", id: "tips", label: "Tips", value: settings.tipsOn }, help("Design tips from NKBA, AWS, Blum and trade articles, each with its source under Why?. Off: nothing changes.", undefined, "tipsNote"));
+  out.push({ type: "checkbox", id: "tips", label: "Tips", value: settings.tipsOn }, help("Tips from kitchen guidelines, woodwork standards and makers; Why? says who. Off: nothing changes.", undefined, "tipsNote"));
   if (planNow) out.push({ type: "image", id: "plan", src: planNow, alt: "The room from above: walls solid, half walls dotted, invisible walls dashed, runs filled", width: 276 });
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });

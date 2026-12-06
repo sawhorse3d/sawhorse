@@ -56,10 +56,10 @@ describe("the Tips switch in the room panel", () => {
     const cfg = await drive();
     const off = st.body;
     expect(off.find((f) => f.id === "tips")).toMatchObject({ type: "checkbox", label: "Tips", value: false });
-    expect(off.find((f) => f.id === "tipsNote")).toMatchObject({ type: "note", text: "Design tips from NKBA, AWS, Blum and trade articles, each with its source under Why?. Off: nothing changes.", tone: "info" });
+    expect(off.find((f) => f.id === "tipsNote")).toMatchObject({ type: "note", text: "Tips from kitchen guidelines, woodwork standards and makers; Why? says who. Off: nothing changes.", tone: "info" });
     expect(off.map((f) => f.id).indexOf("tipsNote")).toBe(off.map((f) => f.id).indexOf("tips") + 1);
     expect(off.some((f) => /^tip\d|tipsHead/.test(f.id ?? ""))).toBe(false);
-    expect(off.map((f) => f.text ?? "").join("\n")).not.toMatch(/AWS-10|NKBA-KPG/);
+    expect(off.map((f) => f.text ?? "").join("\n")).not.toMatch(/\b(NKBA|AWS|BK|JLC|BLUM)-[A-Z0-9]+\b/);
     // The check itself does not know about tips.
     expect(check(rm, [cab], fmt).map((f) => f.text)).toEqual(["Run A: 2 in left over at its left end (fill it from the Cabinet panel: Rows and base frames)."]);
     // What the body was before the switch existed: these fields, in this order, the status line first.
@@ -73,8 +73,9 @@ describe("the Tips switch in the room panel", () => {
     expect(on[head]).toMatchObject({ type: "note", text: "Tips", tone: "info" });
     expect(on[head + 1]).toMatchObject({ type: "note", id: "tip0", tone: "info" });
     expect(on[head + 1].text).toContain("2 in left at wall 1");
-    expect(on[head + 1].more).toContain("BK-BF");
-    expect(on[head + 1].more).toContain("docs/research/design-tips-sources.md");
+    expect(on[head + 1].more).toContain("Barker Cabinets, a frameless cabinet maker, on its base cabinet filler page:");
+    expect(on[head + 1].more).toContain("docs/DESIGN-TIPS.md");
+    expect(on[head + 1].more).not.toMatch(/\b(NKBA|AWS|BK|JLC|BLUM)-[A-Z0-9]+\b/);
     // The tips come after the findings, and nothing else moved.
     expect(on.findIndex((f) => f.id === "f0")).toBeLessThan(head);
     expect(JSON.stringify(on.filter((f) => !SWITCH.has(f.id ?? "") && !/^tip\d|tipsHead/.test(f.id ?? "")))).toBe(offJson);
