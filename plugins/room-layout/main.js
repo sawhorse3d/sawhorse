@@ -20,6 +20,7 @@
 import { events, model, storage, ui, units } from "sawhorse";
 import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runFor, runRect, runTakes, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, startOn, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, wrongKind, isPlain } from "./room.js";
 import { MOST, tips } from "./tips.js";
+import { aimHeight, faceLines, wallUnderRay } from "./aim.js";
 import { roomItems } from "./items.js";
 import { applianceAction, applianceChange, applianceFindings, applianceSection } from "./appliances.js";
 import { flipWalls, goesLine, removeRoomLine, removeWall } from "./walledit.js";
@@ -1030,10 +1031,14 @@ function guarded(spec) {
 /** @type {import("sawhorse").Plane} */
 const FLOOR = { origin: [0, 0, 0], normal: [0, 0, 1] };
 
-/** Where the cursor is on the floor: the snap when it is on the floor, else the eye ray down to it.
- * @param {import("sawhorse").ToolEvent} e @returns {V2 | null} */
+/** Where the cursor is on the floor: the snap when it is on the floor, else (walls not shown) the foot of a wall the eye ray
+ * meets first, else the eye ray down to the floor. @param {import("sawhorse").ToolEvent} e @returns {V2 | null} */
 function floorPoint(e) {
   if (e.snap && Math.abs(e.snap.point[2]) < 1e-6) return [e.snap.point[0], e.snap.point[1]];
+  if (!wallsShown) {
+    const w = wallUnderRay(room, e.ray, aimHeight(metric()));
+    if (w) return w;
+  }
   const { origin, dir } = e.ray;
   if (Math.abs(dir[2]) > 1e-9) {
     const t = -origin[2] / dir[2];
@@ -1046,10 +1051,21 @@ function floorPoint(e) {
 const v3 = (p, z = 0) => [p[0], p[1], z];
 const lift = 2 * MARK;
 
-/** The room's runs and openings, drawn and named, for a tool's picture. */
+/** A line on the floor along each wall face, worked out once per room: drawn while the walls are not, so there is a wall to aim at. @type {WeakMap<object, any[]>} */
+const wallLineCache = new WeakMap();
+function wallLines() {
+  let c = wallLineCache.get(room);
+  if (!c) {
+    c = faceLines(room).map(([a, b]) => ({ kind: "segments", points: [v3(a, lift), v3(b, lift)], color: "muted", width: 2 }));
+    wallLineCache.set(room, c);
+  }
+  return c;
+}
+
+/** The room's runs and openings, drawn and named, for a tool's picture; with the walls not shown, a line on the floor for each wall face. */
 function roomPicture() {
   /** @type {any[]} */
-  const overlay = [];
+  const overlay = wallsShown ? [] : [...wallLines()];
   /** @type {{ at: V3, text: string }[]} */
   const labels = [];
   for (const r of room.runs) {
