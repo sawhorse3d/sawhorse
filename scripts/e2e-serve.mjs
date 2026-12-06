@@ -9,6 +9,12 @@
 // `vite preview`. `npm run build` (dist/) stays the release and is checked to have none.
 //
 //   node scripts/e2e-serve.mjs --port 4173
+//   node scripts/e2e-serve.mjs --build-only     build dist-e2e/ and stop (CI's e2e build job)
+//   SAWHORSE_E2E_PREBUILT=1 ...                  serve the dist-e2e/ already there, no build
+//
+// CI builds dist-e2e/ once and hands it to every shard of the Playwright run (ci.yml, e2e):
+// a shard has no Rust toolchain and no kernel of its own, so it serves the build it was given,
+// after the same test-hooks check.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -31,10 +37,22 @@ const step = (what, cmd, argv) => {
   }
 };
 
-step("this checkout's kernel", process.execPath, [join(root, "scripts", "wasm-checkout.mjs")]);
-if (existsSync(out)) rmSync(out, { recursive: true, force: true });
-step("vite build --outDir dist-e2e (SAWHORSE_TEST_HOOKS=1)", process.execPath, [vite, "build", "--outDir", out, "--emptyOutDir"]);
+const buildOnly = args.includes("--build-only");
+const prebuilt = process.env.SAWHORSE_E2E_PREBUILT === "1";
+
+if (prebuilt) {
+  if (!existsSync(join(out, "index.html"))) {
+    console.error("[e2e-serve] SAWHORSE_E2E_PREBUILT=1 but dist-e2e/ has no index.html: build it with node scripts/e2e-serve.mjs --build-only");
+    process.exit(1);
+  }
+  console.log("[e2e-serve] serving the dist-e2e/ already built (SAWHORSE_E2E_PREBUILT=1)");
+} else {
+  step("this checkout's kernel", process.execPath, [join(root, "scripts", "wasm-checkout.mjs")]);
+  if (existsSync(out)) rmSync(out, { recursive: true, force: true });
+  step("vite build --outDir dist-e2e (SAWHORSE_TEST_HOOKS=1)", process.execPath, [vite, "build", "--outDir", out, "--emptyOutDir"]);
+}
 step("the build has the test hooks", process.execPath, [join(root, "scripts", "check-test-hooks.mjs"), "--expect", out]);
+if (buildOnly) process.exit(0);
 
 console.log(`[e2e-serve] vite preview --outDir dist-e2e --port ${port}`);
 const server = spawn(process.execPath, [vite, "preview", "--outDir", out, "--port", String(port), "--strictPort"], { cwd: root, env, stdio: "inherit" });
