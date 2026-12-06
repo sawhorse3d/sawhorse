@@ -36,27 +36,38 @@ export function shownKind(b) {
   return has(besideState.picked) ?? has(b.tall ? "refrigerator" : null) ?? has(applianceState.kind) ?? b.kinds[0];
 }
 
-/** The block's fields: the kind, the two buttons (a side that cannot take it is disabled) and the note that says why when both are
- * or the last press was refused. None without a cabinet (`b` null). @param {Beside | null} b @returns {any[]} */
+/** The block's fields, in this order: the kind (select), one button per side for the shown kind (left then right: `ok` puts out the
+ * add button; a side that does not take it but has a `fit` puts out the button sized to the gap; a side with neither puts out none),
+ * then one note with why. Nothing at all when no kind in the block can go on either side (there is nothing to say). The note: the
+ * last press's refusal while a side cannot; else the reasons of the sides that cannot, when no button was put out; else the reasons
+ * of the sides that have a fit button (it says why the width is odd). None when none of these applies. `b` null: none.
+ * @param {Beside | null} b @returns {any[]} */
 export function besideSection(b) {
   if (!b || !b.kinds.length) return [];
+  /** @param {any} x */
+  const can = (x) => !!x && (x.ok || !!x.fit);
+  const any = b.kinds.some((k) => can(b.offers[k]?.left) || can(b.offers[k]?.right));
+  if (!any) return [];
   const kind = shownKind(b);
   const o = b.offers[kind];
   const word = KINDS[kind].label.toLowerCase();
   const name = bareName(b.name);
   /** @type {any[]} */
   const out = [{ type: "select", id: "besideKind", label: "Appliance", value: kind, options: b.kinds.map((k) => ({ value: k, label: KINDS[k].label })) }];
-  for (const side of /** @type {const} */ (["left", "right"])) out.push({ type: "button", id: side === "left" ? "besideLeft" : "besideRight", label: `Add ${word} ${side} of ${name}`, disabled: !o?.[side].ok });
-  // The reasons of the sides that cannot, said when both cannot, or when a press was refused (a side still cannot).
-  const bad = [o?.left, o?.right].flatMap((x) => (x && !x.ok ? [x] : []));
-  const said = besideState.why && bad.length ? [besideState.why] : bad.length === 2 ? [...new Set(bad.map((x) => x.error))] : [];
+  const sides = /** @type {const} */ (["left", "right"]);
+  for (const side of sides) {
+    const x = o?.[side];
+    if (x?.ok) out.push({ type: "button", id: side === "left" ? "besideLeft" : "besideRight", label: `Add ${word} ${side} of ${name}` });
+    else if (x?.fit) out.push({ type: "button", id: `besideFit_${side}`, label: `Add a ${x.fit.label} ${word} ${side} of ${name}` });
+  }
+  const bad = sides.flatMap((side) => (o?.[side] && !o[side].ok ? [o[side]] : []));
+  const fitted = sides.flatMap((side) => (o?.[side] && !o[side].ok && o[side].fit ? [o[side]] : []));
+  const buttons = out.length > 1;
+  /** @param {any[]} xs */
+  const reasons = (xs) => [...new Set(xs.map((x) => x.error))];
+  const said = besideState.why && bad.length ? [besideState.why] : !buttons ? reasons(bad) : fitted.length ? reasons(fitted) : [];
   const more = said.length === 1 ? bad.find((x) => x.error === said[0])?.more : undefined;
   if (said.length) out.push({ type: "note", id: "besideWhy", text: said.join(" "), ...(more ? { more } : {}), tone: "info" });
-  // A gap that holds the appliance but not its sides: one button for it sized to the gap.
-  for (const side of /** @type {const} */ (["left", "right"])) {
-    const x = o?.[side];
-    if (x && !x.ok && x.fit) out.push({ type: "button", id: `besideFit_${side}`, label: `Add a ${x.fit.label} ${word} instead` });
-  }
   return out;
 }
 
