@@ -10,6 +10,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 - **A cabinet's parts as pieces in groups, each with its edge bands.** `src/fit/pieces.ts` turns the planner's parts into one piece for each cut copy, sorted into Box, Drawer 1 …, Tray 1 …, Doors, and Ends and fillers. A banded part's bands are added as boxes on its edges, so the piece is the size it is when built, not the blank the model draws. Nothing in the app uses it yet.
 - **Every pair of facing faces between two pieces, with the gap between them.** `src/fit/facing.ts` finds, along each axis, where a face of one piece looks at a face of another, and gives the gap, the area and the place. A gap below zero means the two are in each other. Nothing in the app uses it yet.
 - **An order of straight moves that takes a cabinet apart, or the parts that are locked in.** `src/fit/order.ts` tries each part out the front, up, left, right, out the back and down past the others, round by round, and names any part that has no way out. For the assembly steps it also gives one part at a time, read backwards from taking the box apart, so no step is a dead end. Nothing in the app uses it yet.
+- **Each joint measured from the parts.** `src/fit/joints.ts` finds every joint from the parts' shapes: which part goes into which, along which axis, how deep the dado is, how far the tongue is in, and the gap at the floor, on each side and at each end. Nothing in the app uses it yet.
 
 ### Changed (docs: the guides name the Kitchen tab and Shop > Stock…, 2026-12-06)
 
