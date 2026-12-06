@@ -15,6 +15,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Fixed (Project setup: the shop starts on a ladder base, 2026-12-06)
 
 - **A new Project setup starts with no toe kicks.** When nothing is kept on the device, the dialog opens on the ladder base (every row on a frame of 2x4s on edge) with the track saw on, as the shop builds. A setup already kept, a toe-kick one included, is read back exactly as it was saved; the plain `defaultSetup()` is unchanged.
+### Added (Cabinet generator / Room layout: uppers over a row, 2026-12-06)
+
+- **The uppers over a row of base cabinets, and the base cabinets under a row of uppers, are worked out.** One cabinet per cabinet of the row, the same width, over (or under) the same place, its back on the row's back line; a cabinet narrower than 9 in shares one with its neighbour; a tall cabinet, a filler or an opening gets nothing over it and is named. Only the arithmetic for now: no button yet. Nothing changes for any cabinet.
+- **What "Uppers over it" would make is worked out, or refused in one line.** Each new cabinet is started as the panel starts one (the wall or base starting point, the project's height for its kind, no toe kick under a ladder base, the project's pulls), at its span's width, the typed depth, from the project's upper bottom (or the floor). Refused before anything is made: no project heights, a row turned off the room's axes, a mixed row, a cabinet the planner will not take, a cabinet already standing there. Still no button.
+- **"Uppers over it" and "Base under it" in Rows and base frames.** Select a cabinet of a row of base cabinets: one note says what the uppers would be ("Uppers over this row: 72 in, 12 in deep, 39 in high, from 54 in."), with a depth field (a starting value, 12 in / 300 mm, kept for next time) and the button. It makes one wall cabinet per base cabinet, the same width over the same place, at the project's upper bottom and height, its back on the row's back line, kept as cabinets of the plugin and named "Wall 1", "Wall 2", in one undo step. A row of uppers gets **Base under it** the same way (the project's base height; a ladder base is made from the Rows panel as for any row). A tall cabinet in the row is named and left out; a cabinet narrower than 9 in shares an upper with its neighbour; a filler or opening stays open. Nothing changes for a cabinet made any other way.
+- **The room offers to make the run for cabinets that have none.** Cabinets with their backs on a wall and on no run (the uppers just made, say) get one line in the Room panel: "3 uppers on wall 2 have no run." (or "2 cabinets on wall 2 have no run.") with the button **Make run C for them**: one run spanning exactly those cabinets, their depth and height, labelled in the same undo step. Refused in one line, with no button: uppers on a half wall ("Uppers hang on a full wall."), cabinets past the wall's end, over a run already there, or base cabinets in a door or walkway. Cabinets on a run, or not against a wall, are checked as before.
+- **How to use it, in the docs.** [Build a row of cabinets](docs/CNC-CABINETS.md#build-a-row-of-cabinets) has "Uppers over a row" (what it makes, what it leaves out, what stops it, and that the cabinet side cannot see windows: the room check flags an upper in one afterwards); the shop workflow's step 4 and the roadmap's layout helpers say it in a line.
 
 ### Added (Project setup: Known pulls, starting with the Goldenwarm 128 mm edge pull, 2026-12-05)
 
@@ -35,6 +42,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Fixed (app: every length says its unit, 2026-12-05)
 
 - **A length in a sentence or a readout carries its unit.** Project setup's heights line reads "Base boxes 31 5/16 in, uppers 39 in, pantries 89 1/2 in" (millimetres as before), the Start card's heights line says "in", the stock list's sheet sizes read "48 x 48 in" or "1220 x 1220 mm", a part's hover and the nesting's parts list put the unit once after the pair ("11 1/4 x 34 1/2 in"), and the machine chip reads "4 x 4 ft" or "1220 x 1220 mm". Fields with their unit beside them, saved files and exports are unchanged.
+
 ### Fixed (Cabinet generator: browser specs follow the panel's new words, 2026-12-06)
 
 - **The browser specs read what the panel now says.** Lengths on the row line and the test-cut line carry the unit ("24 in long", "457.2 mm long"), and a new cabinet starts without the last one's end panel, so the dead-corner spec sets it again. No saved cabinet or cut file changes. `docs/PROJECT-DEFAULTS.md` now says a new cabinet starts from the project.
@@ -103,6 +111,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Fixed (Mate keeps a part's height, 2026-12-05)
 
 - **Mate (G) no longer moves a part up or down.** Two upright faces meet in plan: the point you clicked lands on the point you clicked on the wall, but at the part's own height. Before, the height difference of the two clicks moved the cabinet with it, so a cabinet mated to a wall could float an inch off its base frame or sink below the floor, and every cabinet then placed beside it inherited that height. Level faces (a bottom onto a frame's top) move as before.
+
 ### Changed (docs: the kitchen in one flow, 2026-12-05)
 
 - **The layout plan.** [docs/ONE-FLOW.md](docs/ONE-FLOW.md) says how the room and cabinet tools become one flow: click a wall for a run with its cabinets, ladders and top; click a cabinet's side to add a cabinet, an appliance or a filler; a snap switch and catch distance; one list of checks. With what else to streamline after it. The roadmap's "Next" table points to it.

@@ -41,6 +41,7 @@ import { pullPatch } from "./pulls.js";
 import { facingPatch, heightKind, heightsOf, inFinish, ladderStart, projectHeight, readProject, withoutKick } from "./project.js";
 import { runUnder, solidBlocker, stripBox } from "./runfill.js";
 import { frameOver, overFridgeSpace } from "./overfridge.js";
+import { overRowOffer } from "./overrowplan.js";
 import { frontLines, obstaclesOf } from "./clearance.js";
 
 const IN = 0.0254;
@@ -2064,6 +2065,77 @@ async function overFridgeNow(depth, s) {
   return generateNow("new", made, null, false, null, { frame });
 }
 
+// --- uppers over a row, a base under one -------------------------------------------------------
+//
+// "Uppers over it": for a selected row of base cabinets, one wall cabinet per base cabinet, the same width over the same place, at
+// the project's upper bottom and height, its back on the row's back line; "Base under it" the same for a row of uppers. What is
+// made, and what is refused, is worked out in overrowplan.js; here it is read from the model and made in one batch (one undo step).
+// The note and its button are worked out when the selection changes (rowsSync), not on every pointer move.
+
+/** What the offer is for the selected row now. @param {Snapshot} snap @param {Placed[]} row */
+async function overRowFor(snap, row) {
+  const { list } = await placed(snap);
+  return overRowOffer({ row, others: list, project: snap.project, draft, metric: metric(), taken: new Set(list.map((c) => c.name)), say: said, depths: overDepths });
+}
+
+/** The depth typed for the new cabinets: kept, and the note and the cabinets' plans worked out again. @param {"uppers" | "base"} mode @param {unknown} value */
+async function setOverDepth(mode, value) {
+  if (typeof value !== "number" || !(value > 0) || !(value < 10)) return;
+  overDepths[mode] = value;
+  void storage.app.set(mode === "uppers" ? "overRowUppers" : "overRowBase", value);
+  await syncOnce();
+}
+
+/** The rows panel's fields for an offer: its note, and, when it can be made, the depth and the button. @param {NonNullable<typeof overRow>} o @returns {Field[]} */
+function overRowFields(o) {
+  /** @type {Field[]} */
+  const out = [{ type: "note", id: "overRow", text: "", tone: "info" }];
+  if (o.error === undefined) {
+    const up = o.mode === "uppers";
+    out.push(len(`overDepth_${o.mode}`, up ? "Uppers depth" : "Base depth", o.depth), help(`A starting value: the ${up ? "wall" : "base"} cabinet's own depth. Kept for next time.`), { type: "button", id: `overGo_${o.mode}`, label: o.label });
+  }
+  return out;
+}
+
+/** Make the offer's cabinets for the selected row, all in one undo step, each kept as a cabinet of ours. @param {"uppers" | "base"} mode */
+async function overRowNow(mode) {
+  const snap = await snapshot();
+  const v = await rowFocus(snap);
+  if (v.kind !== "row") return;
+  const o = await overRowFor(snap, v.row);
+  if (!o || o.mode !== mode) return;
+  if (o.error !== undefined) return void (await ui.notify(o.error, { kind: "warning" }));
+  // Made in the open context, a new cabinet inside one of ours would go with it at its next rebuild.
+  const holder = openPath(snap).find((n) => focusOf(snap, n) || baseOf(snap, n));
+  if (holder) return void (await ui.notify(`Leave ${holder.name ?? holder.label} first (Esc): a new cabinet cannot be made inside a cabinet or a base frame.`, { kind: "warning" }));
+  const batch = model.batch(mode === "uppers" ? "Uppers over the row" : "Base under the row");
+  const add = await materialsToAdd();
+  const ctx = invert(await contextFrame());
+  const refs = o.made.map((m) => {
+    const frame = compose(ctx, m.frame);
+    const items = addParts(batch, [...m.planned.parts, ...sinkShown(m.sizes)], frame, add(sheetsOf(m.sizes)));
+    const ref = batch.makeComponent(items, `${m.sizes.name} ${f(m.sizes.width)} x ${f(m.sizes.height)} x ${f(m.sizes.depth)}`);
+    batch.rename({ node: ref.node }, m.sizes.name);
+    return { m, frame, ref };
+  });
+  /** @type {import("sawhorse").BatchResult} */
+  let result;
+  try {
+    result = await batch.commit();
+  } catch (e) {
+    await ui.notify(`Could not make the cabinets: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
+    await syncOnce();
+    return;
+  }
+  const ids = refs.map((r) => /** @type {number} */ (result.value(r.ref.node)));
+  const kids = childrenOf(await model.nodes());
+  const m = metric();
+  await rememberOrWarn(refs.map((r) => r.m.sizes.name).join(", "), refs.map((r, i) => /** @type {[number, Kept]} */ ([ids[i], entry(r.m.sizes, m, r.frame, kids.get(ids[i]) ?? [])])));
+  await model.select(ids.map((id) => ({ kind: "instance", id })));
+  await syncOnce();
+  await ui.notify(o.done);
+}
+
 // --- rows and base frames -------------------------------------------------------------------
 //
 // A second panel. Select a cabinet: it names the row the cabinet stands in (cabinets side by
@@ -2173,6 +2245,10 @@ async function rowFocus(/** @type {Snapshot} */ snap) {
 /** The space left on the Room layout's run under the selected row, and what fills it (filloffers.js). @typedef {{ run: string, ends: import("./filloffers.js").End[] }} Fill */
 /** @type {Fill | null} */
 let fill = null;
+/** What "Uppers over it" / "Base under it" would make for the selected row, as of the last sync (overrowplan.js); null for none. @type {import("./overrowplan.js").Offer | null} */
+let overRow = null;
+/** The depth typed for each, kept for next time; null: the starting point's own depth (12 in / 300 mm for an upper). */
+const overDepths = { uppers: /** @type {number | null} */ (Number(await storage.app.get("overRowUppers")) || null), base: /** @type {number | null} */ (Number(await storage.app.get("overRowBase")) || null) };
 /** The run strips of the Room layout plugin's room: solids named `Run A` on the tag `Room runs`, in the top-level
  * group named `Room` (plugins/room-layout/main.js). Read in the model's axes, so only while that group has not been
  * moved or turned by hand. Null when there is no room, or the row stands on no run (or anything is not as expected).
@@ -2394,6 +2470,7 @@ function rowsBody() {
   if (v.kind === "row" && v.selected.length > 1 && rowOf(v.selected, v.selected[0].id).length < v.selected.length) {
     out.push({ type: "button", id: "lineUp", label: "Line up the selected cabinets" }, help("The longest row among them stays put; the others butt against its ends in the order they stand, backs in line, on its floor."));
   }
+  if (v.kind === "row" && overRow) out.push(...overRowFields(overRow));
   if (v.kind === "row" && v.base) {
     out.push({ type: "button", id: "selectBase", label: `Select ${v.base.node.name ?? "its base frame"}` });
     return out;
@@ -2470,6 +2547,7 @@ async function explainRows() {
       if (bs.setback - skin.thickness < d - 1e-6 && bs.setback - skin.thickness > 0) warn.push(`With the skin on, the toe space is ${said(bs.setback - skin.thickness)} deep: KCMA A161.1 asks for at least ${m ? `${KCMA.depth.mm} mm` : `${KCMA.depth.in} in`}.`);
     }
     fields.rowChecks = warn.length ? { text: warn.join(" "), tone: "warning" } : { text: "" };
+    if (v.kind === "row" && overRow) fields.overRow = overRow.error === undefined ? { text: overRow.line, tone: "info" } : { text: overRow.error, tone: "warning" };
     for (const f of rowFixes) fields[`blind_${f.id}_${f.side}`] = { label: blindFixLabel(f.name, f.side) };
     if (v.kind === "row" && fill)
       for (const e of fill.ends) {
@@ -2673,6 +2751,7 @@ async function rowsSync(/** @type {Snapshot} */ snap) {
   rowView = await rowFocus(snap);
   rowFixes = rowView.kind === "none" || !rowView.row.length ? [] : blindFixes(rowView.row, (await placed(snap)).list);
   fill = rowView.kind === "row" ? await fillFor(snap, rowView.row) : null;
+  overRow = rowView.kind === "row" ? await overRowFor(snap, rowView.row) : null;
   const isBase = rowView.kind === "base" ? rowView.base.id : null;
   // Another frame (a frame rebuilt for a change made here keeps what is typed meanwhile).
   if (isBase !== editingBase) {
@@ -2705,6 +2784,8 @@ const rowsPanel = await ui.registerPanel({
   title: "Rows and base frames",
   body: rowsBody(),
   onChange: (id, values) => {
+    const depth = /^overDepth_(uppers|base)$/.exec(id);
+    if (depth) return setOverDepth(/** @type {"uppers" | "base"} */ (depth[1]), values[id]);
     baseSizes = readBase(id, values);
     if (["stock", "joints"].includes(id)) rowsShown = "";
     if (rowView.kind === "base") liveBase();
@@ -2721,6 +2802,11 @@ const rowsPanel = await ui.registerPanel({
       if (blind) return fixCabinet(Number(blind[1]), "blind", /** @type {"left" | "right"} */ (blind[2]));
       const fix = /^fix_(\d+)_(kick|facing|height|pulls)$/.exec(id);
       if (fix) return fixCabinet(Number(fix[1]), /** @type {"kick" | "facing" | "height" | "pulls"} */ (fix[2]));
+      const over = /^overGo_(uppers|base)$/.exec(id);
+      if (over && v.kind === "row") {
+        await flushEdit();
+        return exclusive(() => overRowNow(/** @type {"uppers" | "base"} */ (over[1])));
+      }
       const hinge = /^hinge_(\d+)$/.exec(id);
       if (hinge) return fixCabinet(Number(hinge[1]), "hinge");
       const fl = /^floor_(\d+)$/.exec(id);
