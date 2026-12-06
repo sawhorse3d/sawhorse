@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { itemsOf } from "../App";
 import type { Entity } from "../kernel/types";
 import type { MenuItem } from "./TopBar";
+import type { Manifest } from "../../packages/plugin-api/src/manifest.ts";
+import { viewLinesOf } from "../plugins/viewLines";
 import { menuTarget, ViewMenu, viewMenuItems, type ViewMenuTarget } from "./ViewMenu";
 
 afterEach(cleanup);
@@ -88,6 +90,52 @@ describe("which commands a right-click offers", () => {
     }
     // A command the menu bar does not have at the moment is left out, with its separator.
     expect(labels(viewMenuItems("section", bar(false), false))).toEqual(["Delete"]);
+  });
+});
+
+describe("a plugin's lines in the menu (ADR-0016)", () => {
+  const plugin = (menus: Manifest["contributes"]["menus"], over: Partial<Manifest> = {}) =>
+    ({ id: "org.example.room", name: "Room layout", permissions: ["model.read", "ui"], contributes: { commands: [], panels: [], tools: [], shortcuts: [], menus }, ...over }) as unknown as Manifest;
+  const registered = new Map([
+    ["org.example.room/against-face", { title: "Snap to face", pluginName: "Room layout" }],
+    ["org.example.room/any", { title: "Show size", pluginName: "Room layout" }],
+  ]);
+  const manifest = plugin([
+    { command: "against-face", where: "view", on: "face" },
+    { command: "any", where: "view" },
+    { command: "any" },
+  ]);
+  /** What App does when the menu opens: the lines for this click, as menu items. */
+  const lines = (onFace: boolean, run = vi.fn()) => viewLinesOf([manifest], registered, onFace).map((l) => ({ label: l.label, onSelect: () => run(l.key) }));
+
+  it("come after the app's own items and a separator, in manifest order, each marked with the plugin's name", () => {
+    const items = viewMenuItems("selection", bar(false), false, lines(true));
+    expect(labels(items)).toEqual(["Edit Group / Component", "-", "Delete", "Hide", "Lock", "-", "Make Group", "Make Component…", "Make Unique", "Explode", "Explode Curve", "Clear Paint", "-", "Snap to face (Room layout)", "Show size (Room layout)"]);
+  });
+
+  it("a line on a face shows only when the right-click landed on a face", () => {
+    expect(labels(viewMenuItems("selection", bar(false), false, lines(true))).filter((l) => l.includes("Room layout"))).toEqual(["Snap to face (Room layout)", "Show size (Room layout)"]);
+    expect(labels(viewMenuItems("selection", bar(false), false, lines(false))).filter((l) => l.includes("Room layout"))).toEqual(["Show size (Room layout)"]);
+  });
+
+  it("with no line for the click, the menu is exactly what it was: no separator", () => {
+    const found = viewLinesOf([plugin([{ command: "against-face", where: "view", on: "face" }])], registered, false);
+    expect(found).toEqual([]);
+    const none = found.map((l) => ({ label: l.label, onSelect: vi.fn() }));
+    const menus = bar(true);
+    for (const t of ["selection", "section", "drawn", "curve", "empty"] as const) {
+      expect(viewMenuItems(t, menus, false, [])).toEqual(viewMenuItems(t, menus, false));
+      expect(viewMenuItems(t, menus, true, none)).toEqual(viewMenuItems(t, menus, true));
+    }
+  });
+
+  it("choosing one closes the menu and runs that plugin's command", () => {
+    const run = vi.fn();
+    const onClose = vi.fn();
+    render(<ViewMenu x={10} y={10} items={viewMenuItems("empty", bar(false), false, lines(true, run))} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Snap to face (Room layout)" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith("org.example.room/against-face");
   });
 });
 

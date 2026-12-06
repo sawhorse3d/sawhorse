@@ -3,6 +3,7 @@
 // its state, permissions and last error, and Enable / Disable, Reload, Open folder
 // (desktop), Uninstall and the developer console (the plugin's log lines).
 import { useState } from "react";
+import { pluginsItems } from "../../packages/plugin-api/src/asks.ts";
 import { PERMISSION_TEXT, type Permission } from "../../packages/plugin-api/src/manifest.ts";
 import type { PluginEntry, PluginManager, PluginStatus } from "../plugins/manager";
 import type { UnitSystem } from "../lib/units";
@@ -68,7 +69,7 @@ function Row({ e, props }: { e: PluginEntry; props: PluginsPaneProps }) {
         <ul className="plugin-chips" aria-label="Permissions">
           {m.permissions.length ? (
             m.permissions.map((p) => (
-              <li key={p} title={`${PERMISSION_TEXT[p as Permission].title}: ${PERMISSION_TEXT[p as Permission].detail}${p === "net" ? ` (${m.net.join(", ")})` : ""}`}>
+              <li key={p} title={`${PERMISSION_TEXT[p as Permission].title}: ${PERMISSION_TEXT[p as Permission].detail}${p === "net" ? ` (${m.net.join(", ")})` : p === "plugins" ? ` (${pluginsItems(m).join("; ")})` : ""}`}>
                 {p}
               </li>
             ))
