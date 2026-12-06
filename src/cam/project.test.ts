@@ -464,3 +464,74 @@ describe("cabinetDraft with pulls", () => {
     for (const k of ["pullHole", "doorPull", "drawerPull", "drawerTwoAt"]) expect(cabinetDraft(measured(), withProjectBits([]))).not.toHaveProperty(k);
   });
 });
+
+describe("a carcass sheet with no grain (laminate both sides)", () => {
+  const MM = 0.001;
+  const defines = (ops: KernelOp[]) => ops.filter((o): o is Extract<KernelOp, { op: "define_stock" }> => o.op === "define_stock");
+
+  it("a ticked main sheet that exists is set to no grain, and the summary says so", () => {
+    const plan = stockPlan(lib(), measured({ carcassNoGrain: true }), false, IN / 4);
+    expect(defines(opsOf(plan.op))).toEqual([{ op: "define_stock", stock: { ...lib().stocks[0], thickness: 0.752 * IN, grain: "none" }, replace: "4 x 4 sheet, 3/4" }]);
+    expect(plan.lines).toEqual([{ name: "4 x 4 sheet, 3/4", from: (23 / 32) * IN, to: 0.752 * IN, grain: "none" }]);
+  });
+
+  it("a ticked sheet added new has no grain; one not ticked is added along its length, as before", () => {
+    const empty: StockLibrary = { stocks: [], defaults: {}, settings: { kerf: IN / 8, trim: 0, algorithm: "guillotine" } };
+    const ticked = stockPlan(empty, measured({ carcassNoGrain: true }), false, IN / 4);
+    expect(defines(opsOf(ticked.op))[0].stock.grain).toBe("none");
+    expect(ticked.lines).toEqual([{ name: "4 x 4 sheet, 3/4", from: null, to: 0.752 * IN, grain: "none" }]);
+    const plain = stockPlan(empty, measured(), false, IN / 4);
+    expect(defines(opsOf(plain.op))[0].stock.grain).toBe("length");
+    expect(plain.lines).toEqual([{ name: "4 x 4 sheet, 3/4", from: null, to: 0.752 * IN }]);
+  });
+
+  it("an extra sheet ticked is set to no grain, and one not ticked keeps the grain it has", () => {
+    const s = (noGrain: boolean | undefined): ProjectSetup => ({ ...measured({ carcassName: "Laminated birch", moreCarcass: [{ name: "Baltic birch", thickness: 18 * MM, noGrain }] }), thickness: { carcass: 19.8 * MM, box: null, back: null } });
+    const baltic = sheet("4 x 4 sheet, 3/4 (Baltic birch)", 48, 48, 18.3 * MM, "3/4");
+    const on = defines(opsOf(stockPlan(lib2(baltic), s(true), false, IN / 4).op));
+    expect(on.map((o) => [o.stock.name, o.stock.grain])).toEqual([
+      ["4 x 4 sheet, 3/4 (Laminated birch)", "length"],
+      ["4 x 4 sheet, 3/4 (Baltic birch)", "none"],
+    ]);
+    const off = defines(opsOf(stockPlan(lib2(baltic), s(undefined), false, IN / 4).op));
+    expect(off.map((o) => o.stock.grain)).toEqual(["length", "length"]);
+  });
+
+  it("a sheet set to no grain by hand in the Stock dialog stays so when the box is not ticked", () => {
+    const byHand = { ...sheet("4 x 4 sheet, 3/4", 48, 48, 0.752 * IN, "3/4"), grain: "none" as const };
+    const plan = stockPlan({ stocks: [byHand], defaults: {}, settings: { kerf: IN / 8, trim: 0, algorithm: "guillotine" } }, measured(), false, IN / 4);
+    expect(defines(opsOf(plan.op))).toEqual([]);
+    expect(plan.lines).toEqual([]);
+  });
+
+  it("with the track saw, the no-grain sheet is set on both footprints", () => {
+    const plan = stockPlan(lib(), measured({ carcassNoGrain: true, trackSaw: true }), false, IN / 4);
+    const grains = defines(opsOf(plan.op)).map((o) => [o.stock.name, o.stock.grain]);
+    expect(grains).toEqual([
+      ["4 x 4 sheet, 3/4", "none"],
+      ["4 x 8 sheet, 3/4", "none"],
+    ]);
+  });
+
+  it("a project that does not tick it: the same ops, lines and sheets as the setup from before it existed", () => {
+    const before = { version: 1, sheet: { width: 48 * IN, length: 48 * IN }, thickness: { carcass: 0.752 * IN, box: null, back: null }, cnc: true, tableSaw: false, trackSaw: true, head: "router", moreCarcass: [{ name: "", thickness: null }] };
+    const stored = readSetup(before);
+    expect(stored.carcassNoGrain).toBe(false);
+    expect(JSON.stringify(stockPlan(lib(), stored, false, IN / 4))).toBe(JSON.stringify(stockPlan(lib(), { ...stored, carcassNoGrain: false }, false, IN / 4)));
+    expect(cabinetProject(readSetup(before)).stocks).toEqual([{ name: "", thickness: 0.752 * IN }]);
+  });
+
+  it("the cabinet plugin's stocks carry no grain, and the answers read back: a bad flag is off", () => {
+    const s = measured({ carcassNoGrain: true, moreCarcass: [{ name: "Baltic birch", thickness: 18 * MM, noGrain: true }] });
+    expect(cabinetProject(s).stocks).toEqual([{ name: "", thickness: 0.752 * IN }, { name: "Baltic birch", thickness: 18 * MM }]);
+    const back = readSetup(JSON.parse(JSON.stringify({ version: 1, carcassNoGrain: true, moreCarcass: [{ name: "Plain", thickness: 0.018, noGrain: true }, { name: "Other", thickness: 0.018, noGrain: "yes" }] })));
+    expect(back.carcassNoGrain).toBe(true);
+    expect(back.moreCarcass).toEqual([{ name: "Plain", thickness: 0.018, noGrain: true }, { name: "Other", thickness: 0.018 }]);
+    expect(readSetup({ version: 1, carcassNoGrain: "yes" }).carcassNoGrain).toBe(false);
+  });
+});
+
+/** A library of the three sheets from `lib()` plus `extra`. */
+function lib2(extra: StockDef): StockLibrary {
+  return { ...lib(), stocks: [...lib().stocks, extra] };
+}
