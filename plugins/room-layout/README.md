@@ -18,7 +18,7 @@ Enable **Room layout** in the Plugins pane (it asks to read and change the model
 
    **Run along it.** **Along** picks a wall, or either face of a half or invisible wall; **Run along it** lays a run of the chosen kind along all of it, stopping at doors and walkways (and windows, for uppers), at a run already on that face, and at another run's strip in a corner. What is left in pieces of 9 in or more becomes runs. Uppers go on full walls only.
 
-   **Project heights.** When Project setup has heights, a new room's wall is as high as the ceiling, a new base run as high as the base cabinets (counter less the slab), a new wall run starts at the uppers' bottom and is as high as they are (ceiling less the gap, less that bottom), a new tall run reaches the uppers' top, and the top is the slab's thickness, so **Add uppers over the base runs** makes uppers at those sizes. The check then says which runs are not at those heights, with **Set runs to the project's heights** (one undo step, runs only: no cabinet moves or changes size). Heights that do not add up (a gap past the ceiling, uppers below the counter) are ignored whole, and with none everything is as before.
+   **Project heights.** When Project setup has heights, a new room's wall is as high as the ceiling, a new base run as high as the base cabinets (counter less the slab), a new wall run starts at the uppers' bottom and is as high as they are (ceiling less the gap, less that bottom), a new tall run reaches the uppers' top, and the top is the slab's thickness, so **Add uppers over the base runs** makes uppers at those sizes. The check then says which runs are not at those heights, with **Set runs and top to the project's heights** (one undo step: the runs' heights and the countertop's thickness; no cabinet moves or changes size). Heights that do not add up (a gap past the ceiling, uppers below the counter) are ignored whole, and with none everything is as before.
 
    **Add uppers over the base runs** makes a wall-cabinet run over each base run on a room wall, at the panel's upper sizes. It leaves out windows and doors in their band, uppers or tall runs already there, and any gap narrower than a 9 in cabinet. **Change run** has the same button for one run.
 
@@ -59,7 +59,7 @@ It runs after every change. Errors (red) are things that would not fit or would 
 | A half wall higher than the base cabinets under its shared top | warning | **Make H1 34 1/2" high** |
 | A countertop over a base cabinet above a window's sill (the panel's top thickness) | warning | |
 | A cabinet deeper than its run | warning | |
-| Runs not at the project's heights (with project heights only) | info | **Set runs to the project's heights** |
+| Runs or countertop not at the project's heights (with project heights only) | info | **Set runs and top to the project's heights** |
 | A wall or tall cabinet above the project's upper bound | warning | |
 | A wall cabinet whose bottom is not where the project's uppers start | warning | |
 | A base cabinet whose top is not at the project's base-cabinet top | warning | |

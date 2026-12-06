@@ -472,7 +472,7 @@ function body() {
   if (planNow) out.push({ type: "image", id: "plan", src: planNow, alt: "The room from above: walls solid, half walls dotted, invisible walls dashed, runs filled", width: 276 });
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
-    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : "Label cabinets", primary: f.tone === "error" });
+    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs and top to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : "Label cabinets", primary: f.tone === "error" });
   });
 
   out.push(section("room", "1 · Room", roomSummary(), open === "room"));
@@ -819,7 +819,7 @@ panel = await ui.registerPanel({
         else await build(c.room, "Close the room");
       } else if (f?.kind === "heights") {
         const h = readHeights(proj);
-        if (h) await build(snapRuns(room, h), "Set runs to the project's heights");
+        if (h) await build(snapRuns(room, h), "Set runs and top to the project's heights");
       } else if (f?.kind === "lower" && f.half != null && f.to) {
         const to = f.to;
         await build({ ...room, halves: room.halves.map((h) => (h.id === f.half ? { ...h, height: to } : h)) }, `Lower half wall H${f.half}`);

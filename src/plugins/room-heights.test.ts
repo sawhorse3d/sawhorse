@@ -89,8 +89,12 @@ describe("snapping runs to the project", () => {
     const rm = room();
     rm.runs = [run("A", 0, 0, 40), run("B", 0, 0, 40, "wall", { bottom: h.upperBottom, height: h.upperHeight }), run("C", 0, 50, 80, "tall")];
     expect(runsOff(rm, h).map((r) => r.id)).toEqual(["A", "C"]);
-    const f = check(rm, [], fmt, project).find((x) => x.fix?.kind === "heights");
+    const f = check({ ...rm, top: { ...rm.top, thickness: h.counterThickness } }, [], fmt, project).find((x) => x.fix?.kind === "heights");
     expect(f).toMatchObject({ tone: "info", text: "Runs A, C are not at the project's heights." });
+    // The one button also sets the countertop's thickness: when that is off too (the starting top is), the line says so.
+    expect(check(rm, [], fmt, project).find((x) => x.fix?.kind === "heights")).toMatchObject({ text: "Runs A, C and the countertop are not at the project's heights." });
+    rm.runs = [run("A", 0, 0, 40)];
+    expect(check(rm, [], fmt, project).find((x) => x.fix?.kind === "heights")).toMatchObject({ text: "Run A and the countertop are not at the project's heights." });
   });
   it("snapRuns sets heights and bottoms of the off runs and the slab, and nothing else", () => {
     const rm = room();

@@ -1424,8 +1424,9 @@ export function check(room, cabs, fmt, project = null) {
   // The project's heights: runs off them (one fix), and cabinets against the bounds.
   if (heights) {
     const off = runsOff(room, heights);
-    if (off.length) out.push({ tone: "info", text: `${off.length === 1 ? "Run" : "Runs"} ${off.map((r) => r.id).join(", ")} ${off.length === 1 ? "is" : "are"} not at the project's heights.`, fix: { kind: "heights" } });
-    else if (topOff(room, heights)) out.push({ tone: "info", text: `The countertop is ${fmt(room.top.thickness)} thick, the project's ${fmt(heights.counterThickness)}.`, fix: { kind: "heights" } });
+    const topToo = topOff(room, heights);
+    if (off.length) out.push({ tone: "info", text: `${off.length === 1 ? "Run" : "Runs"} ${off.map((r) => r.id).join(", ")}${topToo ? " and the countertop" : ""} ${off.length === 1 && !topToo ? "is" : "are"} not at the project's heights.`, fix: { kind: "heights" } });
+    else if (topToo) out.push({ tone: "info", text: `The countertop is ${fmt(room.top.thickness)} thick, the project's ${fmt(heights.counterThickness)}.`, fix: { kind: "heights" } });
     for (const r of room.runs)
       for (const m of byRun.get(r.id) ?? []) {
         const a = alongRun(room, r, m.cab);

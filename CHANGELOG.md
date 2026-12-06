@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Room layout: the heights button says it sets the countertop too, 2026-12-05)
+
+- "Set runs and top to the project's heights" (was "Set runs to the project's heights"): the one click also makes the countertop as thick as the project's slab, and the line above it says "Runs A, C and the countertop are not at the project's heights." when it is off too. What the click does is unchanged.
+
 ### Fixed (Room layout: a destructive click says what goes first, 2026-12-05)
 
 - "Room on the other side of the walls" (one piece of wall) or "Room on the other side of wall 2" (several) turns the room round. When runs, doors or windows stand on the walls that turn, a confirm names them first: "Run A and the window on wall 2 go too. Undo brings them back. Cabinets stay." With several pieces and no wall picked it refuses: "Pick the wall first (Change wall)." Before, the button turned wall 1's piece with nothing said.
