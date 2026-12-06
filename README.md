@@ -96,7 +96,7 @@ Everything below is Sawhorse's own, and still here. Its site, downloads and guid
 ## What it does today
 
 **Modeling**
-- Line, Rectangle (and rotated), Circle, Polygon, Arc and 3-point Arc (a circle, arc or polygon is one curve: selected, moved and erased whole); Push/Pull on any face (through, into and flush with other parts); Move, Rotate, Scale with copies and arrays, for sketch shapes too before they are pulled; Offset; Follow Me; Erase.
+- Line, Rectangle (and rotated), Circle, Polygon, Arc and 3-point Arc (a circle, arc or polygon is one curve: selected, moved and erased whole); Push/Pull on any face (through, into and flush with other parts); Move, Rotate, Scale with copies and arrays, for sketch shapes too before they are pulled; Mate (G) lays a solid's face flush on another face, a wall's included; Offset; Follow Me; Erase.
 - Inference snapping (endpoints, midpoints, edges, faces, axes, parallel and perpendicular, guides) with arrow-key locks; exact typed values in fractions, decimals, feet and inches or metric (`1-1/2"`, `1 1/2`, `1.5"`, `38mm`, `2'6"`).
 - Tape measure with guides, linear dimensions.
 - Groups and components (edit one copy, all follow; Make Unique), tags, scenes, an Outliner.
