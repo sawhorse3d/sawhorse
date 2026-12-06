@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Cabinet generator: a cabinet over the refrigerator, 2026-12-05)
+
+- **Cabinet over the fridge, one button.** With no cabinet selected, the Cabinet panel offers "Cabinet over the fridge" and its depth (24 in to start). It makes one cabinet between the cabinets either side of the room's refrigerator, from an inch above it up to the project's upper top, its back on the wall, in one undo step. Its width, height and depth are then edited like any cabinet's. Refused in one line when the project has no heights, the refrigerator is not found or not upright, or there is no room above it.
+
+### Added (Cabinet generator: the space over a refrigerator, 2026-12-05)
+
+- **The space and frame for a cabinet over a refrigerator are worked out.** The width runs between the cabinets either side of the fridge (or the fridge's box plus a half inch a side, when none stands there), the height from one inch above the fridge up to the project's upper top, and the frame puts its back on the wall line. Only the arithmetic for now: no button yet. A project and a cabinet without a refrigerator change nothing.
 ### Added (Mate: a face flush on a face, 2026-12-05)
 
 - **Mate (G) lays one face flush on another.** Click a face of a cabinet (its back or side), then the face to mate it to: a room wall's inside face, another cabinet's side. The whole solid, group or component moves, with anything else selected, and turns about the vertical axis when both faces stand upright, so the faces touch and face each other, the clicked points meeting. Level faces only move. A slope, or an upright face with a level one, is refused in one line and nothing moves. A face inside a locked group (the room's walls) is a target only. One undo step.
