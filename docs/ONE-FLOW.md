@@ -54,6 +54,40 @@ Order: F1, F7, F2, F3, F6, F4, F5. F2 and F3 need the room plugin to ask the cab
 - **Refusals.** No project heights ("Set the heights in Project setup first"); the row is on a half wall ("Uppers hang on a full wall"); a tall cabinet in the row ("Pantry 1 reaches the uppers: it is left out"); a span under 9 in.
 - **Needs.** The room plugin asking the cabinet plugin to build (as F2), the uppers depth from the project heights rather than `settings.wall`, and the preset "wall" with the fill widths.
 
+## What the owner found on 2026-12-06, and the fixes
+
+The owner laid out a fridge wall (`broken-runs.shz`: a tall run with a pantry, a 57 in base run and a 57 in uppers run with nothing in them, a second pantry past a fridge opening, one 24 in ladder) and found five things. Three are flows above that were planned and not built (F2, F3, F4). Each finding below has what the code does today, read from the code on 2026-12-06, and its fix. The fixes are small branches, in this order, so each one lands working.
+
+| # | The owner's words | What the code does today | Fix | Branch |
+|---|---|---|---|---|
+| 1 | "'Put the row on a ladder base' works on one cabinet, but when I create a second cabinet on the row, not attached, it doesn't create the base." | A ladder is made once, for the row as it is then. Nothing lengthens it when a cabinet joins the row (`generate` never reads `bases`). The second pantry touches the first through its 36 in fridge opening, so it is in the row; because the first stands on a ladder, the row view shows only **Select Base frame 1** and offers nothing. The one way out is to select the ladder itself and press **Fit to the row again**. The new pantry stands at the ladder's height because it copies its neighbour's, with nothing under it. | The row view says "Pantry 30 is not on the ladder base" with one button, **Fit the ladder to the row**. After **Generate**, a cabinet that joined a row with a ladder gets the ladder fitted at once, and the status says so. | `feature/ladder-with-row` |
+| 2 | "Upper wall cabinets NEVER get a base." | **Put the row on a ladder base** is offered for any row, uppers included: the ladder would be built at the uppers' bottom, 55 in up, and the uppers lifted by its height. A moved upper with no ladder can be given one by the follow code too. No test covers either. | Uppers never get a ladder: no button for a row of uppers ("Uppers hang on the wall: no ladder base"), a ladder never runs under an upper that stands in a row with floor cabinets, and the follow code never makes one for an upper. | `feature/ladder-with-row` |
+| 3 | Both pantries are labelled "A1". | A new cabinet's name is the last one's with its number raised: "A1 · Pantry 29" gives "A1 · Pantry 30", label and all. | A new cabinet's name starts without the label; the room labels it when it stands on a run. | `feature/ladder-with-row` |
+| 4 | "I feel like place the cabinet is hidden." | **Place a cabinet** is in the Room panel's **4 · Cabinets** group, which is folded shut when the panel opens. | A cabinet that is on no run shows at the top of the Room panel, above the groups, with its button: **Place Pantry 30**. The group keeps the table. | `feature/place-in-sight` |
+| 5 | "Placing the cabinet on the walls requires them to be visible. I'd like to place it while the walls are low or hidden." | In the code, Place reads the room's wall lines and the floor point under the cursor, not the drawn walls, so hidden walls should not matter. The owner sees otherwise, and there is no low setting at all: only **Hide walls**, inside the folded **1 · Room** group. | First a browser test that hides the walls and places a cabinet on a wall: if it fails, the cause is fixed. Then **Walls: Full, Low, Hidden** beside Snap at the top of the Room panel. Low draws the walls short so the floor shows; the room keeps its real height for everything else. | `feature/place-in-sight` |
+| 6 | "I added a run, and upper and lower cabinets were highlighted but nothing was added. I was not asked how I wanted to add them? One long run, split in the middle?" | A run is a strip on the floor or the wall and nothing else. The room plugin cannot make a cabinet, and no code anywhere splits a run's length into cabinets. The status after drawing says "Click Place a cabinet", which needs a cabinet that does not exist yet. | F2, built: drawing a run asks **Fill with**: one cabinet, two the same, three the same (each offered only when the planner accepts that width), or none. The cabinets are made on the run, on their ladder, labelled. Needs the room plugin to ask the cabinet plugin to build (below). | `feature/run-fill` |
+| 7 | "Why do I need to create a run to add an appliance? Why can't I create a pantry, and then snap an appliance to its right or left?" | An appliance is stored on a run, at a distance from the run's left end, and **Add** always takes the first free gap. There is no "beside this cabinet". A base run makes a countertop; a tall run does not, so a refrigerator's run has none. | F3, the appliance half: with a cabinet selected, the Room panel offers **Add refrigerator right of Pantry 29** (and left of). The run it needs is made or lengthened for it. Where the cabinet has an appliance opening on that side, the appliance goes in it. | `feature/appliance-beside` |
+| 8 | "I should be able to right click a face and have the cabinet snap to that face." | The 3D view's right-click menu holds only the app's own commands: a plugin cannot add a line to it, and a plugin's command is not told what was clicked. A right-click on a face also selects what it landed on, so the cabinet that was selected is no longer the selection. | A plugin can add a line to the view's right-click menu, and its command is told the face under the cursor and what was selected before the click. The room adds **Put Pantry 30 against this face** (a wall face: its back to it; a cabinet's side: its side to it, backs in line, on the same floor). | `feature/face-menu` |
+
+### What the last three need from the platform
+
+- **One plugin asking another to do something** (6): a request by name with plain data, declared in both manifests, refused unless both declare it. The room asks the cabinet plugin "make these cabinets on this run". Today there is no such call: plugins can only listen to events and read the model. This is the "plugin-to-plugin request through the platform" that F2 and F3 were waiting on. Decided here: build it, as the smallest thing that works, with a permission of its own.
+- **A line in the right-click menu** (8): a plugin declares a menu line for the 3D view; the app shows it when the click is on what the line is for (a face), and tells the plugin which face was clicked and what was selected before.
+- Neither changes a saved file or a cut file.
+
+### The order, and who builds what
+
+1. `feature/ladder-with-row` and `feature/place-in-sight`, side by side: they touch different plugins.
+2. `feature/appliance-beside`: the room plugin only.
+3. The platform request, then `feature/run-fill`.
+4. The right-click menu, then `feature/face-menu`.
+
+Each is built by a small worker from a written brief, and every change is read before it is pushed. Each brief names the files, the words on screen, and the tests; the two that need a design first (the platform request and the right-click menu) get one before any code.
+
+### Not fixing
+
+- The file holds eleven saved copies of the room. They are kept on purpose so Undo finds the room it brings back, the newest twenty at most. About 17 KB. Left as it is.
+
 ## What a walk through the screens found
 
 Two reviewers walked the room and cabinet flows on 2026-12-05, reading every status line, help note and refusal (from the code, not clicked through). What they counted:
