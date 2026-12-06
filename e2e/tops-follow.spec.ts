@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { drawRoom, drawRunA, generate, pick, placeAt, roomPanel, solidsNow, start, topNames, type } from "./kitchen";
+import { action, drawRoom, drawRunA, generate, hint, pick, placeAt, roomPanel, selectCabinet, solidsNow, start, topNames, type } from "./kitchen";
 
 // Placing a cabinet on a run that is already there moved the cabinet and left the countertop as it was, with "The countertops do
 // not match the cabinets as they stand now." and a button to press after every placement. The top now follows in the same
@@ -42,4 +42,52 @@ test("a cabinet placed on a run: the countertop is fitted in the same step, and 
   await expect.poll(() => topNames(page)).toEqual(["A1 · Base 1"]);
   await expect.poll(() => tops(page)).toEqual(placed);
   await expect(room(page)).not.toContainText("The countertops do not match");
+});
+
+// Deleting a cabinet left the countertop over the hole, with the same line and button. The room now fits itself to the cabinets
+// left as a step of its own, right after the delete. Run A is 57 in from x = 0; filled with two, A1 stands x 28 1/2 to 57 and A2 x 0 to 28 1/2.
+test("a cabinet deleted from a run: the countertop and the labels fit the ones left by themselves, and two undos bring it all back", async ({ page }) => {
+  test.setTimeout(180_000);
+  await start(page, true);
+  await drawRoom(page, 96, 30);
+  await drawRunA(page, "57");
+  await action(page, roomPanel, "fillRun_2").click();
+  const names = async () => (await topNames(page)).filter((n) => n !== "Room");
+  await expect.poll(names).toEqual(["A1 · Base 1", "A2 · Base 2"]);
+  /** How far the countertop reaches along the wall, in inches. */
+  const reach = async () => Math.max(...(await solidsNow(page)).filter((x) => Math.abs(x.min[2] - 34.5) < 0.01 && x.max[2] < 37).map((s) => s.max[0]));
+  await expect.poll(reach).toBeGreaterThan(56.9);
+  const both = await tops(page);
+
+  // Delete A1: nothing to press. The top stops over the cabinet left (x 0 to 28 1/2, and its overhang), which is A1 now.
+  await selectCabinet(page, "A1 · Base 1");
+  await page.keyboard.press("Delete");
+  await expect.poll(names).toEqual(["A1 · Base 2"]);
+  await expect(hint(page)).toContainText("A cabinet is gone: the countertops are fitted to the ones left, and 1 cabinet labelled again by its place.");
+  await expect.poll(reach).toBeLessThan(30.1);
+  const one = await tops(page);
+  await expect(room(page)).not.toContainText("The countertops do not match");
+  await expect(room(page)).not.toContainText("labels are out of date");
+
+  // The first undo takes the room's step back and it is not made again: the line and its button are there to press.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+z");
+  await expect(hint(page)).toContainText("Undone: Fit the room to the cabinets left");
+  await expect.poll(names).toEqual(["A2 · Base 2"]);
+  await expect(room(page)).toContainText("The countertops do not match the cabinets as they stand now.");
+  await page.waitForTimeout(1200);
+  expect(await tops(page)).toEqual(both);
+  expect(await names()).toEqual(["A2 · Base 2"]);
+
+  // The second brings the cabinet back, under the top it had.
+  await page.keyboard.press("Control+z");
+  await expect.poll(names).toEqual(["A1 · Base 1", "A2 · Base 2"]);
+  await expect(room(page)).not.toContainText("The countertops do not match");
+  expect(await tops(page)).toEqual(both);
+
+  // Two redos: the delete, then the room's step, as they were.
+  await page.keyboard.press("Control+Shift+z");
+  await page.keyboard.press("Control+Shift+z");
+  await expect.poll(names).toEqual(["A1 · Base 2"]);
+  await expect.poll(() => tops(page)).toEqual(one);
 });
