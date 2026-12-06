@@ -245,6 +245,17 @@ describe("check", () => {
     const out = check(rm, [cabOn(rm, r, 1, "A1 · Pantry 1", 24, -22, tall)], fmt).filter((f) => f.text.includes("left over"));
     expect(out).toEqual([{ tone: "info", text: "Run A: 55 left over at its right end (select a cabinet of that row: its checks offer what fills the gap)." }]);
   });
+  it("space beside an appliance names the appliance, not 'the corner'", () => {
+    const rm = room();
+    const r = run("A", 0, 0, 96);
+    rm.runs = [r];
+    rm.appliances = [{ id: 1, kind: "range", name: "Range", run: "A", at: 36 * IN, width: 30 * IN, height: 36 * IN, depth: 25 * IN, bottom: 0, clear: { left: 0, right: 0, above: 0 }, counter: "stop", opens: "front" }];
+    const f = check(rm, [cabOn(rm, r, 1, "A1 · Base 1", 24, 0), cabOn(rm, r, 2, "A2 · Base 2", 18, 78)], fmt).filter((x) => x.text.includes("left over"));
+    expect(f.map((x) => [x.text, x.fill?.where])).toEqual([
+      ["Run A: 12 left over between A1 and Range.", "between A1 and Range"],
+      ["Run A: 12 left over between Range and A2.", "between Range and A2"],
+    ]);
+  });
   it("says what is left on a run, and offers to close gaps", () => {
     const rm = room();
     const r = run("A", 0, 0, 96);
