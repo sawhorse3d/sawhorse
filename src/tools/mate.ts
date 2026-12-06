@@ -2,10 +2,11 @@
 // a face to mate it to (a wall's inside face, another cabinet's side). The solid moves, and
 // turns about the blue axis when both faces stand upright, so the first face lies flush on the
 // second, facing it: touching, no gap, no overlap. The point clicked on the first face lands
-// on the point clicked on the second, both clicks with the usual inferences (an endpoint, a
-// midpoint, an edge). Level faces only move (a cabinet's bottom onto a frame's top). Anything
-// else (a slope, or one upright and one level) is refused and nothing moves; a part is never
-// tipped over. Everything that moves is the whole solid, group or component the face belongs
+// on the point clicked on the second in plan, both clicks with the usual inferences (an
+// endpoint, a midpoint, an edge); the part keeps its height, so a cabinet stays on its floor or
+// its base frame however high up the wall the clicks were. Level faces only move (a cabinet's
+// bottom onto a frame's top). Anything else (a slope, or one upright and one level) is refused
+// and nothing moves; a part is never tipped over. Everything that moves is the whole solid, group or component the face belongs
 // to, plus what was already selected, in one undo step.
 //
 // The second face may sit in a locked group (the room's walls): it is only read, never moved.
