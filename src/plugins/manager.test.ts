@@ -836,6 +836,42 @@ describe("consent, attribution and grants (lane 17, F4 to F9)", () => {
     t.m.dispose();
   });
 
+  it("a plugin that was on and now asks for more is listed to be asked about again, with what is new", async () => {
+    const t = setup();
+    const e = await t.m.add(files({ permissions: ["ui"] }), "bundled");
+    expect(t.m.askingMore()).toEqual([]);
+    await t.m.enable(e.id);
+    // The same plugin, updated: one more permission, and an ask under it.
+    const ask = { plugin: "com.example.other", request: "make" };
+    const more = await t.m.add(files({ permissions: ["ui", "plugins"], asks: [ask] }), "bundled");
+    expect(more.enabled).toBe(false);
+    expect(more.more).toEqual({ text: ["plugins", "Ask com.example.other: make"], permissions: ["plugins"] });
+    expect(t.m.askingMore().map((x) => x.id)).toEqual([e.id]);
+    // Saying yes grants it and it is asked about no more.
+    await t.m.enable(e.id);
+    expect(t.m.get(e.id)!.more).toBeUndefined();
+    expect(t.m.askingMore()).toEqual([]);
+    // A new ask under a permission already granted marks that permission.
+    const next = await t.m.add(files({ permissions: ["ui", "plugins"], asks: [ask, { plugin: "com.example.other", request: "again" }] }), "bundled");
+    expect(next.more).toEqual({ text: ["Ask com.example.other: again"], permissions: ["plugins"] });
+    t.m.dispose();
+  });
+
+  it("other files with an enabled plugin's id are never asked about at start, and a plugin never enabled is not either", async () => {
+    const { m, id } = await running({ permissions: ["ui"] });
+    const again = setup();
+    // Not the files that were enabled, and asking for more: off, with the Plugins pane's full dialog only.
+    const other = await again.m.loadSession({ ...files({ permissions: ["ui", "model.write"] }), "extra.js": "export {};" });
+    expect(other.id).toBe(id);
+    expect(other.enabled).toBe(false);
+    expect(other.more).toBeUndefined();
+    const fresh = await again.m.add(files({ id: "com.example.fresh", permissions: ["ui", "model.read"] }), "bundled");
+    expect(fresh.more).toBeUndefined();
+    expect(again.m.askingMore()).toEqual([]);
+    m.dispose();
+    again.m.dispose();
+  });
+
   it("F8: a new net entry is a new grant too, even with the same permissions", async () => {
     const t = setup();
     const e = await t.m.add(files({ permissions: ["net"], net: ["api.example.com"] }), "bundled");

@@ -172,6 +172,9 @@ export interface PluginEntry {
   digest: string;
   /** The bundled sample this plugin takes the place of (same id), by name. */
   replaces?: string;
+  /** It was enabled, and these files ask for more than was granted: what is new (as `lastError`
+   * lists it) and the permissions that is under. The app asks the person once, at start. */
+  more?: { text: string[]; permissions: Permission[] };
   /** Why the package cannot be used. */
   errors: string[];
   location?: string;
@@ -477,6 +480,13 @@ export class PluginManager {
       const g = grant;
       const more = [...r.pkg.manifest.permissions.filter((p) => !g.permissions.includes(p)), ...r.pkg.manifest.net.filter((n) => !(g.net ?? []).includes(n)).map((n) => `net ${n}`), ...r.pkg.manifest.asks.filter((a) => !(g.asks ?? []).includes(askKey(a))).map(describeAsk)];
       entry.lastError = `This version asks for more (${more.join(", ")}): enable it again to allow that.`;
+      // Only for the files the grant was for (a bundled plugin's update): other files with the
+      // same id get the full dialog from the Plugins pane, never a prompt at start.
+      if (matches) {
+        const newNet = r.pkg.manifest.net.some((n) => !(g.net ?? []).includes(n));
+        const newAsk = r.pkg.manifest.asks.some((a) => !(g.asks ?? []).includes(askKey(a)));
+        entry.more = { text: more, permissions: r.pkg.manifest.permissions.filter((p) => !g.permissions.includes(p) || (p === "net" && newNet) || (p === "plugins" && newAsk)) };
+      }
     }
     // A grant is for the package the person enabled, not for its id: other files with the
     // same id (a replacement zip, an update, a zip claiming a bundled sample's id) wait for
@@ -546,8 +556,14 @@ export class PluginManager {
     saveGrants(this.grants);
     e.enabled = true;
     e.lastError = null;
+    delete e.more;
     this.changed();
     await this.start(id);
+  }
+
+  /** The plugins that were on and are off because their files now ask for more (PluginEntry.more). */
+  askingMore(): PluginEntry[] {
+    return this.list().filter((e) => e.pkg && !e.enabled && e.more);
   }
 
   disable(id: string): void {
