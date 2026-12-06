@@ -19,6 +19,7 @@
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, storage, ui, units } from "sawhorse";
 import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, startOn, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
+import { MOST, tips } from "./tips.js";
 import { roomItems } from "./items.js";
 import { applianceAction, applianceChange, applianceFindings, applianceSection } from "./appliances.js";
 import { flipWalls, removeWall } from "./walledit.js";
@@ -88,6 +89,8 @@ let settings = {
   thickness: d0.thickness,
   half: { ...d0.half },
   grid: d0.grid,
+  /** The Tips switch: design tips from standards and trade articles in the check list (tips.js). Off to start. */
+  tipsOn: false,
   /** @type {string | null} The project's heights these sizes were last set from. */
   heightsSig: /** @type {string | null} */ (null),
 };
@@ -445,6 +448,8 @@ function faceLabel(g) {
 }
 /** The check's findings, as last shown (the fix buttons act on them). @type {import("./room.js").Finding[]} */
 let findings = [];
+/** The design tips for the room as last checked, when the Tips switch is on (else none): worked out with the check, never on a pointer move. @type {{ text: string, more: string }[]} */
+let tipList = [];
 /** @type {Cab[]} */
 let lastCabs = [];
 /** The base frames standing in the model, read with the cabinets: a cabinet's floor is one's top (room.js floorFor). @type {import("./room.js").FrameBox[]} */
@@ -500,11 +505,16 @@ function body() {
   const out = [];
   const errors = findings.filter((f) => f.tone === "error").length;
   out.push({ type: "note", id: "status", text: !hasPlan() ? "Start in 1 · Room: pick Wall, then click the room's inside corners on the floor." : errors ? `${errors} problem${errors === 1 ? "" : "s"} to fix before cutting.` : `Fits. ${lastCabs.length - loose.length} cabinet${lastCabs.length - loose.length === 1 ? "" : "s"} on ${room.runs.length} run${room.runs.length === 1 ? "" : "s"}.`, tone: errors ? "error" : "info" });
+  out.push({ type: "checkbox", id: "tips", label: "Tips", value: settings.tipsOn }, help("Design tips from NKBA, AWS, Blum and trade articles, each with its source under Why?. Off: nothing changes.", undefined, "tipsNote"));
   if (planNow) out.push({ type: "image", id: "plan", src: planNow, alt: "The room from above: walls solid, half walls dotted, invisible walls dashed, runs filled", width: 276 });
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
     if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : f.fix.kind === "floor" ? (f.fix.what === "frame" ? "Put it on its base frame" : "Put it on the floor") : "Label cabinets", primary: f.tone === "error" });
   });
+  if (settings.tipsOn && hasPlan()) {
+    out.push({ type: "note", id: "tipsHead", text: !tipList.length ? "Tips: none for this room." : tipList.length > MOST ? `Tips (first ${MOST} of ${tipList.length})` : "Tips", tone: "info" });
+    tipList.slice(0, MOST).forEach((t, k) => out.push(help(t.text, t.more, `tip${k}`)));
+  }
 
   out.push(section("room", "1 · Room", roomSummary(), open === "room"));
   if (open === "room") {
@@ -698,6 +708,14 @@ function refresh() {
       const walls = solids.filter((x) => x.tag === WALLS_TAG);
       wallsShown = !walls.length || walls.some((x) => x.visible);
       findings = [...sketchFindings(room, fmt), ...check(room, lastCabs, fmt, proj, lastFrames), ...applianceFindings(room, lastCabs, fmt)];
+      // Tips are only a help: one that cannot be worked out must not stop the check from showing.
+      tipList = [];
+      if (settings.tipsOn)
+        try {
+          tipList = tips(room, lastCabs, fmt, proj);
+        } catch (e) {
+          console.error("Room layout: the design tips could not be worked out:", e instanceof Error ? e.message : String(e));
+        }
       // The tops in the model are as the cabinets stand when the room was last built: say so when they have moved since.
       if (groupId != null && topsStale(tops(room, lastCabs), solids.filter((x) => x.tag === TOPS_TAG))) findings.push({ tone: "info", text: "The countertops do not match the cabinets as they stand now.", fix: { kind: "tops" } });
       const loose = membership(room, lastCabs).loose.filter((c) => isPlain(c.node.transform));
@@ -732,6 +750,11 @@ panel = await ui.registerPanel({
     if (id === "room" || id === "runs" || id === "appliances" || id === "openings" || id === "cabinets" || id === "tops" || id === "lights") {
       open = v ? id : null;
       return panel?.setBody(body());
+    }
+    if (id === "tips") {
+      settings.tipsOn = v === true;
+      await saveSettings();
+      return refresh();
     }
     const num = typeof v === "number" && Number.isFinite(v) ? v : null;
     if (/^app[A-Z]/.test(id)) {
