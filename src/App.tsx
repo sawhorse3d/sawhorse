@@ -103,7 +103,6 @@ import { NameDialog, type NameRequest } from "./components/NameDialog";
 import { UnsavedDialog } from "./components/UnsavedDialog";
 import { Deferred } from "./components/Deferred";
 import { SceneTabs } from "./components/SceneTabs";
-import { SheetsWorkspace } from "./sheets/SheetsWorkspace";
 import { ModeSwitch, type WorkMode } from "./sheets/SheetTabs";
 import { runSheetExport, type SheetExportKind } from "./sheets/runExport";
 import type { OutlineRow, OutlinerAction } from "./components/Outliner";
@@ -198,6 +197,7 @@ const ProjectSetupDialog = lazy(() => import("./components/ProjectSetupDialog").
 const NestProblemDialog = lazy(() => import("./components/NestProblemDialog").then((m) => ({ default: m.NestProblemDialog })));
 const SettingsDialog = lazy(() => import("./components/SettingsDialog").then((m) => ({ default: m.SettingsDialog })));
 const ImportReport = lazy(() => import("./components/ImportReport").then((m) => ({ default: m.ImportReport })));
+const SheetsWorkspace = lazy(() => import("./sheets/SheetsWorkspace").then((m) => ({ default: m.SheetsWorkspace })));
 
 
 const UNITS_KEY = "sawhorse.units";
@@ -4320,20 +4320,44 @@ export function App() {
         lead={<ModeSwitch mode={mode} onMode={setMode} sheets={scene?.sheets?.length ?? 0} />}
       />
       {mode === "sheets" ? (
-        <SheetsWorkspace
-          lead={<ModeSwitch mode={mode} onMode={setMode} sheets={scene?.sheets?.length ?? 0} />}
-          sheets={scene?.sheets ?? []}
-          scenes={st?.scenes ?? []}
-          stateKey={`${st?.stats.hash ?? ""}:${kernelState}`}
-          kernel={() => kernelRef.current}
-          apply={apply}
-          message={(text, error = false) => setMessage({ text, error })}
-          href={sheetHref}
-          texturePaths={(st?.textures ?? []).map((t) => t.path)}
-          camera={sheetCamera}
-          metric={units === "mm" || units === "cm" || units === "m"}
-          docName={docName ? stem(docName) : "Untitled"}
-        />
+        // The sheets workspace is downloaded the first time it opens. Until then its places are
+        // kept (the same tab bar, tool rail, side panel and sheet area), so nothing moves when it arrives.
+        <Deferred
+          what="The drawing sheets"
+          fail={(text) => {
+            setMode("model");
+            setMessage({ text, error: true });
+          }}
+          fallback={
+            <>
+              <nav className="scenes sheet-tabs" aria-label="Sheets">
+                <ModeSwitch mode={mode} onMode={setMode} sheets={scene?.sheets?.length ?? 0} />
+              </nav>
+              <aside className="rail sheet-rail" aria-label="Sheet tools" />
+              <aside className="side sheet-side" aria-label="Sheet panels" aria-busy="true" />
+              <section className="vp sheet-area" aria-label="Sheet" aria-busy="true">
+                <div className="sheet-empty">
+                  <p>Loading the drawing sheets…</p>
+                </div>
+              </section>
+            </>
+          }
+        >
+          <SheetsWorkspace
+            lead={<ModeSwitch mode={mode} onMode={setMode} sheets={scene?.sheets?.length ?? 0} />}
+            sheets={scene?.sheets ?? []}
+            scenes={st?.scenes ?? []}
+            stateKey={`${st?.stats.hash ?? ""}:${kernelState}`}
+            kernel={() => kernelRef.current}
+            apply={apply}
+            message={(text, error = false) => setMessage({ text, error })}
+            href={sheetHref}
+            texturePaths={(st?.textures ?? []).map((t) => t.path)}
+            camera={sheetCamera}
+            metric={units === "mm" || units === "cm" || units === "m"}
+            docName={docName ? stem(docName) : "Untitled"}
+          />
+        </Deferred>
       ) : null}
       <Viewport
         mesh={scene?.mesh ?? null}

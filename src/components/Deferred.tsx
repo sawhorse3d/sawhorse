@@ -2,14 +2,14 @@ import { Component, Suspense, type ReactNode } from "react";
 
 /**
  * A dialog the app downloads the first time it opens (its own script, not part of start-up).
- * While it loads nothing shows, which is fine for a dialog that is only drawn once it is open.
+ * While it loads nothing shows (or `fallback`, for a workspace that must not look empty).
  * If the script cannot be fetched (offline, or an old page after an update), the dialog is
  * closed and `fail` says so on one line, instead of a blank page.
  */
-export function Deferred({ what, fail, children }: { what: string; fail: (text: string) => void; children: ReactNode }) {
+export function Deferred({ what, fail, fallback = null, children }: { what: string; fail: (text: string) => void; fallback?: ReactNode; children: ReactNode }) {
   return (
     <LoadBoundary what={what} fail={fail}>
-      <Suspense fallback={null}>{children}</Suspense>
+      <Suspense fallback={fallback}>{children}</Suspense>
     </LoadBoundary>
   );
 }

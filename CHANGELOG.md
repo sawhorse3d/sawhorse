@@ -15,6 +15,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **The setup dialogs are fetched when they open.** Stock, CNC setup, Finishes, Project setup, Settings, the nesting problem and the import report are no longer part of the first download; each arrives in a moment the first time it opens, and is not drawn before then. If that download fails (offline, or an old page after an update), the dialog closes and the status line says so with a reload. Nothing else changes.
 
+### Changed (Start-up: the drawing sheets load when first opened, 2026-12-05)
+
+- **The Sheets mode is fetched the first time it is opened.** Its tab bar, tool rail, side panel and sheet area are kept in place while it arrives, and the sheet area says "Loading the drawing sheets…", so nothing moves when it appears. If the download fails, the app goes back to the model and says so on one line. Nothing else changes.
+
 ### Changed (Start-up: the plugin checker loads with the first plugin, 2026-12-05)
 
 - **The plugin checker is fetched when a plugin is first checked.** Its parser is about 35 KB of the start download and is needed only to check a plugin's code. A plugin that was enabled before still starts at launch, once the checker has arrived, and nothing a plugin adds (buttons, panels, menu items) appears before it is ready. If the checker cannot be fetched, the plugin is refused with one line saying to reload; the rest of the app works. The permission prompts, the refusals and the sandbox are unchanged.
