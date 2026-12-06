@@ -213,6 +213,6 @@ describe("No grain on a carcass sheet", () => {
     tab("1 · Hardware");
     const label = box("finish-saw").closest("label")!;
     expect(label.textContent).toBe("Finish on the saw");
-    expect(label.nextElementSibling?.textContent).toBe("The CNC cuts dados and holes and scores the outlines; the track saw cuts them.");
+    expect(label.nextElementSibling?.textContent).toBe("The CNC cuts the dados and holes and scores each outline; the saw cuts the parts out along the scores.");
   });
 });

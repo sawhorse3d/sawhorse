@@ -14,7 +14,7 @@ export const SCORE_METRIC = 0.0015;
 export const SCORE_MIN = 0.0005;
 
 /** The one sentence for "Finish on the saw", under Project setup's box and as the Nesting toggle's hint. */
-export const FINISH_SAW_HELP = "The CNC cuts dados and holes and scores the outlines; the track saw cuts them.";
+export const FINISH_SAW_HELP = "The CNC cuts the dados and holes and scores each outline; the saw cuts the parts out along the scores.";
 
 /** The two lines under a job sheet's cut order. */
 export const SAW_ORDER_NOTE = ["Stop after the score to finish on the saw.", "Lay the track's edge on the part side of each score line."];
