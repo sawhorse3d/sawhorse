@@ -21,6 +21,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **A refrigerator in the room is drawn with its doors.** The case, a toe grille, a door or drawer for each front, a gap between them and a handle on each. French door (two doors over a freezer drawer) is drawn for one with no style, as it is now. It is still never cut: its parts are on the appliances tag, and the cut list is the same as with no fridge. Starting values, not a maker's look.
 
+
+### Added (Room layout: a cabinet starts a run on a wall, 2026-12-05)
+
+- **Place a cabinet against a wall and it starts a run there.** Over no run, a cabinet on a room wall, a half wall or an invisible wall takes its back on that face and its ends from the wall's ends, doors, runs' ends and a half wall's end, lettered as a run is. Beside a run of its kind it joins that run end to end. A cabinet that does not fit says why in one line. Cabinets over a run place as before.
 ### Added (Cabinet generator: shelf slots, 2026-12-05)
 
 - **Shelf type > Slots: slide in from the front.** A row of dados up each side, open at the front and stopped before the back, 2 in (50 mm) apart to start (**Slot spacing**). The shelves are loose and any one goes in any slot. No slot is cut across a hinge plate or a joint. With banded front edges, the shop sheet says to clear each slot's mouth with a flush-trim bit. Cabinets with pins or fixed shelves are unchanged.

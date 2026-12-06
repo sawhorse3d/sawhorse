@@ -18,7 +18,7 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, startOn, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
 import { roomItems } from "./items.js";
 import { applianceAction, applianceChange, applianceFindings, applianceSection } from "./appliances.js";
 import { flipWalls, removeWall } from "./walledit.js";
@@ -197,8 +197,9 @@ async function missingMaterials() {
 
 /** Replace the room in the model with `next`, one undo step named `title`. The old group goes
  * last (its ids are not free for the new one's), unlocked first: a locked group is not deleted.
- * @param {Room} next @param {string} title @param {(b: import("sawhorse").Batch) => void} [more] more ops in the same step */
-async function build(next, title, more) {
+ * @param {Room} next @param {string} title @param {(b: import("sawhorse").Batch) => void} [more] more ops in the same step
+ * @param {Cab[]} [cabsNow] the cabinets as they will stand after `more` (their countertops follow them) */
+async function build(next, title, more, cabsNow) {
   const doc = await model.document();
   if (doc.context != null) {
     await ui.notify("Close the group or component that is open first (click empty space with Select, or Esc): the room goes at the top of the model.", { kind: "warning" });
@@ -207,7 +208,7 @@ async function build(next, title, more) {
   await syncFinish();
   const b = model.batch(title);
   const tagOf = { walls: WALLS_TAG, runs: RUNS_TAG, tops: TOPS_TAG, appliances: APPLIANCES_TAG };
-  const items = roomItems(next, await cabinets()).map(({ tag, mat, ...solid }) => ({ ...solid, group: ROOM, tag: tagOf[tag], material: MATERIALS[mat].name }));
+  const items = roomItems(next, cabsNow ?? (await cabinets())).map(({ tag, mat, ...solid }) => ({ ...solid, group: ROOM, tag: tagOf[tag], material: MATERIALS[mat].name }));
   /** @type {import("sawhorse").Ref | null} */
   let made = null;
   if (items.length) {
@@ -570,7 +571,7 @@ function body() {
   const placed = [...byRun.values()].flat();
   out.push(section("cabinets", "4 · Cabinets", `${placed.length} placed${loose.length ? `, ${loose.length} not on a run` : ""}`, open === "cabinets"));
   if (open === "cabinets") {
-    out.push({ type: "button", id: "place", label: "Place a cabinet", primary: room.runs.length > 0 && loose.length > 0, disabled: !room.runs.length });
+    out.push({ type: "button", id: "place", label: "Place a cabinet", primary: room.runs.length > 0 && loose.length > 0, disabled: !faces(room).length });
     if (placed.length || loose.length)
       out.push({
         type: "table",
@@ -1355,7 +1356,7 @@ await ui.registerTool(guarded(wallsTool("line")));
 
 /** The cabinet being placed. @type {Cab | null} */
 let carry = null;
-/** Where it would go. @type {{ run: Run, t: number, frame: import("./room.js").Frame, ok: boolean, why: string } | null} */
+/** Where it would go. `made`: over no run, so it starts one on its wall (or joins the run it touches). @type {{ run: Run, t: number, frame: import("./room.js").Frame, ok: boolean, why: string, made: boolean } | null} */
 let spot = null;
 
 /** The top-level cabinet a picked thing is in. @param {import("sawhorse").SelectionItem | null | undefined} it @param {Cab[]} cabs */
@@ -1388,7 +1389,7 @@ function spotFor(p, c, cabs) {
   const dist = (/** @type {Run} */ x) => Math.abs(project(face(room, x.wall), p).d - x.depth / 2);
   hits.sort((x, y) => Number(y.kind === kind) - Number(x.kind === kind) || dist(x) - dist(y));
   const r = hits[0];
-  if (!r) return null;
+  if (!r) return startSpot(p, c, cabs);
   const { left, g, length } = runEnds(room, r);
   const want = (p[0] - left[0]) * g.u[0] + (p[1] - left[1]) * g.u[1] - w / 2;
   const others = cabs.filter((x) => x.id !== c.id);
@@ -1402,7 +1403,20 @@ function spotFor(p, c, cabs) {
   const frame = frameOnRun(room, r, c, snap.t, z0, deep ? frontLine(room, r, others) - (c.max[1] - c.min[1]) : 0);
   // Fail closed: say why it would not fit before it is dropped.
   const why = whyNot(room, r, { ...c, world: frame }, others);
-  return { run: r, t: snap.t, frame, ok: !why, why };
+  return { run: r, t: snap.t, frame, ok: !why, why, made: false };
+}
+/** Where the carried cabinet goes over no run: against a wall, half wall or invisible wall it starts a run there, or joins the
+ * run of its kind it touches end to end (`startOn`). Null when no face is near. @param {V2} p @param {Cab} c @param {Cab[]} cabs */
+function startSpot(p, c, cabs) {
+  const hit = startOn(room, c, p, reach(), settings.grid, near());
+  if (!hit) return null;
+  const others = cabs.filter((x) => x.id !== c.id);
+  // The same base as a run's own cabinet: on the floor, or the wall run's bottom.
+  const stood = footprint(c).z0;
+  const z0 = hit.run.kind === "wall" ? hit.run.bottom : stood > 12 * IN ? 0 : Math.max(stood, 0);
+  const frame = frameOnRun(room, hit.run, c, hit.t, z0, 0);
+  const why = hit.why || whyNot(room, hit.run, { ...c, world: frame }, others);
+  return { run: hit.run, t: hit.t, frame, ok: !why, why, made: true };
 }
 /** @param {import("sawhorse").Tool} tool */
 async function showPlace(tool) {
@@ -1418,7 +1432,7 @@ async function showPlace(tool) {
   await tool.setView({
     ...pic,
     busy: !!carry,
-    status: !room.runs.length ? "Draw a run first (Room layout › Draw a run)." : !carry ? "Click a cabinet to place it (make one with the Cabinet generator)." : spot ? (spot.ok ? `Click to put ${bareName(carry.name)} on run ${spot.run.id}.` : `${bareName(carry.name)} would be ${spot.why}: move along the run.`) : `Move ${bareName(carry.name)} over a run. Esc lets go.`,
+    status: !faces(room).length ? "Sketch a wall first (Room layout › Sketch the room)." : !carry ? "Click a cabinet to place it (make one with the Cabinet generator)." : spot ? (spot.ok ? `Click to put ${bareName(carry.name)} on run ${spot.run.id}.` : `${bareName(carry.name)} would be ${spot.why}: move along the run.`) : `Move ${bareName(carry.name)} over a run or against a wall. Esc lets go.`,
     inference: { plane: FLOOR, grid: false },
   });
 }
@@ -1428,7 +1442,20 @@ async function drop(c, s) {
   const cabs = await cabinets();
   const me = cabs.find((x) => x.id === c.id);
   if (!me) return;
-  const b = model.batch(`Place ${bareName(c.name)} on run ${s.run.id}`);
+  const title = `Place ${bareName(c.name)} on run ${s.run.id}`;
+  if (s.made) {
+    // A run started or joined here: the room and the cabinet move in one undo step.
+    const next = { ...room, runs: [...room.runs.filter((x) => x.id !== s.run.id), s.run] };
+    const moves = new Map([[c.id, s.frame]]);
+    const ok = await build(next, title, (b) => {
+      b.transform([{ node: c.id }], /** @type {import("sawhorse").Transform} */ (moveTo(IDENTITY, me.world, s.frame)));
+      relabel(b, movedCabs(cabs, moves), next);
+    }, movedCabs(cabs, moves));
+    if (ok) await ui.notify(`Run ${s.run.id}: ${fmt(s.run.to - s.run.from)} on wall ${wallName(s.run.wall)}.`);
+    await refresh();
+    return;
+  }
+  const b = model.batch(title);
   b.transform([{ node: c.id }], /** @type {import("sawhorse").Transform} */ (moveTo(IDENTITY, me.world, s.frame)));
   relabel(b, movedCabs(cabs, new Map([[c.id, s.frame]])), room);
   try {

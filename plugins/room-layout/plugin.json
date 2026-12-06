@@ -63,7 +63,7 @@
       {
         "id": "place",
         "title": "Place",
-        "hint": "Click a cabinet, then a run: its back goes on the wall, against its neighbour or on the grid, and it is named by its place.",
+        "hint": "Click a cabinet, then move it over a run or against a wall: a wall with no run starts one. Its back goes on the wall, and it is named by its place.",
         "icon": "M4 14h16v6H4z M9 3v8 M6 8l3 3l3-3 M15 3v8 M12 8l3 3l3-3"
       }
     ]

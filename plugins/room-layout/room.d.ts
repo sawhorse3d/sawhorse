@@ -164,7 +164,8 @@ export function packPlan(room: Room, r: Run, cabs: Cab[], byRun: Map<string, { c
 export function packAround(length: number, widths: number[], blocked: [number, number][]): { t: number[]; end: number; left: number; fits: boolean };
 export function onStep(p: V2, from: V2 | null, step: number): V2;
 export function snapAlong(want: number, w: number, length: number, taken: [number, number][], grid: number, near: number): { t: number; kind: "end" | "neighbour" | "grid" };
-export function snapOnWall(room: Room, wall: WallKey, s: number, grid: number, near: number, kind?: string): { s: number; snapped: boolean };
+export function snapOnWall(room: Room, wall: WallKey, s: number, grid: number, near: number, kind?: string, halfEnds?: boolean): { s: number; snapped: boolean };
+export function startOn(room: Room, c: Cab, p: V2, reach: number, grid: number, near: number): { wall: WallKey; run: Run; t: number; joins: boolean; why: string } | null;
 export function nextRunId(runs: Run[]): string;
 export function clearOfDoors(room: Room, r: Run, keep: number): Run | null;
 export function uppersOver(room: Room, under: Run[], sz: Sizes): Run[];
