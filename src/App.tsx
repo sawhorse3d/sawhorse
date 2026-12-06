@@ -745,11 +745,16 @@ export function App() {
   // to the kernel with that plugin's ops in ONE batch, so one undo step undoes all of it. With
   // no follower this is the plain apply, as before.
   const applyFollowed = useCallback(
-    async (op: Extract<KernelOp, { op: "transform" }>, describe?: (r: EditResult) => string): Promise<EditResult | null> => {
+    async (op: KernelOp, describe?: (r: EditResult) => string): Promise<EditResult | null> => {
+      // The transform (alone, or the one in a batch with sections or sketch geometry along).
+      const xf = op.op === "transform" ? op : op.op === "batch" ? op.ops.filter((o) => o.op === "transform" && o.nodes?.length) : [];
+      const moving = Array.isArray(xf) ? (xf.length === 1 ? xf[0] : undefined) : xf;
+      if (!moving || moving.op !== "transform") return run((k) => k.apply(op), op, describe);
+      const ops = op.op === "batch" ? op.ops : [op];
       const manager = pluginsRef.current?.manager;
       let plan: Awaited<ReturnType<NonNullable<typeof manager>["planTransform"]>>;
       try {
-        plan = (await manager?.planTransform({ nodes: op.nodes ?? [], transform: op.xform })) ?? null;
+        plan = (await manager?.planTransform({ nodes: moving.nodes ?? [], transform: moving.xform }, ops.length)) ?? null;
       } catch (err) {
         // A follower that refused: the transform is not made, and the reason says why.
         setMessage({ text: `Not moved: ${err instanceof Error ? err.message : String(err)}`, error: true });
@@ -758,11 +763,7 @@ export function App() {
       if (!plan) return run((k) => k.apply(op), op, describe);
       const planned = plan;
       let outcomes: unknown[] | null = null;
-      const r = await run(
-        (k) => k.namedBatch("Move", [op, ...planned.ops]),
-        op,
-        describe,
-      );
+      const r = await run((k) => k.namedBatch("Move", [...ops, ...planned.ops]), op, describe);
       if (r) outcomes = r.outcome.kind === "batch" ? r.outcome.outcomes : null;
       await planned.after(r ? outcomes : null);
       return r;
@@ -772,7 +773,7 @@ export function App() {
   );
   const apply = useCallback(
     (op: KernelOp, describe?: (r: EditResult) => string) => {
-      if (op.op === "transform" && op.nodes?.length && pluginsRef.current?.manager.hasFollowers()) return applyFollowed(op, describe);
+      if ((op.op === "transform" || op.op === "batch") && pluginsRef.current?.manager.hasFollowers()) return applyFollowed(op, describe);
       return run((k) => k.apply(op), op, describe);
     },
     [run, applyFollowed],

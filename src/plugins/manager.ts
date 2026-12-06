@@ -646,8 +646,9 @@ export class PluginManager {
    * for one batch with the transform as op 0: `ops` are after it, with their placeholders moved
    * along; `after` hears the outcomes of that batch (null when it was refused). Null when no
    * follower adds anything. A follower that refuses (or stops) refuses the transform: it throws.
+   * `base`: how many ops come before them in the batch (the transform, or the ops it is in).
    */
-  async planTransform(move: { nodes: number[]; transform: unknown }): Promise<PlannedFollow | null> {
+  async planTransform(move: { nodes: number[]; transform: unknown }, base = 1): Promise<PlannedFollow | null> {
     const hosts = [...this.followers].map((id) => this.hosts.get(id)).filter((h): h is PluginHost => !!h && h.alive);
     // The plugins read the model as the edits already on their way leave it (as their reads do).
     if (hosts.length) await this.bridge.settled();
@@ -657,7 +658,7 @@ export class PluginManager {
       const name = this.entries.get(host.id)?.name ?? host.id;
       const got = (await host.call("transform.plan", [move as unknown as Data], `${name}: follow`)) as { id: number; ops: unknown[] } | null;
       if (!got || !Array.isArray(got.ops) || !got.ops.length) continue;
-      const from = 1 + ops.length;
+      const from = base + ops.length;
       ops.push(...got.ops.map((op) => shiftRefs(op, from)));
       parts.push({ host, plan: got.id, from, count: got.ops.length });
     }
