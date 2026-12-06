@@ -307,13 +307,13 @@ const minReveal = (t, k) => {
   const row = Math.max(0, Math.min(4, Math.floor(k / MM + 1e-6) - CUP.minK));
   return REVEAL.b[row][col < 0 ? REVEAL.t.length - 1 : col] * MM;
 };
-/** A pull's screw head (and the washer under it) behind the front: this far round the hole's centre. */
+/** A pull's screw head (and the washer under it) behind the front: this far round the hole's centre. A starting value: no maker's or standard's figure was found (audit 2026-12-05). */
 const PULL_HEAD = 5 * MM;
-/** A single door no wider than this: wider sags on its hinges. */
+/** A single door no wider than this: wider sags on its hinges. A starting value: no maker's or standard's figure was found (audit 2026-12-05). */
 const MAX_LEAF = 36 * IN;
-/** A mounting plate's half height plus clearance: it must not sit across a rail or a shelf. */
+/** A mounting plate's half height plus clearance: it must not sit across a rail or a shelf. A starting value: no maker's or standard's figure was found (audit 2026-12-05). */
 const PLATE_HALF = 26 * MM;
-/** The least wood left between a drilled hole and a cut or an edge. */
+/** The least wood left between a drilled hole and a cut or an edge. A starting value: no maker's or standard's figure was found (audit 2026-12-05). */
 export const WEB = 3 * MM;
 const WEB_MM = 3;
 /** System 32 screw holes for runners (5 mm, for Blum system screws). The 5 mm is Blum's system
@@ -324,22 +324,22 @@ const SYS = { dia: 5, depth: 13 };
 /** Hinge mounting plate holes: Blum draws them 5 mm, 11.5 deep, for the plate's pre-mounted
  * system screws (173L8100, 175L8100 ...; the 173L6100 family takes wood screws instead). */
 export const PLATE_HOLE = { dia: 5, depth: 11.5 };
-/** A rail's tongue stops this short of the bottom of its dado, so the shoulders close. */
+/** A rail's tongue stops this short of the bottom of its dado, so the shoulders close. A starting value: no maker's or standard's figure was found (audit 2026-12-05). */
 const RELIEF = 0.5 * MM;
-/** Panels in grooves (backs, drawer bottoms) are this much smaller per edge than groove to groove. */
+/** Panels in grooves (backs, drawer bottoms) are this much smaller per edge than groove to groove. A starting value: no maker's or standard's figure was found (audit 2026-12-05). */
 const PANEL_GAP = (1 / 32) * IN;
 /** Shelf slots: how far apart, bottom to bottom, as a new cabinet with slots starts. A starting value
  * (no maker's figure: a slot is a dado, and the spacing is the owner's choice), typed in the panel. @param {boolean} metric */
 export const slotStepStart = (metric) => (metric ? 50 * MM : 2 * IN);
 /** A shelf behind an inset door stops this far behind the door's back face: room for the
- * door's bumpers, so the door closes on the cabinet and not on the shelf. */
+ * door's bumpers, so the door closes on the cabinet and not on the shelf. A starting value: no maker's or standard's figure was found (audit 2026-12-05). */
 const DOOR_ROOM = 3 * MM;
 /** Shelf pin holes: 5 mm, 10 deep, on the System 32 grid (37 from the front, 32 apart). The 5, the
  * 37 and the 32 are Blum's Process 32 drawing ("Ø 5 typ.", "32 c. to c. typ.", "37"; BL-P32 p. 3,
  * docs/research/dado-vs-dowel-sources.md section 1). The 10 mm depth is derived from pin lengths (docs/research/joinery-sources.md
  * section 2); no maker's figure for it was found: a starting value. */
 export const PIN = { dia: 5, depth: 10, setback: 37, pitch: 32 };
-/** Pin holes stop this far from the bottom and top of the space they serve. */
+/** Pin holes stop this far from the bottom and top of the space they serve. A starting value: no maker's or standard's figure was found (audit 2026-12-05). */
 const PIN_END = 64 * MM;
 /** Pin holes around each shelf's place: this many each side of it, 32 mm apart (+-64 mm). */
 const PIN_REACH = 2;
@@ -447,7 +447,7 @@ const HARDWARE = {
   },
   shelfPin: "5 mm shelf pins",
 };
-/** A door wider than this is a pair. */
+/** A door wider than this is a pair. A starting value: no maker's or standard's figure was found (audit 2026-12-05). */
 const MAX_DOOR = 24 * IN;
 /**
  * Waste bins that hang by their rim in a frame, from Rev-A-Shelf's own drawings (inches):
@@ -484,12 +484,12 @@ export const TRASH_KITS = {
     unit: [11.5, 21.5, 23 + 17 / 32],
   },
 };
-/** A cutout is the bin's minimum opening plus this all round (a rim overhangs it by about 0.45 in). */
+/** A cutout is the bin's minimum opening plus this all round (a rim overhangs it by about 0.45 in). A starting value: no maker's or standard's figure was found (audit 2026-12-05). */
 const CUT_CLEAR = (1 / 32) * IN;
-/** A hanging bin's bottom clears the tray floor by this. */
+/** A hanging bin's bottom clears the tray floor by this. A starting value: no maker's or standard's figure was found (audit 2026-12-05). */
 const BIN_FLOOR = 0.25 * IN;
 
-/** Room for fingers behind a finger notch: the sub-front is cut this far below the notch. */
+/** Room for fingers behind a finger notch: the sub-front is cut this far below the notch. A starting value: no maker's or standard's figure was found (audit 2026-12-05). */
 const FINGER_ROOM = 25 * MM;
 
 /**
@@ -770,6 +770,12 @@ export function defaults(metric) {
       }
     : {
         name: "Cabinet 1",
+        // Starting values, here and in the metric block above, with no maker's or standard's figure found
+        // (audit 2026-12-05): stretcher 4 in, backInset 1/2 in, gap 1/8 in, dadoDepth 1/4 in, dadoStop
+        // 1/2 in, fit 0.015 in, hingeInset 3.5 in, the pull figures (drawerPullFromTop, pullSpacing,
+        // notchWidth, notchDepth, doorPullEnd, doorPullEdge, doorPullSpacing), pullHole 3/16 in and
+        // nailerHeight 3 in. cupDistance 5 mm is Sawhorse's own: Blum's default boring distance is 4.5
+        // (see CUP).
         // "3/4" plywood is 23/32 in, "1/2" is 15/32, "1/4" is 7/32 (the stock library says the
         // same). Measure yours and type it in: every joint is cut to these numbers.
         // A frameless box 23 1/4 in deep is 24 in with its door; and its side and top share a 4 x 4 sheet.
@@ -2403,6 +2409,8 @@ function build(s, metric) {
     // The box's length: the runner's (US), or 10 mm less (Europe).
     const nl = (rl.nl - R.boxShort) * MM;
     const shift = R.thinShift && ds <= 13.5 * MM ? R.thinShift : 0;
+    // The bottom's groove depth: half the side or 1/4 in, the less. A starting value: no maker's or
+    // standard's figure was found (audit 2026-12-05).
     const gd = Math.min(ds / 2, 0.25 * IN);
     const recess = BLUM.bottomRecess * MM;
     /** The bottom's groove, up from the bottom of the box. */
@@ -2431,6 +2439,7 @@ function build(s, metric) {
       const n = i + 1;
       const openingH = band.z1 - band.z0;
       const boxH = floorTo(openingH - R.heightDeduct * MM, metric);
+      // The 60 mm least box height is a starting value: no maker's or standard's figure was found (audit 2026-12-05).
       if (!(boxH >= 60 * MM)) throw new Error(`Drawer ${n} is too short: ${R.name} needs the box at least 60 mm tall, ${R.heightDeduct} mm under its opening.`);
       const x0 = t + (innerW - outside) / 2;
       const y0 = overlay ? 0 : tf;
@@ -2520,6 +2529,8 @@ function build(s, metric) {
         // At the back the frame's tongue goes through a slot, not into a dado: the back's rear
         // face has the hook holes, and a dado in its front face would need a second setup. The
         // slot runs a bit diameter past the tongue at each end, so its round ends clear it.
+        // The frame's margin from the box's sides, 1 in, and webMin below: starting values, no maker's or
+        // standard's figure was found (audit 2026-12-05).
         const margin = 1 * IN;
         if (!(inside - 2 * margin > 2 * IN)) throw new Error("The pull-out is too narrow for its bin frame.");
         backFrame.push({ min: [margin - s.bit, 0, fz0 - s.fit / 2 - gz[1]], max: [inside - margin + s.bit, ds, fz1 + s.fit / 2 - gz[1]], why: "slot in the back for the bin frame's tongue" });
@@ -2607,6 +2618,8 @@ function build(s, metric) {
     const R = runnerLine(s);
     const ds = s.drawerThickness;
     if (!(ds >= R.minSide * MM - 1e-9 && ds <= R.maxSide * MM + 1e-9)) throw new Error(`${R.name} takes drawer sides ${R.sides} thick.`);
+    // The bottom's groove depth: half the side or 1/4 in, the less. A starting value: no maker's or
+    // standard's figure was found (audit 2026-12-05).
     const gd = Math.min(ds / 2, 0.25 * IN);
     const recess = BLUM.bottomRecess * MM;
     const gz = /** @type {[number, number]} */ ([recess, recess + bT + s.fit]);
