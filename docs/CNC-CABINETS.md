@@ -296,7 +296,7 @@ Click a group's title to open it; a closed group shows a one-line summary. Field
 - **Change the one you just made:** it is selected and the panel edits it. Every change rebuilds it in place, with one undo step (Ctrl+Z) per change and no button to press.
 - **Edit an older one:** click it (or click it in the Outliner, or double-click into it). The panel shows that cabinet's own settings.
 - **Start a new one:** press **New cabinet** at the top of the panel (or click empty space). The panel goes back to a new cabinet, numbered on (Base 2). It starts from Project setup (its sheet and thicknesses, ladder base with no toe kick, the height for its kind, pulls and facing) and keeps the last cabinet's width, height, depth, layout, shelves, drawers, doors and hinge side. End pieces, fillers, appliance openings, a blind corner, a sink and a microwave do not carry over. A width you typed stays when you pick a **Start from**.
-- **Copy one:** **Add another like this** makes a copy of the cabinet being edited, placed as **Place** says, and named on (it skips a name already in use). A copy made with **Move** and Ctrl is that cabinet too: select it to edit it, and only that copy is rebuilt. It keeps the original's name until you change it.
+- **Copy one:** **Add another like this** makes a copy of the cabinet being edited, placed as **Where it goes** says, and named on (it skips a name already in use). A copy made with **Move** and Ctrl is that cabinet too: select it to edit it, and only that copy is rebuilt. It keeps the original's name until you change it.
 - **Undo** (Ctrl+Z) puts the cabinet back, and the panel shows it as it is after the undo, also inside an open cabinet.
 - **Typed a change, then clicked another cabinet?** The change goes to the cabinet you typed it for, and the panel then shows the one you clicked.
 - A cabinet keeps its hidden state and its tag when it is rebuilt, and keeps its own units when you switch the document between inches and millimetres.
@@ -305,9 +305,9 @@ Click a group's title to open it; a closed group shows a one-line summary. Field
 If a setting cannot be built (a dado deeper than half the stock, a pull on a hinge cup, a drawer too short for its runner), the note under the button says why and the button is greyed out. A cabinet being edited is left as it was: the note ends "The cabinet keeps its last good build."
 
 Some cabinets are not rebuilt by a change, and the panel says why and what to do:
-- **Made by an older version of the plugin** (before it kept each cabinet's settings): the panel shows a new cabinet's settings, which are not this cabinet's. Set them to what it should be, then press **Replace it with these settings**.
+- **Made by an older version of the plugin** (before it kept each cabinet's settings): the panel shows a new cabinet's settings, which are not this cabinet's. Set them to what it should be, then press **Rebuild it**.
 - **Scaled or mirrored by hand:** its parts no longer match its settings. Undo that, or delete it and make it again.
-- **Holding something the plugin did not make** (a group, a component, or a solid you drew into it): rebuilding would delete it. Move it out first, or press **Rebuild it anyway**.
+- **Holding something the plugin did not make** (a group, a component, or a solid you drew into it): rebuilding would delete it. Move it out first, or press **Rebuild it**.
 - **A part of it open for editing:** "Leave the part (Esc) to change the cabinet."
 - **Its width, while it is open:** "Close the cabinet (Esc) to change its width: the cabinets right of it move with it."
 - **A new cabinet or base frame while a cabinet or frame is open:** leave it first (Esc). A new one is never made inside another.
@@ -419,13 +419,13 @@ A row is cabinets side by side: turned the same way, each against the last one's
 
 1. Make the first cabinet.
 2. Press **New cabinet** (or click empty space).
-3. In **Place**, choose where the next one goes, relative to the last cabinet made or edited:
+3. In **Where it goes**, choose where the next one goes, relative to the last cabinet made or edited:
    - **Right of …, at its row's end** (the default);
    - **Left of …, at its row's start**;
    - **Around the corner, right of …'s row** or **left of …'s row**: turned a quarter, its back on the next wall. **Corner filler** (3 in, 75 mm) is the gap from the corner cabinet's carcass front to the new cabinet's side, so doors and pulls clear. The new cabinet's own filler or end panel on that side is counted too. After a corner, Place carries on down the new wall.
    - **Dead corner, right of …'s row** or **left of …'s row**: for two rows that stop at a corner and leave the square between them empty. The new cabinet is turned a quarter and stands beyond the row's end, and a filler strip on each cabinet meets the other at a right angle and closes the corner. **Corner filler** (3 in, 75 mm) is each strip's width, so each row's fronts end that far short of the other's: JLC asks for at least 2 1/2 in of clearance each way, and KraftMaid ships a 3 in filler with its blind base ([sources](research/blind-corner-sources.md)). The row's last cabinet and the new one are rebuilt and made in one undo step. It stops, saying what to clear, if the row's end or the new cabinet's near side already has an end panel, filler or opening, or the row's end is a blind corner base.
    - **Apart, beside the model**.
-4. Pick the next cabinet in **Start from** and click **Generate**. The button says where the cabinet goes: "Generate right of Pantry 1", "Generate left of Pantry 1", "Generate around the corner, right of Pantry 1", "Generate closing a dead corner, right of Pantry 1" or "Generate apart" ("Generate cabinet" when there is nothing to go against). **Place**, the corner filler and the depth over the fridge are kept with the document, so each model keeps its own.
+4. Pick the next cabinet in **Start from** and click **Generate**. The button says where the cabinet goes: "Generate right of Pantry 1", "Generate left of Pantry 1", "Generate around the corner, right of Pantry 1", "Generate closing a dead corner, right of Pantry 1" or "Generate apart" ("Generate cabinet" when there is nothing to go against). **Where it goes**, the corner filler and the depth over the fridge are kept with the document, so each model keeps its own.
 
 Widening or narrowing a cabinet moves the cabinets right of it along, in the same undo step. Making one deeper or shallower keeps its back where it was, on the wall.
 
@@ -453,7 +453,7 @@ The panel's check stops for a run too short for its cabinets, a cabinet past its
 
 **Nesting.** The room is one locked group left out of the cut list, so **Nesting** takes every cabinet in the model and no wall. The labels carry into the Cut list, the job sheets and the part labels, so each part says which cabinet it goes to. To cut part of the kitchen first, hide the other cabinets and tick **Visible only** in the Cut list.
 
-The cabinet generator's **Place** still builds rows by itself: a cabinet made **right of** a placed one stands on the same run. **Label cabinets** names it.
+The cabinet generator's **Where it goes** still builds rows by itself: a cabinet made **right of** a placed one stands on the same run. **Label cabinets** names it.
 
 ## Put a row on a base frame
 
@@ -490,7 +490,7 @@ To see it in the model, click **Show it in the model**. The plugin's **Base fram
 
 ### Make it
 
-Click **Put the row on a base frame**, or click in the model while the Base frame tool is showing it. In one undo step:
+Click **Put the row on a ladder base**, or click in the model while the Base frame tool is showing it. In one undo step:
 - each cabinet with a toe kick is rebuilt without it (its box the kick shorter);
 - every cabinet is lifted onto the frame;
 - the frame (Base frame 1) goes under them, selected, so the panel edits it.

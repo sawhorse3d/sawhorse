@@ -135,7 +135,7 @@ test("a 12 in gap offers a new cabinet: it sets the width and Place, and generat
   // (Back on the Select tool: the Place tool's own status would replace the message in the hint line.)
   await page.locator('button.tool[data-tool="select"]').click();
   await fill(page, "right", "new").click();
-  await expect(hint(page)).toContainText(/Place is right of A2 · Base 2's row, the width 12( in)?\. Generate to add it\./);
+  await expect(hint(page)).toContainText(/Where it goes: right of A2 · Base 2's row, the width 12( in)?\. Generate to add it\./);
   await expect(fld(page, panel, "width")).toHaveValue(/^12/);
   await expect(fld(page, panel, "place")).toHaveValue("right");
   await expect(note(page, panel, "status")).toContainText("Adds");

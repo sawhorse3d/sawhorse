@@ -172,12 +172,12 @@ test("a plain 42 in base with a cabinet round its corner: the warning names both
   await selectCabinet(page, "Base 2");
   await expect(rowChecks(page)).toHaveText("");
 
-  // Under the warning, one button: Base 1 is rebuilt blind right with that width, in one undo step.
+  // Under the warning, one button: Base 1 is rebuilt blind (right end in the corner) with that width, in one undo step.
   await selectCabinet(page, "Base 1");
   await expect(warn).toContainText("Base 1 is not blind at its right end");
   const fix = page.locator(`[data-panel="${rows}"] [data-action^="blind_"]`);
   await expect(fix).toHaveCount(1);
-  await expect(fix).toHaveText("Make Base 1 blind right");
+  await expect(fix).toHaveText("Make Base 1 blind: right end in the corner");
   // Before: no panel, no stile.
   expect(q(await cutRows(page), "Blind panel")).toBe(0);
   await fix.click();

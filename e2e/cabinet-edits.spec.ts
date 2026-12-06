@@ -99,7 +99,7 @@ async function copyRight(page: Page, from: V3, d: number) {
   await page.keyboard.press("Space");
 }
 
-test("#1 a double-click on Generate, Line up and Put the row on a base frame does each once", async ({ page }) => {
+test("#1 a double-click on Generate, Line up and Put the row on a ladder base does each once", async ({ page }) => {
   await start(page);
   await choose(page, panel, "base", "none");
   await gen(page).dblclick();
@@ -199,7 +199,7 @@ test("#4 no new cabinet inside an open one; a cabinet holding what the plugin di
   await clickAt(page, [12, 11.6, 34.5]);
   await expect(status(page)).toContainText("Cabinet 1 is selected");
   await field(page, panel, "shelves", "2");
-  await expect(status(page)).toContainText("Cabinet 1 holds something this plugin did not make (a solid): rebuilding it would delete it. Move it out first, or press Rebuild it anyway.");
+  await expect(status(page)).toContainText("Cabinet 1 holds something this plugin did not make (a solid): rebuilding it would delete it. Move it out first, or press Rebuild it.");
   await page.waitForTimeout(800);
   expect((await solids(page)).length).toBe(8);
   // The press rebuilds it: two shelves, the box gone with it.
@@ -253,8 +253,8 @@ test("#5 a cabinet from plugin 1.1.0 (no settings kept) is never replaced by the
   await page.getByTestId("file-input").setInputFiles({ name: "legacy.shz", mimeType: "application/octet-stream", buffer: legacy });
   await expect.poll(async () => (await solids(page)).length).toBe(8);
   await clickAt(page, [12, 11.6, 34.5]);
-  await expect(status(page)).toContainText("Cabinet 1 was made by an older version of this plugin, which did not keep its settings: the panel shows the settings for a new cabinet. Set them to what it should be, then press Replace it with these settings.");
-  await expect(action(page, panel, "replace")).toHaveText("Replace it with these settings");
+  await expect(status(page)).toContainText("Cabinet 1 was made by an older version of this plugin, which did not keep its settings: the panel shows the settings for a new cabinet. Set them to what it should be, then press Rebuild it.");
+  await expect(action(page, panel, "replace")).toHaveText("Rebuild it");
   // A change is not the update here: the cabinet stays as it is (it became an 18 in drawer base).
   await field(page, panel, "height", "35");
   await page.waitForTimeout(1500);

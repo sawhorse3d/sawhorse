@@ -788,8 +788,10 @@ function trimFields() {
   return out;
 }
 
+/** The button that makes a cabinet blind at one end: the Blind corner select's own words. @param {string} name @param {string} side */
+const blindFixLabel = (name, side) => `Make ${name} blind: ${side} end in the corner`;
 /** A button under the checks for each cabinet that a blind-corner warning is cured by making blind. @param {{ id: number, name: string, side: string }[]} fixes @returns {Field[]} */
-const blindFixFields = (fixes) => fixes.map((f) => ({ type: "button", id: `blind_${f.id}_${f.side}`, label: `Make ${f.name} blind ${f.side}` }));
+const blindFixFields = (fixes) => fixes.map((f) => ({ type: "button", id: `blind_${f.id}_${f.side}`, label: blindFixLabel(f.name, f.side) }));
 
 /** The Edge banding group's fields. @returns {Field[]} */
 function bandFields() {
@@ -1064,7 +1066,7 @@ function body() {
   if (anchor) {
     const by = anchor.name;
     out.push(
-      pick("place", editing === null ? "Place" : "Place a copy", place, [
+      pick("place", "Where it goes", place, [
         ["right", `Right of ${by}, at its row's end`],
         ["left", `Left of ${by}, at its row's start`],
         ["cornerRight", `Around the corner, right of ${by}'s row`],
@@ -1323,7 +1325,7 @@ async function explain() {
   if (view === "secTrim") {
     const warn = [...trimChecks(sizes, m, said), ...(editing !== null ? aroundChecks : [])];
     fields.trimChecks = warn.length ? { text: warn.join(" "), tone: "warning" } : { text: editing !== null ? "Nothing to warn of." : "Nothing to warn of in its own settings. The cabinets beside and over its openings are checked once it is made.", tone: "info" };
-    if (editing !== null) for (const f of aroundFixes) fields[`blind_${f.id}_${f.side}`] = { label: `Make ${f.name} blind ${f.side}` };
+    if (editing !== null) for (const f of aroundFixes) fields[`blind_${f.id}_${f.side}`] = { label: blindFixLabel(f.name, f.side) };
   }
   await send(panel, fields);
 }
@@ -1410,7 +1412,7 @@ async function press(fn) {
 /** Why a cabinet is not rebuilt as the panel changes, or null. @param {Focus} f @param {Snapshot} snap */
 function whyNot(f, snap) {
   const name = f.node.name ?? "This cabinet";
-  if (!f.sizes) return `${name} was made by an older version of this plugin, which did not keep its settings: the panel shows the settings for a new cabinet. Set them to what it should be, then press Replace it with these settings.`;
+  if (!f.sizes) return `${name} was made by an older version of this plugin, which did not keep its settings: the panel shows the settings for a new cabinet. Set them to what it should be, then press Rebuild it.`;
   if (!rigid(worldOf(snap.byId, f.node.id))) return `${name} was scaled or mirrored by hand, so it cannot be rebuilt from its settings: undo that (or delete it and make it again) to change it here.`;
   return null;
 }
@@ -1450,7 +1452,7 @@ async function syncOnce() {
   const anchorRow = anchor ? rowOf(list, anchor.id) : [];
   rowEnds = anchorRow.length ? { left: anchorRow[0], right: anchorRow[anchorRow.length - 1] } : null;
   if (was?.name !== anchor?.name) stripChoice = null;
-  // The Place labels name it: redraw only when that changes. A rebuilt cabinet has a new id
+  // The Where it goes labels name it: redraw only when that changes. A rebuilt cabinet has a new id
   // and the same name; redrawing then would throw away what is being typed in the panel.
   if (!!was !== !!anchor || was?.name !== anchor?.name) shown = "";
   // Another cabinet, or the same one with other parts (an edit in place undone or redone).
@@ -1464,7 +1466,7 @@ async function syncOnce() {
     kept = f?.sizes ?? null;
     keptUnits = f ? f.metric : metric();
     why = f ? whyNot(f, snap) : null;
-    replace = f && !f.sizes ? "Replace it with these settings" : null;
+    replace = f && !f.sizes ? "Rebuild it" : null;
     // The same cabinet with a change of the panel's still waiting: what was typed stays.
     if (!(same && pending?.id === id)) sizes = f ? (f.sizes ?? draft) : draft;
     if (!SECTIONS.some((x) => x.id === view && x.applies())) view = "";
@@ -1683,11 +1685,11 @@ async function anchorRebuild(snap, end, sizes) {
   const own = end.node;
   const f0 = focusOf(snap, own);
   const scaled = f0 ? whyNot(f0, snap) : null;
-  if (!f0 || !f0.sizes || !f0.kept) return refuse(scaled ?? `${end.name} cannot be rebuilt from its settings: choose another Place.`);
-  if (scaled) return refuse(`${scaled} The dead corner needs it rebuilt with its strip: choose another Place.`);
+  if (!f0 || !f0.sizes || !f0.kept) return refuse(scaled ?? `${end.name} cannot be rebuilt from its settings: change Where it goes.`);
+  if (scaled) return refuse(`${scaled} The dead corner needs it rebuilt with its strip: change Where it goes.`);
   if (openPath(snap).some((n) => n.id === own.id)) return refuse(`Leave ${end.name} first (Esc): the dead corner rebuilds it with its strip.`);
   const extra = await strangersIn(snap, f0.kept, f0.owner, true);
-  if (extra.length) return refuse(holdsText(end.name, extra, "choose another Place"));
+  if (extra.length) return refuse(holdsText(end.name, extra, "change Where it goes"));
   const planned = planCabinet(sizes, f0.metric);
   if (planned.error) return refuse(planned.error);
   const f = units.format;
@@ -1773,10 +1775,10 @@ async function generateNow(mode, s, target = null, force = false, extra = null, 
       // The parts of the instance the entry is kept under (a copy's are the same, by their component).
       const extra = await strangersIn(snap, f0.kept, f0.owner, !inside);
       if (extra.length) {
-        const text = holdsText(own.name ?? s.name, extra, "press Rebuild it anyway");
+        const text = holdsText(own.name ?? s.name, extra, "press Rebuild it");
         if (editing === own.id) {
           why = text;
-          replace = "Rebuild it anyway";
+          replace = "Rebuild it";
           shown = "";
         }
         await ui.notify(text, { kind: "warning" });
@@ -2243,7 +2245,7 @@ function diffFields() {
   /** @type {Field[]} */
   const out = [];
   if (!diffsNow.length) return out;
-  out.push(heading("Not the project's"));
+  out.push(heading("Differs from Project setup"));
   for (const d of diffsNow.slice(0, MOST_DIFFS))
     d.lines.forEach((l, i) => {
       out.push({ type: "note", id: `diff_${d.id}_${i}`, text: `${d.name}: ${l.text}`, tone: "warning" });
@@ -2350,8 +2352,8 @@ function rowsBody() {
     out.push({ type: "button", id: "selectBase", label: `Select ${v.base.node.name ?? "its base frame"}` });
     return out;
   }
-  out.push(heading("Base frame"), ...baseFields(baseSizes));
-  if (v.kind === "row") out.push({ type: "button", id: "makeBase", label: "Put the row on a base frame", primary: true });
+  out.push(heading("Ladder base"), ...baseFields(baseSizes));
+  if (v.kind === "row") out.push({ type: "button", id: "makeBase", label: "Put the row on a ladder base", primary: true });
   else out.push({ type: "button", id: "refit", label: "Fit to the row again" });
   out.push({ type: "button", id: "previewBase", label: "Show it in the model" });
   out.push({ type: "note", id: "baseStatus", text: "" });
@@ -2422,7 +2424,7 @@ async function explainRows() {
       if (bs.setback - skin.thickness < d - 1e-6 && bs.setback - skin.thickness > 0) warn.push(`With the skin on, the toe space is ${said(bs.setback - skin.thickness)} deep: KCMA A161.1 asks for at least ${m ? `${KCMA.depth.mm} mm` : `${KCMA.depth.in} in`}.`);
     }
     fields.rowChecks = warn.length ? { text: warn.join(" "), tone: "warning" } : { text: "" };
-    for (const f of rowFixes) fields[`blind_${f.id}_${f.side}`] = { label: `Make ${f.name} blind ${f.side}` };
+    for (const f of rowFixes) fields[`blind_${f.id}_${f.side}`] = { label: blindFixLabel(f.name, f.side) };
     if (v.kind === "row" && fill)
       for (const e of fill.ends) {
         fields[`fill_${e.side}`] = { text: e.line };
@@ -2785,7 +2787,7 @@ await ui.registerTool({
 /**
  * Fill the space left at one end of the selected row, as its panel offers: the end cabinet rebuilt with the change
  * (one undo step; the left end grows left, so the row moves along with it), or, for a new cabinet, the panel's
- * draft width and Place set (nothing is made: Generate does). Offers are read again here, from the model as it is.
+ * draft width and Where it goes set (nothing is made: Generate does). Offers are read again here, from the model as it is.
  * @param {"left" | "right"} side @param {string} what
  */
 async function fillRun(side, what) {
@@ -2806,7 +2808,7 @@ async function fillRun(side, what) {
       lastId = edge.id;
       await storage.document.set(LAST, edge.id);
       await model.select([]);
-      await ui.notify(`Place is ${side} of ${edge.name}'s row, the width ${said(/** @type {number} */ (offer.width))}. Generate to add it.`);
+      await ui.notify(`Where it goes: ${side} of ${edge.name}'s row, the width ${said(/** @type {number} */ (offer.width))}. Generate to add it.`);
       return;
     }
     if (openPath(snap).some((n) => n.id === edge.id)) return void (await ui.notify(`Leave ${edge.name} first (Esc): the change rebuilds it.`, { kind: "warning" }));

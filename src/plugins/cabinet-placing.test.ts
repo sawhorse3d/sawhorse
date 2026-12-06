@@ -83,6 +83,8 @@ describe("the Cabinet panel's Place, filler and fridge depth", () => {
     expect(host.doc.get("place")).toBe("cornerRight");
     expect(host.app.get("place")).toBe("left");
     expect(field("place")!.value).toBe("cornerRight");
+    // One name for the select, as a new cabinet or as a copy.
+    expect(field("place")!.label).toBe("Where it goes");
     expect(field("filler")!.value).toBe(0.05);
   });
   it("a document with none takes the app's, and keeps it from then on", async () => {
