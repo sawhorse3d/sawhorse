@@ -26,7 +26,7 @@ import { clearanceText, areaText, fitFromPicks, ladderRecord, liveLadders, partA
 import { apply, applyVector, BASE_LUMBER, boxesOf, cncLength, edgesOf, freeName, ladderPicture, nextName, rigid, sawStripDefaults, compose, cutRows, IDENTITY, invert, lineUp, lumberDefaults, normalizeBase, placeNext, planBase, reach, rightOf, rowLayout, rowOf, TOUCH, translation, unturned } from "./row.js";
 import { APPLIANCES, finishedLine, KCMA, openingStart, OTR, planCabinet, trimChecks, trimEnds } from "./trim.js";
 import { blindOn } from "./blind.js";
-import { followXform, planFollow, standsOn } from "./follow.js";
+import { followXform, offFloor, planFollow, standsOn } from "./follow.js";
 import { blindFixes, checksAround, cornerPlace, stripDefault } from "./blindrow.js";
 import { deadCorner, deadSide } from "./deadcorner.js";
 import { fillOffers, withUnit } from "./filloffers.js";
@@ -2041,6 +2041,46 @@ let diffsNow = [];
 /** The doors and drawers that cannot open, per cabinet, as of the last sync (clearance.js): one line per clash or
  * warning, and the cabinet's hinge side when hinging it the other way would clear its door. */
 let clashesNow = /** @type {{ id: number, name: string, hinge: "left" | "right", lines: import("./clearance.js").Line[] }[]} */ ([]);
+/** The base frames off the floor, from the last sync (follow.js offFloor). @type {ReturnType<typeof offFloor>} */
+let floorNow = [];
+
+/** The frames off the floor, a line each and a button that puts it down (or up) with the cabinets on it. @returns {Field[]} */
+function floorFields() {
+  /** @type {Field[]} */
+  const out = [];
+  if (!floorNow.length) return out;
+  out.push(heading("Off the floor"));
+  for (const o of floorNow) {
+    const name = o.base.node.name ?? "A base frame";
+    out.push({ type: "note", id: `floor_note_${o.base.id}`, text: `${name} is ${f(Math.abs(o.drop))} ${o.drop > 0 ? "above" : "below"} the floor${o.cabs.length ? `, with ${o.cabs.length === 1 ? o.cabs[0].name : `${o.cabs.length} cabinets`} on it` : ""}.`, more: "A frame is made on the floor. A move that carried a height (a Mate's clicked points, a vertical Move) took it off. The fix moves the frame and the cabinets standing on it straight down to the floor, one undo step.", tone: "warning" });
+    out.push({ type: "button", id: `floor_${o.base.id}`, label: "Put it on the floor" });
+  }
+  return out;
+}
+
+/** Put a base frame on the floor, with the cabinets standing on it: one undo step. @param {number} id */
+async function floorBase(id) {
+  await flushEdit();
+  return exclusive(async () => {
+    const snap = await snapshot();
+    const { list } = await placed(snap);
+    const o = offFloor(await placedBases(snap.byId, snap), list).find((x) => x.base.id === id);
+    if (!o) return void (await ui.notify("That frame is on the floor now.", { kind: "info" }));
+    const name = o.base.node.name ?? "The base frame";
+    const stuck = [o.base.node, ...o.cabs.map((c) => c.node)].find((n) => n.locked || (n.parent ?? null) !== (snap.context ?? null));
+    if (stuck) return void (await ui.notify(`${stuck.name ?? stuck.label} is locked or inside a group: unlock it, or open the group, then put the frame on the floor.`, { kind: "warning" }));
+    const batch = model.batch(`Put ${name} on the floor`);
+    batch.transform([{ node: o.base.id }], slide(o.base.parent, [0, 0, -o.drop]));
+    for (const c of o.cabs) batch.transform([{ node: c.id }], slide(c.parent, [0, 0, -o.drop]));
+    try {
+      await batch.commit();
+      await ui.notify(`${name} is on the floor${o.cabs.length ? `, ${o.cabs.length === 1 ? o.cabs[0].name : `${o.cabs.length} cabinets`} with it` : ""}.`);
+    } catch (e) {
+      await ui.notify(`Could not move ${name}: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
+    }
+    await syncOnce();
+  });
+}
 /** The blind-corner fixes for the row the rows panel shows, as of the last sync (a button each). @type {{ id: number, name: string, side: "left" | "right", width: number }[]} */
 let rowFixes = [];
 /** The most cabinets the list names: a kitchen full of them is one change in Project setup, not a wall of buttons. */
@@ -2126,7 +2166,7 @@ function clashFields() {
 function rowsBody() {
   const v = rowView;
   /** @type {Field[]} */
-  const out = [...diffFields(), ...clashFields()];
+  const out = [...floorFields(), ...diffFields(), ...clashFields()];
   if (v.kind === "none") {
     out.push({ type: "note", id: "row", text: "Select a cabinet to see its row and plan the base frame it stands on. Select two or more to line them up.", tone: "info" });
     out.push(help("Rows build themselves: Cabinet › Place puts each new cabinet against the last one, its back in line."));
@@ -2361,7 +2401,7 @@ async function pictureOf(layout, length) {
 let rowsShown = "";
 async function rowsRefresh() {
   const b = rowsBody();
-  const ids = idsOf(b) + JSON.stringify(diffsNow) + JSON.stringify(clashesNow);
+  const ids = idsOf(b) + JSON.stringify(diffsNow) + JSON.stringify(clashesNow) + JSON.stringify(floorNow.map((o) => [o.base.id, o.drop, o.cabs.length]));
   if (ids !== rowsShown) {
     rowsShown = ids;
     lastSent.delete("rows");
@@ -2430,6 +2470,7 @@ async function rowsSync(/** @type {Snapshot} */ snap) {
   if (!rowsReady) return;
   diffsNow = await projectDiffs(snap);
   clashesNow = await clashesOf(snap);
+  floorNow = Object.keys(snap.bases).length ? offFloor(await placedBases(snap.byId, snap), (await placed(snap)).list) : [];
   rowView = await rowFocus(snap);
   rowFixes = rowView.kind === "none" || !rowView.row.length ? [] : blindFixes(rowView.row, (await placed(snap)).list);
   fill = rowView.kind === "row" ? await fillFor(snap, rowView.row) : null;
@@ -2483,6 +2524,8 @@ const rowsPanel = await ui.registerPanel({
       if (fix) return fixCabinet(Number(fix[1]), /** @type {"kick" | "facing" | "height" | "pulls"} */ (fix[2]));
       const hinge = /^hinge_(\d+)$/.exec(id);
       if (hinge) return fixCabinet(Number(hinge[1]), "hinge");
+      const fl = /^floor_(\d+)$/.exec(id);
+      if (fl) return floorBase(Number(fl[1]));
       if (id === "lineUp" && v.kind === "row") return lineUpCabinets(v.selected.map((c) => c.id));
       const fills = /^fill_(left|right)_(filler|scribe|wider|panel|new)$/.exec(id);
       if (fills && v.kind === "row") return fillRun(/** @type {"left" | "right"} */ (fills[1]), fills[2]);
@@ -2500,7 +2543,7 @@ const rowsPanel = await ui.registerPanel({
       if (id === "previewBase" && (v.kind === "row" || v.kind === "base")) return ui.activateTool("frame");
     }),
 });
-rowsShown = idsOf(rowsBody()) + JSON.stringify(diffsNow) + JSON.stringify(clashesNow);
+rowsShown = idsOf(rowsBody()) + JSON.stringify(diffsNow) + JSON.stringify(clashesNow) + JSON.stringify(floorNow.map((o) => [o.base.id, o.drop, o.cabs.length]));
 rowsReady = true;
 
 let baseTimer = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
@@ -2899,10 +2942,21 @@ async function followMove(move, batch) {
     const b = old ? old.base.sizes : baseDraft;
     const p = planBase(row, b, rowCarcass(row), skinOf(row, b), facingOf(b));
     if (p.error) throw new Error(p.error);
-    // The frame keeps its height above the floor, as an update does.
+    // A refit frame keeps its height above the floor, as an update does. A cabinet's own new frame
+    // goes under it, on the floor: a cabinet that stood on a frame keeps its height (its bottom a
+    // frame high); one that stood on the floor is lifted onto the frame, as Make does. Never below the floor.
     const inv0 = invert(row[0].world);
-    const bottom = (/** @type {Placed} */ c) => apply(inv0, c.world.translation)[2];
-    const floor = old ? apply(inv0, old.world.translation)[2] : Math.min(...row.map(bottom));
+    let floor;
+    if (old) floor = apply(inv0, old.world.translation)[2];
+    else {
+      const zc = Math.min(...row.map((c) => c.world.translation[2]));
+      const zf = zc - b.height >= -TOUCH ? zc - b.height : 0;
+      floor = zf - row[0].world.translation[2];
+      for (const c of row) {
+        const lift = zf + b.height - c.world.translation[2];
+        if (Math.abs(lift) > 1e-9) batch.transform([{ node: c.id }], slide(c.parent, [0, 0, lift]));
+      }
+    }
     const baseWorld = compose(row[0].world, translation([p.at[0], p.at[1], floor]));
     const frame = compose(invert(ctx), baseWorld);
     const skin = skinOf(row, b);

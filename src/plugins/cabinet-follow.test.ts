@@ -2,7 +2,7 @@
 // (plugins/cabinet-generator/follow.js). The numbers here are worked out by hand, not with the
 // plugin's own compose: a rotation of t degrees about z is [[c, -s, 0], [s, c, 0], [0, 0, 1]].
 import { describe, expect, it } from "vitest";
-import { afterWorld, followXform, planFollow, SEAT, SEAT_TURN, standsOn } from "../../plugins/cabinet-generator/follow.js";
+import { afterWorld, followXform, offFloor, planFollow, SEAT, SEAT_TURN, standsOn } from "../../plugins/cabinet-generator/follow.js";
 import { baseDefaults, planBase } from "../../plugins/cabinet-generator/row.js";
 
 type V = [number, number, number];
@@ -256,5 +256,27 @@ describe("a frame follows across a group boundary", () => {
     expect(plan).toEqual({ refused: null, translate: [1], rebuild: [] });
     // In the group's axes the model's +y is the group's +x.
     expect(near(followXform(f, move([0, 0.7, 0]), ID).translation, [0.7, 0, 0])).toBe(true);
+  });
+});
+
+// A frame off the floor (follow.js offFloor): the owner's file had every cabinet 0.95 in up with its frame,
+// and a frame record 0.3 in below the floor. The panel names each with a one-click fix (main.js floorBase).
+describe("a base frame off the floor is found, with the cabinets standing on it", () => {
+  it("a frame 24 mm up with its cabinet on it: one finding, the cabinet goes down with it", () => {
+    const f = frame(1, W, [0, 0, 0.024]);
+    const c = cab(2, 0, "Cab 2", [0, 0, H + 0.024]);
+    const loose = cab(3, 3, "Cab 3", [3, 0, 0]);
+    const out = offFloor([f as never], [c, loose]);
+    expect(out).toHaveLength(1);
+    expect(out[0].base.id).toBe(1);
+    expect(out[0].drop).toBeCloseTo(0.024, 12);
+    expect(out[0].cabs.map((x) => x.id)).toEqual([2]);
+  });
+  it("a frame 7.7 mm below the floor: a finding with a negative drop", () => {
+    const out = offFloor([frame(1, W, [0, 0, -0.0077]) as never], []);
+    expect(out.map((o) => o.drop)).toEqual([-0.0077]);
+  });
+  it("a frame on the floor (within half a millimetre) is not named", () => {
+    expect(offFloor([frame(1, W, [0, 0, 0.0004]) as never, frame(2, W) as never], [])).toEqual([]);
   });
 });

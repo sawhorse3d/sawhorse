@@ -147,3 +147,17 @@ export function planFollow({ cabs, bases, moved, xform, axes }) {
   if (!rigid(xform) && (translate.size || rebuild.length)) refused = "A cabinet with a base frame cannot be scaled or mirrored: its frame would not follow. Undo it, or take the frame off first.";
   return { refused, translate: [...translate], rebuild };
 }
+
+/**
+ * Base frames whose bottom is off the floor (the model's z = 0, beyond TOUCH: a frame is made on the
+ * floor and stays there unless a tool carried it up or down), each with how far its bottom is from the
+ * floor (above positive) and the cabinets standing on it, which go down with it.
+ * @param {PlacedBase[]} bases @param {PlacedCab[]} cabs
+ * @returns {{ base: PlacedBase, drop: number, cabs: PlacedCab[] }[]}
+ */
+export function offFloor(bases, cabs) {
+  return bases.flatMap((f) => {
+    const z = f.world.translation[2];
+    return Math.abs(z) > TOUCH ? [{ base: f, drop: z, cabs: cabs.filter((c) => standsOn(f, c)) }] : [];
+  });
+}

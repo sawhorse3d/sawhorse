@@ -33,3 +33,5 @@ export interface FollowPlan {
 /** `moved`: the nodes the transform names and everything inside them. `axes`: the frame the transform is in (the moved
  * nodes' parent's world frame); left out, the parent of the first moved cabinet or frame. */
 export function planFollow(q: { cabs: PlacedCab[]; bases: PlacedFrame[]; moved: Set<number>; xform: Frame; axes?: Frame }): FollowPlan;
+/** Base frames off the floor (model z beyond TOUCH): how far (above positive) and the cabinets standing on each. */
+export function offFloor(bases: PlacedFrame[], cabs: PlacedCab[]): { base: PlacedFrame; drop: number; cabs: PlacedCab[] }[];
