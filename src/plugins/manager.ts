@@ -18,7 +18,7 @@ import { loadPackage, type PluginPackage, type PluginSource } from "./loader";
 import { boundsOf, cutListOf, definitionsOf, entitiesOfTargets, nodesOf, selectionOf, solidOf, solidsOf, statsOf, treeOf } from "./model";
 import { checkBody, isInput, patchFields, valuesOf, type FieldValue, type PanelField } from "./panel";
 import type { PluginPlatform } from "./platform";
-import { AppStore, DocStore, grantCovers, grantMatches, loadGrants, packageDigest, saveGrants, trimGrant, type Grant } from "./store";
+import { AppStore, DocStore, grantCovers, grantMatches, loadGrants, saveGrants, trimGrant, type Grant } from "./store";
 import { redactToolEvent } from "./toolEvent";
 import { checkToolView, type PluginToolView } from "./toolView";
 import { readPluginZip } from "./zip";
@@ -297,6 +297,9 @@ export class PluginManager {
   /** The plugins that follow transforms (model.followTransforms), by id. */
   private followers = new Set<string>();
   private grants: Record<string, Grant> = loadGrants();
+  /** The sample plugins: loading them (bundled.ts) and whether they are listed yet. */
+  private samples: Promise<void> | null = null;
+  private samplesListed = false;
   readonly doc = new DocStore();
   readonly commands = new Map<string, CommandState>();
   readonly panels = new Map<string, PanelState>();
@@ -377,23 +380,49 @@ export class PluginManager {
       return;
     }
     this.inited = true;
-    for (const files of Object.values(bundledPlugins())) this.add(files, "bundled");
+    // The samples come before installed plugins, so an installed copy of one of them says what it replaces.
     if (this.platform) {
       try {
-        for (const f of await this.platform.list()) this.addPrepared(await preparePackage(f.files, "installed", f.location), "installed", f.location);
+        const found = await this.platform.list();
+        if (found.length || Object.keys(this.grants).length) await this.loadSamples();
+        for (const f of found) this.addPrepared(await preparePackage(f.files, "installed", f.location), "installed", f.location);
       } catch (e) {
         this.bridge.status(`Plugins: could not read the installed plugins: ${e instanceof Error ? e.message : String(e)}`, "warning");
       }
-    }
+    } else if (Object.keys(this.grants).length) await this.loadSamples();
     this.changed();
     await Promise.all(this.list().filter((e) => e.enabled).map((e) => this.start(e.id)));
   }
 
+  /** List the sample plugins (once; they load on first need). Samples are listed before any other plugin is added. */
+  loadSamples(): Promise<void> {
+    if (!this.samples) {
+      this.samples = bundledPlugins().then(
+        async (all) => {
+          for (const files of Object.values(all)) await this.add(files, "bundled");
+          this.samplesListed = true;
+          this.changed();
+        },
+        (err: unknown) => {
+          this.samples = null;
+          this.bridge.status(`Plugins: the sample plugins could not be loaded (${err instanceof Error ? err.message : String(err)}). Reload the page to try again.`, "warning");
+          this.changed();
+        },
+      );
+      this.changed();
+    }
+    return this.samples;
+  }
+
+  /** True while the sample plugins are on their way (the Plugins pane says so). */
+  samplesPending(): boolean {
+    return !this.samplesListed && this.samples !== null;
+  }
+
   /** Add (or replace) a plugin from its files, checked here (the bundled samples: small).
    * Returns the entry. */
-  add(files: Record<string, string>, source: PluginSource, location?: string): PluginEntry {
-    const result = loadPackage(files, source, location);
-    return this.addPrepared({ result, digest: result.ok ? packageDigest(result.pkg.files) : "" }, source, location);
+  async add(files: Record<string, string>, source: PluginSource, location?: string): Promise<PluginEntry> {
+    return this.addPrepared(await preparePackage(files, source, location), source, location);
   }
 
   /** Add (or replace) a plugin already checked (lane 16: large packages are checked in a
@@ -440,6 +469,7 @@ export class PluginManager {
 
   /** Install (or load for this session) a plugin from a .zip. */
   async installZip(bytes: Uint8Array, opts: { session: boolean }): Promise<PluginEntry> {
+    await this.loadSamples();
     const { files } = readPluginZip(bytes);
     const source = opts.session ? "session" : "installed";
     const p = await preparePackage(files, source);
@@ -462,6 +492,7 @@ export class PluginManager {
   /** Desktop: load a plugin folder (read again on Reload). */
   async loadFolder(): Promise<PluginEntry | null> {
     if (!this.platform?.pickFolder) throw new Error("folders can be loaded in the desktop app");
+    await this.loadSamples();
     const f = await this.platform.pickFolder();
     if (!f) return null;
     const p = await preparePackage(f.files, "unpacked", f.location);
@@ -475,6 +506,7 @@ export class PluginManager {
 
   /** Load a plugin from files for this session (tests, developer hooks). */
   async loadSession(files: Record<string, string>): Promise<PluginEntry> {
+    await this.loadSamples();
     const p = await preparePackage(files, "session");
     const r = p.result;
     if (r.ok && this.hosts.has(r.pkg.manifest.id)) this.stop(r.pkg.manifest.id, null);
@@ -488,6 +520,7 @@ export class PluginManager {
 
   /** Enable (the person approved the permissions the dialog showed) and start. */
   async enable(id: string): Promise<void> {
+    if (!this.entries.has(id)) await this.loadSamples();
     const e = this.entries.get(id);
     if (!e?.pkg) throw new Error(e ? e.errors.join("; ") : `no plugin ${id}`);
     this.grants[id] = { version: e.pkg.manifest.version, permissions: [...e.pkg.manifest.permissions], ...(e.pkg.manifest.net.length ? { net: [...e.pkg.manifest.net] } : {}), digest: e.digest, source: e.source, ...(e.location ? { location: e.location } : {}) };
@@ -535,8 +568,13 @@ export class PluginManager {
     new AppStore(id).clear();
     this.entries.delete(id);
     // A bundled sample of the same id comes back.
-    const bundled = Object.values(bundledPlugins()).find((f) => loadPackage(f, "bundled").ok && (loadPackage(f, "bundled") as { pkg: PluginPackage }).pkg.manifest.id === id);
-    if (bundled) this.add(bundled, "bundled");
+    for (const files of Object.values(await bundledPlugins())) {
+      const r = await loadPackage(files, "bundled");
+      if (r.ok && r.pkg.manifest.id === id) {
+        await this.add(files, "bundled");
+        break;
+      }
+    }
     this.changed();
   }
 

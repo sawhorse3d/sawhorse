@@ -1,17 +1,24 @@
 // The sample plugins shipped with the app (plugins/ in the repository). They are bundled as
-// text and listed on start, disabled until the person enables them (the permissions are
-// shown first), the same way in the browser and on the desktop.
+// text and listed once they are needed, disabled until the person enables them (the permissions
+// are shown first), the same way in the browser and on the desktop.
+//
+// The text is about a third of the app's start-up script, so it is a module of its own
+// (bundled-files.ts), loaded by PluginManager.loadSamples: when the Plugins pane opens, when a
+// plugin is enabled or installed, or at start only if a plugin was enabled before (its grant
+// is kept). A start that uses none of them does not download it.
 
-// Their type declarations are for the checker only: they never run, and are not downloaded.
-const raw = import.meta.glob<string>(["../../plugins/*/**/*", "!**/*.d.ts"], { query: "?raw", import: "default", eager: true });
+export type BundledFiles = Record<string, Record<string, string>>;
 
-/** Each bundled plugin's files, keyed by the plugin folder's name. */
-export function bundledPlugins(): Record<string, Record<string, string>> {
-  const out: Record<string, Record<string, string>> = {};
-  for (const [key, text] of Object.entries(raw)) {
-    const m = /\/plugins\/([^/]+)\/(.+)$/.exec(key);
-    if (!m) continue;
-    (out[m[1]] ??= {})[m[2]] = text;
-  }
-  return out;
+let all: Promise<BundledFiles> | null = null;
+
+/** Each bundled plugin's files, keyed by the plugin folder's name. A failed load is retried on the next call. */
+export function bundledPlugins(): Promise<BundledFiles> {
+  all ??= import("./bundled-files").then(
+    (m) => m.bundledFiles(),
+    (err: unknown) => {
+      all = null;
+      throw err;
+    },
+  );
+  return all;
 }
