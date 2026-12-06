@@ -220,23 +220,23 @@ export function facingsOf(a: Piece, b: Piece, near?: number): Facing[];
 
 | Kind | Which pairs | Each cheek | Floor gap | Socket depth | Source |
 |---|---|---|---|---|---|
-| `rail-dado` | socket Left side or Right side; tongue Bottom, Top, Front stretcher, Rear stretcher, or a Shelf N with `shelfType` fixed or slots; only when `sizes.dados` | `fit / 2` | 0.5 mm | `dadoDepth` | The cabinet's Fit and Dado depth; the 0.5 mm is the planner's `RELIEF`, a starting value (`cabinet.js`, "no maker's or standard's figure was found") |
-| `back-groove` | tongue Back | half of the groove's clearance: `fit`, or with `wideGroove` what `backGrooveFit` in `cabinet.js` gives | 1/32 in | `backGrooveDepth` | The cabinet's settings; 1/32 in is the planner's `PANEL_GAP` |
+| `rail-dado` | socket Left side or Right side; tongue Bottom, Top, Front stretcher, Rear stretcher, a Divider N, or a Shelf N with `shelfType` fixed or slots; only when `sizes.dados` | `fit / 2` | 0.5 mm | `dadoDepth` | The cabinet's Fit and Dado depth; the 0.5 mm is the planner's `RELIEF`, a starting value (`cabinet.js`, "no maker's or standard's figure was found") |
+| `back-groove` | tongue Back | half of the groove's clearance: `fit`, or with `wideGroove` what `backClearance` in `cabinet.js` gives | 1/32 in | `backGrooveDepth` | The cabinet's settings; 1/32 in is the planner's `PANEL_GAP` |
 | `bottom-groove` | tongue `Drawer N bottom` or `Tray N bottom` | `fit / 2` | 1/32 in | the lesser of half the drawer side and 1/4 in | The planner's `gd`, a starting value (`cabinet.js`, same note) |
-| `nailer-dado` | socket Left side or Right side; tongue Top nailer or Bottom nailer | see below | 0.5 mm | `dadoDepth` | As `rail-dado` |
+| `nailer-dado` | socket Left side or Right side; tongue Top nailer or Bottom nailer | in front of its face: see below; behind it: open | 0.5 mm | `dadoDepth` | As `rail-dado` |
 | `other` | every other joint | none | none | none | Measured only |
 
   With `dadoEnd` stopped, a `rail-dado` whose rail reaches the carcass front has one end: the stop to the rail's notch, `bit + 1/32 in`.
-  A cheek that is `null` (open) has no expected number: the stretchers and a top flush with the sides' tops sit in a dado open at the top, and measure one cheek.
-  A nailer stands on edge, so its dado is not a rail's: measured on `tall`, the largest facing beside the Top nailer is 6.128 mm on y, which is not half of Fit. Its floor gap and depth are compared; its cheeks are `measured only` until `nailerExtends` in `cabinet.js` and check 10 of `cabinet-assembly-verify.test.ts` have been read and each face of the nailer's dado given its number, with the line it is quoted from.
-  For the wide groove: read `backGrooveFit` and `src/plugins/cabinet-widegroove.test.ts`. If the back does not sit in the middle of a wide groove, give each cheek its own number and quote the line it comes from.
+  A rail whose face is level with the side's end (the stretchers, a top flush with the sides' tops) sits in a dado open on that side: no cheek is expected there. On any other rail both cheeks are expected, and one that is not found is a mismatch.
+  A nailer stands on edge, so its dado is not a rail's: measured on `tall`, the largest facing beside the Top nailer is 6.128 mm on y, which is not half of Fit. Read and settled in step 5: the nailer's dado runs forward into the back's groove, so the wood in front of the nailer's face is the groove's front wall, at the back's inset plus the back plus half the groove's clearance, less the stock (0.7337 + 7/32 + 0.0075 - 0.7187 in = 6.128 mm). With no back in a groove it is half of Fit. Its two ends (above and below, on z) are half of Fit each. When the groove is shallower than the nailer's tongue the face in front is in two steps and is `measured only`.
+  The wide groove (settled in step 5): the back sits in the middle of it, so each cheek is half of `max(fit, bit + 1/64 in - backThickness)`; 0.595 mm on `base`.
 - Three kinds of **gap** between pieces that are not a joint (largest-area facing of the pair on that axis):
 
 | Kind | Which pairs | Expected | Source |
 |---|---|---|---|
 | `reveal` | two of: doors, drawer fronts; overlay fronts only | `gap` | The cabinet's Gap |
 | `shelf-side` | a Shelf N with `shelfType` adjustable, and a side | 1/32 in | `PANEL_GAP` |
-| `runner-space` | `Drawer N left` and Left side; `Drawer N right` and Right side | 21 mm less `drawerThickness` | Blum: "Inside drawer width must equal opening width minus 42" (BL-563H-SPEC p. 15, quoted at `BLUM.insideDeduct` in `cabinet.js`). Confirm the same line holds for MOVENTO in that comment block; if it does not say so, MOVENTO is `measured only` |
+| `runner-space` | `Drawer N left` and Left side; `Drawer N right` and Right side | 21 mm less `drawerThickness` | Blum: "Inside drawer width must equal opening width minus 42" (BL-563H-SPEC p. 15, quoted at `BLUM.insideDeduct` in `cabinet.js`). The page quoted says "for TANDEM" and no MOVENTO page is quoted, so MOVENTO is `measured only` until one is read |
 
 - Tests (`joints.test.ts`, `expected.test.ts`): `mixed` inch has 13 joints. Left side with Bottom: socket Left side, entry x, depth 6.350, engaged 5.850, floor gap 0.500, cheeks 0.1905 and 0.1905 on z, one end 7.144 on y, kind `rail-dado`, every number equal to its expected. Left side with Back: `back-groove`, entry x, floor gap 0.794, cheeks 0.1905 on y. Drawer 1 left with Drawer 1 bottom: `bottom-groove`, entry x, depth 5.953, floor gap 0.794. Left side with Rear stretcher: one cheek only, 0.1905, the other open. Back with Bottom: entry z, depth 7.938, engaged 7.144. The three gap kinds give 3.175, 0.794 and 9.094. `tall` inch: 10 joints; Top with Left side has one cheek; Top nailer with Left side is `nailer-dado`. `trash` inch: 15 joints; Drawer 1 bin frame with Drawer 1 back is `unrecognised` (a tongue through a slot), Drawer 1 bin frame with Drawer 1 sub-front has entry y and floor gap 0.794.
 
