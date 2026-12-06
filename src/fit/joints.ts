@@ -81,7 +81,14 @@ function jointOf(a: Piece, b: Piece, lo: number[], hi: number[]): Joint {
   const K = pieceBounds(socket);
   const facings = facingsOf(a, b);
   const strictlyIn = (x: number, k: Axis) => x > K.lo[k] + INSIDE && x < K.hi[k] - INSIDE;
-  const candidates = ([0, 1, 2] as Axis[]).filter((k) => [T.lo[k], T.hi[k]].filter((x) => strictlyIn(x, k)).length === 1);
+  const oneEndIn = ([0, 1, 2] as Axis[]).filter((k) => [T.lo[k], T.hi[k]].filter((x) => strictlyIn(x, k)).length === 1);
+  // A panel goes into its dado edge first, not face first: its thinnest axis is the entry axis only when
+  // no other axis fits. (A back in a rabbet has one end inside the side both across and front to back;
+  // it went in across, like a back in a groove.)
+  const size = ([0, 1, 2] as Axis[]).map((k) => T.hi[k] - T.lo[k]);
+  const thin = ([0, 1, 2] as Axis[]).reduce((m, k) => (size[k] < size[m] ? k : m), 0 as Axis);
+  const edgeFirst = oneEndIn.filter((k) => k !== thin);
+  const candidates = edgeFirst.length ? edgeFirst : oneEndIn;
   candidates.sort((p, q) => hi[p] - lo[p] - (hi[q] - lo[q]));
   const entry = candidates[0] ?? null;
   const joint: Joint = { socket: socket.name, tongue: tongue.name, entry, depth: null, engaged: null, floorGap: null, cheekAxis: null, cheeks: [null, null], lengthAxis: null, ends: [], facings };

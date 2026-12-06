@@ -173,6 +173,53 @@ describe("tall, inch: the nailer", () => {
   });
 });
 
+describe("a back in a rabbet, and a nailer on the bottom", () => {
+  const plain = (over: Partial<Sizes>): { s: Sizes; pieces: Piece[] } => {
+    const s = { ...defaults(false), ...over } as Sizes;
+    const planned = planCabinet(s, false);
+    expect(planned.error).toBeFalsy();
+    return { s, pieces: piecesOf(planned.parts as Part[]) };
+  };
+
+  it("back inset 0: the back went in across, 1/32 in at the floor, the groove's depth, half the Fit in front and nothing behind", () => {
+    const { s, pieces } = plain({ backInset: 0 });
+    const joints = jointsOf(pieces);
+    for (const socket of ["Left side", "Right side"]) {
+      const j = jointOf(joints, "Back", socket);
+      expect(j.entry).toBe(0);
+      expect(j.cheekAxis).toBe(1);
+      expect(j.cheeks[1], "open at the rear edge").toBeNull();
+      const e = expectedFor(j, pieces, s);
+      expect(e.kind).toBe("back-groove");
+      value(e.cheeks[0], 0.1905);
+      expect(e.cheeks[1]).toBeNull();
+      value(e.floorGap, 0.79375);
+      value(e.depth, 7.9375);
+      const r = compare(j, pieces, s);
+      expect(r.bad).toEqual([]);
+      expect(r.compared).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("nailers both: the bottom nailer's dado runs into the Bottom's, so the wood below it is the stock and half the Fit away", () => {
+    const { s, pieces } = plain({ nailers: "both" });
+    const joints = jointsOf(pieces);
+    for (const socket of ["Left side", "Right side"]) {
+      const j = jointOf(joints, "Bottom nailer", socket);
+      const e = expectedFor(j, pieces, s);
+      expect(e.kind).toBe("nailer-dado");
+      const below = j.ends.findIndex((f) => f.axis === 2 && f.low === socket);
+      expect(below, "wood below the bottom nailer").toBeGreaterThanOrEqual(0);
+      // 0.7187 in (the stock) + 0.0075 in (half the Fit): 18.446 mm.
+      value(e.ends[below], 18.446);
+      const above = j.ends.findIndex((f) => f.axis === 2 && f.high === socket);
+      expect(above, "wood above the bottom nailer").toBeGreaterThanOrEqual(0);
+      value(e.ends[above], 0.1905);
+      expect(compare(j, pieces, s).bad).toEqual([]);
+    }
+  });
+});
+
 describe("the wide back groove", () => {
   it("base: the groove is the bit (1/4 in) plus 1/64 in, the 7/32 in back sits in the middle: 0.0234375 in, 0.595 mm, each side", () => {
     const { s, pieces } = build("base", false, false, { wideGroove: true });

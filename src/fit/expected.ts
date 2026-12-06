@@ -91,14 +91,32 @@ export function expectedFor(j: Joint, pieces: Piece[], s: Sizes): JointExpected 
     const c = backClearance(s) / 2;
     const wide = c > s.fit / 2 + NEAR;
     const cheek: Num = { value: c, source: wide ? "the wide back groove: the bit's width plus 1/64 in (the planner's own starting value) less the back's stock, half on each side" : FIT_HALF };
-    return { kind: "back-groove", cheekAxis: 1, cheeks: [cheek, cheek], floorGap: { value: PANEL_GAP, source: PANEL_GAP_WORDS }, depth: { value: s.backGrooveDepth, source: "the cabinet's Back groove depth" }, ends: [] };
+    // With the back's inset at 0 the groove runs out of the rear edge: a rabbet (cabinet.js, "At inset 0
+    // the groove runs out of the rear edge: a rabbet"). The back's face is then level with the part's
+    // rear edge and there is no wood behind it: no cheek there. The same test serves a front edge.
+    const t = piece(tongue);
+    const k = piece(socket);
+    const front = !!t && !!k && pieceBounds(t).lo[1] <= pieceBounds(k).lo[1] + NEAR ? null : cheek;
+    const behind = !!t && !!k && pieceBounds(t).hi[1] >= pieceBounds(k).hi[1] - NEAR ? null : cheek;
+    return { kind: "back-groove", cheekAxis: 1, cheeks: [front, behind], floorGap: { value: PANEL_GAP, source: PANEL_GAP_WORDS }, depth: { value: s.backGrooveDepth, source: "the cabinet's Back groove depth" }, ends: [] };
   }
   if (!s.dados || !isSide(socket)) return none(j.entry === null ? "unrecognised" : "other");
   const floorGap: Num = { value: RELIEF, source: RELIEF_WORDS };
   const depth: Num = { value: s.dadoDepth, source: "the cabinet's Dado depth" };
   if (/^(Top|Bottom) nailer$/.test(tongue)) {
     // cabinet.js: the nailer's dado is cut a half fit taller each way (z), so each end is a half fit.
-    const ends = j.ends.map((e) => (e.axis === 2 ? fit : null));
+    // But the Bottom nailer stands on the Bottom (cabinet.js: its z0 is `kick + t`, the Bottom's top face),
+    // so below it its dado runs into the Bottom's dado: the wood there is the Bottom's dado's lower side,
+    // the stock's thickness and half the fit away. The Top nailer hangs under the Top the same way; any
+    // wood found above it is measured only (the starting cabinets' tops are level with the sides: none is found).
+    const merged: Num = { value: s.thickness + s.fit / 2, source: "the Bottom's dado, which the nailer's dado runs into: its lower side is the stock's thickness and half the Fit below the nailer" };
+    const end = (e: Facing): Num | null => {
+      if (e.axis !== 2) return null;
+      const below = e.low === socket;
+      if (tongue === "Bottom nailer") return below ? merged : fit;
+      return below ? fit : null;
+    };
+    const ends = j.ends.map(end);
     return { kind: "nailer-dado", cheekAxis: 1, cheeks: [nailerFront(s), null], floorGap, depth, ends };
   }
   const slotted = s.shelfType === "fixed" || s.shelfType === "slots";
