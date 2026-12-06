@@ -874,3 +874,106 @@ describe("transforms a plugin follows (model.followTransforms)", () => {
     await expect(planned).rejects.toThrow("no base frame");
   });
 });
+
+describe("a plugin's own batch that moves instances is followed by the other plugins", () => {
+  const X = { linear: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [0.5, 0, 0] };
+  const MOVE = { op: "transform", objects: [], nodes: [4], xform: X };
+  const FOLLOW = [{ op: "transform", objects: [], nodes: [9], xform: X }, { op: "make_component", items: [{ object: { $ref: 0, path: "object" } }] }];
+
+  /** Two plugins in one host: `follower` follows transforms, `mover` commits a batch. */
+  async function two(moverPermissions = ["model.read", "model.write"]) {
+    const t = setup();
+    const a = await t.m.loadSession(files({ id: "org.example.follower", name: "Follower", permissions: ["model.read", "model.write"] }));
+    await t.m.enable(a.id);
+    await flush();
+    const follower = t.channels[t.channels.length - 1];
+    const b = await t.m.loadSession(files({ id: "org.example.mover", name: "Mover", permissions: moverPermissions }));
+    await t.m.enable(b.id);
+    await flush();
+    const mover = t.channels[t.channels.length - 1];
+    expect(t.m.get(a.id)?.status).toBe("running");
+    expect(t.m.get(b.id)?.status).toBe("running");
+    await t.req(follower, "model.followTransforms");
+    return { ...t, follower, mover };
+  }
+  const lastCall = (c: FakeChannel) => c.posted.filter((p) => p.t === "call").pop() as Extract<HostMessage, { t: "call" }> | undefined;
+  /** Send a batch as the mover; the answer comes once the follower has been heard. */
+  async function batch(mover: FakeChannel, ops: unknown[], id = 501) {
+    mover.fromPlugin({ t: "req", id, method: "model.batch", params: { name: "Place", ops } });
+    await flush();
+    await flush();
+    return () => mover.answer(id) as Extract<HostMessage, { t: "res" }> | undefined;
+  }
+
+  it("the follower's ops ride in the mover's batch, one undo step, and the mover hears only its own outcomes", async () => {
+    const { bridge, follower, mover } = await two();
+    const answer = await batch(mover, [MOVE]);
+    const ask = lastCall(follower);
+    expect(ask).toMatchObject({ fn: "transform.plan", args: [{ nodes: [4], transform: X }] });
+    follower.fromPlugin({ t: "done", id: ask!.id, ok: true, value: { id: 3, ops: FOLLOW } });
+    for (let i = 0; i < 4; i++) await flush();
+    expect(bridge.applyBatch).toHaveBeenCalledTimes(1);
+    expect(bridge.applyBatch).toHaveBeenCalledWith(
+      "Place",
+      [MOVE, { op: "transform", objects: [], nodes: [9], xform: X }, { op: "make_component", items: [{ object: { $ref: 1, path: "object" } }] }],
+      "Mover",
+      expect.any(AbortSignal),
+    );
+    // The follower hears the outcomes of its own ops (the fake bridge answers "renamed" for each op).
+    const hear = lastCall(follower);
+    expect(hear).toMatchObject({ fn: "transform.after", args: [3, [{ kind: "renamed" }, { kind: "renamed" }]] });
+    follower.fromPlugin({ t: "done", id: hear!.id, ok: true, value: null });
+    for (let i = 0; i < 4; i++) await flush();
+    const r = answer();
+    expect(r).toMatchObject({ ok: true });
+    expect(r!.ok === true && r!.value).toEqual([{ kind: "renamed" }]);
+  });
+
+  it("a follower that refuses refuses the mover's batch, with its reason, and nothing is sent", async () => {
+    const { bridge, follower, mover } = await two();
+    const answer = await batch(mover, [MOVE]);
+    const ask = lastCall(follower);
+    follower.fromPlugin({ t: "done", id: ask!.id, ok: false, error: "Base 1 has a toe kick: its base frame cannot be made again around it." });
+    for (let i = 0; i < 4; i++) await flush();
+    const r = answer();
+    expect(r).toMatchObject({ ok: false, code: "refused" });
+    expect(r!.ok === false && r!.error).toBe("not moved: Base 1 has a toe kick: its base frame cannot be made again around it.");
+    expect(bridge.applyBatch).not.toHaveBeenCalled();
+  });
+
+  it("a mover that may not read the model hears that a follower refused, not the model's words", async () => {
+    const { follower, mover } = await two(["model.write"]);
+    const answer = await batch(mover, [MOVE]);
+    const ask = lastCall(follower);
+    follower.fromPlugin({ t: "done", id: ask!.id, ok: false, error: "Base 1 has a toe kick" });
+    for (let i = 0; i < 4; i++) await flush();
+    const r = answer();
+    expect(r).toMatchObject({ ok: false, code: "refused", error: "not moved: a plugin that follows the move refused it" });
+  });
+
+  it("a follower's own batch is not followed by itself, and goes as it was", async () => {
+    const { bridge, follower, req } = await two();
+    const r = await req(follower, "model.batch", { name: "Line up", ops: [MOVE] });
+    expect(r).toMatchObject({ ok: true });
+    expect(follower.posted.some((p) => p.t === "call" && p.fn === "transform.plan")).toBe(false);
+    expect(bridge.applyBatch).toHaveBeenCalledWith("Line up", [MOVE], "Follower", expect.any(AbortSignal));
+  });
+
+  it("a batch that moves nothing is sent as it was, and no follower is asked", async () => {
+    const { bridge, follower, mover, req } = await two();
+    const ops = [{ op: "rename", item: { object: 7 }, name: "Leg" }];
+    const r = await req(mover, "model.batch", { name: "Rename", ops });
+    expect(r).toMatchObject({ ok: true });
+    expect(follower.posted.some((p) => p.t === "call" && p.fn === "transform.plan")).toBe(false);
+    expect(bridge.applyBatch).toHaveBeenCalledWith("Rename", ops, "Mover", expect.any(AbortSignal));
+  });
+
+  it("two transforms in one batch are not followed (no tool builds one), as the app's Move does", async () => {
+    const { bridge, follower, mover, req } = await two();
+    const ops = [MOVE, { ...MOVE, nodes: [5] }];
+    const r = await req(mover, "model.batch", { name: "Two", ops });
+    expect(r).toMatchObject({ ok: true });
+    expect(follower.posted.some((p) => p.t === "call" && p.fn === "transform.plan")).toBe(false);
+    expect(bridge.applyBatch).toHaveBeenCalledWith("Two", ops, "Mover", expect.any(AbortSignal));
+  });
+});
