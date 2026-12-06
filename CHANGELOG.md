@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Room layout: Add appliance goes on the run you picked, 2026-12-05)
+
+- **No fridge on a run you did not pick.** With several runs of the kind and none chosen under "On run", Add is disabled and the panel says "Pick the run first (On run)."; with one run of the kind there is nothing to pick and it is used. Before, "On run —" put the appliance on the first run of the kind.
+
 ### Fixed (Room layout: Place does not drop a cabinet on the wrong kind of run, 2026-12-05)
 
 - **A base cabinet is not placed on an uppers run.** Place only offers runs that take the cabinet's kind, as "Add to run" already did. Over a run of the wrong kind the status says "Run B is uppers: a base cabinet does not go on it. Move it over a base run or against a wall." and a click places nothing; against a wall the cabinet still starts a run of its own kind. Before, it was dropped on the uppers run at the uppers' height with the status saying it fit.

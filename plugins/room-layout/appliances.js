@@ -78,6 +78,17 @@ export function addAppliance(room, cabs, kind, runId, opt = {}) {
 /** @param {number} m */
 const fmtIn = (m) => `${Math.round((m / IN) * 8) / 8} in`;
 
+export const PICK_RUN = "Pick the run first (On run).";
+
+/** The run an appliance of `kind` goes on: `runId` when it is a run of the kind, else the only run of the kind, else null (several
+ * runs and none picked: nothing is chosen for the person). @param {Room} room @param {ApplianceKind} kind @param {string} runId
+ * @returns {string | null} */
+export function runFor(room, kind, runId) {
+  const onKind = room.runs.filter((r) => r.kind === KINDS[kind].run);
+  if (onKind.some((r) => r.id === runId)) return runId;
+  return onKind.length === 1 ? onKind[0].id : null;
+}
+
 /** The widest stretch of a run free of its cabinets and what stands in its way (metres), or null when the run is gone.
  * @param {Room} room @param {Cab[]} cabs @param {string} runId */
 export function widestGap(room, cabs, runId) {
@@ -240,8 +251,12 @@ export function applianceSection(room, open, cabs = [], heights = null) {
   const st = applianceState;
   out.push({ type: "select", id: "appKind", label: "New", value: st.kind, options: KIND_KEYS.map((k) => ({ value: k, label: KINDS[k].label })) });
   const onKind = room.runs.filter((r) => r.kind === KINDS[st.kind].run);
-  out.push({ type: "select", id: "appRun", label: "On run", value: st.run, options: [{ value: "", label: "—" }, ...onKind.map((r) => ({ value: r.id, label: `Run ${r.id}` }))] });
-  out.push({ type: "button", id: "appAdd", label: `Add ${KINDS[st.kind].label.toLowerCase()}`, disabled: !onKind.length });
+  // The run it goes on is the one picked; with one run of the kind there is nothing to pick. Never the first of several.
+  const picked = runFor(room, st.kind, st.run);
+  out.push({ type: "select", id: "appRun", label: "On run", value: picked ?? "", options: [{ value: "", label: "—" }, ...onKind.map((r) => ({ value: r.id, label: `Run ${r.id}` }))] });
+  out.push({ type: "button", id: "appAdd", label: `Add ${KINDS[st.kind].label.toLowerCase()}`, disabled: !picked });
+  if (!onKind.length) out.push({ type: "note", id: "appNoRun", text: `Draw a ${RUN_WORD[KINDS[st.kind].run]} run first: a ${KINDS[st.kind].label.toLowerCase()} goes on one.`, tone: "info" });
+  else if (!picked) out.push({ type: "note", id: "appPick", text: PICK_RUN, tone: "info" });
   out.push({ type: "note", id: "appStart", text: "Starting sizes, not a maker's: type the owner's.", tone: "info" });
   // The one being changed is not in its own way: the gap is the room it would have if it were not there.
   const others = { ...room, appliances: list.filter((x) => x.id !== st.edit) };
@@ -344,8 +359,8 @@ function applianceEdit(room, cabs, patch, what) {
 export function applianceAction(room, cabs, id, heights) {
   const st = applianceState;
   if (id === "appAdd") {
-    const want = KINDS[st.kind].run;
-    const runId = room.runs.some((r) => r.id === st.run && r.kind === want) ? st.run : (room.runs.find((r) => r.kind === want)?.id ?? "");
+    const runId = runFor(room, st.kind, st.run);
+    if (!runId) return { error: room.runs.some((r) => r.kind === KINDS[st.kind].run) ? PICK_RUN : `Draw a ${RUN_WORD[KINDS[st.kind].run]} run first: a ${KINDS[st.kind].label.toLowerCase()} goes on one.` };
     const x = addAppliance(room, cabs, st.kind, runId);
     if ("error" in x) return x;
     st.edit = x.appliance.id;
