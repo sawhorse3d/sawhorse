@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { noRoomLine, nothingNear, onlyLeftLine, overlapLine, placeNo, roomStatus, spanStatus, topSetLine } from "../../plugins/room-layout/words.js";
+import { afterRun, NO_WALL_TO_PLACE, noRoomLine, nothingNear, onlyLeftLine, overlapLine, placeLabel, placeMore, placeNo, roomStatus, spanStatus, topSetLine } from "../../plugins/room-layout/words.js";
 import { emptyRoom } from "../../plugins/room-layout/room.js";
 import { paintRoom, type Stroke } from "../../plugins/room-layout/paint.js";
 
@@ -70,5 +70,22 @@ describe("refusals say what to do next", () => {
   });
   it("no run with room says to narrow the cabinet or add a run", () => {
     expect(noRoomLine("36 in", "Base 3")).toBe("No run has 36 in free for Base 3: make it narrower, or add a run that long.");
+  });
+});
+
+describe("the Room panel's place lines", () => {
+  it("names the button for a cabinet on no run by its bare name", () => {
+    expect(placeLabel("Pantry 30")).toBe("Place Pantry 30");
+  });
+  it("says to draw a wall first when there is none", () => {
+    expect(NO_WALL_TO_PLACE).toBe("Draw a wall first: a cabinet is placed against one.");
+  });
+  it("counts the cabinets past the three buttons", () => {
+    expect(placeMore(2)).toBe("2 more in Cabinets, below.");
+  });
+  it("says what to do after a run, from the cabinets there are", () => {
+    expect(afterRun({ cabinets: 0, loose: 0 })).toBe("It is empty: make a cabinet in the Cabinet panel, then press Place at the top of this panel.");
+    expect(afterRun({ cabinets: 2, loose: 1 })).toBe("Press Place at the top of this panel to put a cabinet on it.");
+    expect(afterRun({ cabinets: 2, loose: 0 })).toBe("Every cabinet is on another run: make one in the Cabinet panel, then press Place at the top of this panel.");
   });
 });

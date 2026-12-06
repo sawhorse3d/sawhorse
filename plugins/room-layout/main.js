@@ -33,7 +33,7 @@ import { planPicture } from "./plan.js";
 import { drawPlan } from "./planimage.js";
 import { sayArea, topAreas, topCost, topFinish, topsStale } from "./countertops.js";
 import { planLights, STRIPS, TIED_WHY } from "./lights.js";
-import { NO_WALL, noRoomLine, onlyLeftLine, overlapLine, placeNo, roomStatus, spanStatus, topSetLine } from "./words.js";
+import { afterRun, NO_WALL, NO_WALL_TO_PLACE, noRoomLine, onlyLeftLine, overlapLine, placeLabel, placeMore, placeNo, roomStatus, spanStatus, topSetLine } from "./words.js";
 import { caughtLine, gridOf, nearOf, penTail, readSnap, sayAfter, snapDefaults } from "./snap.js";
 
 /** @typedef {import("./room.js").Room} Room */
@@ -524,6 +524,12 @@ function body() {
   const out = [];
   const errors = findings.filter((f) => f.tone === "error").length;
   out.push({ type: "note", id: "status", text: roomStatus({ planned: hasPlan(), errors, placed: lastCabs.length - loose.length, runs: room.runs.length }), tone: errors ? "error" : "info" });
+  // A cabinet on no run: a button to put it on one, here where the eye lands (the Cabinets group may be shut).
+  if (loose.length && !faces(room).length) out.push({ type: "note", id: "placeNoWall", text: NO_WALL_TO_PLACE, tone: "info" });
+  else if (loose.length) {
+    loose.slice(0, 3).forEach((c, k) => out.push({ type: "button", id: `placeIt_${c.id}`, label: placeLabel(bareName(c.name)), primary: k === 0 }));
+    if (loose.length > 3) out.push({ type: "note", id: "placeMore", text: placeMore(loose.length - 3), tone: "info" });
+  }
   out.push({ type: "checkbox", id: "tips", label: "Tips", value: settings.tipsOn }, help("Tips from kitchen guidelines, woodwork standards and makers; Why? says who. Off: nothing changes.", undefined, "tipsNote"));
   if (planNow) out.push({ type: "image", id: "plan", src: planNow, alt: "The room from above: walls solid, half walls dotted, invisible walls dashed, runs filled", width: 276 });
   findings.slice(0, 12).forEach((f, k) => {
@@ -884,11 +890,8 @@ panel = await ui.registerPanel({
       if (f?.kind === "pack" && f.run) await packRun(f.run);
       else if (f?.kind === "shorten" && f.run) await shortenRun(f.run);
       else if (f?.kind === "relabel") await relabelAll();
-      else if (f?.kind === "place" && f.cab != null) {
-        // The Place tool picks up the one cabinet selected.
-        await model.select([{ kind: "instance", id: f.cab }]);
-        return ui.activateTool("place");
-      } else if (f?.kind === "change" && f.run) {
+      else if (f?.kind === "place" && f.cab != null) return placeCabinet(f.cab);
+      else if (f?.kind === "change" && f.run) {
         open = "runs";
         editRun = f.run;
       }
@@ -939,7 +942,7 @@ panel = await ui.registerPanel({
       const k = settings.runKind;
       const { runs, why } = runsAlong(room, g.i, k, settings[k]);
       if (!runs.length) return ui.notify(`${faceLabel(g)}: ${why}`, { kind: "error" });
-      if (await rebuild({ ...room, runs: [...room.runs, ...runs] }, `Run ${runs.map((r) => r.id).join(", ")}`)) await ui.notify(`Run ${runs.map((r) => `${r.id} ${fmt(r.to - r.from)}`).join(", ")} on ${faceLabel(g).split(" · ")[0].toLowerCase()}. Click Place a cabinet to put cabinets on it.`);
+      if (await rebuild({ ...room, runs: [...room.runs, ...runs] }, `Run ${runs.map((r) => r.id).join(", ")}`)) await ui.notify(`Run ${runs.map((r) => `${r.id} ${fmt(r.to - r.from)}`).join(", ")} on ${faceLabel(g).split(" · ")[0].toLowerCase()}. ${afterRun({ cabinets: lastCabs.length, loose: membership(room, lastCabs).loose.length })}`);
       return;
     }
     if (id === "drawOpening") return ui.activateTool("opening");
@@ -956,6 +959,8 @@ panel = await ui.registerPanel({
       return rebuild({ ...room, halves: room.halves.filter((x) => x.id !== h.id), runs: room.runs.filter((r) => halfOf(room, r.wall)?.half.id !== h.id) }, `Remove half wall H${h.id}`);
     }
     if (id === "place") return ui.activateTool("place");
+    const placeIt = /^placeIt_(\d+)$/.exec(id);
+    if (placeIt) return placeCabinet(Number(placeIt[1]));
     const add = /^add_(\d+)_([A-Z]{1,2})$/.exec(id);
     if (add) return addToRun(Number(add[1]), add[2]).then(refresh);
     if (id === "relabel") return relabelAll().then(refresh);
@@ -1184,6 +1189,12 @@ async function showSpan(tool, which) {
   });
 }
 
+/** Select one cabinet and start the Place tool, which picks up the one selected. @param {number} id the cabinet's model id */
+async function placeCabinet(id) {
+  await model.select([{ kind: "instance", id }]);
+  return ui.activateTool("place");
+}
+
 /** Add the run or opening from `a` to `b` on `wall`. @param {"run" | "opening"} which @param {WallKey} wall @param {number} a @param {number} b @param {number} keep where it was started */
 async function addSpan(which, wall, a, b, keep) {
   if (b - a <= TOL) return;
@@ -1193,7 +1204,7 @@ async function addSpan(which, wall, a, b, keep) {
     const r = clearOfDoors(room, draftRun(wall, a, b), keep);
     if (!r) return ui.notify("Start the run past the door or walkway: base and tall runs stop at them.", { kind: "error" });
     const cut = r.to - r.from < b - a - TOL;
-    if (await rebuild({ ...room, runs: [...room.runs, r] }, `Run ${r.id}`)) await ui.notify(`Run ${r.id}: ${fmt(r.to - r.from)} on wall ${wallName(wall)}${cut ? ", stopped at the door" : ""}. Click Place a cabinet to put cabinets on it.`);
+    if (await rebuild({ ...room, runs: [...room.runs, r] }, `Run ${r.id}`)) await ui.notify(`Run ${r.id}: ${fmt(r.to - r.from)} on wall ${wallName(wall)}${cut ? ", stopped at the door" : ""}. ${afterRun({ cabinets: lastCabs.length, loose: membership(room, lastCabs).loose.length })}`);
     return;
   }
   const k = settings.openKind;

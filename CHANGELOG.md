@@ -4,6 +4,11 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Room layout: Place is in sight, 2026-12-06)
+
+- **A cabinet on no run shows at the top of the Room panel with its button.** "Place Pantry 30" (the first three; "2 more in Cabinets, below." past that), above the groups, so it is seen without opening **4 · Cabinets**. With no wall yet: "Draw a wall first: a cabinet is placed against one."
+- **The status after a run is drawn says what to do next.** "It is empty: make a cabinet in the Cabinet panel, then press Place at the top of this panel." when there is no cabinet yet (it used to say "Click Place a cabinet", which needs one).
+
 ### Changed (Cabinet generator: the wide-shelf Check row quotes the standards, 2026-12-05)
 
 - **"Shelf spans X" now says where the number comes from.** The row for a shelf wider than 36 in between the sides keeps its value and its test (past 36 in, advice only, no part changes), but its text drops "cabinetmakers put a shelf at 32 to 36 in" (a forum figure) for what the research read: the Architectural Woodwork Standards allow a sag of the length over 144 (1/4 in in 36 in) and the Journal of Light Construction puts a 3/4 in plywood shelf at 26 in (22 in for canned goods) before it sags visibly (docs/DESIGN-TIPS.md). The plan and the cuts are unchanged.
