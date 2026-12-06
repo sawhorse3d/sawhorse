@@ -32,6 +32,7 @@ import { planPicture } from "./plan.js";
 import { drawPlan } from "./planimage.js";
 import { sayArea, topAreas, topCost, topFinish, topsStale } from "./countertops.js";
 import { planLights, STRIPS } from "./lights.js";
+import { spanStatus, topSetLine } from "./words.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").Run} Run */
@@ -1030,6 +1031,8 @@ const lastDir = (pts) => (pts.length >= 2 ? [pts[pts.length - 1][0] - pts[pts.le
 let first = null;
 /** @type {{ wall: WallKey, s: number } | null} */
 let hover = null;
+/** The last click was not near any wall: the status says so until the next move or click. */
+let missed = false;
 
 /** The span between the first click and the cursor on the first click's wall. @returns {[number, number] | null} */
 function span() {
@@ -1089,7 +1092,7 @@ async function showSpan(tool, which) {
   await tool.setView({
     ...pic,
     busy: !!first,
-    status: !faces(room).length || (which === "opening" && !wallCount(room.walls)) ? "Sketch a wall first (Room layout › Sketch the room)." : !first ? `Click on a wall where the ${kindName} starts.` : `Click where the ${kindName} ends, or type its length. Esc starts over.`,
+    status: spanStatus({ walls: !(!faces(room).length || (which === "opening" && !wallCount(room.walls))), first: !!first, kindName, missed, reach: fmt(reach()) }),
     value: sp ? fmt(sp[1] - sp[0]) : "",
     inference: { plane: FLOOR, grid: true },
   });
@@ -1114,7 +1117,7 @@ async function addSpan(which, wall, a, b, keep) {
   const sill = k === "window" ? settings.window.sill : 0;
   if (head <= sill) return ui.notify("The top must be above the sill.", { kind: "error" });
   const id = room.openings.reduce((m, o) => Math.max(m, o.id), 0) + 1;
-  await rebuild({ ...room, openings: [...room.openings, { id, wall, from: a, to: b, kind: k, sill, head }] }, `Mark a ${k}`);
+  if (await rebuild({ ...room, openings: [...room.openings, { id, wall, from: a, to: b, kind: k, sill, head }] }, `Mark a ${k}`) && head < settings[k].head) await ui.notify(topSetLine(fmt(head)));
 }
 
 /** @param {"run" | "opening"} which */
@@ -1124,11 +1127,13 @@ function spanTool(which) {
     onActivate: (/** @type {import("sawhorse").Tool} */ tool) => {
       first = null;
       hover = null;
+      missed = false;
       return showSpan(tool, which);
     },
     onDeactivate: () => {
       first = null;
       hover = null;
+      missed = false;
     },
     async onEvent(/** @type {import("sawhorse").ToolEvent} */ e, /** @type {import("sawhorse").Tool} */ tool) {
       if (e.type === "leave") {
@@ -1136,6 +1141,7 @@ function spanTool(which) {
         return showSpan(tool, which);
       }
       hover = onWall(e, which === "run" ? settings.runKind : undefined);
+      missed = e.type === "click" && !hover;
       if (e.type === "click" && hover) {
         if (!first) first = hover;
         else {
@@ -1163,6 +1169,7 @@ function spanTool(which) {
     },
     onCancel: (/** @type {import("sawhorse").Tool} */ tool) => {
       first = null;
+      missed = false;
       return showSpan(tool, which);
     },
   };
@@ -1259,6 +1266,7 @@ async function keepWalls(closed) {
   const halfName = h && isLine(h) ? "Invisible wall" : "Half wall";
   const title = onlyHalves ? `${halfName} H${x.halves.join(", H")}` : sketchy ? "Sketch the walls" : closed ? "Draw the room" : "Draw walls";
   if (!(await rebuild(x.room, title))) return;
+  if (x.clamped !== null) await ui.notify(topSetLine(fmt(x.clamped)));
   if (onlyHalves) await ui.notify(`${halfName} H${x.halves.join(", H")}. Draw a base run on each face for a peninsula; one top covers both.`);
   else await ui.notify(sketchy ? `${n} walls sketched. Check the lengths in the plan, add runs, then Raise the walls.` : `${n} walls drawn. Next: Run, along a wall.`);
 }

@@ -4,6 +4,12 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Room layout: three statuses say what happened or what to do, 2026-12-06)
+
+- **A door or window top cut down to the wall says so.** A top typed higher than the wall is set to the wall's height, as before, and now the line says "Top set to the wall's 96 in." (in the document's unit), from the Opening tool and from the Door and Window painter.
+- **A click far from every wall says why nothing happened.** In the Run and Opening tools a click more than 12 in (305 mm) from any wall sets the status "Nothing near: click within 12 in of a wall." Before, nothing was said.
+- **The second-click line says how to type a length.** "Click where the base run ends, or Tab, type its length, Enter. Esc starts over." (was "...or type its length."). Nothing is cut differently.
+
 ### Fixed (Room layout: the heights button says it sets the countertop too, 2026-12-05)
 
 - "Set runs and top to the project's heights" (was "Set runs to the project's heights"): the one click also makes the countertop as thick as the project's slab, and the line above it says "Runs A, C and the countertop are not at the project's heights." when it is off too. What the click does is unchanged.
