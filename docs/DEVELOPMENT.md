@@ -481,6 +481,10 @@ Run that from PowerShell or cmd. From Git Bash, put the loop in a script file an
 | 2026-10-11 (lane 2) | seed 20261011, earlier attempts | Five kernel bugs found and fixed before the clean run, each kept as a repro in `crates/kernel/tests/repro/`: an inside-out solid accepted from the topological push path (`2026-10-11-push-inverts-thin-wedge`); duplicate sketch edges when two crossings merged next to a shared vertex (`-sketch-near-coincident-crossings`); a zero-thickness fin from a boolean on a split vertex 1e-17 m off its plane (`-split-vertex-off-plane-fin`); a cut grazing a hole corner by 1e-16 m (`-split-grazes-hole-corner`); a crossing landing within the merge distance of an unrelated short edge (`-sketch-crossing-cluster`). |
 
 
+## The start-download budget (`npm run check:budget`)
+
+`perf-budget.json` sets two numbers. `code` is the start download: the gzipped scripts and styles that `dist/index.html` names, plus the files they import statically. Dynamically imported chunks and workers are not in it; the script prints their total as information (`all js+css`). `kernel` is the gzipped WASM. The script prints both, and `npm run build` followed by `npm run check:budget` is the check. Code that start-up does not need goes behind `Deferred` (`src/components/Deferred.tsx`), a `React.lazy` boundary that says so on one line if the download fails. The budget number is the owner's to set.
+
 ## Source maps and the provenance tripwire
 
 Production builds emit no source maps: a map embeds every dependency's original source, and openskp's carries a SketchUp-authored blank template that tree-shaking keeps out of our JavaScript (see `docs/CLEANROOM.md`, 2026-10-12). `SAWHORSE_SOURCEMAP=1 npm run build` turns maps on for a local debugging build; never ship one. `npm run build` ends with `node scripts/check-provenance.mjs dist`, which fails on any `.map`, any inline map, or SketchUp document bytes (raw, base64 or compressed) anywhere in the output; `npm run check:provenance <dir>` runs it on another directory, and `pages.yml` runs it on `dist-site` before deploying.

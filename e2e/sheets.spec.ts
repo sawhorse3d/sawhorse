@@ -18,8 +18,16 @@ type Render = { id: number; name: string; size: P2; items: Item[]; viewports: In
 type W = { __sawhorse: { sheet: { render(): Render | null; selection(): number[]; tool(): string; toClient(p: P2): P2 | null } } };
 
 const IN = 0.0254;
-const render = (page: Page) => page.evaluate(() => (window as unknown as W).__sawhorse.sheet.render());
-const selection = (page: Page) => page.evaluate(() => (window as unknown as W).__sawhorse.sheet.selection());
+// The sheets workspace is a download of its own (App.tsx): its hooks exist once it has arrived.
+const sheetHook = (page: Page) => page.waitForFunction(() => !!(window as unknown as { __sawhorse?: { sheet?: unknown } }).__sawhorse?.sheet);
+const render = async (page: Page) => {
+  await sheetHook(page);
+  return page.evaluate(() => (window as unknown as W).__sawhorse.sheet.render());
+};
+const selection = async (page: Page) => {
+  await sheetHook(page);
+  return page.evaluate(() => (window as unknown as W).__sawhorse.sheet.selection());
+};
 const hint = (page: Page) => page.locator("#hint");
 const texts = (r: Render | null) => (r?.prims ?? []).filter((p) => p.p === "text").map((p) => p.text);
 

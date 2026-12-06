@@ -10,7 +10,7 @@ import { readPluginZip, writePluginZip } from "./zip";
 const manifest = JSON.stringify({ id: "org.example.zip", name: "Zip", version: "1.0.0", api: 1, description: "", author: "Sawhorse", license: "MIT", permissions: [] });
 
 describe("plugin zips", () => {
-  it("reads a zip of the folder's contents or of the folder itself", () => {
+  it("reads a zip of the folder's contents or of the folder itself", async () => {
     const flat = zipSync({ "plugin.json": strToU8(manifest), "main.js": strToU8("export {}"), "icon.png": new Uint8Array([1, 2, 3]) });
     const wrapped = zipSync({ "zip-plugin/plugin.json": strToU8(manifest), "zip-plugin/lib/a.js": strToU8("export {}"), "__MACOSX/x": strToU8("junk"), "zip-plugin/.DS_Store": strToU8("junk") });
     expect(Object.keys(readPluginZip(flat).files).sort()).toEqual(["main.js", "plugin.json"]);
@@ -20,25 +20,25 @@ describe("plugin zips", () => {
     expect(round.files["main.js"]).toBe("export const a = 1;");
   });
 
-  it("refuses what is not a zip and paths that leave the folder", () => {
+  it("refuses what is not a zip and paths that leave the folder", async () => {
     expect(() => readPluginZip(new Uint8Array([1, 2, 3, 4]))).toThrow("not a readable .zip");
     expect(() => readPluginZip(zipSync({ "../evil.js": strToU8("x") }))).toThrow("outside its folder");
   });
 });
 
 describe("loadPackage", () => {
-  it("keeps only the modules reachable from the entry, in import order", () => {
-    const r = loadPackage({ "plugin.json": manifest, "main.js": 'import "./a.js";', "a.js": "export {}", "unused.js": "import('x')" }, "session");
+  it("keeps only the modules reachable from the entry, in import order", async () => {
+    const r = await loadPackage({ "plugin.json": manifest, "main.js": 'import "./a.js";', "a.js": "export {}", "unused.js": "import('x')" }, "session");
     expect(r.ok && r.pkg.modules).toEqual(["a.js", "main.js"]);
   });
-  it("reports a missing or broken plugin.json with the name it could find", () => {
-    expect(loadPackage({ "main.js": "" }, "session")).toMatchObject({ ok: false, errors: [expect.stringContaining("no plugin.json")] });
-    expect(loadPackage({ "plugin.json": '{"id":"org.x.y","name":"Half"}', "main.js": "" }, "session")).toMatchObject({ ok: false, id: "org.x.y", name: "Half" });
+  it("reports a missing or broken plugin.json with the name it could find", async () => {
+    expect(await loadPackage({ "main.js": "" }, "session")).toMatchObject({ ok: false, errors: [expect.stringContaining("no plugin.json")] });
+    expect(await loadPackage({ "plugin.json": '{"id":"org.x.y","name":"Half"}', "main.js": "" }, "session")).toMatchObject({ ok: false, id: "org.x.y", name: "Half" });
   });
 });
 
 describe("panel fields", () => {
-  it("keeps known fields and properties only, and reports values by id", () => {
+  it("keeps known fields and properties only, and reports values by id", async () => {
     const body = checkBody([
       { type: "number", id: "w", label: "Width", value: 0.762, unit: "length", onclick: "alert(1)" },
       { type: "checkbox", id: "back", label: "Back panel", value: 1 },
@@ -55,7 +55,7 @@ describe("panel fields", () => {
     expect(valuesOf(next).w).toBe(0.5);
   });
 
-  it("a section is a heading that opens and closes, with a one-line summary; its value is whether it is open", () => {
+  it("a section is a heading that opens and closes, with a one-line summary; its value is whether it is open", async () => {
     const body = checkBody([
       { type: "section", id: "size", label: "1 · Size", summary: "24 × 34 1/2 × 23 1/4", value: 1, onclick: "x" },
       { type: "section", id: "more", label: "2 · More" },
@@ -69,7 +69,7 @@ describe("panel fields", () => {
     expect(() => checkBody([{ type: "section", label: "No id" }])).toThrow("starting with a letter");
   });
 
-  it("a note may carry `more` (the folded Why?), checked like text; a note without it is unchanged", () => {
+  it("a note may carry `more` (the folded Why?), checked like text; a note without it is unchanged", async () => {
     const [plain, folded, cut] = checkBody([
       { type: "note", id: "a", text: "Short." },
       { type: "note", id: "b", text: "Short.", more: "The reasons.", tone: "warning" },
@@ -96,7 +96,7 @@ describe("panel fields", () => {
 });
 
 describe("tool views", () => {
-  it("draw with the app's colours and finite points only", () => {
+  it("draw with the app's colours and finite points only", async () => {
     const v = checkToolView({
       overlay: [
         { kind: "segments", points: [[0, 0, 0], [1, 0, 0]], color: "red" },
@@ -117,7 +117,7 @@ describe("tool views", () => {
 });
 
 describe("lockdown", () => {
-  it("removes a name from an object and every prototype it inherits through", () => {
+  it("removes a name from an object and every prototype it inherits through", async () => {
     const proto = { fetch: () => 1 };
     const mid = Object.create(proto, { XMLHttpRequest: { value: 1, configurable: true } });
     const scope = Object.create(mid);
@@ -127,7 +127,7 @@ describe("lockdown", () => {
     expect("fetch" in scope).toBe(false);
     expect(scope.XMLHttpRequest).toBeUndefined();
   });
-  it("shadows what cannot be deleted", () => {
+  it("shadows what cannot be deleted", async () => {
     const scope = Object.create(null);
     Object.defineProperty(scope, "fetch", { value: () => 1, configurable: false, writable: false });
     expect(removeEverywhere(scope, "fetch")).toBe(true);
@@ -136,7 +136,7 @@ describe("lockdown", () => {
   // webkitRequestFileSystemSync gave an origin-wide file system, because the old lockdown
   // removed a list of known names. Now the global is cut to an allowlist, so a name nobody
   // listed (including the next browser's new API) is gone.
-  it("cuts a worker-like global down to the allowlist, through its prototypes", () => {
+  it("cuts a worker-like global down to the allowlist, through its prototypes", async () => {
     const eventTargetProto = { addEventListener() {}, dispatchEvent() {} };
     const workerScopeProto = Object.create(eventTargetProto, {
       constructor: { value: function WorkerGlobalScope() {}, configurable: true },
@@ -160,7 +160,7 @@ describe("lockdown", () => {
   // constants TEMPORARY (0) and PERSISTENT (1), non-configurable, so they cannot be deleted
   // or shadowed. They are numbers and reach nothing; reporting them put "sandbox: could not
   // remove TEMPORARY, PERSISTENT" at the top of every plugin's console.
-  it("does not report an undeletable constant as a survivor, but still reports undeletable reach", () => {
+  it("does not report an undeletable constant as a survivor, but still reports undeletable reach", async () => {
     const workerScopeProto = {};
     Object.defineProperty(workerScopeProto, "TEMPORARY", { value: 0, enumerable: true, writable: false, configurable: false });
     Object.defineProperty(workerScopeProto, "PERSISTENT", { value: 1, enumerable: true, writable: false, configurable: false });
@@ -183,22 +183,22 @@ describe("lockdown", () => {
     expect(isInertConstant({ value: Symbol("s") })).toBe(false);
     expect(isInertConstant({ get: () => 0 })).toBe(false);
   });
-  it("reports what it cannot remove", () => {
+  it("reports what it cannot remove", async () => {
     const scope = {} as Record<string, unknown>;
     Object.defineProperty(scope, "FontFace", { value: class {}, configurable: false, writable: false });
     expect(stripToAllowlist(scope, ALLOWED_GLOBALS)).toEqual(["FontFace"]);
   });
-  it("cuts navigator down to facts", () => {
+  it("cuts navigator down to facts", async () => {
     const proto = { storage: {}, storageBuckets: {}, locks: {}, usb: {}, serial: {}, hid: {}, gpu: {}, language: "en", languages: ["en"], hardwareConcurrency: 8, userAgent: "x" };
     const nav = Object.create(proto);
     expect(stripToAllowlist(nav, ALLOWED_NAVIGATOR)).toEqual([]);
     expect(Object.keys(proto).filter((k) => k in nav).sort()).toEqual(["hardwareConcurrency", "language", "languages", "userAgent"]);
   });
-  it("never allows a name it promises to block", () => {
+  it("never allows a name it promises to block", async () => {
     for (const name of BLOCKED_GLOBALS) expect(ALLOWED_GLOBALS.has(name), name).toBe(false);
     for (const name of BLOCKED_NAVIGATOR) expect(ALLOWED_NAVIGATOR.has(name), name).toBe(false);
   });
-  it("starts the sandbox from a blob module that imports the sandbox script by its absolute URL", () => {
+  it("starts the sandbox from a blob module that imports the sandbox script by its absolute URL", async () => {
     expect(sandboxBootstrap("./assets/sandbox.worker-abc.js", "https://sawhorse3d.com/app/")).toBe('import "https://sawhorse3d.com/app/assets/sandbox.worker-abc.js";\n');
     expect(sandboxBootstrap("/src/plugins/sandbox.worker.ts?worker_file&type=module", "http://localhost:5211/")).toBe('import "http://localhost:5211/src/plugins/sandbox.worker.ts?worker_file&type=module";\n');
   });

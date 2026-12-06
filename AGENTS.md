@@ -41,6 +41,8 @@ Nobody commits or pushes to `main` or `dev`. Nothing is sent to the upstream Saw
 - The download has a budget (`npm run check:budget`, run on every pull request). Raising it is its own commit, with the reason.
 - No new dependency without the owner's yes: say what it weighs and what it replaces.
 - No work on every frame, pointer move or keystroke that could be done once.
+- Code that start-up does not need loads when first used. A new dialog, pane, workspace, exporter, importer or heavy library is a dynamic `import()` or `React.lazy` behind `Deferred` (`src/components/Deferred.tsx`), with a fallback and a one-line message if it fails to load. Static only with a reason in the commit (drawn at start, or a lazy load lost input).
+- Think of start-up while building, not after: what a change adds to the start download (`npm run check:budget`) goes in `PR.md`.
 
 ### Security
 

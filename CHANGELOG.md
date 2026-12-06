@@ -13,6 +13,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 - **A document without base frames pays one storage read per committed move**, not a full read of the model and the document's stores, before the follower finds nothing to do.
 
 
+### Added (Cabinet generator: a cabinet over the refrigerator, 2026-12-05)
+
+- **Cabinet over the fridge, one button.** With no cabinet selected, the Cabinet panel offers "Cabinet over the fridge" and its depth (24 in to start). It makes one cabinet between the cabinets either side of the room's refrigerator, from an inch above it up to the project's upper top, its back on the wall, in one undo step. Its width, height and depth are then edited like any cabinet's. Refused in one line when the project has no heights, the refrigerator is not found or not upright, or there is no room above it.
+
+### Added (Cabinet generator: the space over a refrigerator, 2026-12-05)
+
+- **The space and frame for a cabinet over a refrigerator are worked out.** The width runs between the cabinets either side of the fridge (or the fridge's box plus a half inch a side, when none stands there), the height from one inch above the fridge up to the project's upper top, and the frame puts its back on the wall line. Only the arithmetic for now: no button yet. A project and a cabinet without a refrigerator change nothing.
 ### Added (Mate: a face flush on a face, 2026-12-05)
 
 - **Mate (G) lays one face flush on another.** Click a face of a cabinet (its back or side), then the face to mate it to: a room wall's inside face, another cabinet's side. The whole solid, group or component moves, with anything else selected, and turns about the vertical axis when both faces stand upright, so the faces touch and face each other, the clicked points meeting. Level faces only move. A slope, or an upright face with a level one, is refused in one line and nothing moves. A face inside a locked group (the room's walls) is a target only. One undo step.
@@ -20,6 +27,26 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Added (Room layout: a refrigerator's details, 2026-12-05)
 
 - **The refrigerator's details in the panel.** Door thickness, gap between doors, toe grille height, handle length, how far the handles stand out, the freezer's share of the height (French door, top or bottom freezer) and, on a side by side, the freezer door's share of the width (35% to start, a labelled starting value). Each shows for the styles it applies to, and a "Why?" says they are starting values. A value that cannot be (a handle longer than its door, a gap of half a front or more, a door over a quarter of the depth) is refused in one line. A fridge saved before this draws as it did, its side-by-side at half the width.
+### Changed (Start-up: the setup dialogs load when opened, 2026-12-05)
+
+- **The setup dialogs are fetched when they open.** Stock, CNC setup, Finishes, Project setup, Settings, the nesting problem and the import report are no longer part of the first download; each arrives in a moment the first time it opens, and is not drawn before then. If that download fails (offline, or an old page after an update), the dialog closes and the status line says so with a reload. Nothing else changes.
+
+### Changed (Start-up: the drawing sheets load when first opened, 2026-12-05)
+
+- **The Sheets mode is fetched the first time it is opened.** Its tab bar, tool rail, side panel and sheet area are kept in place while it arrives, and the sheet area says "Loading the drawing sheets…", so nothing moves when it appears. If the download fails, the app goes back to the model and says so on one line. Nothing else changes.
+
+### Changed (Start-up: the plugin checker loads with the first plugin, 2026-12-05)
+
+- **The plugin checker is fetched when a plugin is first checked.** Its parser is about 35 KB of the start download and is needed only to check a plugin's code. A plugin that was enabled before still starts at launch, once the checker has arrived, and nothing a plugin adds (buttons, panels, menu items) appears before it is ready. If the checker cannot be fetched, the plugin is refused with one line saying to reload; the rest of the app works. The permission prompts, the refusals and the sandbox are unchanged.
+
+### Changed (Start-up: the sample plugins load when they are needed, 2026-12-05)
+
+- **Start-up downloads about 310 KB less.** The four sample plugins' files are about a third of the app's start-up script, and they are now fetched when the Plugins pane opens, when one is enabled or installed, or at start only if a plugin was enabled before. The Plugins pane shows "Loading the sample plugins…" for the moment it takes. If the files cannot be fetched (offline, or an old page after an update), the app says so on one line and the pane can be opened again after a reload. Nothing else changes: the samples, their permissions and what they write are the same.
+
+### Changed (Download budget: what starts the app counts, 2026-12-05)
+
+- **The download budget counts what starts the app.** `npm run check:budget` used to add every script and style in `dist/assets`, lazy chunks and workers included. It now adds the entry script and stylesheet that `dist/index.html` names, plus the files those import statically, and prints the total of all scripts and styles as information. The budget number itself is unchanged; the owner sets it after the numbers are in.
+
 ### Changed (CI only: the end-to-end run in shards, 2026-12-06)
 
 - **The Playwright run is split over five runners.** One job builds the kernel and the test copy (dist-e2e/) once; four shards run a quarter of the specs each against it, and the timed specs run alone on a fifth. The required check `Web (...)` now waits for all of them. Before, the whole run took 19.4 minutes on one runner's two workers. `scripts/e2e-serve.mjs` gains `--build-only` and `SAWHORSE_E2E_PREBUILT=1`; run without them it builds and serves as before.

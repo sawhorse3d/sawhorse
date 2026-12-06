@@ -71,7 +71,7 @@ describe("preparePackage", () => {
     const p = await preparePackage(files, "unpacked", "/plugins/big");
     expect(made).toHaveLength(1);
     expect(made[0].posted[0].entry).toBe("main.js");
-    const direct = loadPackage(files, "unpacked", "/plugins/big");
+    const direct = await loadPackage(files, "unpacked", "/plugins/big");
     expect(p.result.ok && direct.ok).toBe(true);
     if (p.result.ok && direct.ok) expect(p.result.pkg.modules).toEqual(direct.pkg.modules);
     expect(p.digest).toBe(packageDigest(files));

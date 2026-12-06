@@ -146,6 +146,10 @@ export function SidePanel({ credits, renderOn = true, capture, focusRender = 0, 
   useEffect(() => {
     onPane?.(pane);
   }, [pane, onPane]);
+  // The sample plugins load when their pane opens (they are not needed to start).
+  useEffect(() => {
+    if (pane === "plugins") plugins.manager.loadSamples();
+  }, [pane, plugins.manager]);
   useEffect(() => {
     if (focusRender > 0 && renderOn) setPane("render");
   }, [focusRender, renderOn]);
