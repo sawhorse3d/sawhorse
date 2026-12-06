@@ -36,10 +36,10 @@ describe("App shell", () => {
   it("shows every tool with its 2017-default key cap", () => {
     render(<App />);
     const caps = [...document.querySelectorAll(".tool kbd")].map((k) => k.textContent);
-    expect(caps).toEqual(["␣", "E", "L", "R", "C", "A", "P", "M", "Q", "S", "F", "W", "T", "D", "B", "O", "H"]);
+    expect(caps).toEqual(["␣", "E", "L", "R", "C", "A", "P", "M", "Q", "S", "F", "W", "G", "T", "D", "B", "O", "H"]);
     // Lane 12's Section Plane has no default key (SketchUp 2017 had none either); lane 30's
     // Orbit and Pan have SketchUp 2017's O and H.
-    expect(TOOLS).toHaveLength(18);
+    expect(TOOLS).toHaveLength(19);
     expect(TOOLS.find((t) => t.id === "section")?.key).toBe("");
     expect(document.querySelector('.tool[data-tool="section"] kbd')).toBeNull();
     expect(pressed("select")).toBe(true);
@@ -49,7 +49,7 @@ describe("App shell", () => {
     render(<App />);
     const keys: [string, string][] = [
       ["e", "erase"], ["l", "line"], ["r", "rect"], ["c", "circle"], ["a", "arc"], ["p", "pushpull"], ["m", "move"],
-      ["q", "rotate"], ["s", "scale"], ["f", "offset"], ["w", "follow"], ["t", "tape"], ["d", "dim"], ["b", "paint"], ["o", "orbit"], ["h", "pan"], [" ", "select"],
+      ["q", "rotate"], ["s", "scale"], ["f", "offset"], ["w", "follow"], ["g", "mate"], ["t", "tape"], ["d", "dim"], ["b", "paint"], ["o", "orbit"], ["h", "pan"], [" ", "select"],
     ];
     for (const [key, tool] of keys) {
       act(() => {
