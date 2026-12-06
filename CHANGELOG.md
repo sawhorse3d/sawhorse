@@ -4,6 +4,11 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Room layout: uppers filled by the room no longer warn about their own depth, 2026-12-06)
+
+- **A run is made as deep as the cabinets the room fills it with.** **Add uppers over the base runs**, then **2 × 28 1/2 in**: the run was drawn 12 in deep and a wall cabinet is 12 in and its door, so the room warned at once "B1 is 12 3/4 in deep, deeper than run B (12 in)." about cabinets it had just asked for, and left a button to press. Now the fill measures what was made and, when the run is shallower, makes it that deep in the same press: "Run B: 2 cabinets, 28 1/2 in each. Run B is 12 3/4 in deep now, as they are." The same holds for a base run under doors thicker than 3/4 in (laminated both sides). It is the room's own undo step: one undo puts the depth back, the next takes the cabinets. A run already as deep as its cabinets is not touched, and nothing changes for cabinets placed any other way.
+- **The first line does not say "No problems" over a warning.** With a warning under it the line reads "1 thing to check. 4 cabinets on 2 runs."; with none it is "No problems. 4 cabinets on 2 runs." as before.
+
 ### Fixed (Room layout: two things the owner's file showed after pressing its fixes, 2026-12-06)
 
 - **Put it on the floor says where the cabinet stands now.** In a document with ladder bases the Cabinet generator gives a cabinet moved onto the bare floor a ladder of its own, in the same undo step: the cabinet ended up on a new Base frame 2 while the status said it was put on the floor. Now the room reads the model after the move: "Pantry 30 stands on Base frame 2 now." or "Cabinet 1 is on the floor now." (`frameUnder` in `plugins/room-layout/room.js`.)

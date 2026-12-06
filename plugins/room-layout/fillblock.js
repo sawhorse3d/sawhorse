@@ -16,7 +16,8 @@ import { membership } from "./room.js";
 export const ASK_AGAIN_MS = 2000;
 
 /**
- * @param {{ ask: (plugin: string, request: string, data: unknown) => Promise<unknown>, notify: (text: string, kind?: "warning") => unknown, fmt: (m: number) => string, redraw: () => unknown, now?: () => number }} host
+ * `after`: what the room does once a run's cabinets are made (the run made as deep as they are), and the sentence that says it, or "".
+ * @param {{ ask: (plugin: string, request: string, data: unknown) => Promise<unknown>, notify: (text: string, kind?: "warning") => unknown, fmt: (m: number) => string, redraw: () => unknown, now?: () => number, after?: (run: string) => Promise<string> }} host
  */
 export function createFill(host) {
   const now = host.now ?? Date.now;
@@ -92,7 +93,9 @@ export function createFill(host) {
       if (plan.error !== undefined) return void host.notify(plan.error, "warning");
       try {
         const made = await host.ask(CABINETS, MAKE, plan.data);
-        host.notify(doneLine(r.id, offer.count, host.fmt(offer.width), ladderOf(made)));
+        // The cabinets stand: what the room does next cannot undo that, so its failing is not the fill's.
+        const more = host.after ? await host.after(r.id).catch(() => "") : "";
+        host.notify(`${doneLine(r.id, offer.count, host.fmt(offer.width), ladderOf(made))}${more ? ` ${more}` : ""}`);
       } catch (e) {
         host.notify(`Run ${r.id}: ${e instanceof Error ? e.message : "the cabinets could not be made."}`, "warning");
       }

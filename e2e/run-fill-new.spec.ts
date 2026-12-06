@@ -91,7 +91,7 @@ test("on a project with a ladder base the row is put on one: two undo steps, the
   await expect(line(page)).toHaveText("Run A is empty · 57 in. Fill with:");
 });
 
-test("an uppers run is filled at the run's bottom, with no ladder, even on a ladder project", async ({ page }) => {
+test("an uppers run is filled at the run's bottom, with no ladder, even on a ladder project, and is made as deep as its cabinets", async ({ page }) => {
   test.setTimeout(300_000);
   await start(page, true);
   await fld(page, panel, "preset").selectOption("base");
@@ -114,8 +114,17 @@ test("an uppers run is filled at the run's bottom, with no ladder, even on a lad
     near(c.y[1], 12, 0.8);
     near(c.z[0], 54, 0.01);
   }
-  await expect(hint(page)).toContainText(/Run A: 2 cabinets, 28 1\/2( in)? each\./);
+  // The run was drawn 12 in deep and a wall cabinet is 12 in and its door: the run is made as deep as they are in the same press,
+  // so the room has nothing to warn about.
+  await expect(hint(page)).toContainText("Run A: 2 cabinets, 28 1/2 in each. Run A is 12 3/4 in deep now, as they are.");
   await expect(hint(page)).not.toContainText("Base frame");
+  await expect(note(page, roomPanel, "status")).toHaveText("No problems. 2 cabinets on 1 run.");
+  await expect(page.locator(`[data-panel="${roomPanel}"]`)).not.toContainText("deeper than run");
+  // Two steps back: the run's depth (the room then says what is deeper than it, with its button), then the cabinets.
+  await undo(page);
+  await expect(note(page, roomPanel, "status")).toHaveText("2 things to check. 2 cabinets on 1 run.");
+  await expect(page.locator(`[data-panel="${roomPanel}"]`)).toContainText("A1 is 12 3/4 in deep, deeper than run A (12 in).");
+  expect(await names(page)).toEqual(["A1 · Wall 1", "A2 · Wall 2"]);
   await undo(page);
   await expect.poll(() => names(page)).toEqual([]);
 });

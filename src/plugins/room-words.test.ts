@@ -58,6 +58,11 @@ describe("refusals say what to do next", () => {
     expect(roomStatus({ planned: true, errors: 0, placed: 3, runs: 2 })).toBe("No problems. 3 cabinets on 2 runs.");
     expect(roomStatus({ planned: true, errors: 0, placed: 1, runs: 1 })).toBe("No problems. 1 cabinet on 1 run.");
     expect(roomStatus({ planned: true, errors: 0, placed: 0, runs: 1 })).toBe("No cabinets placed yet.");
+    // A warning under the line: it does not say all is well.
+    expect(roomStatus({ planned: true, errors: 0, warnings: 1, placed: 3, runs: 2 })).toBe("1 thing to check. 3 cabinets on 2 runs.");
+    expect(roomStatus({ planned: true, errors: 0, warnings: 2, placed: 1, runs: 1 })).toBe("2 things to check. 1 cabinet on 1 run.");
+    expect(roomStatus({ planned: true, errors: 1, warnings: 2, placed: 1, runs: 1 })).toBe("1 problem to fix before cutting.");
+    expect(roomStatus({ planned: true, errors: 0, warnings: 0, placed: 1, runs: 1 })).toBe("No problems. 1 cabinet on 1 run.");
   });
   it("an opening over another names it, and a typed length past the wall says it stops", () => {
     expect(overlapLine("door", "1")).toBe("That overlaps the door on wall 1: start past it, or make it narrower.");
