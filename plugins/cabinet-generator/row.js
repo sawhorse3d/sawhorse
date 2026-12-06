@@ -8,6 +8,7 @@
 // way, each against the last one's right side, backs in line (on the wall), on one floor.
 import { MATERIALS } from "./cabinet.js";
 import { partMesh } from "./mesh.js";
+import { heightKind } from "./project.js";
 
 const IN = 0.0254;
 const MM = 0.001;
@@ -147,6 +148,23 @@ export function rowOf(cabs, id) {
     c = n;
   }
   return row;
+}
+
+/**
+ * The cabinets of a row that a ladder base can run under: the cabinet `id` and its neighbours in the
+ * row, left and right, as far as the first upper (a wall cabinet: it hangs on the wall and never gets
+ * a base). Empty when `id` is itself an upper, or is not in the row. The order is the row's.
+ * @template {{ id: number, sizes: { top: string, nailers: string, height: number } }} T
+ * @param {T[]} row as rowOf gives it, left to right @param {number} id @returns {T[]}
+ */
+export function floorRow(row, id) {
+  const at = row.findIndex((c) => c.id === id);
+  if (at < 0 || heightKind(row[at].sizes) === "wall") return [];
+  let from = at;
+  while (from > 0 && heightKind(row[from - 1].sizes) !== "wall") from -= 1;
+  let to = at;
+  while (to < row.length - 1 && heightKind(row[to + 1].sizes) !== "wall") to += 1;
+  return row.slice(from, to + 1);
 }
 
 /** The cabinets right of this one in its row, nearest first (they move when it grows).

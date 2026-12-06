@@ -5,6 +5,7 @@
 // node in its parent's axes (node.transform = transform . node.transform). `axes` is that
 // parent's frame in the model, so the same motion can be worked out for a frame under another
 // parent (a frame at the top of the model under a cabinet in a group that moved).
+import { heightKind } from "./project.js";
 import { compose, IDENTITY, invert, rigid, rowOf, TOUCH } from "./row.js";
 
 /** @typedef {import("./row.js").Frame} Frame */
@@ -43,6 +44,9 @@ export function landsFlush(base, c) {
   return Math.abs(z - base.sizes.height) < SEAT && Math.abs(y + c.depth - base.kept.depth) < SEAT && (Math.abs(x - base.kept.length) < SEAT || Math.abs(x + c.width) < SEAT);
 }
 
+/** A cabinet that hangs on the wall: it never joins a frame, gets one, or is part of the row a frame is made for. @param {PlacedCab} c */
+const isUpper = (c) => heightKind(c.sizes) === "wall";
+
 /** Whether two places of a cabinet are the same on frame `f` (along it, across it and up).
  * @param {PlacedBase} f @param {PlacedCab} a @param {PlacedCab} b */
 function sameSpot(f, a, b) {
@@ -68,6 +72,9 @@ export const followXform = (x, xform, axes) => compose(compose(invert(x.parent),
  *    it or joined it): each row of what is left (and joined) gets a frame, planned by the
  *    existing fitter (main.js). `old` is the frame it replaces (null: a cabinet's own new frame).
  *  - `refused`: one line why nothing may be done (a toe kick the rebuild would have to cut).
+ * An upper (a wall cabinet) never joins a frame, gets one of its own, or is counted in a row a frame
+ * is refit to. A frame that stands only under uppers (made before that was so) still goes with them
+ * when they all move: it is not left behind.
  * A frame the person moved itself is left alone, as before. `moved` holds the nodes the transform
  * names and everything inside them; `axes` is the frame the transform is in (the moved nodes'
  * parent's world frame): left out, the parent of the first moved cabinet or frame.
@@ -97,7 +104,7 @@ export function planFollow({ cabs, bases, moved, xform, axes }) {
   for (const f of bases) after.set(f.id, { ...f, world: moved.has(f.id) || translate.has(f.id) ? afterWorld(f, xform, ax) : f.world });
 
   // Moved cabinets that stand under no frame: each lands flush with a frame (it joins it) or gets a frame of its own.
-  const orphans = A.filter((c) => moved.has(c.id) && ![...after.values()].some((f) => standing(f, f.world, [c]).length));
+  const orphans = A.filter((c) => moved.has(c.id) && !isUpper(c) && ![...after.values()].some((f) => standing(f, f.world, [c]).length));
   /** @type {Map<number, PlacedCab[]>} */
   const joins = new Map();
   const own = [];
@@ -120,8 +127,8 @@ export function planFollow({ cabs, bases, moved, xform, axes }) {
   // Frames the transform changes: what stands under them now (and what joins) is refit, as rows.
   for (const f of bases) {
     if (moved.has(f.id) || translate.has(f.id)) continue;
-    const was = standing(f, f.world, cabs);
-    const now = standing(f, f.world, A);
+    const was = standing(f, f.world, cabs).filter((c) => !isUpper(c));
+    const now = standing(f, f.world, A).filter((c) => !isUpper(c));
     const joined = joins.get(f.id) ?? [];
     // A moved cabinet still under it moves the frame's layout only if it changed its place along the frame.
     const shifted = now.some((c) => moved.has(c.id) && !sameSpot(f, cabs.find((x) => x.id === c.id) ?? c, c));

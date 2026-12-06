@@ -23,7 +23,7 @@ import { apronOn, apronPull, APRONS, SINK, sinkShown } from "./sinkbase.js";
 import { applyPreset, backClearance, BAND, bandList, END_NOTCH, BINS, TRASH_KITS, binRoom, CONFIRMAT, CONFIRMAT_LAYOUT, doorThick, exactThickness, flatImportOp, frontZones, isMetric, issue, materialsFor, MATERIALS, phrase, plan, normalize, PRESETS, runnerLine, stockMaterial, summary } from "./cabinet.js";
 import { BUDGET, describes, keep, keptFor, keptMetric, liveKeysOf, migrateDraft, pack, prune, stampOf, strangers, unpack, validFrame } from "./keep.js";
 import { clearanceText, areaText, fitFromPicks, ladderRecord, liveLadders, partArea, pickOptions, testCut, TEST_TAG, TEST_TITLES, validLadderRecord } from "./testcuts.js";
-import { apply, applyVector, BASE_LUMBER, boxesOf, cncLength, edgesOf, freeName, ladderPicture, nextName, rigid, sawStripDefaults, compose, cutRows, IDENTITY, invert, lineUp, lumberDefaults, normalizeBase, placeNext, planBase, reach, rightOf, rowLayout, rowOf, TOUCH, translation, unturned } from "./row.js";
+import { apply, applyVector, BASE_LUMBER, boxesOf, cncLength, edgesOf, floorRow, freeName, ladderPicture, nextName, rigid, sawStripDefaults, compose, cutRows, IDENTITY, invert, lineUp, lumberDefaults, normalizeBase, placeNext, planBase, reach, rightOf, rowLayout, rowOf, TOUCH, translation, unturned } from "./row.js";
 import { APPLIANCES, finishedLine, KCMA, openingStart, OTR, planCabinet, trimChecks, trimEnds } from "./trim.js";
 import { blindOn } from "./blind.js";
 import { fillerStart } from "./trimsizes.js";
@@ -2192,7 +2192,10 @@ const fingerprint = (row) => {
 };
 
 /** What the rows panel shows: nothing of ours; a row (from a selected cabinet); or a base frame.
- * @typedef {{ kind: "none" } | { kind: "row", row: Placed[], selected: Placed[], base: PlacedBase | null } | { kind: "base", base: PlacedBase, row: Placed[] }} RowView */
+ * A row's `floor` is the part of it a ladder base runs under (row.js floorRow: the selected cabinet and its neighbours as far as
+ * the first upper; empty when the selected cabinet is an upper), and the `base` of a row is the frame under that part. The `row` of
+ * a base frame is the floor part it stands under.
+ * @typedef {{ kind: "none" } | { kind: "row", row: Placed[], floor: Placed[], selected: Placed[], base: PlacedBase | null } | { kind: "base", base: PlacedBase, row: Placed[] }} RowView */
 /** @type {RowView} */
 let rowView = { kind: "none" };
 /** The base frame settings for a new frame (kept for next time). */
@@ -2233,14 +2236,25 @@ async function rowFocus(/** @type {Snapshot} */ snap) {
   }
   const base = frames.find((b) => ids.has(b.id));
   if (base) {
-    const on = list.find((c) => standsOn(base, c));
-    return { kind: "base", base, row: on ? rowOf(list, on.id) : [] };
+    return { kind: "base", base, row: ladderRowOf(base, list) };
   }
   const selected = list.filter((c) => ids.has(c.id));
   if (!selected.length) return { kind: "none" };
   const row = rowOf(list, selected[0].id);
-  return { kind: "row", row, selected, base: frames.find((b) => row.some((c) => standsOn(b, c))) ?? null };
+  const floor = floorRow(row, selected[0].id);
+  return { kind: "row", row, floor, selected, base: frames.find((b) => floor.some((c) => standsOn(b, c))) ?? null };
 }
+
+/** The row a ladder base runs under, as the frame has it: the floor part of the row of a cabinet standing on it that is not
+ * an upper. Empty when none stands on it (a frame made around uppers before they were left out is not refit).
+ * @param {PlacedBase} base @param {Placed[]} list @returns {Placed[]} */
+function ladderRowOf(base, list) {
+  const on = list.find((c) => heightKind(c.sizes) !== "wall" && standsOn(base, c));
+  return on ? floorRow(rowOf(list, on.id), on.id) : [];
+}
+
+/** The cabinets a ladder base is planned for in this view (empty: none, or an upper). @param {RowView} v @returns {Placed[]} */
+const ladderRow = (v) => (v.kind === "row" ? v.floor : v.kind === "base" ? v.row : []);
 
 /** The space left on the Room layout's run under the selected row, and what fills it (filloffers.js). @typedef {{ run: string, ends: import("./filloffers.js").End[] }} Fill */
 /** @type {Fill | null} */
@@ -2437,6 +2451,9 @@ function clashFields() {
   return out;
 }
 
+/** What the rows panel says for an upper, where the ladder base would be. */
+const NO_BASE = "Uppers hang on the wall: no ladder base.";
+
 /** The rows panel for what is selected. @returns {Field[]} */
 function rowsBody() {
   const v = rowView;
@@ -2471,6 +2488,11 @@ function rowsBody() {
     out.push({ type: "button", id: "lineUp", label: "Line up the selected cabinets" }, help("The longest row among them stays put; the others butt against its ends in the order they stand, backs in line, on its floor."));
   }
   if (v.kind === "row" && overRow) out.push(...overRowFields(overRow));
+  // An upper hangs on the wall: no ladder base block at all.
+  if (v.kind === "row" && !v.floor.length) {
+    out.push({ type: "note", id: "noBase", text: NO_BASE, tone: "info" });
+    return out;
+  }
   if (v.kind === "row" && v.base) {
     out.push({ type: "button", id: "selectBase", label: `Select ${v.base.node.name ?? "its base frame"}` });
     return out;
@@ -2524,6 +2546,8 @@ async function explainRows() {
   /** @type {Record<string, Record<string, unknown>>} */
   const fields = {};
   const row = v.row;
+  /** The cabinets a ladder base is for: the floor part of the row (an upper has none). */
+  const lr = ladderRow(v);
   if (!row.length) fields.row = { text: `No cabinets stand on ${v.kind === "base" ? (v.base.node.name ?? "this frame") : "it"} now.`, tone: "warning" };
   else {
     const lay = rowLayout(row);
@@ -2538,7 +2562,7 @@ async function explainRows() {
     const warn = row.length ? checksAround(row, (await placed()).list, metric(), said) : [];
     // KCMA's least toe space, against a frame with a skin: the draft frame, or the row's existing frame.
     const bs = v.kind === "row" && v.base ? v.base.sizes : baseSizes;
-    const skin = skinOf(row, bs);
+    const skin = skinOf(lr, bs);
     if (skin) {
       const m = metric();
       const h = m ? KCMA.height.mm * MM : KCMA.height.in * IN;
@@ -2559,13 +2583,13 @@ async function explainRows() {
         if (e.why) fields[`fillwhy_${e.side}`] = { text: e.why };
       }
   }
-  if (!(v.kind === "row" && v.base)) {
+  if (!(v.kind === "row" && (v.base || !v.floor.length))) {
     /** @type {ReturnType<typeof planBase> | null} */
     let p = null;
     /** Why planning failed outright (a row the plan's checks did not foresee), or null. */
     let broke = null;
     try {
-      if (row.length) p = planBase(row, baseSizes, rowCarcass(row), skinOf(row, baseSizes), facingOf(baseSizes));
+      if (lr.length) p = planBase(lr, baseSizes, rowCarcass(lr), skinOf(lr, baseSizes), facingOf(baseSizes));
     } catch (e) {
       broke = `A base frame cannot be planned for this row: ${e instanceof Error ? e.message : String(e)}`;
     }
@@ -2575,17 +2599,17 @@ async function explainRows() {
     else if (!p) status = { text: "Select the row's cabinets to make a frame for them.", tone: "warning" };
     else if (p.error) status = { text: p.error, tone: "warning" };
     else {
-      const kicks = row.filter((c) => c.sizes.base === "toekick");
-      const tops = topsOnFrame(row, baseSizes).map((t) => said(t));
+      const kicks = lr.filter((c) => c.sizes.base === "toekick");
+      const tops = topsOnFrame(lr, baseSizes).map((t) => said(t));
       const parts = [`${p.ladders} ${p.ladders === 1 ? "ladder" : "ladders"}, ${p.sleepers} sleepers, ${said(baseSizes.height)} tall.`];
-      if (kicks.length) parts.push(`${kicks.length === row.length ? "The cabinets' toe kicks come off" : `${kicks.map((c) => c.name).join(", ")} ${kicks.length === 1 ? "loses its" : "lose their"} toe kick${kicks.length === 1 ? "" : "s"}`}: each box is its kick shorter and stays where it is.`);
+      if (kicks.length) parts.push(`${kicks.length === lr.length ? "The cabinets' toe kicks come off" : `${kicks.map((c) => c.name).join(", ")} ${kicks.length === 1 ? "loses its" : "lose their"} toe kick${kicks.length === 1 ? "" : "s"}`}: each box is its kick shorter and stays where it is.`);
       parts.push(`Tops at ${tops.join(", ")} above the floor.`);
       // Rails a 4 x 4 bed cannot take go to the track saw; their dados would be hand work.
       const bed = cncLength(metric());
       const long = baseSizes.stock !== "lumber" && p.layout.ladders.some((l) => l.x1 - l.x0 > bed + 1e-9);
       if (long) parts.push(`Rails over ${said(bed)} are cut on the track saw (Nesting › Track saw what won't fit)${baseSizes.joints === "dado" ? ", and their dados by hand (CNC files lists them)" : ""}.`);
       if (v.kind === "base") {
-        const stale = fingerprint(row) !== v.base.kept.fit;
+        const stale = fingerprint(lr) !== v.base.kept.fit;
         const held = baseHeld.get(v.base.id);
         fields.refit = { disabled: !stale && !held };
         status = held ? { text: held, tone: "warning" } : stale ? { text: "The row has changed since this frame was made: Fit to the row again.", tone: "warning" } : { text: `${parts.join(" ")} Changes apply as you make them (Ctrl+Z undoes each).`, tone: "info" };
@@ -2773,7 +2797,8 @@ function readBase(id, values) {
   if (id === "stock") {
     const d = next.stock === "lumber" ? lumberDefaults(metric()) : next.stock === "saw" ? { ...normalizeBase(null, metric()), ...sawStripDefaults(metric()) } : normalizeBase(null, metric());
     // Plywood starts at the row's carcass stock.
-    const carcass = rowView.kind !== "none" && rowView.row[0] ? rowView.row[0].sizes.thickness : d.thickness;
+    const first = ladderRow(rowView)[0];
+    const carcass = first ? first.sizes.thickness : d.thickness;
     next = { ...next, thickness: next.stock === "lumber" ? d.thickness : carcass, maxLength: d.maxLength, joints: d.joints };
   }
   return next;
@@ -2870,11 +2895,11 @@ async function showPreview() {
   if (!tool) return;
   const v = rowView;
   const p = plannedNow;
-  if (!p || (v.kind !== "row" && v.kind !== "base") || !v.row.length || (v.kind === "row" && v.base)) {
+  const row = ladderRow(v);
+  if (!p || (v.kind !== "row" && v.kind !== "base") || !row.length || (v.kind === "row" && v.base)) {
     await tool.setView({ overlay: [], labels: [], status: "Select a cabinet of a row with no base frame (or a base frame) to see its frame here." });
     return;
   }
-  const row = v.row;
   const inv0 = invert(row[0].world);
   const bottom = (/** @type {Placed} */ c) => apply(inv0, c.world.translation)[2];
   const floor = v.kind === "base" ? apply(inv0, v.base.world.translation)[2] : Math.min(...row.map(bottom));
@@ -3004,13 +3029,12 @@ async function buildBaseNow(job) {
   if (job.kind === "make") {
     const v = await rowFocus(snap);
     if (v.kind !== "row" || v.base) return;
-    row = v.row;
+    row = v.floor;
+    if (!row.length) return void (await ui.notify(NO_BASE, { kind: "warning" }));
   } else {
     old = (await placedBases(byId, snap)).find((x) => x.id === job.id) ?? null;
     if (!old) return;
-    const base = old;
-    const on = list.find((c) => standsOn(base, c));
-    row = on ? rowOf(list, on.id) : [];
+    row = ladderRowOf(old, list);
   }
   if (!row.length) return;
   /** @param {string} text */

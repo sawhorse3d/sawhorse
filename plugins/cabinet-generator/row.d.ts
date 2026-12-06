@@ -54,6 +54,7 @@ export function freeName(name: string, taken: Set<string>): string;
 export function reach(c: { ends?: Cab["ends"] }, side: "left" | "right"): number;
 export function touchesRight(a: Cab, b: Cab): boolean;
 export function rowOf<C extends Cab>(cabs: C[], id: number): C[];
+export function floorRow<T extends { id: number; sizes: { top: string; nailers: string; height: number } }>(row: T[], id: number): T[];
 export function rightOf<C extends Cab>(cabs: C[], id: number): C[];
 export function placeNext(anchor: Cab, size: { width: number; depth: number; ends?: Cab["ends"] }, where: Place, filler?: number): Frame;
 export function lineUp(cabs: Cab[], all?: Cab[]): Map<number, Frame>;
