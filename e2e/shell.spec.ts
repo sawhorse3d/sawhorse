@@ -18,10 +18,10 @@ interface Part {
 test("shell matches the approved mock's structure", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".app > header.top")).toBeVisible();
-  // The mock's fifteen tools, Section (lane 12), then Orbit and Pan (lane 30) at the end of the rail.
-  await expect(page.locator(".tool")).toHaveCount(18);
-  await expect(page.locator(".tool").nth(15)).toHaveAttribute("data-tool", "section");
-  await expect(page.locator(".tool").nth(16)).toHaveAttribute("data-tool", "orbit");
+  // The mock's fifteen tools, Mate (G, after Follow Me), Section (lane 12), then Orbit and Pan (lane 30) at the end of the rail.
+  await expect(page.locator(".tool")).toHaveCount(19);
+  await expect(page.locator(".tool").nth(16)).toHaveAttribute("data-tool", "section");
+  await expect(page.locator(".tool").nth(17)).toHaveAttribute("data-tool", "orbit");
   await expect(page.locator(".tool").last()).toHaveAttribute("data-tool", "pan");
   // The mock's tabs, plus Materials and Styles (lane 10) and the Plugins glyph tab (lane 11).
   // Render (and the Credits chip) only with a render service set and answering (lane 15):
