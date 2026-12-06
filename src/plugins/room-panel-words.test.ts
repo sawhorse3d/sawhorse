@@ -36,6 +36,14 @@ async function drive() {
 }
 
 describe("room panel words", () => {
+  it("one name for one thing: Uppers for the kind, Depth of new runs", async () => {
+    const { group } = await drive();
+    await group("runs");
+    const kind = seen.body.find((f) => f.id === "runKind") as unknown as { options: { value: string; label: string }[] };
+    expect(kind.options.map((o) => o.label)).toEqual(["Base", "Uppers", "Tall"]);
+    expect((seen.body.find((f) => f.id === "runDepth") as unknown as { label: string }).label).toBe("Depth of new runs");
+  });
+
   it("every help line in each group is at most 110 characters, one short sentence, reasons folded", async () => {
     const { group } = await drive();
     const shown: Record<string, Raw[]> = {};
@@ -56,14 +64,14 @@ describe("room panel words", () => {
     expect(paint.more).toContain("Half wall: a peninsula's spine, base runs on both faces under one top.");
     expect(paint.more).toContain("An invisible wall has no thickness: the runs' backs meet on it.");
     // A short note stays as it was, with nothing folded.
-    expect(shown.cabinets.find((n) => n.id === "nestNote")).toMatchObject({ text: "The room is left out of the cut list: Nesting cuts every cabinet here at once." });
+    expect(shown.cabinets.find((n) => n.id === "nestNote")).toMatchObject({ text: "The walls are not cut. Every cabinet is." });
     expect(shown.cabinets.find((n) => n.id === "nestNote")!.more).toBeUndefined();
   });
 
   it("the status line and the check's findings are untouched", async () => {
     const { group } = await drive();
     await group("room");
-    expect(seen.body.find((f) => f.id === "status")).toMatchObject({ text: "Start in 1 · Room: pick Wall, then click the room's inside corners on the floor.", tone: "info" });
+    expect(seen.body.find((f) => f.id === "status")).toMatchObject({ text: "Click Wall, then click the room's inside corners.", tone: "info" });
     // The check (pure): its findings are read verbatim.
     const IN = 0.0254;
     const fmt = (m: number) => `${Math.round((m / IN) * 1000) / 1000}`;

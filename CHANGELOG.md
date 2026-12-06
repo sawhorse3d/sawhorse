@@ -4,6 +4,44 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Room layout: the screen words, 2026-12-06)
+
+- **Refusals say what to do next.** "Click on a wall, not on open floor." / "Raise the top, or lower the sill." / "Start the run past the door or walkway: base and tall runs stop at them." / "That overlaps the door on wall 1: start past it, or make it narrower." (names the real opening and wall) / "Only 30 in of wall 1 is left: the run stops at the wall's end." / "Click a cabinet, not the room or a wall." / "Base 3 would stick past run A's end: move it along the run." / "No run has 36 in free for Base 3: make it narrower, or add a run that long." / "Leave the cabinet you are inside first: click empty space with Select." / "Click Wall in the Room panel first." / "No uppers fit: each base run's free span is under 9 in, or a window or tall run is there." The cuts, the checks' verdicts and the files are the same.
+- **The checks read plainly.** "Run A is 3 in short: its cabinets are 81 in on 78 in." / "C1 and C2 overlap: move one (Place it)." / "Run A is longer than wall 1: shorten it." / "above the project's upper top (93 in, where the uppers stop)" / "The walls are 2 separate stretches." / "Walls 1 and 3 are meant to be the same length: 42 in and 44 in. Change one with Pick." The first line says "No problems. 3 cabinets on 2 runs." or "No cabinets placed yet." (was "Fits.").
+- **Panel words.** "Wall to fill" and "Fill wall 2 with a run" (were "Along" and "Run along it"); the opening choice is "Kind" (was "Mark a"); "The walls are not cut. Every cabinet is."; the appliance notes say "Starting values. Type your model's sizes." with no file path, "Door swings: into the room / to the left / to the right", "Countertop: stops at it / continues over it" and "Door thickness: type between 0 and 7 1/4 in."; Close gaps is named where a cabinet stands in an appliance; the lights' "Cut every" and "Strip width" are in the document's unit and the power-supply line is one step with the rest under "Why?", the code citation too.
+
+### Changed (Room layout: one name for one thing, 2026-12-06)
+
+- **Uppers** is the one name for the kind of run: the New run choice (was "Uppers (wall cabinets)"), the run table's Kind column (was "Wall"), the Run tool's status ("Click on a wall where the uppers start.", was "...the wall run starts.") and the appliance lines ("Draw an uppers run first"). **Label cabinets** is the one name for the button (was "Label cabinets by run") and its undo step; the check says "Cabinet labels are out of date: A1, A2." above the same button. **Depth of new runs** and **Depth of run B** replace two fields both called "Depth". The first line of a new room says "Click Wall, then click the room's inside corners." Only words change: the fields' ids, the saved settings and every cabinet, run and file are as they were.
+
+### Added (Room layout: Snap on or off, and a catch distance, 2026-12-06)
+
+- **Snap and Catch within**, above group 1 of the Room panel. **Snap** (on to start) turns off every catch of the Run, Opening, Place and wall tools: with it off the point is where the cursor is, not caught on a wall, an end or a neighbour and not rounded to the grid. **Catch within** is how near a catch reaches: 2 in, or 50 mm in a metric document, to start. Both are kept with the app's settings; an older saved set loads with Snap on and 2 in.
+- **The status says what was caught.** Place and the wall painter add "Flush on wall 2.", "Against Pantry 17.", "At run A's end.", "On the grid." or, with Snap off, "Free." Nothing is cut, moved or drawn differently with Snap on: a cabinet, run or file made before comes out the same.
+
+### Fixed (Room layout: three statuses say what happened or what to do, 2026-12-06)
+
+- **A door or window top cut down to the wall says so.** A top typed higher than the wall is set to the wall's height, as before, and now the line says "Top set to the wall's 96 in." (in the document's unit), from the Opening tool and from the Door and Window painter.
+- **A click far from every wall says why nothing happened.** In the Run and Opening tools a click more than 12 in (305 mm) from any wall sets the status "Nothing near: click within 12 in of a wall." Before, nothing was said.
+- **The second-click line says how to type a length.** "Click where the base run ends, or Tab, type its length, Enter. Esc starts over." (was "...or type its length."). Nothing is cut differently.
+
+### Fixed (Room layout: the heights button says it sets the countertop too, 2026-12-05)
+
+- "Set runs and top to the project's heights" (was "Set runs to the project's heights"): the one click also makes the countertop as thick as the project's slab, and the line above it says "Runs A, C and the countertop are not at the project's heights." when it is off too. What the click does is unchanged.
+
+### Fixed (Room layout: a destructive click says what goes first, 2026-12-05)
+
+- "Room on the other side of the walls" (one piece of wall) or "Room on the other side of wall 2" (several) turns the room round. When runs, doors or windows stand on the walls that turn, a confirm names them first: "Run A and the window on wall 2 go too. Undo brings them back. Cabinets stay." With several pieces and no wall picked it refuses: "Pick the wall first (Change wall)." Before, the button turned wall 1's piece with nothing said.
+- "Remove wall 2" confirms the same way when the wall has runs, doors or windows; "Remove the room" names the appliances that go; "Remove run B" says "(its cabinets stay, off any run)".
+
+### Fixed (Room layout: Add appliance goes on the run you picked, 2026-12-05)
+
+- **No fridge on a run you did not pick.** With several runs of the kind and none chosen under "On run", Add is disabled and the panel says "Pick the run first (On run)."; with one run of the kind there is nothing to pick and it is used. Before, "On run —" put the appliance on the first run of the kind.
+
+### Fixed (Room layout: Place does not drop a cabinet on the wrong kind of run, 2026-12-05)
+
+- **A base cabinet is not placed on an uppers run.** Place only offers runs that take the cabinet's kind, as "Add to run" already did. Over a run of the wrong kind the status says "Run B is uppers: a base cabinet does not go on it. Move it over a base run or against a wall." and a click places nothing; against a wall the cabinet still starts a run of its own kind. Before, it was dropped on the uppers run at the uppers' height with the status saying it fit.
+
 ### Changed (docs: the guides name the Kitchen tab and Shop > Stock…, 2026-12-06)
 
 - **The User guide and the cabinet guide use the new names.** The last side tab is the Kitchen tab, Stock opens from Shop > Stock…, and `docs/ONE-FLOW-TEXT.md` has a "Main app screens" table with the four changes.

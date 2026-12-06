@@ -11,7 +11,7 @@ import { boxed, drawRoom, drawRun, drawRunA, empty, fld, generate, openRoomSecti
 
 const T = 23 / 32;
 const room = (page: Page) => page.locator(`[data-panel="${roomPanel}"]`);
-/** The room's "Label cabinets by run": what a person does when the check says labels are out of date. */
+/** The room's "Label cabinets": what a person does when the check says labels are out of date. */
 async function label(page: Page) {
   await openRoomSection(page, "cabinets");
   await roomAction(page, "relabel").click();
@@ -42,11 +42,11 @@ test("a cabinet made Right of one on a wall is read by its parts: on its run, la
   expect(boxed(await solidsNow(page), [24 - T, 0, 0, 24, 23.25, 34.5]).length).toBe(1);
   // The room reads it as it stands: on run A, after A1, and nothing is "not square"; the leftover counts both (36 - 24).
   await expect(room(page)).toContainText(/Run A: 12( in)? left over/);
-  await expect(room(page)).toContainText("Labels out of date: A2.");
+  await expect(room(page)).toContainText("Cabinet labels are out of date: A2.");
   await expect(room(page)).not.toContainText(/not square|faces the wall/);
   await label(page);
   await expect.poll(async () => await topNames(page)).toEqual(["A1 · Base 1", "A2 · Base 2"]);
-  await expect(room(page)).not.toContainText("Labels out of date");
+  await expect(room(page)).not.toContainText("labels are out of date");
 
   // Place on Base 2 and drop it on the run where it stands (x from 12 to 24): nothing moves, and its doors still face the room.
   await selectCabinet(page, "Base 2");

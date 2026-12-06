@@ -86,7 +86,7 @@ describe("the wall painter", () => {
 
   it("a window whose top is not above its sill is refused", () => {
     const bad = { ...sizes, window: { sill: 80 * IN, head: 78 * IN } };
-    expect(paintRoom(emptyRoom(false), line([0, 0], ["window", [30, 0]]), { ...o, sizes: bad })).toEqual({ error: "The window's top must be above its sill." });
+    expect(paintRoom(emptyRoom(false), line([0, 0], ["window", [30, 0]]), { ...o, sizes: bad })).toEqual({ error: "Raise the window's top, or lower its sill." });
   });
 
   it("nothing painted changes nothing", () => {

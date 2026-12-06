@@ -13,3 +13,6 @@ export declare function overSpace(room: Room, id: number, heights: Heights | nul
 export declare function widestGap(room: Room, cabs: Cab[], runId: string): number | null;
 export declare function applianceChange(room: Room, cabs: Cab[], id: string, v: unknown, num: number | null): { room?: Room; title?: string; error?: string };
 export declare function applianceAction(room: Room, cabs: Cab[], id: string, heights: Heights | null): { room?: Room; title?: string; error?: string };
+
+export const PICK_RUN: string;
+export function runFor(room: Room, kind: ApplianceKind, runId: string): string | null;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addAppliance, applianceAction, applianceFindings, applianceState, changeAppliance, overAppliance, removeAppliance, startSize } from "../../plugins/room-layout/appliances.js";
+import { addAppliance, applianceAction, applianceFindings, applianceSection, applianceState, changeAppliance, overAppliance, PICK_RUN, removeAppliance, runFor, startSize } from "../../plugins/room-layout/appliances.js";
 import { KINDS } from "../../plugins/room-layout/appliancekinds.js";
 import { applianceBox, check, cutTop, emptyRoom, footprint, frameOnRun, membership, readHeights, readRoom, tops, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
 import { roomItems } from "../../plugins/room-layout/items.js";
@@ -164,7 +164,7 @@ describe("placing an appliance", () => {
     const room = wall(30);
     room.runs = [run("A", 0, 30, "tall", 24, 94.5)];
     const x = addAppliance(room, [], "refrigerator", "A");
-    expect("error" in x && x.error).toBe("Run A has a 30 in gap; a refrigerator with its sides needs 37 in: type a narrower width, or move a cabinet.");
+    expect("error" in x && x.error).toBe("Run A has a 30 in gap; a refrigerator with its sides needs 37 in: move a cabinet, or add it on another run.");
   });
 
   it("puts a microwave in the uppers, at the run's bottom, and refuses it on a base run", () => {
@@ -268,7 +268,7 @@ describe("countertops against an appliance", () => {
 });
 
 describe("the app's actions", () => {
-  it("adds a fridge on the first tall run and makes its cabinet run over it", () => {
+  it("adds a fridge on the only tall run (nothing to pick) and makes its cabinet run over it", () => {
     const room = wall(144);
     room.runs = [run("A", 0, 144, "tall", 24, 94.5)];
     applianceState.kind = "refrigerator";
@@ -280,6 +280,36 @@ describe("the app's actions", () => {
     applianceState.edit = id;
     const o = applianceAction((a as { room: Room }).room, [], "appOver", heights);
     expect("room" in o && o.room?.runs.length).toBe(2);
+  });
+
+  it("with two tall runs and none picked, Add refuses and the panel says to pick; the picked run is used", () => {
+    const room = wall(144);
+    room.runs = [run("A", 0, 60, "tall", 24, 94.5), run("B", 84, 144, "tall", 24, 94.5)];
+    applianceState.kind = "refrigerator";
+    applianceState.run = "";
+    applianceState.edit = 0;
+    expect(applianceAction(room, [], "appAdd", heights)).toEqual({ error: PICK_RUN });
+    expect(runFor(room, "refrigerator", "")).toBeNull();
+    expect(runFor(room, "refrigerator", "B")).toBe("B");
+    expect(runFor(room, "refrigerator", "Z")).toBeNull();
+    const fields = applianceSection(room, true, [], heights) as { id: string; text?: string; disabled?: boolean; value?: unknown }[];
+    expect(fields.find((f) => f.id === "appAdd")?.disabled).toBe(true);
+    expect(fields.find((f) => f.id === "appPick")?.text).toBe(PICK_RUN);
+    applianceState.run = "B";
+    const a = applianceAction(room, [], "appAdd", heights);
+    expect("room" in a && a.room?.appliances?.[0].run).toBe("B");
+    applianceState.run = "";
+  });
+
+  it("with no tall run, Add says to draw one; a base run does not count for a fridge", () => {
+    const room = wall(144);
+    room.runs = [run("A", 0, 144, "base", 24, 34.5)];
+    applianceState.kind = "refrigerator";
+    applianceState.run = "A";
+    expect(applianceAction(room, [], "appAdd", heights)).toEqual({ error: "Draw a tall run first: a refrigerator goes on one." });
+    const fields = applianceSection(room, true, [], heights) as { id: string; text?: string }[];
+    expect(fields.find((f) => f.id === "appNoRun")?.text).toBe("Draw a tall run first: a refrigerator goes on one.");
+    applianceState.run = "";
   });
 
   it("refuses an over-run with no project heights, and says what to set", () => {

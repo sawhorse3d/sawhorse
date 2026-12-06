@@ -102,7 +102,7 @@ describe("cabinets back to back on an invisible wall", () => {
     // Base 3 (B's left end is the line's far end: t = 51 is the wall end, s 0 to 24, as Base 1's) pushed 2 in through the line into Base 1: its back passes the line, its front is not in line.
     const pushed = { ...cabs[1], world: frameOnRun(rm, B, B24, 51 * IN, 0, -2 * IN) };
     const errs = check(rm, [cabs[0], pushed], fmt).filter((f) => f.tone === "error");
-    expect(errs.some((f) => /in each other/.test(f.text))).toBe(true);
+    expect(errs.some((f) => / overlap: move one/.test(f.text))).toBe(true);
   });
 });
 
@@ -175,7 +175,7 @@ describe("a deep cabinet on an invisible wall", () => {
     // A's left end is the far end of the line; a 24 in cabinet at the wall end (s from 0 to 24) is where the deep one's back is.
     const hit = cab(rm, A, 9, "Base 9", B24, 75 - 24);
     const errs = check(rm, [deep, b2, b3, hit], fmt).filter((x) => x.tone === "error");
-    expect(errs.some((x) => /Base 1 and Base 9 are in each other|Base 9 and Base 1 are in each other/.test(x.text))).toBe(true);
+    expect(errs.some((x) => /Base 1 and Base 9 overlap|Base 9 and Base 1 overlap/.test(x.text))).toBe(true);
   });
 
   it("is an obstacle in the 24 in run's way, 0 to 27 in from the wall end; its cabinets pack past it, never into it", () => {

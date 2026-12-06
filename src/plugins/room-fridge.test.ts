@@ -104,6 +104,20 @@ describe("the fridge's style in the panel", () => {
     applianceState.edit = 0;
   });
 
+  it("says the door swings and the countertop continues, in plain words, and keeps its sources off the screen", () => {
+    const { room } = fridgeRoom();
+    applianceState.edit = room.appliances![0].id;
+    const controls = applianceSection(room, true);
+    const label = (id: string) => controls.find((c: { id: string }) => c.id === id);
+    expect(label("appOpens").label).toBe("Door swings");
+    expect(label("appOpens").options.map((o: { label: string }) => o.label)).toEqual(["into the room", "to the left", "to the right"]);
+    expect(label("appCounter").options.map((o: { label: string }) => o.label)).toEqual(["stops at it", "continues over it"]);
+    const note = label("appFNote");
+    expect(note.text).toBe("Starting values. Type your model's sizes.");
+    expect(JSON.stringify(note)).not.toContain("docs/research");
+    applianceState.edit = 0;
+  });
+
   it("does not offer a style for another kind of appliance", () => {
     const { room } = fridgeRoom();
     const range = { ...room, appliances: [{ ...room.appliances![0], id: 7, kind: "dishwasher" as const, name: "Dishwasher" }] };
@@ -154,7 +168,7 @@ describe("a refrigerator between two pantries", () => {
   it("refuses a gap that is too narrow in one line, with what to change", () => {
     const { room, cabs } = pantries(60); // a 35 in gap
     const x = addAppliance(room, cabs, "refrigerator", "A");
-    expect("error" in x && x.error).toBe("Run A has a 35 in gap; a refrigerator with its sides needs 37 in: type a narrower width, or move a cabinet.");
+    expect("error" in x && x.error).toBe("Run A has a 35 in gap; a refrigerator with its sides needs 37 in: move a cabinet, or add it on another run.");
     applianceState.kind = "refrigerator";
     applianceState.run = "A";
     const note = applianceSection(room, true, cabs).find((c: { id: string }) => c.id === "appGap");
@@ -281,7 +295,7 @@ describe("a refrigerator's details", () => {
     const cases: [string, number, RegExp][] = [
       ["appFHandle", 80 * IN, /longer than the door/],
       ["appFGap", 20 * IN, /half a front or more/],
-      ["appFDoor", 12 * IN, /more than a quarter of the depth/],
+      ["appFDoor", 12 * IN, /Door thickness: type between 0 and/],
       ["appFFreezer", 0, /between 0% and 100%/],
       ["appFFreezer", 100, /between 0% and 100%/],
       ["appFOut", 0, /stands out between 0 and half the depth/],
