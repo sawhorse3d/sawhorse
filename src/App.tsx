@@ -4180,6 +4180,7 @@ export function App() {
       // The owner's shop tools in one place; each calls what the same entry elsewhere calls.
       Shop: [
         { label: "Project setup…", title: "Your machine, sheets and bits", onSelect: () => setProjectOpen(true) },
+        { label: "Stock…", title: "The sheets and boards parts are cut from", onSelect: () => setStockOpen(true) },
         { label: "CNC setup…", title: "The CNC's bits, feeds and depths", onSelect: () => setCncSetupOpen(true) },
         { label: "Finishes…", title: "Cabinet color, countertop and pulls, with prices", onSelect: () => void openFinishes() },
         "-",

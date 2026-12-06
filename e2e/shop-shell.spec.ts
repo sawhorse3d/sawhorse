@@ -66,14 +66,18 @@ async function kitchen(page: Page) {
   await expect.poll(async () => await topNames(page)).toEqual(["A1 · Base 1", "A2 · Base 2"]);
 }
 
-test("Shop menu: its five entries; Build plans gives the job .zip with both PDFs, Review file the review .zip; Nesting's Build plans button gives the same", async ({ page }) => {
+test("Shop menu: its six entries, Stock opening the sheets; Build plans gives the job .zip with both PDFs, Review file the review .zip; Nesting's Build plans button gives the same", async ({ page }) => {
   test.setTimeout(240_000);
   await kitchen(page);
   const shop = bar(page).getByRole("button", { name: "Shop", exact: true });
   await shop.click();
   const menu = page.getByRole("menu", { name: "Shop" });
-  await expect(menu.locator(":scope > button")).toHaveText(["Project setup…", "CNC setup…", "Finishes…", "Build plans (PDF)…", "Review file (.zip)…"]);
+  await expect(menu.locator(":scope > button")).toHaveText(["Project setup…", "Stock…", "CNC setup…", "Finishes…", "Build plans (PDF)…", "Review file (.zip)…"]);
+  // Stock opens from here too (it was only under Cut list > Nesting).
+  await menu.getByRole("menuitem", { name: "Stock…", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Stock" }).getByRole("table", { name: "Stock library" })).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Stock" })).toHaveCount(0);
 
   const folder = `Untitled ${today()}`;
   const plans = [`${folder}/Plans/Install plan.pdf`, `${folder}/Plans/Assembly sheets.pdf`];

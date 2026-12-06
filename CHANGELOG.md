@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (app: Stock opens from the Shop menu, 2026-12-06)
+
+- **Shop > Stock… opens the Stock library.** It was reachable only through Cut list > Nesting > Stock…; the Shop menu, where Project setup and CNC setup are, now has it after Project setup. The Nesting button is unchanged.
+
 ### Fixed (app: the last side tab has a name, 2026-12-06)
 
 - **The side panel's last tab reads "Kitchen".** It was a puzzle-piece icon named Plugins; it holds the Room layout and Cabinets panels (and the plugin list), so it is named for what a person goes there for. Its tab pad is a pixel narrower so seven tabs still fit at the narrowest panel. The Plugins menu and the pane's own title stay "Plugins". Nothing saved changes.

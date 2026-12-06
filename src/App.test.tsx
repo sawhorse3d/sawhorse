@@ -264,6 +264,13 @@ describe("App shell", () => {
     expect((screen.getByLabelText("Prompt") as HTMLTextAreaElement).value).toMatch(/warm kitchen/);
   });
 
+  it("the Shop menu lists Stock… beside Project setup… (the dialog itself needs the kernel: e2e/shop-shell.spec.ts opens it)", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Shop" }));
+    const names = screen.getAllByRole("menuitem").map((m) => m.textContent);
+    expect(names.slice(0, 3)).toEqual(["Project setup…", "Stock…", "CNC setup…"]);
+  });
+
   it("without a render service: no Credits chip, no Render pane, and Settings says why in one line (lane 15)", async () => {
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
     render(<App />);
