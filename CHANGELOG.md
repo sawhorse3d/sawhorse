@@ -8,6 +8,12 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **Mate (G) lays one face flush on another.** Click a face of a cabinet (its back or side), then the face to mate it to: a room wall's inside face, another cabinet's side. The whole solid, group or component moves, with anything else selected, and turns about the vertical axis when both faces stand upright, so the faces touch and face each other, the clicked points meeting. Level faces only move. A slope, or an upright face with a level one, is refused in one line and nothing moves. A face inside a locked group (the room's walls) is a target only. One undo step.
 
+### Added (Room layout: a refrigerator's details, 2026-12-05)
+
+- **The refrigerator's details in the panel.** Door thickness, gap between doors, toe grille height, handle length, how far the handles stand out, the freezer's share of the height (French door, top or bottom freezer) and, on a side by side, the freezer door's share of the width (35% to start, a labelled starting value). Each shows for the styles it applies to, and a "Why?" says they are starting values. A value that cannot be (a handle longer than its door, a gap of half a front or more, a door over a quarter of the depth) is refused in one line. A fridge saved before this draws as it did, its side-by-side at half the width.
+### Changed (CI only: the end-to-end run in shards, 2026-12-06)
+
+- **The Playwright run is split over five runners.** One job builds the kernel and the test copy (dist-e2e/) once; four shards run a quarter of the specs each against it, and the timed specs run alone on a fifth. The required check `Web (...)` now waits for all of them. Before, the whole run took 19.4 minutes on one runner's two workers. `scripts/e2e-serve.mjs` gains `--build-only` and `SAWHORSE_E2E_PREBUILT=1`; run without them it builds and serves as before.
 
 ### Added (Cabinet generator: a base frame goes with its cabinet, 2026-12-05)
 

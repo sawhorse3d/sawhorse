@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { addAppliance, applianceChange, applianceSection, applianceState, overSpace } from "../../plugins/room-layout/appliances.js";
 import { emptyRoom, frameOnRun, readHeights, readRoom, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
-import { fridgeParts } from "../../plugins/room-layout/fridge.js";
-import { FRIDGE_STYLES } from "../../plugins/room-layout/appliancekinds.js";
+import { fridgeParts, lookDiff, lookFor } from "../../plugins/room-layout/fridge.js";
+import { FRIDGE_START, FRIDGE_STYLES } from "../../plugins/room-layout/appliancekinds.js";
 import { roomItems, type Item } from "../../plugins/room-layout/items.js";
 
 // A fridge drawn like one: on a tall run 87 in long on wall 0, its box 36 in wide starting 26 in from the run's left end.
@@ -186,6 +186,151 @@ describe("the space above a refrigerator", () => {
     const note = applianceSection(room, true, [], null).find((c: { id: string }) => c.id === "appOverSpace");
     expect(note.tone).toBe("warning");
     expect(note.text).toBe("Set the project's heights to see the space above it.");
+    applianceState.edit = 0;
+  });
+});
+
+// A saved fridge drawn before its details existed (no `look` key) must draw exactly as it did: its parts, their names,
+// materials and corners, pinned as one digest per style. A change to the drawing shows here before it reaches a room.
+describe("a saved fridge draws as it did before its details", () => {
+  const digest = (parts: { name: string; mat: string; poly: number[][]; z0: number; z1: number }[]) => {
+    const text = JSON.stringify(parts.map((p) => [p.name, p.mat, p.poly.map((v) => v.map((x) => Math.round(x * 1e9))), Math.round(p.z0 * 1e9), Math.round(p.z1 * 1e9)]));
+    let h = 5381;
+    for (let i = 0; i < text.length; i++) h = (h * 33 + text.charCodeAt(i)) >>> 0;
+    return `${parts.length} parts, ${h.toString(16)}`;
+  };
+  const PINNED: [string | undefined, string][] = [
+    [undefined, "9 parts, 920e8471"],
+    ["french", "9 parts, 920e8471"],
+    ["side", "7 parts, 71176a4e"],
+    ["top", "7 parts, 8aca5f10"],
+    ["bottom", "7 parts, 49303a08"],
+    ["single", "5 parts, 1045c2cf"],
+  ];
+  it.each(PINNED)("style %s", (style, want) => {
+    const { room } = fridgeRoom(style);
+    // Saved before details existed: no `look` key, as a new fridge (`look: {}`) would not be.
+    const { look: _look, ...saved } = room.appliances![0];
+    expect(digest(fridgeParts(room, saved)!)).toBe(want);
+  });
+});
+
+// The details: the starting values, what a panel change saves, what is refused, and the drawing that follows.
+describe("a refrigerator's details", () => {
+  const field = (room: Room, id: string, value: number) => applianceChange(room, [], id, value, value);
+  const ids = (room: Room) => applianceSection(room, true, [], null).map((c: { id: string }) => c.id);
+
+  it("starts at the starting values, and a new fridge saves none of them", () => {
+    const { room } = fridgeRoom();
+    expect(room.appliances![0].look).toEqual({});
+    expect(lookFor(room.appliances![0])).toEqual(FRIDGE_START);
+    expect(lookDiff(FRIDGE_START)).toEqual({});
+  });
+
+  it("shows each detail for the styles it applies to, and a side-by-side's freezer as its own share", () => {
+    const { room } = fridgeRoom();
+    applianceState.edit = room.appliances![0].id;
+    expect(ids(room)).toEqual(expect.arrayContaining(["appFDoor", "appFGap", "appFGrille", "appFHandle", "appFOut", "appFFreezer", "appStyle"]));
+    expect(ids(room)).not.toContain("appFSideFreezer");
+    const side = fridgeRoom("side").room;
+    applianceState.edit = side.appliances![0].id;
+    expect(ids(side)).toContain("appFSideFreezer");
+    expect(ids(side)).not.toContain("appFFreezer");
+    const single = fridgeRoom("single").room;
+    applianceState.edit = single.appliances![0].id;
+    expect(ids(single)).not.toContain("appFFreezer");
+    expect(ids(single)).not.toContain("appFSideFreezer");
+    applianceState.edit = 0;
+  });
+
+  it("saves a change as one step, and only what differs from the start", () => {
+    const { room, cabs } = fridgeRoom();
+    const id = room.appliances![0].id;
+    applianceState.edit = id;
+    const x = field(room, "appFDoor", 0.5 * IN);
+    expect(x.error).toBeUndefined();
+    expect(x.title).toBe("Door thickness · Refrigerator");
+    expect(x.room!.appliances![0].look).toEqual({ door: 0.5 * IN });
+    const share = applianceChange(room, cabs, "appFFreezer", 40, 40);
+    expect(share.room!.appliances![0].look).toEqual({ freezer: 0.4 });
+    applianceState.edit = 0;
+  });
+
+  it("draws the saved detail: a thicker grille, handles that stand out further, a freezer door narrower", () => {
+    const { room } = fridgeRoom("side");
+    const id = room.appliances![0].id;
+    applianceState.edit = id;
+    const narrow = applianceChange(room, [], "appFSideFreezer", 25, 25).room!;
+    applianceState.edit = 0;
+    const width = (parts: ReturnType<typeof fridgeParts>, name: string) => {
+      const xs = parts!.find((p) => p.name.endsWith(name))!.poly.map((v) => v[0]);
+      return Math.max(...xs) - Math.min(...xs);
+    };
+    const before = fridgeParts(room, room.appliances![0])!;
+    const after = fridgeParts(narrow, narrow.appliances![0])!;
+    expect(width(after, "door 1")).toBeLessThan(width(before, "door 1"));
+    expect(width(after, "door 2")).toBeGreaterThan(width(before, "door 2"));
+    // By hand: 36 in wide, a freezer door 25% of it (9 in) less the 1/8 in gap, and the fridge door the rest less the gap.
+    expect(Math.round((width(after, "door 1") / IN) * 1000) / 1000).toBe(8.875);
+    expect(Math.round((width(after, "door 2") / IN) * 1000) / 1000).toBe(26.875);
+  });
+
+  it("refuses a value that cannot be, in one line, and leaves the room as it was", () => {
+    const { room, cabs } = fridgeRoom();
+    applianceState.edit = room.appliances![0].id;
+    const cases: [string, number, RegExp][] = [
+      ["appFHandle", 80 * IN, /longer than the door/],
+      ["appFGap", 20 * IN, /half a front or more/],
+      ["appFDoor", 12 * IN, /more than a quarter of the depth/],
+      ["appFFreezer", 0, /between 0% and 100%/],
+      ["appFFreezer", 100, /between 0% and 100%/],
+      ["appFOut", 0, /stands out between 0 and half the depth/],
+      ["appFGrille", 40 * IN, /half the height or more/],
+    ];
+    for (const [id, v, text] of cases) {
+      const x = applianceChange(room, cabs, id, v, v);
+      expect(x.room).toBeUndefined();
+      expect(x.error).toMatch(text);
+      expect(x.error).not.toMatch(/\n/);
+    }
+    applianceState.edit = 0;
+  });
+
+  it("refuses a style whose doors cannot take the handle the fridge has", () => {
+    const { room, cabs } = fridgeRoom("side");
+    const tall = { ...room, appliances: room.appliances!.map((a) => ({ ...a, look: { handle: 50 * IN } })) };
+    applianceState.edit = tall.appliances![0].id;
+    const x = applianceChange(tall, cabs, "appStyle", "top", null);
+    expect(x.room).toBeUndefined();
+    expect(x.error).toMatch(/longer than the door/);
+    applianceState.edit = 0;
+  });
+
+  it("gives a saved fridge with no details the side-by-side's old half width, and keeps it when a detail changes", () => {
+    const { room, cabs } = fridgeRoom("side");
+    const legacy = { ...room, appliances: room.appliances!.map(({ look: _look, ...a }) => a) };
+    expect(lookFor(legacy.appliances![0]).sideFreezer).toBe(0.5);
+    applianceState.edit = legacy.appliances![0].id;
+    const x = applianceChange(legacy, cabs, "appFDoor", 0.5 * IN, 0.5 * IN);
+    expect(x.room!.appliances![0].look).toEqual({ door: 0.5 * IN, sideFreezer: 0.5 });
+    applianceState.edit = 0;
+  });
+
+  it("reads back only the details in range, and a fridge's details are dropped from any other kind", () => {
+    const { room } = fridgeRoom();
+    const raw = JSON.parse(JSON.stringify(room));
+    raw.appliances[0].look = { door: 0.5 * IN, gap: -1, freezer: 1.5, sideFreezer: 0.4, handle: "long" };
+    expect(readRoom(raw)!.appliances![0].look).toEqual({ door: 0.5 * IN, sideFreezer: 0.4 });
+    raw.appliances[0].kind = "dishwasher";
+    raw.appliances[0].name = "Dishwasher";
+    expect(readRoom(raw)!.appliances![0]).not.toHaveProperty("look");
+  });
+
+  it("is refused for another appliance: the detail fields are not offered for a dishwasher", () => {
+    const { room } = fridgeRoom();
+    const dish = { ...room, appliances: [{ ...room.appliances![0], id: 9, kind: "dishwasher" as const, name: "Dishwasher" }] };
+    applianceState.edit = 9;
+    expect(ids(dish)).not.toContain("appFDoor");
     applianceState.edit = 0;
   });
 });

@@ -4,6 +4,7 @@
 // reads the model and makes the change as one undo step. The kinds and their starting sizes are appliancekinds.js.
 import { applianceBox, footprint, freeAt, membership, nextRunId, obstacles, overlaps, readHeights, runEnds, spansLeft, TOL, wallCount } from "./room.js";
 import { FRIDGE_LABEL, FRIDGE_STYLES, KIND_KEYS, KINDS, OPENS } from "./appliancekinds.js";
+import { lookDiff, lookError, lookFor } from "./fridge.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").Run} Run */
@@ -70,7 +71,7 @@ export function addAppliance(room, cabs, kind, runId, opt = {}) {
   if (!spanFree(room, r, cabs, at - s.clear.left, at + s.width + s.clear.right)) return { error: `A ${k.label.toLowerCase()} at that place on run ${r.id} would stand in a cabinet or another appliance.` };
   const id = Math.max(0, ...(room.appliances ?? []).map((a) => a.id)) + 1;
   /** @type {Appliance} */
-  const appliance = { id, kind, name: nameFor(room, kind), run: r.id, at, width: s.width, height: s.height, depth: s.depth, bottom: opt.bottom ?? (k.run === "wall" ? r.bottom : 0), clear: s.clear, counter: s.counter, opens: "front" };
+  const appliance = { id, kind, name: nameFor(room, kind), run: r.id, at, width: s.width, height: s.height, depth: s.depth, bottom: opt.bottom ?? (k.run === "wall" ? r.bottom : 0), clear: s.clear, counter: s.counter, opens: "front", ...(kind === "refrigerator" ? { look: {} } : {}) };
   return { room: { ...room, appliances: [...(room.appliances ?? []), appliance] }, appliance };
 }
 
@@ -205,6 +206,29 @@ export function applianceFindings(room, cabs, fmt) {
   return out;
 }
 
+/** A refrigerator's fields: its style, then its details, each shown for the styles it applies to. A share is in percent.
+ * @param {Appliance} a @returns {any[]} */
+function fridgeFields(a) {
+  const style = a.style ?? "french";
+  const look = lookFor(a);
+  const pct = (/** @type {number} */ x) => Math.round(x * 1e4) / 100;
+  /** @type {any[]} */
+  const out = [{ type: "select", id: "appStyle", label: "Style", value: style, options: FRIDGE_STYLES.map((v) => ({ value: v, label: FRIDGE_LABEL[v] })) }];
+  out.push({ type: "number", id: "appFDoor", label: "Door thickness", unit: "length", value: look.door, min: 0 });
+  out.push({ type: "number", id: "appFGap", label: "Gap between doors", unit: "length", value: look.gap, min: 0 });
+  out.push({ type: "number", id: "appFGrille", label: "Toe grille height", unit: "length", value: look.grille, min: 0 });
+  out.push({ type: "number", id: "appFHandle", label: "Handle length", unit: "length", value: look.handle, min: 0 });
+  out.push({ type: "number", id: "appFOut", label: "Handle stands out", unit: "length", value: look.out, min: 0 });
+  if (style === "side") out.push({ type: "number", id: "appFSideFreezer", label: "Freezer door, % of the width", unit: "none", value: pct(look.sideFreezer), min: 0, max: 100 });
+  else if (style !== "single") out.push({ type: "number", id: "appFFreezer", label: "Freezer, % of the height", unit: "none", value: pct(look.freezer), min: 0, max: 100 });
+  out.push({
+    type: "note", id: "appFNote", tone: "info",
+    text: "Starting values, not a maker's: type the owner's model's.",
+    more: "Door 3/4 in, gap 1/8 in, toe grille 3 in, handle 12 in standing out 1 in, freezer 35% of the height and, side by side, 35% of the width. docs/research/refrigerator-enclosure-sources.md gives none of these. A side-by-side's freezer door is drawn on the left.",
+  });
+  return out;
+}
+
 /** The panel's appliance group: the list, the next one's kind and run, the one being changed (its sizes, clearances,
  * counter and doors), and the cabinet run over it. The section's own items, for main.js to add to its panel.
  * @param {Room} room @param {boolean} open @param {Cab[]} [cabs] the cabinets on the runs (for the gap note) @param {ReturnType<typeof readHeights>} [heights] the project's heights (for the space above) @returns {any[]} */
@@ -238,7 +262,7 @@ export function applianceSection(room, open, cabs = [], heights = null) {
   out.push({ type: "number", id: "appAbove", label: "Space above", unit: "length", value: a.clear.above, min: 0 });
   out.push({ type: "select", id: "appCounter", label: "Countertop", value: a.counter, options: [{ value: "stop", label: "Stops at it" }, { value: "over", label: "Passes over it" }] });
   out.push({ type: "select", id: "appOpens", label: "Door opens", value: a.opens, options: OPENS.map((v) => ({ value: v, label: v === "front" ? "To the room" : `To the ${v}` })) });
-  if (a.kind === "refrigerator") out.push({ type: "select", id: "appStyle", label: "Style", value: a.style ?? "french", options: FRIDGE_STYLES.map((v) => ({ value: v, label: FRIDGE_LABEL[v] })) });
+  if (a.kind === "refrigerator") out.push(...fridgeFields(a));
   out.push({ type: "number", id: "appOverDepth", label: "Cabinet over it: depth", unit: "length", value: st.overDepth, min: 0 });
   const sp = overSpace(room, a.id, heights);
   if (!heights) out.push({ type: "note", id: "appOverSpace", text: "Set the project's heights to see the space above it.", tone: "warning" });
@@ -262,9 +286,14 @@ export function applianceChange(room, cabs, id, v, num) {
   else if (id === "appOpens" && typeof v === "string" && (/** @type {string[]} */ (OPENS)).includes(v)) return applianceEdit(room, cabs, { opens: /** @type {Appliance["opens"]} */ (v) }, "Door");
   else if (id === "appStyle" && typeof v === "string" && (/** @type {string[]} */ (FRIDGE_STYLES)).includes(v)) {
     // A refrigerator's door split (the other kinds have none).
-    if (room.appliances?.find((x) => x.id === st.edit)?.kind !== "refrigerator") return {};
-    return applianceEdit(room, cabs, { style: /** @type {Appliance["style"]} */ (v) }, "Style");
+    const a = room.appliances?.find((x) => x.id === st.edit);
+    if (a?.kind !== "refrigerator") return {};
+    const style = /** @type {Appliance["style"]} */ (v);
+    const why = lookError({ ...a, style }, lookFor(a));
+    if (why) return { error: why };
+    return applianceEdit(room, cabs, { style }, "Style");
   }
+  else if (num != null && id in FRIDGE_FIELDS) return fridgeEdit(room, cabs, id, num);
   else if (num != null && /^app(At|Width|Height|Depth|Bottom|Left|Right|Above)$/.test(id)) {
     /** @type {Record<string, Patch>} */
     const key = {
@@ -274,6 +303,30 @@ export function applianceChange(room, cabs, id, v, num) {
     return applianceEdit(room, cabs, key[id], "Appliance");
   }
   return {};
+}
+
+/** The refrigerator's detail fields: the look key each sets, and what it is called in the undo step. Shares are typed in percent. */
+const FRIDGE_FIELDS = {
+  appFDoor: { key: "door", what: "Door thickness" },
+  appFGap: { key: "gap", what: "Gap between doors" },
+  appFGrille: { key: "grille", what: "Toe grille" },
+  appFHandle: { key: "handle", what: "Handle length" },
+  appFOut: { key: "out", what: "Handle stands out" },
+  appFFreezer: { key: "freezer", what: "Freezer share" },
+  appFSideFreezer: { key: "sideFreezer", what: "Freezer door share" },
+};
+
+/** A change of a refrigerator's detail: checked as a whole (one line says what to change), then kept where it differs from the
+ * start. @param {Room} room @param {Cab[]} cabs @param {string} id @param {number} num */
+function fridgeEdit(room, cabs, id, num) {
+  const a = (room.appliances ?? []).find((x) => x.id === applianceState.edit);
+  if (!a || a.kind !== "refrigerator") return {};
+  const f = FRIDGE_FIELDS[/** @type {keyof typeof FRIDGE_FIELDS} */ (id)];
+  const share = f.key === "freezer" || f.key === "sideFreezer";
+  const look = { ...lookFor(a), [f.key]: share ? num / 100 : num };
+  const why = lookError(a, look);
+  if (why) return { error: why };
+  return applianceEdit(room, cabs, { look: lookDiff(look) }, f.what);
 }
 
 /** A change of one field of the appliance being changed (a clearance patch names one side; the others are kept).

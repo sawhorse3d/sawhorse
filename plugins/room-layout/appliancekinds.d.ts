@@ -5,6 +5,18 @@ export declare const KIND_KEYS: ApplianceKind[];
 export type FridgeStyle = "french" | "side" | "top" | "bottom" | "single";
 export declare const FRIDGE_STYLES: FridgeStyle[];
 export declare const FRIDGE_LABEL: Record<FridgeStyle, string>;
+export interface FridgeLook {
+  door: number;
+  gap: number;
+  grille: number;
+  handle: number;
+  out: number;
+  freezer: number;
+  sideFreezer: number;
+}
+export declare const FRIDGE_START: FridgeLook;
+export declare const FRIDGE_KEYS: (keyof FridgeLook)[];
+export declare function readLook(raw: unknown): Partial<FridgeLook> | undefined;
 export interface Appliance {
   id: number;
   kind: ApplianceKind;
@@ -19,6 +31,7 @@ export interface Appliance {
   counter: "over" | "stop";
   opens: "front" | "left" | "right";
   style?: FridgeStyle;
+  look?: Partial<FridgeLook>;
 }
 export declare function readAppliance(raw: unknown): Appliance | null;
 export declare function readAppliances(raw: unknown): Appliance[];
