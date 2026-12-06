@@ -178,7 +178,7 @@ describe("Project setup", () => {
 
   it("Cabinets: a known pull is offered under Known pulls without any saved pull; picking it sets the rule's spacing and the pull hole, and shows its note", () => {
     const onApply = open();
-    tab("4 · Cabinets");
+    tab("5 · Cabinets");
     fireEvent.click(screen.getByLabelText("Set the pulls"));
     const sel = screen.getByLabelText("Base doors: hole spacing: saved pull") as HTMLSelectElement;
     const group = sel.querySelector("optgroup");
@@ -197,7 +197,7 @@ describe("Project setup", () => {
     expect(document.querySelector("[data-pull-note]")).toBeNull();
     fireEvent.change(screen.getByLabelText("Drawers: hole spacing: saved pull"), { target: { value: opt.value } });
     expect((screen.getByLabelText("Drawers: hole spacing") as HTMLInputElement).value).toBe("128 mm");
-    tab("6 · Bits");
+    tab("6 · Check");
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     const a = onApply.mock.calls[0][0];
     expect(a.pulls.hole).toBeCloseTo(0.0045, 9);
@@ -208,9 +208,9 @@ describe("Project setup", () => {
 
   it("Cabinets: picking nothing leaves the setup as it was (the same Apply JSON with pulls on, picked or not)", () => {
     const onApply = open();
-    tab("4 · Cabinets");
+    tab("5 · Cabinets");
     fireEvent.click(screen.getByLabelText("Set the pulls"));
-    tab("6 · Bits");
+    tab("6 · Check");
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(onApply.mock.calls[0][0].pulls).toEqual(startPulls(true));
   });
