@@ -66,7 +66,7 @@ export function addAppliance(room, cabs, kind, runId, opt = {}) {
     const free = freeAt(len, list.map((m) => /** @type {[number, number]} */ ([m.t0, m.t1])), obstacles(room, r, cabs, list.map((m) => m.cab)), need);
     if (free == null) {
       const gap = widestGap(room, cabs, r.id) ?? 0;
-      return { error: `Run ${r.id} has a ${fmtIn(gap)} gap; a ${k.label.toLowerCase()} with its sides needs ${fmtIn(need)}: type a narrower width, or move a cabinet.` };
+      return { error: `Run ${r.id} has a ${fmtIn(gap)} gap; a ${k.label.toLowerCase()} with its sides needs ${fmtIn(need)}: move a cabinet, or add it on another run.` };
     }
     at = free + s.clear.left;
   }
@@ -197,7 +197,7 @@ export function applianceFindings(room, cabs, fmt) {
       const f = footprint(c);
       if (Math.min(f.z1, b.box.z1) - Math.max(f.z0, b.box.z0) > TOL && overlaps(f.corners, b.box.poly)) {
         const onRun = (byRun.get(r.id) ?? []).some((m) => m.cab.id === c.id);
-        out.push(onRun ? { tone: "error", text: `${c.name} stands in ${a.name.toLowerCase()}: pack the run round it.`, fix: { kind: "pack", run: r.id } } : { tone: "error", text: `${c.name} stands in ${a.name.toLowerCase()}: move it (Place).`, fix: { kind: "place", cab: c.id } });
+        out.push(onRun ? { tone: "error", text: `${c.name} stands in ${a.name.toLowerCase()}: click Close gaps in run ${r.id} to clear it.`, fix: { kind: "pack", run: r.id } } : { tone: "error", text: `${c.name} stands in ${a.name.toLowerCase()}: move it (Place).`, fix: { kind: "place", cab: c.id } });
       } else if (Math.min(f.z1, b.space.z1) - Math.max(f.z0, b.space.z0) > TOL && overlaps(f.corners, b.space.poly)) out.push({ tone: "warning", text: `${c.name} is in the space ${a.name.toLowerCase()} needs (${fmt(a.clear.left)} a side, ${fmt(a.clear.above)} above).` });
     }
   }
@@ -236,8 +236,9 @@ function fridgeFields(a) {
   else if (style !== "single") out.push({ type: "number", id: "appFFreezer", label: "Freezer, % of the height", unit: "none", value: pct(look.freezer), min: 0, max: 100 });
   out.push({
     type: "note", id: "appFNote", tone: "info",
-    text: "Starting values, not a maker's: type the owner's model's.",
-    more: "Door 3/4 in, gap 1/8 in, toe grille 3 in, handle 12 in standing out 1 in, freezer 35% of the height and, side by side, 35% of the width. docs/research/refrigerator-enclosure-sources.md gives none of these. A side-by-side's freezer door is drawn on the left.",
+    // The sources searched, kept off the screen: docs/research/refrigerator-enclosure-sources.md gives none of these sizes.
+    text: "Starting values. Type your model's sizes.",
+    more: "Door 3/4 in, gap 1/8 in, toe grille 3 in, handle 12 in standing out 1 in, freezer 35% of the height and, side by side, 35% of the width. A side-by-side's freezer door is drawn on the left.",
   });
   return out;
 }
@@ -277,8 +278,8 @@ export function applianceSection(room, open, cabs = [], heights = null) {
   out.push({ type: "number", id: "appLeft", label: "Space on the left", unit: "length", value: a.clear.left, min: 0 });
   out.push({ type: "number", id: "appRight", label: "Space on the right", unit: "length", value: a.clear.right, min: 0 });
   out.push({ type: "number", id: "appAbove", label: "Space above", unit: "length", value: a.clear.above, min: 0 });
-  out.push({ type: "select", id: "appCounter", label: "Countertop", value: a.counter, options: [{ value: "stop", label: "Stops at it" }, { value: "over", label: "Passes over it" }] });
-  out.push({ type: "select", id: "appOpens", label: "Door opens", value: a.opens, options: OPENS.map((v) => ({ value: v, label: v === "front" ? "To the room" : `To the ${v}` })) });
+  out.push({ type: "select", id: "appCounter", label: "Countertop", value: a.counter, options: [{ value: "stop", label: "stops at it" }, { value: "over", label: "continues over it" }] });
+  out.push({ type: "select", id: "appOpens", label: "Door swings", value: a.opens, options: OPENS.map((v) => ({ value: v, label: v === "front" ? "into the room" : `to the ${v}` })) });
   if (a.kind === "refrigerator") out.push(...fridgeFields(a));
   out.push({ type: "number", id: "appOverDepth", label: "Cabinet over it: depth", unit: "length", value: st.overDepth, min: 0 });
   const sp = overSpace(room, a.id, heights);

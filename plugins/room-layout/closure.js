@@ -98,7 +98,7 @@ export function closeGap(room) {
   const next = { ...room, walls: { ...w, closed: true } };
   const before = roomSide(w);
   const after = roomSide(next.walls);
-  if (before !== after && (room.runs.length || room.openings.length)) return { error: "Closing would put the room on the other side of the walls: use Walls on the other side first." };
+  if (before !== after && (room.runs.length || room.openings.length)) return { error: "Closing would put the room on the other side of the walls: click Room on the other side of the walls first." };
   return { room: next };
 }
 
@@ -110,9 +110,9 @@ export function sketchFindings(room, fmt) {
   /** @type {import("./room.js").Finding[]} */
   const out = [];
   const c = closure(room);
-  if (room.walls.more?.length) out.push({ tone: "info", text: `The walls are in ${chainsOf(room.walls).length} pieces. Start a wall on an open end to join them.` });
+  if (room.walls.more?.length) out.push({ tone: "info", text: `The walls are ${chainsOf(room.walls).length} separate stretches. Start a wall on an open end to join them.` });
   else if (c.closed) out.push({ tone: "info", text: c.by != null ? `The walls close, with H${c.by} across the gap.` : "The walls close." });
   else out.push({ tone: "info", text: `The walls do not close: the last corner is ${fmt(c.gap ?? 0)} from the first.`, fix: { kind: "close" } });
-  for (const d of disagree(room)) out.push({ tone: "warning", text: `Walls ${d.a} and ${d.b} should match but are ${fmt(d.la)} and ${fmt(d.lb)}.` });
+  for (const d of disagree(room)) out.push({ tone: "warning", text: `Walls ${d.a} and ${d.b} are meant to be the same length: ${fmt(d.la)} and ${fmt(d.lb)}. Change one with Pick.` });
   return out;
 }

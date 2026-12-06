@@ -184,7 +184,7 @@ describe("planner-refused, fit-check, unplaced", () => {
 
   it("fit-check: a real error from the room check comes through (a cabinet in a wall)", async () => {
     const f = only(await all(pk([{ sizes: base({ name: "Base 1" }), run: A, t: 0, z: 0 }, { sizes: base({ name: "Base 2" }), run: A, t: 12 * IN }])), "fit-check", "error");
-    expect(f.some((x) => /in each other/.test(x.text))).toBe(true);
+    expect(f.some((x) => / overlap: move one/.test(x.text))).toBe(true);
   });
 
   it("unplaced: an error for each part the nesting could not place, grouped", async () => {

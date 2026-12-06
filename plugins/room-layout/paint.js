@@ -91,7 +91,7 @@ export function paintRoom(room, strokes, o) {
     else chains.push([s]);
   }
   for (const k of /** @type {const} */ (["door", "window", "walkway"])) {
-    if (kept.some((s) => s.kind === k) && o.sizes[k].head <= o.sizes[k].sill) return { error: `The ${k}'s top must be above its sill.` };
+    if (kept.some((s) => s.kind === k) && o.sizes[k].head <= o.sizes[k].sill) return { error: `Raise the ${k}'s top, or lower its sill.` };
   }
   let r = room;
   let walls = 0;

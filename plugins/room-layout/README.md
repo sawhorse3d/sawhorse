@@ -18,7 +18,7 @@ Enable **Room layout** in the Plugins pane (it asks to read and change the model
    **Invisible wall.** **Invisible** in the painter draws a half wall of no thickness: nothing solid is built, only a thin mark on the floor (on the walls' tag), and its two faces are one line, so base runs of different depths (24 in and 12 in) go back to back on it and share one top, front to front. **Change half wall** sets a thickness above 0 again. On a line only, a cabinet deeper than its run (a 34 1/2 in box on a 12 in run) is Placed with its front in line with the fronts of the run's cabinets (the run's depth when it has none) and its back past the line; it is on the run while its front stays within 1 1/2 in of that line, needs no warning, may not overlap the other face's cabinets, and stands in that run's way like a blind corner base, so the other run's cabinets pack past it. A run on a line with free space where the other face's run has no cabinet says how deep the space is: "up to 36 deep here, through to run A's fronts".
 2. **Runs.** Choose **Base**, **Uppers** or **Tall**, **Depth of new runs** and its cabinets' height (and for uppers how high their bottoms are: 54 in, 18 in over a 36 in counter, or 1400 mm). **Draw a run**, click on a wall where it starts, then where it ends, or type its length. Points snap to the wall's ends, doors and other runs' ends within 2 in (50 mm), else to a 1/2 in (10 mm) grid. A click more than 12 in (305 mm) from every wall says "Nothing near: click within 12 in of a wall." A door or window top higher than the wall is set to the wall's height, and the status says so. Runs are lettered A, B, C. A base or tall run started beside a door stops at it. A base run is a strip on the floor, an uppers run a strip on the wall where its cabinets hang. **Change run** moves or resizes one by number (its own depth is **Depth of run B**, for run B). On a half wall, runs on the two faces snap to each other's ends so back-to-back cabinets line up. Uppers go on the room's walls only.
 
-   **Run along it.** **Along** picks a wall, or either face of a half or invisible wall; **Run along it** lays a run of the chosen kind along all of it, stopping at doors and walkways (and windows, for uppers), at a run already on that face, and at another run's strip in a corner. What is left in pieces of 9 in or more becomes runs. Uppers go on full walls only.
+   **Fill a wall with a run.** **Wall to fill** picks a wall, or either face of a half or invisible wall; **Fill wall 2 with a run** (it names the wall picked) lays a run of the chosen kind along all of it, stopping at doors and walkways (and windows, for uppers), at a run already on that face, and at another run's strip in a corner. What is left in pieces of 9 in or more becomes runs. Uppers go on full walls only.
 
    **Project heights.** When Project setup has heights, a new room's wall is as high as the ceiling, a new base run as high as the base cabinets (counter less the slab), a new uppers run starts at the uppers' bottom and is as high as they are (ceiling less the gap, less that bottom), a new tall run reaches the uppers' top, and the top is the slab's thickness, so **Add uppers over the base runs** makes uppers at those sizes. The check then says which runs are not at those heights, with **Set runs and top to the project's heights** (one undo step: the runs' heights and the countertop's thickness; no cabinet moves or changes size). Heights that do not add up (a gap past the ceiling, uppers below the counter) are ignored whole, and with none everything is as before.
 
@@ -48,7 +48,7 @@ It runs after every change. Errors (red) are things that would not fit or would 
 |---|---|---|
 | A run shorter than its cabinets, counting what another run's cabinet takes (says by how much) | error | make a cabinet narrower or take one off |
 | A cabinet past its run's end | error | **Close gaps in run A**: side by side from its left end |
-| Two cabinets in each other (in a corner, or two runs on one floor) | error | Place one again |
+| Two cabinets that overlap (in a corner, or two runs on one floor) | error | Place one again |
 | A base or tall cabinet in a door or walkway | error | Place it elsewhere |
 | A wall or tall cabinet over a window | error | Place it elsewhere |
 | A base or tall run crossing a door | error | **Stop run A at the door** (or window or walkway; split in two when it is in the run's middle) |
@@ -62,7 +62,7 @@ It runs after every change. Errors (red) are things that would not fit or would 
 | A countertop over a base cabinet above a window's sill (the panel's top thickness) | warning | |
 | A cabinet deeper than its run | warning | |
 | Runs or countertop not at the project's heights (with project heights only) | info | **Set runs and top to the project's heights** |
-| A wall or tall cabinet above the project's upper bound | warning | |
+| A wall or tall cabinet above the project's upper top | warning | |
 | A wall cabinet whose bottom is not where the project's uppers start | warning | |
 | A base cabinet whose top is not at the project's base-cabinet top | warning | |
 | Cabinet labels out of date (a cabinet moved, rebuilt or renamed) | warning | **Label cabinets** |

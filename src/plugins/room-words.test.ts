@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nothingNear, spanStatus, topSetLine } from "../../plugins/room-layout/words.js";
+import { noRoomLine, nothingNear, onlyLeftLine, overlapLine, placeNo, roomStatus, spanStatus, topSetLine } from "../../plugins/room-layout/words.js";
 import { emptyRoom } from "../../plugins/room-layout/room.js";
 import { paintRoom, type Stroke } from "../../plugins/room-layout/paint.js";
 
@@ -22,7 +22,7 @@ describe("the Run and Opening tools' status", () => {
     expect(spanStatus({ ...base, kindName: "uppers", plural: true, first: true })).toBe("Click where the uppers end, or Tab, type its length, Enter. Esc starts over.");
   });
   it("sends a person with no wall to draw one", () => {
-    expect(spanStatus({ ...base, walls: false })).toContain("Sketch a wall first");
+    expect(spanStatus({ ...base, walls: false })).toBe("Click Wall in the Room panel first.");
   });
 });
 
@@ -48,5 +48,27 @@ describe("a door or window top higher than the wall", () => {
     if ("error" in x) throw new Error(x.error);
     expect(x.clamped).toBeNull();
     expect(x.room.openings[0].head).toBe(80 * IN);
+  });
+});
+
+describe("refusals say what to do next", () => {
+  it("the panel's first line says what to click, or that all is well", () => {
+    expect(roomStatus({ planned: false, errors: 0, placed: 0, runs: 0 })).toBe("Click Wall, then click the room's inside corners.");
+    expect(roomStatus({ planned: true, errors: 2, placed: 3, runs: 2 })).toBe("2 problems to fix before cutting.");
+    expect(roomStatus({ planned: true, errors: 0, placed: 3, runs: 2 })).toBe("No problems. 3 cabinets on 2 runs.");
+    expect(roomStatus({ planned: true, errors: 0, placed: 1, runs: 1 })).toBe("No problems. 1 cabinet on 1 run.");
+    expect(roomStatus({ planned: true, errors: 0, placed: 0, runs: 1 })).toBe("No cabinets placed yet.");
+  });
+  it("an opening over another names it, and a typed length past the wall says it stops", () => {
+    expect(overlapLine("door", "1")).toBe("That overlaps the door on wall 1: start past it, or make it narrower.");
+    expect(onlyLeftLine("30 in", "1", "run")).toBe("Only 30 in of wall 1 is left: the run stops at the wall's end.");
+    expect(onlyLeftLine("30 in", "1", "window")).toBe("Only 30 in of wall 1 is left: the window stops at the wall's end.");
+  });
+  it("a cabinet that would stick out of its run is told to move along it", () => {
+    expect(placeNo("Base 3", "past run A's end")).toBe("Base 3 would stick past run A's end: move it along the run.");
+    expect(placeNo("Base 3", "in Pantry 17")).toBe("Base 3 would be in Pantry 17: move it along the run.");
+  });
+  it("no run with room says to narrow the cabinet or add a run", () => {
+    expect(noRoomLine("36 in", "Base 3")).toBe("No run has 36 in free for Base 3: make it narrower, or add a run that long.");
   });
 });

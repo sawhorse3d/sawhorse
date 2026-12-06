@@ -450,7 +450,7 @@ Draw the room first, then put every cabinet in it. You see that it all fits befo
 
 **Fill what is left over.** When a row stops short of its run's end (or of a cabinet in the way), select a cabinet of the row: **Rows and base frames** says "Run A: 2 3/8 in left over at the right end" and offers what fits, each one undo step: **Filler** and **Scribe filler** (exactly the gap wide; a scribe allowance of 0 is set to 1/2 in or 12 mm, your setting), **Make … wider**, **End panel** (when the gap is the panel stock's thickness) and, from 9 in (229 mm), **New cabinet**, which sets **Place** and the draft width and leaves **Generate cabinet** to you. A change the planner would refuse is not offered.
 
-The panel's check stops for a run too short for its cabinets, a cabinet past its run's end, cabinets in each other (corners included), a base cabinet in a doorway and a wall cabinet over a window. Where there is a one-click fix (**Close gaps in run A**, **Stop run A at the door**, **Label cabinets**), the button is under the line.
+The panel's check stops for a run too short for its cabinets, a cabinet past its run's end, cabinets that overlap (corners included), a base cabinet in a doorway and a wall cabinet over a window. Where there is a one-click fix (**Close gaps in run A**, **Stop run A at the door**, **Label cabinets**), the button is under the line.
 
 **Nesting.** The room is one locked group left out of the cut list, so **Nesting** takes every cabinet in the model and no wall. The labels carry into the Cut list, the job sheets and the part labels, so each part says which cabinet it goes to. To cut part of the kitchen first, hide the other cabinets and tick **Visible only** in the Cut list.
 

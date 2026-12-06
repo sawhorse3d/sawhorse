@@ -118,8 +118,8 @@ describe("check: runs that meet in a corner", () => {
     const cabs = [a1, cabOn(rm, b, 2, "B1 · Base 2", 36, 28)];
     const f = onB(check(rm, cabs, fmt));
     expect(f).toEqual([
-      { tone: "info", text: "Run B: 4 left over between the corner and B1 (fill it from the Cabinet panel: Rows and base frames).", fix: { kind: "pack", run: "B" } },
-      { tone: "info", text: "Run B: 32 left over at its right end (fill it from the Cabinet panel: Rows and base frames)." },
+      { tone: "info", text: "Run B: 4 left over between the corner and B1 (select a cabinet of that row: its checks offer what fills the gap).", fix: { kind: "pack", run: "B" } },
+      { tone: "info", text: "Run B: 32 left over at its right end (select a cabinet of that row: its checks offer what fills the gap)." },
     ]);
     // What Pack does: its start is the obstacle's far edge, not the run's start.
     const list = membership(rm, cabs).byRun.get("B")!;
@@ -152,7 +152,7 @@ describe("check: runs that meet in a corner", () => {
     const { rm, a1, b } = ell(60);
     const cabs = [a1, cabOn(rm, b, 2, "B1 · Base 2", 24, 24), cabOn(rm, b, 3, "B2 · Base 3", 24, 48)];
     const f = check(rm, cabs, fmt);
-    expect(f.find((x) => x.tone === "error" && x.text.startsWith("Run B"))?.text).toBe("Run B is 12 short for its cabinets (48 of cabinets on 60, 24 of it taken by other cabinets): make one narrower or take one off.");
+    expect(f.find((x) => x.tone === "error" && x.text.startsWith("Run B"))?.text).toBe("Run B is 12 short: its cabinets are 48 on 60, 24 of it taken by other cabinets. Make one narrower, or take one off.");
     expect(packOf(f, "B")).toEqual([]);
     expect(onB(f).filter((x) => x.tone === "info")).toEqual([]);
   });
@@ -162,12 +162,12 @@ describe("check: runs that meet in a corner", () => {
     const r = run("A", 0, 0, 96);
     rm.runs = [r];
     const packed = [cabOn(rm, r, 1, "A1 · Base 1", 24, 0), cabOn(rm, r, 2, "A2 · Base 2", 36, 24)];
-    expect(check(rm, packed, fmt)).toEqual([{ tone: "info", text: "Run A: 36 left over at its right end (fill it from the Cabinet panel: Rows and base frames)." }]);
+    expect(check(rm, packed, fmt)).toEqual([{ tone: "info", text: "Run A: 36 left over at its right end (select a cabinet of that row: its checks offer what fills the gap)." }]);
     expect(obstacles(rm, r, packed, packed)).toEqual([]);
     const apart = [packed[0], cabOn(rm, r, 2, "A2 · Base 2", 36, 30)];
     expect(check(rm, apart, fmt).map((x) => [x.text, x.fix?.kind])).toEqual([
-      ["Run A: 6 left over between A1 and A2 (fill it from the Cabinet panel: Rows and base frames).", "pack"],
-      ["Run A: 30 left over at its right end (fill it from the Cabinet panel: Rows and base frames).", undefined],
+      ["Run A: 6 left over between A1 and A2 (select a cabinet of that row: its checks offer what fills the gap).", "pack"],
+      ["Run A: 30 left over at its right end (select a cabinet of that row: its checks offer what fills the gap).", undefined],
     ]);
     // Leading space: at the left end.
     expect(check(rm, [cabOn(rm, r, 1, "A1 · Base 1", 24, 10)], fmt)[0]).toMatchObject({ text: expect.stringContaining("10 left over at its left end"), fix: { kind: "pack", run: "A" } });
@@ -209,7 +209,7 @@ describe("real cabinet sizes: a door's 23/32 in is not an obstacle", () => {
     // B1 half an inch nearer the corner: its box reaches 0.53 in into A's cabinets' band.
     const { rm, a, a1, cabs } = blind(FRONT - 0.53125);
     expect(inches(obstacles(rm, a, cabs, [a1]))).toEqual([[96 - FRONT, 96]]);
-    expect(check(rm, cabs, fmt).some((x) => x.tone === "error" && x.text.includes("in each other"))).toBe(true);
+    expect(check(rm, cabs, fmt).some((x) => x.tone === "error" && x.text.includes(" overlap: move one"))).toBe(true);
   });
 });
 
@@ -254,7 +254,7 @@ describe("Pack never moves a corner cabinet", () => {
     expect(plan.held.has(a1.id)).toBe(true);
     expect(plan.t.map((v) => r6(v / IN))).toEqual([0, 36, 56]);
     const f = check(rm, cabs, fmt).filter((x) => x.text.startsWith("Run A"));
-    expect(f.map((x) => [x.text.replace(/ \(fill.*/, ""), x.fix?.kind])).toEqual([
+    expect(f.map((x) => [x.text.replace(/ \(select a cabinet.*/, ""), x.fix?.kind])).toEqual([
       ["Run A: 4 left over between A1 and A2", "pack"],
       ["Run A: 4 left over between A2 and A3", undefined],
       ["Run A: 12 left over at its right end", undefined],

@@ -31,8 +31,8 @@ import { runsAlong } from "./runalong.js";
 import { planPicture } from "./plan.js";
 import { drawPlan } from "./planimage.js";
 import { sayArea, topAreas, topCost, topFinish, topsStale } from "./countertops.js";
-import { planLights, STRIPS } from "./lights.js";
-import { spanStatus, topSetLine } from "./words.js";
+import { planLights, STRIPS, TIED_WHY } from "./lights.js";
+import { NO_WALL, noRoomLine, onlyLeftLine, overlapLine, placeNo, roomStatus, spanStatus, topSetLine } from "./words.js";
 import { caughtLine, gridOf, nearOf, penTail, readSnap, sayAfter, snapDefaults } from "./snap.js";
 
 /** @typedef {import("./room.js").Room} Room */
@@ -208,7 +208,7 @@ async function missingMaterials() {
 async function build(next, title, more, cabsNow) {
   const doc = await model.document();
   if (doc.context != null) {
-    await ui.notify("Close the group or component that is open first (click empty space with Select, or Esc): the room goes at the top of the model.", { kind: "warning" });
+    await ui.notify("Leave the cabinet you are inside first: click empty space with Select.", { kind: "warning" });
     return false;
   }
   await syncFinish();
@@ -411,7 +411,7 @@ let wallsShown = true;
 let editOpening = "";
 let editHalf = "";
 let editWall = "";
-/** The face "Run along it" goes on: a room wall's number or a half wall's face ("h1a"), as the select holds it. */
+/** The face "Fill wall 2 with a run" goes on: a room wall's number or a half wall's face ("h1a"), as the select holds it. */
 let alongKey = "";
 /** A face as the panel names it. @param {import("./room.js").Seg} g */
 function faceLabel(g) {
@@ -472,7 +472,7 @@ function body() {
   /** @type {any[]} */
   const out = [];
   const errors = findings.filter((f) => f.tone === "error").length;
-  out.push({ type: "note", id: "status", text: !hasPlan() ? "Click Wall, then click the room's inside corners." : errors ? `${errors} problem${errors === 1 ? "" : "s"} to fix before cutting.` : `Fits. ${lastCabs.length - loose.length} cabinet${lastCabs.length - loose.length === 1 ? "" : "s"} on ${room.runs.length} run${room.runs.length === 1 ? "" : "s"}.`, tone: errors ? "error" : "info" });
+  out.push({ type: "note", id: "status", text: roomStatus({ planned: hasPlan(), errors, placed: lastCabs.length - loose.length, runs: room.runs.length }), tone: errors ? "error" : "info" });
   if (planNow) out.push({ type: "image", id: "plan", src: planNow, alt: "The room from above: walls solid, half walls dotted, invisible walls dashed, runs filled", width: 276 });
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
@@ -538,7 +538,7 @@ function body() {
     if (k === "wall") out.push(length("runBottom", "Bottom above floor", settings[k].bottom));
     const sides = faces(room);
     const along = sides.find((g) => `${g.i}` === alongKey) ?? sides[0];
-    if (along) out.push({ type: "select", id: "alongKey", label: "Along", value: `${along.i}`, options: sides.map((g) => ({ value: `${g.i}`, label: faceLabel(g) })) }, { type: "button", id: "runAlong", label: "Run along it" });
+    if (along) out.push({ type: "select", id: "alongKey", label: "Wall to fill", value: `${along.i}`, options: sides.map((g) => ({ value: `${g.i}`, label: faceLabel(g) })) }, { type: "button", id: "runAlong", label: `Fill ${faceLabel(along).split(" · ")[0].toLowerCase()} with a run` });
     out.push({ type: "button", id: "drawRun", label: "Draw a run", primary: hasPlan() && !room.runs.length, disabled: !hasPlan() });
     const free = uppersOver(room, room.runs, settings.wall);
     if (free.length) out.push({ type: "button", id: "addUppers", label: `Add uppers over the base runs (${free.map((r) => fmt(r.to - r.from)).join(", ")})` });
@@ -559,7 +559,7 @@ function body() {
   out.push(section("openings", "3 · Doors and windows", room.openings.length ? room.openings.map((o) => `${KIND_LABEL[o.kind]} ${fmt(o.to - o.from)}`).join(" · ") : "None yet", open === "openings"));
   if (open === "openings") {
     const k = settings.openKind;
-    out.push({ type: "select", id: "openKind", label: "Mark a", value: k, options: [{ value: "door", label: "Door" }, { value: "window", label: "Window" }, { value: "walkway", label: "Walkway" }] });
+    out.push({ type: "select", id: "openKind", label: "Kind", value: k, options: [{ value: "door", label: "Door" }, { value: "window", label: "Window" }, { value: "walkway", label: "Walkway" }] });
     if (k === "window") out.push(length("openSill", "Sill above floor", settings.window.sill));
     out.push(length("openHead", "Top above floor", settings[k].head));
     out.push({ type: "button", id: "drawOpening", label: `Mark a ${k}`, disabled: !wallCount(room.walls) });
@@ -588,9 +588,9 @@ function body() {
         align: ["left", "left", "right", "right"],
       });
     for (const o of adds.offers) out.push({ type: "button", id: `add_${o.cab.id}_${o.run.id}`, label: `Add ${bareName(o.cab.name)} to run ${o.run.id}` });
-    for (const c of adds.none) if (room.runs.length) out.push({ type: "note", id: `addNone${c.id}`, text: `No run has ${fmt(c.max[0] - c.min[0])} free for ${bareName(c.name)}.`, tone: "info" });
+    for (const c of adds.none) if (room.runs.length) out.push({ type: "note", id: `addNone${c.id}`, text: noRoomLine(fmt(c.max[0] - c.min[0]), bareName(c.name)), tone: "info" });
     if (placed.length) out.push({ type: "button", id: "relabel", label: "Label cabinets" });
-    out.push({ type: "note", id: "nestNote", text: "The room is left out of the cut list: Nesting cuts every cabinet here at once.", tone: "info" });
+    out.push({ type: "note", id: "nestNote", text: "The walls are not cut. Every cabinet is.", tone: "info" });
   }
 
   const slabs = topAreas(tops(room, lastCabs));
@@ -626,8 +626,8 @@ function lightsBody(out, byRun) {
     out.push(
       { type: "select", id: "lightVolts", label: "Volts", value: `${o.volts}`, options: [5, 12, 24].map((v) => ({ value: `${v}`, label: `${v} V` })) },
       { type: "number", id: "lightW", label: "Watts a metre", value: o.wPerM, unit: "none", min: 0 },
-      { type: "number", id: "lightCut", label: "Cut every (mm)", value: o.cutMm, unit: "none", min: 0 },
-      { type: "number", id: "lightWidth", label: "Width (mm)", value: o.widthMm, unit: "none", min: 0 },
+      length("lightCut", "Cut every", o.cutMm / 1000),
+      length("lightWidth", "Strip width", o.widthMm / 1000),
       length("lightFeed", "One feed runs", o.feedM),
       length("lightReel", "Reel", o.reelM),
       { type: "checkbox", id: "lightData", label: "Addressable (data wire)", value: o.data },
@@ -648,13 +648,13 @@ function lightsBody(out, byRun) {
   });
   p.lit.forEach((l, k) => {
     if (l.error) out.push({ type: "note", id: `lightE${k}`, text: l.error, tone: "error" });
-    l.warnings.forEach((w, j) => out.push({ type: "note", id: `lightW${k}_${j}`, text: w, tone: "warning" }));
+    l.warnings.forEach((w, j) => out.push({ type: "note", id: `lightW${k}_${j}`, text: w, ...(/each on its own driver/.test(w) ? { more: TIED_WHY } : {}), tone: "warning" }));
   });
-  if (p.drivers.length) out.push({ type: "note", id: "lightDrivers", text: `${p.drivers.length} × ${strip.volts} V ${p.driverWatts} W Class 2 driver${p.drivers.length > 1 ? "s" : ""}: ${p.drivers.map((d) => `${d.load.toFixed(1)} W (${Math.round((100 * d.load) / d.watts)}%)`).join(", ")}.${p.drivers.length > 1 ? ` Keep them apart: no wire joins two drivers' outputs${strip.data ? ", and each has its own controller" : ""} (NEC 725.121(B)).` : ""}`, tone: "info" });
+  if (p.drivers.length) out.push({ type: "note", id: "lightDrivers", text: `${p.drivers.length} × ${strip.volts} V ${p.driverWatts} W Class 2 driver${p.drivers.length > 1 ? "s" : ""}: ${p.drivers.map((d) => `${d.load.toFixed(1)} W (${Math.round((100 * d.load) / d.watts)}%)`).join(", ")}.${p.drivers.length > 1 ? ` Keep them apart: no wire joins two drivers' outputs${strip.data ? ", and each has its own controller" : ""}.` : ""}`, ...(p.drivers.length > 1 ? { more: TIED_WHY } : {}), tone: "info" });
   const gaps = [...new Map(p.lit.map((l) => [l.run, l])).values()].map((l) => `${l.run}: ${l.overCounter == null ? "" : `${fmt(l.overCounter)} over the counter, `}${fmt(l.underCeiling)} under the ceiling`);
   out.push({ type: "note", id: "lightGaps", text: gaps.join(" · "), tone: "info" });
   if (p.buy.length) out.push({ type: "table", id: "lightBuy", columns: ["Buy", "How much"], rows: p.buy.map((b) => [b.item, b.qty]), align: ["left", "right"] });
-  out.push({ type: "note", id: "lightHow", text: "Driver in a cabinet you can open, on a lighting circuit (not a counter outlet). CL2-rated cable in the wall, out just under each cabinet at its feed end.", tone: "info" });
+  out.push({ type: "note", id: "lightHow", text: "Put the power supply in a cabinet you can open, on a lighting circuit.", more: "Not a counter outlet. Use CL2-rated cable in the wall, out just under each cabinet at its feed end.", tone: "info" });
 }
 
 /** @type {import("sawhorse").Panel | null} */
@@ -718,8 +718,8 @@ panel = await ui.registerPanel({
       if (id === "lightStrip" && typeof v === "string") lights.strip = v;
       else if (id === "lightVolts" && typeof v === "string") lights.other.volts = Number(v);
       else if (id === "lightW" && num != null && num >= 0) lights.other.wPerM = num;
-      else if (id === "lightCut" && num != null && num >= 0) lights.other.cutMm = num;
-      else if (id === "lightWidth" && num != null && num >= 0) lights.other.widthMm = num;
+      else if (id === "lightCut" && num != null && num >= 0) lights.other.cutMm = Math.round(num * 1e6) / 1e3;
+      else if (id === "lightWidth" && num != null && num >= 0) lights.other.widthMm = Math.round(num * 1e6) / 1e3;
       else if (id === "lightFeed" && num != null && num >= 0) lights.other.feedM = num;
       else if (id === "lightReel" && num != null && num > 0) lights.other.reelM = num;
       else if (id === "lightData" && typeof v === "boolean") lights.other.data = v;
@@ -868,14 +868,14 @@ panel = await ui.registerPanel({
       const k = settings.runKind;
       const { runs, why } = runsAlong(room, g.i, k, settings[k]);
       if (!runs.length) return ui.notify(`${faceLabel(g)}: ${why}`, { kind: "error" });
-      if (await rebuild({ ...room, runs: [...room.runs, ...runs] }, `Run ${runs.map((r) => r.id).join(", ")}`)) await ui.notify(`Run ${runs.map((r) => `${r.id} ${fmt(r.to - r.from)}`).join(", ")} on ${faceLabel(g).split(" · ")[0].toLowerCase()}. Place puts cabinets on it.`);
+      if (await rebuild({ ...room, runs: [...room.runs, ...runs] }, `Run ${runs.map((r) => r.id).join(", ")}`)) await ui.notify(`Run ${runs.map((r) => `${r.id} ${fmt(r.to - r.from)}`).join(", ")} on ${faceLabel(g).split(" · ")[0].toLowerCase()}. Click Place a cabinet to put cabinets on it.`);
       return;
     }
     if (id === "drawOpening") return ui.activateTool("opening");
     if (id === "addUppers" || id === "addUppersOne") {
       const under = id === "addUppers" ? room.runs : room.runs.filter((r) => r.id === editRun);
       const ups = uppersOver(room, under, settings.wall);
-      if (!ups.length) return ui.notify("Every base run already has uppers over it (or a window there).");
+      if (!ups.length) return ui.notify("No uppers fit: each base run's free span is under 9 in, or a window or tall run is there.");
       return rebuild({ ...room, runs: [...room.runs, ...ups] }, `Uppers ${ups.map((r) => r.id).join(", ")}`);
     }
     if (id === "deleteHalf") {
@@ -1120,17 +1120,18 @@ async function addSpan(which, wall, a, b, keep) {
     const h = halfOf(room, wall);
     if (h && settings.runKind === "wall") return ui.notify(`Uppers hang on a full wall, not on half wall H${h.half.id} (${fmt(h.half.height)} high).`, { kind: "error" });
     const r = clearOfDoors(room, draftRun(wall, a, b), keep);
-    if (!r) return ui.notify("A base or tall run cannot start in a door or walkway.", { kind: "error" });
+    if (!r) return ui.notify("Start the run past the door or walkway: base and tall runs stop at them.", { kind: "error" });
     const cut = r.to - r.from < b - a - TOL;
-    if (await rebuild({ ...room, runs: [...room.runs, r] }, `Run ${r.id}`)) await ui.notify(`Run ${r.id}: ${fmt(r.to - r.from)} on wall ${wallName(wall)}${cut ? ", stopped at the door" : ""}. Place puts cabinets on it.`);
+    if (await rebuild({ ...room, runs: [...room.runs, r] }, `Run ${r.id}`)) await ui.notify(`Run ${r.id}: ${fmt(r.to - r.from)} on wall ${wallName(wall)}${cut ? ", stopped at the door" : ""}. Click Place a cabinet to put cabinets on it.`);
     return;
   }
   const k = settings.openKind;
-  if (typeof wall !== "number") return ui.notify("Doors and windows go on the room's walls.", { kind: "error" });
-  if (room.openings.some((o) => o.wall === wall && o.from < b - TOL && o.to > a + TOL)) return ui.notify("That overlaps another opening on this wall.", { kind: "error" });
+  if (typeof wall !== "number") return ui.notify("Click on a wall, not on open floor.", { kind: "error" });
+  const hit = room.openings.find((o) => o.wall === wall && o.from < b - TOL && o.to > a + TOL);
+  if (hit) return ui.notify(overlapLine(hit.kind, wallName(wall)), { kind: "error" });
   const head = Math.min(settings[k].head, room.walls.height);
   const sill = k === "window" ? settings.window.sill : 0;
-  if (head <= sill) return ui.notify("The top must be above the sill.", { kind: "error" });
+  if (head <= sill) return ui.notify("Raise the top, or lower the sill.", { kind: "error" });
   const id = room.openings.reduce((m, o) => Math.max(m, o.id), 0) + 1;
   if (await rebuild({ ...room, openings: [...room.openings, { id, wall, from: a, to: b, kind: k, sill, head }] }, `Mark a ${k}`) && head < settings[k].head) await ui.notify(topSetLine(fmt(head)));
 }
@@ -1178,7 +1179,7 @@ function spanTool(which) {
       const b = back ? first.s : Math.min(g.len, first.s + r.metres);
       const f = first;
       first = null;
-      if (b - a < r.metres - TOL) await ui.notify(`Only ${fmt(b - a)} of wall ${wallName(f.wall)} is left that way.`, { kind: "warning" });
+      if (b - a < r.metres - TOL) await ui.notify(onlyLeftLine(fmt(b - a), wallName(f.wall), which === "run" ? "run" : settings.openKind), { kind: "warning" });
       await addSpan(which, f.wall, a, b, f.s);
       return showSpan(tool, which);
     },
@@ -1475,7 +1476,7 @@ async function showPlace(tool) {
   await tool.setView({
     ...pic,
     busy: !!carry,
-    status: !faces(room).length ? "Sketch a wall first (Room layout › Sketch the room)." : !carry ? "Click a cabinet to place it (make one with the Cabinet generator)." : spot ? (spot.ok ? `Click to put ${bareName(carry.name)} on run ${spot.run.id}.${sayAfter(caughtLine(spot.caught))}` : spot.refused ? `${spot.why} Move it over a ${KIND_WORD[kindOf(carry)]} run or against a wall.` : `${bareName(carry.name)} would be ${spot.why}: move along the run.${sayAfter(caughtLine(spot.caught))}`) : `Move ${bareName(carry.name)} over a run or against a wall. Esc lets go.`,
+    status: !faces(room).length ? NO_WALL : !carry ? "Click a cabinet to place it (make one with the Cabinet generator)." : spot ? (spot.ok ? `Click to put ${bareName(carry.name)} on run ${spot.run.id}.${sayAfter(caughtLine(spot.caught))}` : spot.refused ? `${spot.why} Move it over a ${KIND_WORD[kindOf(carry)]} run or against a wall.` : `${placeNo(bareName(carry.name), spot.why)}${sayAfter(caughtLine(spot.caught))}`) : `Move ${bareName(carry.name)} over a run or against a wall. Esc leaves it where it is.`,
     inference: { plane: FLOOR, grid: false },
   });
 }
@@ -1532,7 +1533,7 @@ await ui.registerTool(guarded({
       if (e.type === "click") {
         const cabs = await cabinets();
         carry = await cabinetOf(e.picked?.entity ?? e.snap?.entity, cabs);
-        if (!carry) await ui.notify("That is not a cabinet: click one of the cabinets (a component at the top of the model).", { kind: "warning" });
+        if (!carry) await ui.notify("Click a cabinet, not the room or a wall.", { kind: "warning" });
       }
       return showPlace(tool);
     }
@@ -1545,7 +1546,7 @@ await ui.registerTool(guarded({
         carry = null;
         spot = null;
         await drop(c, s);
-      } else if (spot) await ui.notify(spot.refused ? spot.why : `${bareName(carry.name)} would be ${spot.why}.`, { kind: "warning" });
+      } else if (spot) await ui.notify(spot.refused ? spot.why : placeNo(bareName(carry.name), spot.why), { kind: "warning" });
     }
     return showPlace(tool);
   },

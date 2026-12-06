@@ -83,7 +83,7 @@ function layoutOf(a, look) {
 export function lookError(a, look) {
   const fmt = (/** @type {number} */ m) => `${Math.round((m / IN) * 8) / 8} in`;
   const style = a.style ?? "french";
-  if (!(look.door > 0 && look.door <= a.depth / 4)) return `The door is more than a quarter of the depth (${fmt(a.depth / 4)}) or none: type a thickness between 0 and that.`;
+  if (!(look.door > 0 && look.door <= a.depth / 4)) return `Door thickness: type between 0 and ${fmt(a.depth / 4)}.`;
   if (style !== "single" && style !== "side" && !(look.freezer > 0 && look.freezer < 1)) return "The freezer's share of the height must be between 0% and 100%: type a percent in that range.";
   if (style === "side" && !(look.sideFreezer > 0 && look.sideFreezer < 1)) return "The freezer door's share of the width must be between 0% and 100%: type a percent in that range.";
   if (!(look.grille >= 0 && look.grille < a.height / 2)) return `The toe grille is half the height or more (${fmt(a.height / 2)}): type a shorter grille.`;

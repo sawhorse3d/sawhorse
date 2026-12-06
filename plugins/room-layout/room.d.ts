@@ -114,6 +114,7 @@ export function halfOf(room: Room, key: WallKey): { half: Half; side: "a" | "b" 
 export function face(room: Room, key: WallKey): Seg;
 export function faces(room: Room): Seg[];
 export function wallName(key: WallKey): string;
+export function wallLabel(key: WallKey): string;
 export function backOf(key: WallKey): string | null;
 export function at(g: Seg, s: number, d?: number): V2;
 export function project(g: Seg, p: V2): { s: number; d: number };

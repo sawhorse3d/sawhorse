@@ -127,20 +127,20 @@ describe("cabinets against the bounds", () => {
     rm.runs = [w];
     const c = cabOn(rm, w, 2, "B1 · Wall 1", 42.5, 10, 52 * IN);
     const t = texts(rm, [c]);
-    expect(t).toContain("B1 is 1 1/2 above the project's upper bound (93).");
+    expect(t).toContain("B1 is 1 1/2 above the project's upper top (93, where the uppers stop).");
     expect(t).toContain("B1's bottom is at 52, the project's uppers start at 54.");
   });
   it("a tall cabinet above the bound", () => {
     const rm = room();
     const r = run("C", 0, 0, 100, "tall", { height: 95 * IN });
     rm.runs = [r];
-    expect(texts(rm, [cabOn(rm, r, 2, "C1 · Tall 1", 95, 10)])).toContain("C1 is 2 above the project's upper bound (93).");
+    expect(texts(rm, [cabOn(rm, r, 2, "C1 · Tall 1", 95, 10)])).toContain("C1 is 2 above the project's upper top (93, where the uppers stop).");
   });
   it("a base cabinet whose top is off", () => {
     const rm = room();
     const r = run("A", 0, 0, 100);
     rm.runs = [r];
-    expect(texts(rm, [cabOn(rm, r, 1, "A1 · Base 1", 34.5, 10)])).toContain("A1's top is at 34 1/2, the project's base cabinets top out at 34 13/16.");
+    expect(texts(rm, [cabOn(rm, r, 1, "A1 · Base 1", 34.5, 10)])).toContain("A1's top is at 34 1/2, the project's base cabinets stop at 34 13/16.");
   });
   it("nothing when they are at the project's heights", () => {
     const rm = room();

@@ -64,7 +64,7 @@ describe("room panel words", () => {
     expect(paint.more).toContain("Half wall: a peninsula's spine, base runs on both faces under one top.");
     expect(paint.more).toContain("An invisible wall has no thickness: the runs' backs meet on it.");
     // A short note stays as it was, with nothing folded.
-    expect(shown.cabinets.find((n) => n.id === "nestNote")).toMatchObject({ text: "The room is left out of the cut list: Nesting cuts every cabinet here at once." });
+    expect(shown.cabinets.find((n) => n.id === "nestNote")).toMatchObject({ text: "The walls are not cut. Every cabinet is." });
     expect(shown.cabinets.find((n) => n.id === "nestNote")!.more).toBeUndefined();
   });
 
