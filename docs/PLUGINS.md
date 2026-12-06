@@ -101,7 +101,7 @@ Everything is in metres, Z up, like the kernel. Show and read lengths with [`uni
   "commands": [{ "id": "generate", "title": "Generate Cabinet" }],
   "panels": [{ "id": "cabinet", "title": "Cabinet" }],
   "tools": [{ "id": "drill", "title": "Pins", "hint": "Hover a face, click to drill.", "vcb": "Count, pitch, dia", "icon": "M6 3h12v18H6z" }],
-  "menus": [{ "command": "generate", "group": "Make" }],
+  "menus": [{ "command": "generate", "group": "Make" }, { "command": "against-face", "where": "view", "on": "face" }],
   "shortcuts": [{ "command": "generate", "key": "Alt+Shift+C" }, { "tool": "drill", "key": "Alt+Shift+P" }]
 }
 ```
@@ -109,6 +109,7 @@ Everything is in metres, Z up, like the kernel. Show and read lengths with [`uni
 - Ids are lower-case letters, digits and dashes, starting with a letter.
 - A tool's `vcb` is the Value Control Box label while it is active (without one the box is read-only); `icon` is SVG path data in a 24 x 24 box, drawn with the app's stroke (no other markup is accepted).
 - Commands appear in the Plugins menu under the plugin's name (with their shortcut); tools appear there too, and in the rail's plugin group.
+- A `menus` entry goes in the Plugins menu (`"where": "plugins"`, the default; `group` sorts it there) or in the 3D view's right-click menu (`"where": "view"`). A view line shows only for a running plugin, after the app's own items; `"on": "face"` shows it only when the right-click landed on a face of a solid, `"on": "any"` (the default) for any right-click that opens the menu. `on` needs `"where": "view"`, `group` does not go with it (the view menu has one group for each plugin), and a plugin may add at most 8 view lines. A view line is told what was clicked, so the manifest needs `model.read` as well as `ui`, and is refused without it.
 - A shortcut needs Ctrl, Alt or Meta and one letter, digit or F1 to F12. Single keys belong to the built-in tools. The app's own Ctrl shortcuts (Z, Y, S, O, I, A, G) win.
 
 ## Permissions

@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (plugins: a plugin can add a line to the 3D view's right-click menu, 2026-12-06)
+
+- **A manifest can ask for a line in the 3D view's right-click menu.** `contributes.menus` entries take `where` (`"plugins"`, the default, or `"view"`) and, with `"view"`, `on` (`"face"`, only when the right-click landed on a face of a solid, or `"any"`, the default). `on` without `"view"` and `group` with it are refused, a view line needs `model.read` as well as `ui` (it is told what was clicked), and a plugin may hold at most 8. A manifest without the new fields reads exactly as before, and a test says so for every bundled plugin. The menu does not show the lines yet.
+
 ### Added (fit: a report of every joint, measured from the parts, 2026-12-06)
 
 - **Where a part has wood along a line, to the face.** The first piece of the fit report (`docs/ASSEMBLY-GUIDE-PLAN.md`): `src/fit/runs.ts` reads a part's shape and gives the stretches of wood along any straight line through it, exactly, by every face the line crosses. Nothing in the app uses it yet; a test holds it against the older sampled measure.
