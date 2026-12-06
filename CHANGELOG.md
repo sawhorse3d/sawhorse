@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (plugins: a base frame goes where another plugin moves its cabinet, 2026-12-05)
+
+- **A plugin's move is followed like the person's.** When the room's Place, Add to run, Pack or Put on the floor moves a cabinet, the plugins that follow transforms (the cabinet generator, for a base frame) are asked the same way the Move tool asks them: the frame goes with the cabinet, in the same undo step. Before, only the app's own tools asked, and the frame was left behind. A plugin never follows its own batch. A follower's refusal refuses the batch, in one line.
+
 ### Changed (docs: what a walk through the screens found, 2026-12-05)
 
 - **The layout plan, part two.** [docs/ONE-FLOW.md](docs/ONE-FLOW.md) gains two flows (uppers over a selected row or a base under it; a new cabinet that starts from the project, not the last cabinet), the counts from walking the room and cabinet screens, seventeen silent changes to stop, one name for each thing, and the sections in the order you work. [docs/ONE-FLOW-TEXT.md](docs/ONE-FLOW-TEXT.md) lists every line on the screen to change, with its rewrite.

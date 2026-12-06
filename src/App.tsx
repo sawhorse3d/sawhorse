@@ -753,16 +753,15 @@ export function App() {
   // no follower this is the plain apply, as before.
   const applyFollowed = useCallback(
     async (op: KernelOp, describe?: (r: EditResult) => string): Promise<EditResult | null> => {
-      // The transform (alone, or the one in a batch with sections or sketch geometry along).
-      const xf = op.op === "transform" ? op : op.op === "batch" ? op.ops.filter((o) => o.op === "transform" && o.nodes?.length) : [];
-      // Two or more transforms of nodes in one batch are not followed (no tool builds such a batch today: xform.ts makes one).
-      const moving = Array.isArray(xf) ? (xf.length === 1 ? xf[0] : undefined) : xf;
-      if (!moving || moving.op !== "transform") return run((k) => k.apply(op), op, describe);
+      // The transform (alone, or the one in a batch with sections or sketch geometry along):
+      // the manager finds it (movingIn) and plans the followers' ops, the same way for a
+      // plugin's own batch (model.batch), so the two cannot drift. Two or more transforms of
+      // nodes in one batch are not followed (no tool builds such a batch today: xform.ts makes one).
       const ops = op.op === "batch" ? op.ops : [op];
       const manager = pluginsRef.current?.manager;
-      let plan: Awaited<ReturnType<NonNullable<typeof manager>["planTransform"]>>;
+      let plan: Awaited<ReturnType<NonNullable<typeof manager>["planBatch"]>>;
       try {
-        plan = (await manager?.planTransform({ nodes: moving.nodes ?? [], transform: moving.xform }, ops.length)) ?? null;
+        plan = (await manager?.planBatch(ops)) ?? null;
       } catch (err) {
         // A follower that refused: the transform is not made, and the reason says why.
         setMessage({ text: `Not moved: ${err instanceof Error ? err.message : String(err)}`, error: true });

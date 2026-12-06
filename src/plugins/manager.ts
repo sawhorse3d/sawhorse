@@ -32,6 +32,18 @@ export interface PlannedFollow {
   after(outcomes: unknown[] | null): Promise<void>;
 }
 
+/**
+ * The one transform of instances in a batch's ops, the move the followers are asked about: the
+ * plain Move, or the transform in a batch with sections or sketch geometry along. Null when the
+ * ops hold none, or two or more (no tool builds such a batch today: xform.ts makes one; those are not followed).
+ */
+export function movingIn(ops: unknown[]): { nodes: number[]; transform: unknown } | null {
+  const moves = ops.filter((o) => isObj(o) && o.op === "transform" && Array.isArray(o.nodes) && o.nodes.length > 0);
+  if (moves.length !== 1) return null;
+  const m = moves[0] as { nodes: number[]; xform: unknown };
+  return { nodes: m.nodes, transform: m.xform };
+}
+
 /** Each placeholder in a follower's op, moved along by `by` (its ops come after the transform in one batch). */
 export function shiftRefs(v: unknown, by: number): unknown {
   if (Array.isArray(v)) return v.map((x) => shiftRefs(x, by));
@@ -674,9 +686,22 @@ export class PluginManager {
     }
   }
 
-  /** Whether any plugin follows transforms (so a transform is checked for their ops first). */
-  hasFollowers(): boolean {
-    return this.followers.size > 0;
+  /** Whether any plugin follows transforms (so a transform is checked for their ops first); `except`: a plugin's own batches are not followed by itself. */
+  hasFollowers(except?: string): boolean {
+    for (const id of this.followers) if (id !== except) return true;
+    return false;
+  }
+
+  /**
+   * What the followers add to a batch of ops that moves instances (`movingIn`): the plan for its
+   * one transform, with the followers' ops after all of `ops`. Null when the batch moves nothing a
+   * follower adds to. The app's Move and a plugin's own batch both go through here, so the two
+   * cannot drift. `except`: the plugin whose batch it is; it does not follow itself.
+   */
+  planBatch(ops: unknown[], except?: string): Promise<PlannedFollow | null> {
+    const moving = movingIn(ops);
+    if (!moving || !this.hasFollowers(except)) return Promise.resolve(null);
+    return this.planTransform(moving, ops.length, except);
   }
 
   /**
@@ -685,9 +710,10 @@ export class PluginManager {
    * along; `after` hears the outcomes of that batch (null when it was refused). Null when no
    * follower adds anything. A follower that refuses (or stops) refuses the transform: it throws.
    * `base`: how many ops come before them in the batch (the transform, or the ops it is in).
+   * `except`: a plugin that is not asked (its own batch).
    */
-  async planTransform(move: { nodes: number[]; transform: unknown }, base = 1): Promise<PlannedFollow | null> {
-    const hosts = [...this.followers].map((id) => this.hosts.get(id)).filter((h): h is PluginHost => !!h && h.alive);
+  async planTransform(move: { nodes: number[]; transform: unknown }, base = 1, except?: string): Promise<PlannedFollow | null> {
+    const hosts = [...this.followers].filter((id) => id !== except).map((id) => this.hosts.get(id)).filter((h): h is PluginHost => !!h && h.alive);
     // The plugins read the model as the edits already on their way leave it (as their reads do).
     if (hosts.length) await this.bridge.settled();
     const ops: unknown[] = [];
@@ -841,16 +867,32 @@ export class PluginManager {
           if (!isObj(op) || typeof op.op !== "string") throw new PluginRefusal(`op ${i} is not an op (an object with "op")`, "invalid");
           if (FORBIDDEN_OPS.has(op.op)) throw new PluginRefusal(`op ${i}: "${op.op}" cannot be part of a plugin batch (history and navigation belong to the person)`, "invalid");
         });
+        // A batch that moves instances is followed by the other plugins' followers (a base
+        // frame goes with the cabinet the room's Place moves), as the app's own Move is: their
+        // ops ride in the same batch, one undo step. A follower that refuses refuses the batch.
+        let planned: PlannedFollow | null = null;
+        try {
+          planned = await this.planBatch(p.ops, host.id);
+        } catch (e) {
+          const reason = e instanceof Error ? e.message : String(e);
+          if (host.signal.aborted) throw new PluginRefusal(reason, "stopped");
+          throw new PluginRefusal(`not moved: ${host.has("model.read") ? reason : "a plugin that follows the move refused it"}`, "refused");
+        }
+        const ops = planned ? [...p.ops, ...planned.ops] : p.ops;
         // Lane 16b: the model's count limits, before anything is sent.
         try {
-          checkCounts(batchCounts(p.ops, b.scene()?.state, b.scene()));
+          checkCounts(batchCounts(ops, b.scene()?.state, b.scene()));
         } catch (e) {
           if (e instanceof ModelLimitError) throw new PluginRefusal(`${e.message}: split the work, or remove some first`, "too_large");
           throw e;
         }
         try {
-          return (await b.applyBatch(name.trim(), p.ops, host.name, host.signal)) as unknown as Data;
+          const outcomes = await b.applyBatch(name.trim(), ops, host.name, host.signal);
+          await planned?.after(outcomes);
+          // The plugin hears the outcomes of its own ops, in its own order: the followers' are theirs.
+          return (planned ? outcomes.slice(0, p.ops.length) : outcomes) as unknown as Data;
         } catch (e) {
+          await planned?.after(null);
           const reason = e instanceof Error ? e.message : String(e);
           if (host.signal.aborted) throw new PluginRefusal(reason, "stopped");
           // Lane 17: the kernel's reason names the model ("no face #12 on object 7", a
