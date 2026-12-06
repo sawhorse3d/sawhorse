@@ -127,9 +127,8 @@ test("draw a room, a run on it, and place a cabinet on the run, labelled", async
 
   // Hide the walls: the cabinet shows inside the room.
   await page.keyboard.press("Escape");
-  await openSection(page, "room");
-  await action(page, panel, "toggleWalls").click();
-  await expect(action(page, panel, "toggleWalls")).toHaveText("Show walls");
+  await page.locator(`[data-panel="${panel}"] [data-field="walls"]`).selectOption("hidden");
+  await expect(page.locator(`[data-panel="${panel}"] [data-field="walls"]`)).toHaveValue("hidden");
 
   // 4. A door on the same wall, 24 to 34 in along it: the cabinet (12 to 36) stands in it, and
   // the check stops. (Clicked through the cabinet: the floor behind it is where the tool looks.)
@@ -149,8 +148,7 @@ test("draw a room, a run on it, and place a cabinet on the run, labelled", async
   await page.keyboard.press("Control+z");
   await expect(status).toContainText("1 cabinet on 1 run");
   await page.keyboard.press("Control+z");
-  await openSection(page, "room");
-  await expect(action(page, panel, "toggleWalls")).toHaveText("Hide walls");
+  await expect(page.locator(`[data-panel="${panel}"] [data-field="walls"]`)).toHaveValue("full");
   await page.keyboard.press("Control+z");
   await expect.poll(async () => (await tops(page)).some((n) => n.startsWith("A1 · "))).toBe(false);
 });

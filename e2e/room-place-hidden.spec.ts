@@ -1,13 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { point } from "./helpers";
-import { drawRoom, drawRunA, generate, hint, openRoomSection, placeAt, roomAction, roomPanel, start, tops } from "./kitchen";
+import { drawRoom, drawRunA, fld, generate, hint, openRoomSection, placeAt, roomAction, roomPanel, start, tops } from "./kitchen";
 
 // The owner places a cabinet with the walls hidden: the walls are not drawn, yet a cabinet still goes against one.
 
 const hideWalls = async (page: Page) => {
-  await openRoomSection(page, "room");
-  await roomAction(page, "toggleWalls").click();
-  await expect(roomAction(page, "toggleWalls")).toHaveText("Show walls");
+  await fld(page, roomPanel, "walls").selectOption("hidden");
+  await expect(fld(page, roomPanel, "walls")).toHaveValue("hidden");
 };
 const names = async (page: Page) => (await tops(page)).map((n) => n.name ?? n.label);
 
