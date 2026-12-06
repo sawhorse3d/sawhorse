@@ -6,6 +6,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ### Fixed (Room layout: Place is in sight, 2026-12-06)
 
+- **A test places a cabinet with the walls hidden.** `e2e/room-place-hidden.spec.ts` hides the walls, then puts a cabinet against a bare wall (it starts run A) and on an existing run (it joins it), as the snap spec does with the walls shown. Both pass: the code does not need the walls drawn to place a cabinet; what is missing with them hidden is anything on screen that shows where a wall is.
 - **A cabinet on no run shows at the top of the Room panel with its button.** "Place Pantry 30" (the first three; "2 more in Cabinets, below." past that), above the groups, so it is seen without opening **4 · Cabinets**. With no wall yet: "Draw a wall first: a cabinet is placed against one."
 - **The status after a run is drawn says what to do next.** "It is empty: make a cabinet in the Cabinet panel, then press Place at the top of this panel." when there is no cabinet yet (it used to say "Click Place a cabinet", which needs one).
 
