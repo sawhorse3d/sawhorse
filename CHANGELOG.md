@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: an appliance beside a cabinet, 2026-12-06)
+
+- **Where an appliance goes beside a cabinet, and why it cannot (nothing uses it yet).** `plugins/room-layout/beside.js` takes a cabinet, a side and a kind, and gives the room with the appliance put against the cabinet's end (the box and what stands beside it), its side clearance between them, on the right run: the cabinet's own when it is of the kind the appliance needs (lengthened just far enough, the appliances already on it kept where they stand in the room when its left end moves), another run of that kind that covers or touches the place, or a new one with the Runs group's sizes. It refuses, before anything changes and in one line each: a cabinet on no run ("Place Pantry 29 first."), the wall's end, a door, walkway or window in the way, a cabinet or appliance in the way (with the gap said), a run of another kind that may not overlap it, and a kind that does not go beside the cabinet (a microwave beside a base cabinet). `besideOffers` says the same for each kind and side, for the panel's buttons. The room cannot see the opening a cabinet carries for an appliance (the cabinet generator keeps it in its own storage and draws nothing), so a gap beside a cabinet is only a gap.
+
 ### Changed (docs: what the owner found laying out a fridge wall, and the fixes, 2026-12-06)
 
 - **[docs/ONE-FLOW.md](docs/ONE-FLOW.md) has a new section**: eight findings from a real layout (a ladder that does not follow its row, a ladder offered for uppers, two cabinets with one label, Place hidden in a folded group, walls that cannot be lowered, a run that makes no cabinets, an appliance that needs a run, no right-click on a face), each with what the code does today and its fix, in the order they are built.
