@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Mate: a face flush on a face, 2026-12-05)
+
+- **Mate (G) lays one face flush on another.** Click a face of a cabinet (its back or side), then the face to mate it to: a room wall's inside face, another cabinet's side. The whole solid, group or component moves, with anything else selected, and turns about the vertical axis when both faces stand upright, so the faces touch and face each other, the clicked points meeting. Level faces only move. A slope, or an upright face with a level one, is refused in one line and nothing moves. A face inside a locked group (the room's walls) is a target only. One undo step.
+
 ### Added (Room layout: a refrigerator's details, 2026-12-05)
 
 - **The refrigerator's details in the panel.** Door thickness, gap between doors, toe grille height, handle length, how far the handles stand out, the freezer's share of the height (French door, top or bottom freezer) and, on a side by side, the freezer door's share of the width (35% to start, a labelled starting value). Each shows for the styles it applies to, and a "Why?" says they are starting values. A value that cannot be (a handle longer than its door, a gap of half a front or more, a door over a quarter of the depth) is refused in one line. A fridge saved before this draws as it did, its side-by-side at half the width.
