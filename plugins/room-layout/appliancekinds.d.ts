@@ -1,5 +1,6 @@
 export type ApplianceKind = "range" | "refrigerator" | "dishwasher" | "wine" | "microwave" | "other";
 export declare const KINDS: Record<ApplianceKind, { label: string; run: "base" | "tall" | "wall"; width: number; height: number; depth: number; left: number; right: number; above: number; counter: "over" | "stop" }>;
+export declare function aKind(kind: ApplianceKind, capital?: boolean): string;
 export declare const OPENS: ("front" | "left" | "right")[];
 export declare const KIND_KEYS: ApplianceKind[];
 export type FridgeStyle = "french" | "side" | "top" | "bottom" | "single";

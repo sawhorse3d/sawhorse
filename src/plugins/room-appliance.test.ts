@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addAppliance, applianceAction, applianceFindings, applianceSection, applianceState, changeAppliance, overAppliance, PICK_RUN, removeAppliance, runFor, startSize } from "../../plugins/room-layout/appliances.js";
-import { KINDS } from "../../plugins/room-layout/appliancekinds.js";
+import { aKind, KINDS } from "../../plugins/room-layout/appliancekinds.js";
 import { applianceBox, check, cutTop, emptyRoom, footprint, frameOnRun, membership, readHeights, readRoom, tops, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
 import { roomItems } from "../../plugins/room-layout/items.js";
 
@@ -160,6 +160,14 @@ describe("placing an appliance", () => {
     expect("error" in x && x.error).toContain("tall run");
   });
 
+  it("says another appliance, not a other appliance, when the kind is other", () => {
+    const room = wall(20);
+    room.runs = [run("A", 0, 20, "base", 24, 34.5)];
+    const x = addAppliance(room, [], "other", "A");
+    expect("error" in x && x.error).toBe("Run A has a 20 in gap; another appliance with its sides needs 24 in: move a cabinet, or add it on another run.");
+    expect("error" in x && x.error).not.toContain("a other");
+  });
+
   it("refuses when there is no room with its clearance", () => {
     const room = wall(30);
     room.runs = [run("A", 0, 30, "tall", 24, 94.5)];
@@ -193,6 +201,15 @@ describe("placing an appliance", () => {
     const p1 = cab(room, A, 1, "Pantry 1", 25, 23, 94.5, 0);
     const x = changeAppliance(room, [p1], fridge.id, { at: 20 * IN });
     expect("error" in x && x.error).toContain("would stand in a cabinet");
+  });
+});
+
+describe("a kind's name in a sentence", () => {
+  it("has its article, and a capital at a sentence's start", () => {
+    expect(aKind("refrigerator")).toBe("a refrigerator");
+    expect(aKind("refrigerator", true)).toBe("A refrigerator");
+    expect(aKind("other")).toBe("another appliance");
+    expect(aKind("other", true)).toBe("Another appliance");
   });
 });
 

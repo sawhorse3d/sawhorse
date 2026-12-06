@@ -9,6 +9,8 @@ import { action, drawRoom, drawRunA, empty, fld, generate, openRoomSection, plac
 const panel = (page: Page) => page.locator(`[data-panel="${roomPanel}"]`);
 /** Run A's length as the run table shows it (a bare number in the document's unit). */
 const runLength = (page: Page) => panel(page).locator('[data-table="runTable"] tbody tr', { hasText: "Tall" }).locator("td").nth(3);
+/** Run A's Left as the run table shows it: its length less its cabinets and its appliances with their clearances. */
+const runLeft = (page: Page) => panel(page).locator('[data-table="runTable"] tbody tr', { hasText: "Tall" }).locator("td").nth(5);
 const fridge = async (page: Page) => (await solids(page)).filter((s) => Math.abs(s.max[0] - s.min[0] - 36) < 0.01 && Math.abs(s.max[2] - 70) < 0.01);
 /** The cabinet's own parts (the 84 in tall ones), as [lowest x, highest x]. */
 const cabinetX = async (page: Page) => {
@@ -45,6 +47,8 @@ test("a refrigerator right of a placed pantry: its box against the cabinet, the 
   expect(Math.abs(box.min[1])).toBeLessThan(0.01);
   // The run was the cabinet's width; it is lengthened by the 37 in the refrigerator needs. The selection is still the cabinet.
   await expect(runLength(page)).toHaveText("62 in");
+  // Left: 62 in less the 25 in cabinet less the 37 in the refrigerator takes (36 in and 1/2 in each side) is 0 in.
+  await expect(runLeft(page)).toHaveText("0 in");
   await expect(action(page, roomPanel, "besideLeft")).toBeVisible();
   await expect(action(page, roomPanel, "besideRight")).toHaveCount(0);
 

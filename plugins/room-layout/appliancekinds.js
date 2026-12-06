@@ -23,6 +23,12 @@ export const KINDS = {
   other: { label: "Other appliance", run: "base", width: 24, height: 34, depth: 24, left: 0, right: 0, above: 0, counter: "stop" },
 };
 
+/** A kind's name inside a sentence, with its article: "a refrigerator", "another appliance". @param {ApplianceKind} kind @param {boolean} [capital] at a sentence's start */
+export const aKind = (kind, capital = false) => {
+  const s = kind === "other" ? "another appliance" : `a ${KINDS[kind].label.toLowerCase()}`;
+  return capital ? s[0].toUpperCase() + s.slice(1) : s;
+};
+
 /** Where an appliance's door opens: toward the room (the front) or to a side as you face the wall. */
 export const OPENS = ["front", "left", "right"];
 

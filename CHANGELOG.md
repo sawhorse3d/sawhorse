@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Room layout: the countertop follows a cabinet as it is placed, 2026-12-06)
+
+- **Place, Add to run and Close gaps fit the countertop in the same step.** A cabinet placed on a run that was already there was moved and the countertop left as it was: every placement ended with "The countertops do not match the cabinets as they stand now." and **Fit the countertops to the cabinets** to press. Now the top is built again with the move, in one undo step (as it already was when Place started the run), and a farmhouse sink's opening goes with its cabinet. One Ctrl+Z takes the move and the top back. A room whose tops would not change is not built again: the step is the move and the labels, as it was. The line and its button stay for a cabinet made or moved outside the room's own tools. (`moveOnRuns` in `plugins/room-layout/main.js`, `movedBox` in `room.js`; `e2e/tops-follow.spec.ts`, `src/plugins/room-movedbox.test.ts`.)
+
 ### Changed (Cabinet generator: a row on two ladders is made one with a button, 2026-12-06)
 
 - **Make it one ladder.** A row that stands on two or three base frames (a cabinet with its own ladder moved against a row, say) was named, "This row stands on Base frame 1 and Base frame 2.", and left for you: select a frame, delete it, select a cabinet, **Fit the ladder to the row**. Now the line has one button, **Make it one ladder**: one frame is made again under the whole row and the others are removed, in one undo step ("Base frame 1 now runs under 2 cabinets. Removed Base frame 2."). When the frames' settings differ the app does not pick: there is a button for each, **One ladder, like Base frame 1**, **One ladder, like Base frame 2**. A frame that holds something the plugin did not make is not removed (the line says what it holds), and a row on more than three frames is named as before. Rows on one frame or none are as they were. (`plugins/cabinet-generator/ladderfit.js`, `src/plugins/ladderfit.test.ts`, `e2e/ladder-with-row.spec.ts`.)
@@ -11,6 +15,17 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Changed (Cabinet generator: on a ladder-base project, Generate makes the ladder, 2026-12-06)
 
 - **A new floor cabinet gets its ladder with it.** When Project setup says the cabinets stand on a ladder base, **Generate** makes the cabinet and then the ladder under its row: "Made Base 2 on Base frame 1. Base 2 is selected, so changes now apply to it; New cabinet starts the next one." Before, the cabinet was made on the floor and **Put the row on a ladder base** was a second press in another panel. It is the same ladder that button makes (the project's ladder height and stock), as its own undo step: one Ctrl+Z takes the ladder and sets the cabinet back on the floor, a second takes the cabinet. A cabinet generated beside a row already on a ladder lengthens that ladder, as before. An upper never gets one, a cabinet over the refrigerator does not, and a row with a toe kick in it is left for the button (which rebuilds it without its kick). A project with toe kicks, and a document with no project, are as they were. (`e2e/ladder-auto.spec.ts`; `e2e/project-heights.spec.ts` now reads a new base cabinet's top at the project's cabinet top and a tall one's 3 in under the ceiling.)
+
+### Fixed (Room layout: small things seen on the owner's file, 2026-12-06)
+
+- **A note with no text takes no room in a plugin's panel.** Before, the Rows panel's empty note was drawn as an empty paragraph, which doubled the gap between the lines around it. Now an empty note is not drawn.
+- **"Another appliance", not "a other appliance".** Before, the Other appliance kind was written into sentences as "a other appliance". Now its sentences say "another appliance"; every other kind reads as before.
+- **The Runs table's Left counts the appliances on the run.** Before, run A with a 35 in refrigerator and its sides on it still showed its whole length less the cabinets as Left. Now Left is the length less the cabinets and the appliances with their clearances, never under 0.
+- **A cabinet deeper than its run has a button that makes the run that deep.** Before, the note "A1 is 25 3/4 in deep, deeper than run A (24 in)." offered nothing. Now the first such note has **Make run A 25 3/4 in deep**, and one undo step takes it back.
+
+### Fixed (Room layout: Add uppers says what it made, 2026-12-06)
+
+- **Add uppers over the base runs says what it made.** It made empty runs with the uppers' own depth and heights, which are not on screen while Base is the kind picked, and said nothing. Now: "Uppers D 12 in: 12 in deep, 30 in high, bottoms 54 in above the floor. Fill it from the top of the Room panel, or leave it empty." One new run asks what to fill it with at the top of the panel, as a run you draw does; several say to pick one. The runs themselves are what they were. The plan's table of silent changes (docs/ONE-FLOW.md) now says which are done and which are open.
 
 ### Fixed (Room layout and Cabinet generator: every length is written with its unit, 2026-12-06)
 

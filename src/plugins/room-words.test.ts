@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterRun, NO_WALL_TO_PLACE, noRoomLine, nothingNear, onlyLeftLine, overlapLine, placeLabel, placeMore, placeNo, roomStatus, spanStatus, topSetLine } from "../../plugins/room-layout/words.js";
+import { afterRun, NO_WALL_TO_PLACE, noRoomLine, nothingNear, onlyLeftLine, overlapLine, placeLabel, placeMore, placeNo, roomStatus, spanStatus, topSetLine, uppersMadeLine } from "../../plugins/room-layout/words.js";
 import { emptyRoom } from "../../plugins/room-layout/room.js";
 import { paintRoom, type Stroke } from "../../plugins/room-layout/paint.js";
 
@@ -86,5 +86,10 @@ describe("the Room panel's place lines", () => {
   it("says to fill the run from the top of the panel, or leave it empty; for several runs, to pick one", () => {
     expect(afterRun()).toBe("Fill it from the top of the Room panel, or leave it empty.");
     expect(afterRun(true)).toBe("Pick one in Runs to fill it from the top of this panel.");
+  });
+  it("says what Add uppers made: each run and its length, the sizes they were given, then what to do next", () => {
+    const sizes = { depth: "12 in", height: "30 in", bottom: "54 in" };
+    expect(uppersMadeLine([{ id: "D", length: "10 in" }], sizes)).toBe("Uppers D 10 in: 12 in deep, 30 in high, bottoms 54 in above the floor. Fill it from the top of the Room panel, or leave it empty.");
+    expect(uppersMadeLine([{ id: "C", length: "36 in" }, { id: "D", length: "42 in" }], sizes)).toBe("Uppers C 36 in, D 42 in: 12 in deep, 30 in high, bottoms 54 in above the floor. Pick one in Runs to fill it from the top of this panel.");
   });
 });

@@ -489,3 +489,36 @@ describe("check: what a layout must not get past", () => {
     expect(readRoom(raw)!.top.on).toBe(false);
   });
 });
+
+describe("a cabinet deeper than its run", () => {
+  it("is one warning with a button that makes the run as deep as the cabinet", () => {
+    const rm = room();
+    const r = run("A", 0, 0, 96);
+    rm.runs = [r];
+    // box(w, d): the box is d + 3/4 in deep with its door, so d = 24.25 is 25 in deep.
+    const f = check(rm, [cabOn(rm, r, 1, "A1 · Base 1", 24, 0, box(24, 24.25))], fmt).filter((x) => x.text.includes("deeper than run"));
+    expect(f.map((x) => x.text)).toEqual(["A1 is 25 deep, deeper than run A (24)."]);
+    expect(f[0].fix?.kind).toBe("depth");
+    expect(f[0].fix?.run).toBe("A");
+    expect(f[0].fix?.to).toBeCloseTo(25 * IN, 9);
+  });
+
+  it("offers one button, on the first cabinet, that makes the run as deep as the deepest", () => {
+    const rm = room();
+    const r = run("A", 0, 0, 96);
+    rm.runs = [r];
+    const f = check(rm, [cabOn(rm, r, 1, "A1 · Base 1", 24, 0, box(24, 24.25)), cabOn(rm, r, 2, "A2 · Base 2", 24, 24, box(24, 25.25))], fmt).filter((x) => x.text.includes("deeper than run"));
+    expect(f.map((x) => x.text)).toEqual(["A1 is 25 deep, deeper than run A (24).", "A2 is 26 deep, deeper than run A (24)."]);
+    expect(f.map((x) => x.fix?.kind)).toEqual(["depth", undefined]);
+    expect(f[0].fix?.to).toBeCloseTo(26 * IN, 9);
+  });
+
+  it("a cabinet no deeper than its run has no such finding", () => {
+    const rm = room();
+    const r = run("A", 0, 0, 96);
+    rm.runs = [r];
+    const f = check(rm, [cabOn(rm, r, 1, "A1 · Base 1", 24, 0, box(24, 23.25))], fmt);
+    expect(f.some((x) => x.text.includes("deeper than run"))).toBe(false);
+    expect(f.some((x) => x.fix?.kind === "depth")).toBe(false);
+  });
+});
