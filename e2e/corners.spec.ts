@@ -172,12 +172,12 @@ test("a plain 42 in base with a cabinet round its corner: the warning names both
   await selectCabinet(page, "Base 2");
   await expect(rowChecks(page)).toHaveText("");
 
-  // Under the warning, one button: Base 1 is rebuilt blind right with that width, in one undo step.
+  // Under the warning, one button: Base 1 is rebuilt blind (right end in the corner) with that width, in one undo step.
   await selectCabinet(page, "Base 1");
   await expect(warn).toContainText("Base 1 is not blind at its right end");
   const fix = page.locator(`[data-panel="${rows}"] [data-action^="blind_"]`);
   await expect(fix).toHaveCount(1);
-  await expect(fix).toHaveText("Make Base 1 blind right");
+  await expect(fix).toHaveText("Make Base 1 blind: right end in the corner");
   // Before: no panel, no stile.
   expect(q(await cutRows(page), "Blind panel")).toBe(0);
   await fix.click();
@@ -288,8 +288,9 @@ test("dead corner refused: an end panel on the anchor's right side says so and c
   await page.waitForTimeout(300);
   expect(await shape(page)).toEqual(before);
   expect(await topNames(page)).toEqual(["Base 1"]);
-  // The draft kept the panel on its right side too: that is the new cabinet's near side at the left corner.
+  // A new cabinet starts without end pieces, so put the panel on its right side again: that is its near side at the left corner.
   await pick(page, "place", "deadLeft");
+  await pick(page, "endRight", "panel");
   await expect(note(page, panel, "status")).toContainText("The dead corner takes the new cabinet's right side");
   await pick(page, "endRight", "none");
   await expect(note(page, panel, "status")).toContainText("at a dead corner, left of Base 1's row");

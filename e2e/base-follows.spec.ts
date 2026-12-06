@@ -80,7 +80,7 @@ test("a tall pantry on its own ladder base moves with the Move tool, and one Ctr
   await choose(page, "base", "none");
   await make(page, 1);
   await clickAt(page, [12, 11.6, 34.5]);
-  await expect(status(page)).toContainText("Editing Cabinet 1");
+  await expect(status(page)).toContainText("Cabinet 1 is selected");
   await action(page, rows, "makeBase").click();
   await expect(hint(page)).toContainText("Made Base frame 1");
   await page.waitForTimeout(1500);
