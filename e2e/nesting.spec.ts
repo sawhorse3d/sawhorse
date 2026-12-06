@@ -354,8 +354,8 @@ test("a panel wider than every board is glued up from strips, and the joint loss
   await section.locator("figure.nest-piece details summary").first().click({ position: { x: 4, y: 4 } });
   const listed = section.locator("figure.nest-piece ul.nest-parts li");
   await expect(listed).toHaveCount(2);
-  await expect(listed.filter({ hasText: "1.1 Panel, strip 1 of 2 8 × 40" })).toHaveCount(1);
-  await expect(listed.filter({ hasText: "1.2 Panel, strip 2 of 2 7 1/8 × 40" })).toHaveCount(1);
+  await expect(listed.filter({ hasText: "1.1 Panel, strip 1 of 2 8 × 40 in" })).toHaveCount(1);
+  await expect(listed.filter({ hasText: "1.2 Panel, strip 2 of 2 7 1/8 × 40 in" })).toHaveCount(1);
   await expect(section.getByTestId("nest-note")).toContainText("joint loss 1/8 in");
   // A thinner joint: the filler narrows to 7 1/16 in.
   const joint = section.getByLabel("Joint loss");

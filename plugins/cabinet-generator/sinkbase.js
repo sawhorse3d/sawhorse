@@ -32,7 +32,8 @@ const BEARING = 6 * MM;
 /** The front post starts behind the hinges: an open 71B3550 reaches 66.5 mm in (Blum's CLIP top brochure p. 21). */
 const PAST_HINGE = 70 * MM;
 /** From the doors' top to the front stretcher: room for the top hinge over it, so short doors keep their hinges far apart
- * (a cup 1 in from the door's end, half its plate's 52 mm, and a little). */
+ * (a cup 1 in from the door's end, half its plate's 52 mm, and a little).
+ * The 54 mm is a starting value: no maker's or standard's figure was found (audit 2026-12-05). */
 const HINGE_ROOM = 54 * MM;
 
 /** @typedef {{ apron: typeof APRON_KINDS[number], apronBody: number, apronDeep: number, apronHigh: number, apronDoors: number, apronRail: number }} ApronSizes */
