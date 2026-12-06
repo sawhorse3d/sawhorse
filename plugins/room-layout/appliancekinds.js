@@ -26,13 +26,21 @@ export const KINDS = {
 /** Where an appliance's door opens: toward the room (the front) or to a side as you face the wall. */
 export const OPENS = ["front", "left", "right"];
 
+/** A refrigerator's style: how its doors are split. French door: two doors over a freezer drawer. Side-by-side: two full-height
+ * doors. Top freezer: a freezer door over a fridge door. Bottom freezer: a fridge door over a freezer drawer. Single: one door.
+ * @typedef {"french" | "side" | "top" | "bottom" | "single"} FridgeStyle */
+export const FRIDGE_STYLES = /** @type {FridgeStyle[]} */ (["french", "side", "top", "bottom", "single"]);
+/** The panel's name for each style. @type {Record<FridgeStyle, string>} */
+export const FRIDGE_LABEL = { french: "French door", side: "Side by side", top: "Top freezer", bottom: "Bottom freezer", single: "Single door" };
+
 /** The kinds, in the order the panel lists them. @type {ApplianceKind[]} */
 export const KIND_KEYS = /** @type {ApplianceKind[]} */ (Object.keys(KINDS));
 
 /** An appliance placed on a run: `at` its left side from the run's left end (metres), `width`, `height`, `depth` its box
  * (depth from the wall), `bottom` its floor height (wall-run appliances: their own height), `clear` the space it needs
- * round it (left and right along the run, above it), `counter` and `opens` as above.
- * @typedef {{ id: number, kind: ApplianceKind, name: string, run: string, at: number, width: number, height: number, depth: number, bottom: number, clear: { left: number, right: number, above: number }, counter: "over" | "stop", opens: "front" | "left" | "right" }} Appliance */
+ * round it (left and right along the run, above it), `counter` and `opens` as above. `style` is a refrigerator's door
+ * split (absent: French door, as drawn before styles existed).
+ * @typedef {{ id: number, kind: ApplianceKind, name: string, run: string, at: number, width: number, height: number, depth: number, bottom: number, clear: { left: number, right: number, above: number }, counter: "over" | "stop", opens: "front" | "left" | "right", style?: FridgeStyle }} Appliance */
 
 const finite = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v);
 const nonneg = (/** @type {unknown} */ v) => finite(v) && /** @type {number} */ (v) >= 0;
@@ -49,7 +57,8 @@ export function readAppliance(raw) {
   if (!c || typeof c !== "object" || !nonneg(c.left) || !nonneg(c.right) || !nonneg(c.above)) return null;
   if (a.counter !== "over" && a.counter !== "stop") return null;
   if (!OPENS.includes(a.opens)) return null;
-  return { id: a.id, kind: a.kind, name: a.name.slice(0, 40), run: a.run, at: a.at, width: a.width, height: a.height, depth: a.depth, bottom: a.bottom, clear: { left: c.left, right: c.right, above: c.above }, counter: a.counter, opens: a.opens };
+  const style = a.kind === "refrigerator" && FRIDGE_STYLES.includes(a.style) ? { style: a.style } : {};
+  return { id: a.id, kind: a.kind, name: a.name.slice(0, 40), run: a.run, at: a.at, width: a.width, height: a.height, depth: a.depth, bottom: a.bottom, clear: { left: c.left, right: c.right, above: c.above }, counter: a.counter, opens: a.opens, ...style };
 }
 
 /** The appliances a saved room holds, the valid ones. Absent in a room saved before appliances existed: [].
