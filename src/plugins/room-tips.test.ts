@@ -154,3 +154,55 @@ describe.each(KITS)("corner (%s)", (_n, metric) => {
     expect(named(tips(rm, cabs.slice(0, 2), k.fmt), "Corner")).toEqual([]);
   });
 });
+
+describe.each(KITS)("aisle and walkway (%s)", (_n, metric) => {
+  const k = kit(metric);
+  /** Base run A on wall 1 and, when `facing`, base run C on wall 3, in a room `d` deep (the top off: fronts are the cabinets' 24 in). */
+  const across = (d: number, facing: boolean) => {
+    const rm = k.room(k.inch(144, 3600), d);
+    const a = k.run("A", 0, 0, k.inch(144, 3600));
+    const c = k.run("C", 2, 0, k.inch(144, 3600));
+    rm.runs = facing ? [a, c] : [a];
+    const cabs = [...k.row(rm, a, 0, [k.inch(144, 3600)]), ...(facing ? k.row(rm, c, 0, [k.inch(144, 3600)]) : [])];
+    return { rm, cabs };
+  };
+  const D = (gap: number) => gap + 2 * k.depth;
+  it("tip 4: runs facing each other less than 42 in (1067 mm) apart front to front", () => {
+    const { rm, cabs } = across(D(k.inch(41.9, 1066)), true);
+    const list = tips(rm, cabs, k.fmt);
+    expect(list).toHaveLength(1);
+    expect(list[0].text).toBe(`Aisle between runs A and C is ${k.fmt(k.inch(41.9, 1066) * k.u)}: NKBA-KPG 6 asks 42 in (1067 mm) for one cook, 48 in (1219 mm) for two.`);
+    expect(list[0].more).toBe(WHY.aisle);
+  });
+  it("tip 4 does not fire at 42 in (1067 mm), or with the runs facing past each other", () => {
+    const at = across(D(k.inch(42, 1067)), true);
+    expect(tips(at.rm, at.cabs, k.fmt)).toEqual([]);
+    // Wall 3 is walked from x = 144 down, so C at 100 to 120 along it stands at x 24 to 44, none of it across from A's cabinets (x 100 to 144).
+    const apart = across(D(k.inch(30, 760)), false);
+    const c = k.run("C", 2, k.inch(100, 2500), k.inch(120, 3000));
+    apart.rm.runs.push(c);
+    const cabs = [k.cab(apart.rm, apart.rm.runs[0], "Base", k.inch(44, 1100), k.inch(100, 2500)), ...k.row(apart.rm, c, k.inch(100, 2500), [k.inch(20, 500)])];
+    expect(tips(apart.rm, cabs, k.fmt)).toEqual([]);
+  });
+  it("tip 4 counts the top's overhang when the top is on", () => {
+    const { rm, cabs } = across(D(k.inch(43, 1090)), true);
+    expect(tips(rm, cabs, k.fmt)).toEqual([]);
+    rm.top = { ...rm.top, on: true, overhang: k.inch(1, 25) * k.u };
+    const list = tips(rm, cabs, k.fmt);
+    expect(list).toHaveLength(1);
+    expect(list[0].text).toContain(`is ${k.fmt(k.inch(41, 1040) * k.u)}`);
+  });
+  it("tip 5: a run's front less than 36 in (914 mm) from a wall facing it with no run on it", () => {
+    const { rm, cabs } = across(k.depth + k.inch(35.9, 913), false);
+    const list = tips(rm, cabs, k.fmt);
+    expect(list).toHaveLength(1);
+    expect(list[0].text).toBe(`Walkway from run A to wall 3 is ${k.fmt(k.inch(35.9, 913) * k.u)}: NKBA-KPG 7 asks 36 in (914 mm).`);
+    expect(list[0].more).toBe(WHY.walkway);
+  });
+  it("tip 5 does not fire at 36 in (914 mm), and a run on that wall makes it an aisle instead", () => {
+    const at = across(k.depth + k.inch(36, 914), false);
+    expect(tips(at.rm, at.cabs, k.fmt)).toEqual([]);
+    const near = across(k.depth + k.inch(30, 760), true);
+    expect(named(tips(near.rm, near.cabs, k.fmt), "Walkway")).toEqual([]);
+  });
+});

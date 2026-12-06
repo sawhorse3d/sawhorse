@@ -7,6 +7,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Added (Room layout: design tips worked out from the room, 2026-12-05)
 
 - **Where a run ends at a wall, and an inside corner, get a tip with its quote.** `plugins/room-layout/tips.js` reads a room and its cabinets and returns one line for each place a quoted measure is short: a run that stops 2 in (50 mm) or less from a wall (scribe it or fill it; AWS-10 and Barker), 2 in to under 9 in from one (a filler of that size, or a wider end cabinet; Blum's hinge limit; no drawer width limit was found), and an inside corner where two runs meet with no corner cabinet in it (NKBA Guideline 29, AWS-10, JLC). Each carries its source key and its quote from [docs/research/design-tips-sources.md](docs/research/design-tips-sources.md). Nothing shows yet (the switch is a later commit); nothing in a room, its cabinets, its findings or its files changes.
+- **An aisle under 42 in and a walkway under 36 in get a tip.** Two runs that face each other less than 42 in (1067 mm) apart, measured counter front to counter front (the cabinets' fronts and the top's overhang when the top is on; a tall run's fronts), and a base run less than 36 in (914 mm) from a wall or half wall that faces it with no run on it (NKBA Guideline 6 and 7).
 - `sSpan` (a run's span on its wall) is exported from `room.js`, the same function.
 
 ### Added (Room layout: design tips worked out from the room, 2026-12-05)
