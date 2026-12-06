@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { audit } from "../../plugins/cabinet-generator/mesh.js";
-import { apply, BASE_LUMBER, baseDefaults, boxesOf, cncLength, compose, cutRows, edgesOf, freeName, IDENTITY, invert, ladderPicture, lineUp, nextName, normalizeBase, placeNext, planBase, rightOf, rigid, rowOf, sawStripDefaults, sections, sleepers, touchesRight, translation, type Cab, type Frame } from "../../plugins/cabinet-generator/row.js";
+import { apply, bareName, BASE_LUMBER, baseDefaults, boxesOf, cncLength, compose, cutRows, edgesOf, freeName, IDENTITY, invert, ladderPicture, lineUp, nextName, normalizeBase, placeNext, planBase, rightOf, rigid, rowOf, sawStripDefaults, sections, sleepers, touchesRight, translation, type Cab, type Frame } from "../../plugins/cabinet-generator/row.js";
 
 const IN = 0.0254;
 const r6 = (v: number) => Math.round(v * 1e6) / 1e6;
@@ -331,6 +331,17 @@ describe("names and frames", () => {
     expect(nextName("Cabinet 9007199254740993", new Set(["Cabinet 9007199254740994"]))).toBe("Cabinet 9007199254740995");
     expect(freeName("Base frame 2", new Set(["Base frame 1"]))).toBe("Base frame 2");
     expect(freeName("Base frame 2", new Set(["Base frame 2"]))).toBe("Base frame 3");
+  });
+
+  it("a new cabinet's name never starts with another cabinet's run label", () => {
+    expect(nextName("A1 · Pantry 29", new Set(["A1 · Pantry 29"]))).toBe("Pantry 30");
+    expect(nextName("A1 · Pantry 29", new Set(["A1 · Pantry 29", "B2 · Pantry 30"]))).toBe("Pantry 31");
+    expect(nextName("Base 1")).toBe("Base 2");
+    const free = freeName("A1 · Pantry 29", new Set(["A1 · Pantry 29"]));
+    expect(free).not.toBe("A1 · Pantry 29");
+    expect(free.startsWith("A1 · ")).toBe(false);
+    expect(bareName("AB12 · Sink base")).toBe("Sink base");
+    expect(bareName("Base 1")).toBe("Base 1");
   });
 
   it("a frame that only turns and moves is rigid; one scaled or mirrored is not", () => {

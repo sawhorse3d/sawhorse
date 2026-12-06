@@ -47,6 +47,8 @@ export function applyVector(m: Frame, v: V3): V3;
 export function translation(t: V3): Frame;
 export function invert(m: Frame): Frame;
 export function rigid(m: Frame): boolean;
+export const RUN_LABEL: RegExp;
+export function bareName(name: string): string;
 export function nextName(name: string, taken?: Set<string>): string;
 export function freeName(name: string, taken: Set<string>): string;
 export function reach(c: { ends?: Cab["ends"] }, side: "left" | "right"): number;
