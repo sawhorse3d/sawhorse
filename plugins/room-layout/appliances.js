@@ -3,7 +3,7 @@
 // it (from above it and its clearance up to the project's upper top), and what the check says about them. Pure: main.js
 // reads the model and makes the change as one undo step. The kinds and their starting sizes are appliancekinds.js.
 import { applianceBox, footprint, freeAt, membership, nextRunId, obstacles, overlaps, readHeights, runEnds, spansLeft, TOL, wallCount } from "./room.js";
-import { FRIDGE_LABEL, FRIDGE_STYLES, KIND_KEYS, KINDS, OPENS } from "./appliancekinds.js";
+import { aKind, FRIDGE_LABEL, FRIDGE_STYLES, KIND_KEYS, KINDS, OPENS } from "./appliancekinds.js";
 import { lookDiff, lookError, lookFor } from "./fridge.js";
 
 /** @typedef {import("./room.js").Room} Room */
@@ -67,11 +67,11 @@ export function addAppliance(room, cabs, kind, runId, opt = {}) {
     const free = freeAt(len, list.map((m) => /** @type {[number, number]} */ ([m.t0, m.t1])), obstacles(room, r, cabs, list.map((m) => m.cab)), need);
     if (free == null) {
       const gap = widestGap(room, cabs, r.id) ?? 0;
-      return { error: `Run ${r.id} has a ${fmtIn(gap)} gap; a ${k.label.toLowerCase()} with its sides needs ${fmtIn(need)}: move a cabinet, or add it on another run.` };
+      return { error: `Run ${r.id} has a ${fmtIn(gap)} gap; ${aKind(kind)} with its sides needs ${fmtIn(need)}: move a cabinet, or add it on another run.` };
     }
     at = free + s.clear.left;
   }
-  if (!spanFree(room, r, cabs, at - s.clear.left, at + s.width + s.clear.right)) return { error: `A ${k.label.toLowerCase()} at that place on run ${r.id} would stand in a cabinet or another appliance.` };
+  if (!spanFree(room, r, cabs, at - s.clear.left, at + s.width + s.clear.right)) return { error: `${aKind(kind, true)} at that place on run ${r.id} would stand in a cabinet or another appliance.` };
   const id = Math.max(0, ...(room.appliances ?? []).map((a) => a.id)) + 1;
   /** @type {Appliance} */
   const appliance = { id, kind, name: nameFor(room, kind), run: r.id, at, width: s.width, height: s.height, depth: s.depth, bottom: opt.bottom ?? (k.run === "wall" ? r.bottom : 0), clear: s.clear, counter: s.counter, opens: "front", ...(kind === "refrigerator" ? { look: {} } : {}) };
@@ -109,7 +109,7 @@ function gapNote(room, cabs, kind, runId) {
   if (gap == null) return null;
   const s = startSize(kind);
   const need = s.clear.left + s.width + s.clear.right;
-  return gap >= need - TOL ? { text: `Gap ${fmtIn(gap)}: fits a ${KINDS[kind].label.toLowerCase()} (${fmtIn(need)} with its sides).`, tone: "info" } : { text: `Gap ${fmtIn(gap)}: too narrow, needs ${fmtIn(need)}.`, tone: "warning" };
+  return gap >= need - TOL ? { text: `Gap ${fmtIn(gap)}: fits ${aKind(kind)} (${fmtIn(need)} with its sides).`, tone: "info" } : { text: `Gap ${fmtIn(gap)}: too narrow, needs ${fmtIn(need)}.`, tone: "warning" };
 }
 
 /** Change an appliance's numbers: `patch` takes any of at, width, height, depth, bottom, clear (any of its three sides), counter,
@@ -259,7 +259,7 @@ export function applianceSection(room, open, cabs = [], heights = null) {
   const picked = runFor(room, st.kind, st.run);
   out.push({ type: "select", id: "appRun", label: "On run", value: picked ?? "", options: [{ value: "", label: "—" }, ...onKind.map((r) => ({ value: r.id, label: `Run ${r.id}` }))] });
   out.push({ type: "button", id: "appAdd", label: `Add ${KINDS[st.kind].label.toLowerCase()}`, disabled: !picked });
-  if (!onKind.length) out.push({ type: "note", id: "appNoRun", text: `Draw ${A_RUN[KINDS[st.kind].run]} first: a ${KINDS[st.kind].label.toLowerCase()} goes on one.`, tone: "info" });
+  if (!onKind.length) out.push({ type: "note", id: "appNoRun", text: `Draw ${A_RUN[KINDS[st.kind].run]} first: ${aKind(st.kind)} goes on one.`, tone: "info" });
   else if (!picked) out.push({ type: "note", id: "appPick", text: PICK_RUN, tone: "info" });
   out.push({ type: "note", id: "appStart", text: "Starting sizes, not a maker's: type the owner's.", tone: "info" });
   // The one being changed is not in its own way: the gap is the room it would have if it were not there.
@@ -364,7 +364,7 @@ export function applianceAction(room, cabs, id, heights) {
   const st = applianceState;
   if (id === "appAdd") {
     const runId = runFor(room, st.kind, st.run);
-    if (!runId) return { error: room.runs.some((r) => r.kind === KINDS[st.kind].run) ? PICK_RUN : `Draw ${A_RUN[KINDS[st.kind].run]} first: a ${KINDS[st.kind].label.toLowerCase()} goes on one.` };
+    if (!runId) return { error: room.runs.some((r) => r.kind === KINDS[st.kind].run) ? PICK_RUN : `Draw ${A_RUN[KINDS[st.kind].run]} first: ${aKind(st.kind)} goes on one.` };
     const x = addAppliance(room, cabs, st.kind, runId);
     if ("error" in x) return x;
     st.edit = x.appliance.id;
