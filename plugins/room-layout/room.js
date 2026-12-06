@@ -1446,7 +1446,7 @@ export function runFor(room, wall, cabs) {
 
 /** One thing the check found. `fix` names a one-click fix the panel offers: `lower` a half wall
  * to `to` high; `floor` puts cabinet `cab` on the floor (`what` "frame": on its base frame).
- * @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor" | "run", run?: string, half?: number, to?: number, cab?: number, what?: string, wall?: WallKey, cabs?: number[] } }} Finding */
+ * @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor" | "run" | "tall", run?: string, half?: number, to?: number, cab?: number, what?: string, wall?: WallKey, cabs?: number[] } }} Finding */
 
 /** Everything that would not fit, or would not be cut as meant: cabinets past their run's ends,
  * cabinets in each other (in corners too), base and tall cabinets in front of a door or walkway,
@@ -1473,11 +1473,22 @@ export function check(room, cabs, fmt, project = null, frames = []) {
   }
   const { byRun, loose } = membership(room, cabs);
   const heldAll = heldIds(room, cabs, byRun);
+  // A tall cabinet on a base run (they share the floor, so it may stand there) is said once, with its fix (tallrun.js): the base
+  // run's own lines below (past its end, deeper than it, not a base cabinet's top) leave that cabinet out.
+  /** @type {Set<number>} */
+  const tallOn = new Set();
+  for (const r of room.runs)
+    if (r.kind === "base")
+      for (const m of byRun.get(r.id) ?? [])
+        if (kindOf(m.cab) === "tall") {
+          tallOn.add(m.cab.id);
+          out.push({ tone: "warning", text: `${bareName(m.cab.name)} is tall and stands on base run ${r.id}.`, fix: { kind: "tall", cab: m.cab.id, what: bareName(m.cab.name) } });
+        }
   for (const r of room.runs) {
     const list = byRun.get(r.id) ?? [];
     const length = r.to - r.from;
     const sum = list.reduce((s, m) => s + (m.t1 - m.t0), 0);
-    const past = list.filter((m) => m.t0 < -TOL || m.t1 > length + TOL);
+    const past = list.filter((m) => !tallOn.has(m.cab.id) && (m.t0 < -TOL || m.t1 > length + TOL));
     const { held, block, ...p } = packPlan(room, r, cabs, byRun, heldAll);
     if (!p.fits) {
       const taken = block.reduce((s, [a, b]) => s + (b - a), 0);
@@ -1498,7 +1509,7 @@ export function check(room, cabs, fmt, project = null, frames = []) {
     for (const m of list) {
       const deep = m.cab.max[1] - m.cab.min[1];
       // A deep cabinet on a peninsula line is meant to pass the line: no warning.
-      if (deep > r.depth + TOL && !(lineOf(room, r.wall) && alongRun(room, r, m.cab).back < -TOL)) out.push({ tone: "warning", text: `${m.label} is ${fmt(deep)} deep, deeper than run ${r.id} (${fmt(r.depth)}).` });
+      if (deep > r.depth + TOL && !tallOn.has(m.cab.id) && !(lineOf(room, r.wall) && alongRun(room, r, m.cab).back < -TOL)) out.push({ tone: "warning", text: `${m.label} is ${fmt(deep)} deep, deeper than run ${r.id} (${fmt(r.depth)}).` });
     }
     if (r.kind !== "wall") {
       const doors = room.openings.filter((o) => o.wall === r.wall && o.kind !== "window" && o.from < r.to - TOL && o.to > r.from + TOL);
@@ -1587,7 +1598,7 @@ export function check(room, cabs, fmt, project = null, frames = []) {
         const a = alongRun(room, r, m.cab);
         if (r.kind !== "base" && a.z1 > heights.upperTop + TOL) out.push({ tone: "warning", text: `${m.label} is ${fmt(a.z1 - heights.upperTop)} above the project's upper top (${fmt(heights.upperTop)}, where the uppers stop).` });
         if (r.kind === "wall" && Math.abs(a.z0 - heights.upperBottom) > TOL) out.push({ tone: "warning", text: `${m.label}'s bottom is at ${fmt(a.z0)}, the project's uppers start at ${fmt(heights.upperBottom)}.` });
-        if (r.kind === "base" && Math.abs(a.z1 - heights.cabinetTop) > TOL) out.push({ tone: "warning", text: `${m.label}'s top is at ${fmt(a.z1)}, the project's base cabinets stop at ${fmt(heights.cabinetTop)}.` });
+        if (r.kind === "base" && !tallOn.has(m.cab.id) && Math.abs(a.z1 - heights.cabinetTop) > TOL) out.push({ tone: "warning", text: `${m.label}'s top is at ${fmt(a.z1)}, the project's base cabinets stop at ${fmt(heights.cabinetTop)}.` });
       }
   }
   // Labels.
