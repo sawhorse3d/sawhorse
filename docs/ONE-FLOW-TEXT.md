@@ -142,7 +142,7 @@ The same rule as the two plugins, for the screens of the app itself: one name fo
 | "Click an entity." (Select hint) | "Click a part." | Entity is a developer word |
 | "Plugins sandboxed, with permissions" (tab heading) | "Plugins" | The pane says what plugins can do |
 
-Left as it was, on purpose: "Group", "Component" and "Make Unique" (modelling words the modelling side needs); "the checker"; saved text that still says "CNC setup > Job sheet" or "CNC setup > Tools" (job sheets and Carbide Create warnings: a later decision, see the ONE-FLOW.md plan).
+Left as it was, on purpose: "Group", "Component" and "Make Unique" (modelling words the modelling side needs); "the checker". Saved job sheets and Carbide Create warnings now name the CNC setup tabs as they read on screen (Bits, Bits > Which bit cuts what, Files and labels).
 
 ## Guide pages that quote the wrong words
 
