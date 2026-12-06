@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: a cabinet starts a run on a wall, 2026-12-05)
+
+- **Place a cabinet against a wall and it starts a run there.** Over no run, a cabinet on a room wall, a half wall or an invisible wall takes its back on that face and its ends from the wall's ends, doors, runs' ends and a half wall's end, lettered as a run is. Beside a run of its kind it joins that run end to end. A cabinet that does not fit says why in one line. Cabinets over a run place as before.
+
 ### Added (Room layout: pick a wall to change its length, 2026-12-05)
 
 - **Pick, at the end of the painter row in 1 · Room.** Hover a wall, half wall or invisible wall to see its length in the value box, click it, then type a new length and press Enter. It is one undo step, the same change as the panel's Length field. Esc clears the pick.
