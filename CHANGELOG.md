@@ -4,6 +4,16 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: design tips worked out from the room, 2026-12-05)
+
+- **Where a run ends at a wall, and an inside corner, get a tip with its quote.** `plugins/room-layout/tips.js` reads a room and its cabinets and returns one line for each place a quoted measure is short: a run that stops 2 in (50 mm) or less from a wall (scribe it or fill it; AWS-10 and Barker), 2 in to under 9 in from one (a filler of that size, or a wider end cabinet; Blum's hinge limit; no drawer width limit was found), and an inside corner where two runs meet with no corner cabinet in it (NKBA Guideline 29, AWS-10, JLC). Each carries its source key and its quote from [docs/research/design-tips-sources.md](docs/research/design-tips-sources.md). Nothing shows yet (the switch is a later commit); nothing in a room, its cabinets, its findings or its files changes.
+- `sSpan` (a run's span on its wall) is exported from `room.js`, the same function.
+
+### Added (Room layout: design tips worked out from the room, 2026-12-05)
+
+- **Nine design tips, each with its quote.** `plugins/room-layout/tips.js` reads a room and its cabinets and returns one line for each place a quoted measure is short: a run that ends 2 in or less (then under 9 in) from a wall, an inside corner with no corner cabinet, an aisle under 42 in or a walkway under 36 in, a sink without 24 in and 18 in of countertop, a range without 12 in and 15 in, a refrigerator without 15 in, a dishwasher more than 36 in from a sink or with less than 21 in of standing room. Each carries the source key and its quote from [docs/research/design-tips-sources.md](docs/research/design-tips-sources.md). Nothing shows yet (the switch is the next commit); nothing in the room, its cabinets, its findings or its files changes.
+- `sSpan` (a run's span on its wall) is exported from `room.js`, unchanged.
+
 ### Fixed (plugins: a base frame goes where another plugin moves its cabinet, 2026-12-05)
 
 - **A plugin's move is followed like the person's.** When the room's Place, Add to run, Pack or Put on the floor moves a cabinet, the plugins that follow transforms (the cabinet generator, for a base frame) are asked the same way the Move tool asks them: the frame goes with the cabinet, in the same undo step. Before, only the app's own tools asked, and the frame was left behind. A plugin never follows its own batch. A follower's refusal refuses the batch, in one line.

@@ -1,0 +1,156 @@
+// The opt-in design tips (plugins/room-layout/tips.js): each tip fires where its measure is short of the quoted limit, and does
+// not fire at the limit. Rooms are built here from walls, runs and cabinets; inch rooms and metric rooms (the limits are the
+// same lengths, the metric ones a few tenths of a millimetre inside a tape's reading).
+import { describe, expect, it } from "vitest";
+import { KINDS, type Appliance, type ApplianceKind } from "../../plugins/room-layout/appliancekinds.js";
+import { emptyRoom, frameOnRun, runEnds, type Cab, type Room, type Run, type WallKey } from "../../plugins/room-layout/room.js";
+import { tips } from "../../plugins/room-layout/tips.js";
+import { WHY } from "../../plugins/room-layout/tipswhy.js";
+
+const IN = 0.0254;
+const r6 = (v: number) => Math.round(v * 1e6) / 1e6 + 0;
+
+/** A room kit in inches (`metric` false) or millimetres: every length below is in that unit. */
+function kit(metric: boolean) {
+  const u = metric ? 0.001 : IN;
+  const fmt = (m: number) => (metric ? `${Math.round(m * 1000)} mm` : `${r6(m / IN)} in`);
+  // The box the cabinet generator makes: 23 1/4 in deep with a 3/4 in door in front (600 mm over all, in metric).
+  const deep = metric ? 590 : 23.25;
+  const door = metric ? 10 : 0.75;
+  const h = metric ? 870 : 34.5;
+  const depth = deep + door;
+  /** A closed rectangle `w` x `d` drawn anticlockwise from the origin: wall 1 along y = 0, 2 up x = w, 3 along y = d, 4 down x = 0. The top is off. */
+  const room = (w: number, d: number): Room => {
+    const rm = emptyRoom(metric);
+    rm.walls.pts = [[0, 0], [w * u, 0], [w * u, d * u], [0, d * u]];
+    rm.walls.closed = true;
+    rm.top = { ...rm.top, on: false };
+    return rm;
+  };
+  const run = (id: string, wall: WallKey, from: number, to: number, kind: Run["kind"] = "base"): Run => ({ id, wall, from: from * u, to: to * u, kind, depth: depth * u, height: (kind === "tall" ? 84 * IN : h * u), bottom: 0 });
+  /** The run's left end as a distance along it for a span starting `s0` along its wall (runs read left to right facing the wall). */
+  const tOf = (rm: Room, r: Run, s0: number, w: number) => (runEnds(rm, r).forward ? s0 * u - r.from : r.to - (s0 + w) * u);
+  let n = 0;
+  /** A cabinet `w` wide standing on `r` from `s0` along its wall; `sink` gives it a bowl `from` to `to` across its width. */
+  const cab = (rm: Room, r: Run, name: string, w: number, s0: number, sink?: [number, number]): Cab => {
+    const box = { min: [0, -door * u, 0] as [number, number, number], max: [w * u, deep * u, h * u] as [number, number, number] };
+    return { id: ++n, name, ...box, world: frameOnRun(rm, r, box, tOf(rm, r, s0, w), 0), ...(sink ? { sink: { min: [sink[0] * u, 2 * u, 0] as [number, number, number], max: [sink[1] * u, 20 * u, 0] as [number, number, number] } } : {}) };
+  };
+  /** A row of cabinets (names "Base", widths) from `s0`, touching. */
+  const row = (rm: Room, r: Run, s0: number, widths: number[]) => widths.map((w, k) => cab(rm, r, "Base", w, s0 + widths.slice(0, k).reduce((a, b) => a + b, 0)));
+  const app = (rm: Room, r: Run, kind: ApplianceKind, s0: number, w = KINDS[kind].width * (metric ? 25.4 : 1), clear = 0): Appliance => ({
+    id: (rm.appliances?.length ?? 0) + 1, kind, name: KINDS[kind].label, run: r.id, at: tOf(rm, r, s0, w) + 0, width: w * u, height: KINDS[kind].height * IN, depth: KINDS[kind].depth * IN, bottom: 0,
+    clear: { left: clear * u, right: clear * u, above: 0 }, counter: KINDS[kind].counter, opens: "front",
+  });
+  /** The same in this kit's unit: `inch(24)` is 24 in, or 610 mm (the NKBA's own figure, to the nearest millimetre). */
+  const inch = (v: number, mm?: number) => (metric ? (mm ?? Math.round(v * 25.4)) : v);
+  /** An ordinary length given in inches, in this kit's unit (so metric rooms are the same room). */
+  const len = (v: number) => (metric ? v * 25.4 : v);
+  return { u, fmt, depth, room, run, cab, row, app, inch, len, tOf };
+}
+const KITS = [["inch", false], ["metric", true]] as const;
+/** The tips whose text starts with `word`. */
+const named = <T extends { text: string }>(list: T[], word: string) => list.filter((t) => t.text.startsWith(word));
+
+describe.each(KITS)("wall end (%s)", (_n, metric) => {
+  const k = kit(metric);
+  /** Wall 1 (144 in or 3600 mm long) with a run of three cabinets that stops `left` short of its far end. */
+  const wallEnd = (left: number) => {
+    const rm = k.room(k.inch(144, 3600), k.inch(120, 3000));
+    const r = k.run("A", 0, 0, k.inch(144, 3600));
+    rm.runs = [r];
+    const wide = k.inch(144, 3600) - left;
+    return { rm, cabs: k.row(rm, r, 0, [wide / 3, wide / 3, wide / 3]) };
+  };
+  const say = (left: number) => {
+    const { rm, cabs } = wallEnd(left);
+    return tips(rm, cabs, k.fmt);
+  };
+
+  it("tip 1: 2 in (50 mm) or less at a wall says scribe or fill, with the quotes under Why", () => {
+    const list = say(metric ? 50 : 2);
+    expect(list).toHaveLength(1);
+    expect(list[0].text).toContain(`${metric ? "50 mm" : "2 in"} left at wall 1`);
+    expect(list[0].text).toContain("AWS-10");
+    expect(list[0].text).toContain("BK-BF");
+    expect(list[0].more).toBe(WHY.wallEnd);
+    expect(say(metric ? 12 : 0.5)).toHaveLength(1);
+  });
+  it("tip 1 does not fire with no gap, and the next one up is tip 2, not tip 1", () => {
+    expect(say(0)).toEqual([]);
+    const over = say(metric ? 52 : 2.1);
+    expect(over).toHaveLength(1);
+    expect(over[0].text).toContain("a filler of");
+    expect(over[0].text).not.toContain("AWS-10");
+  });
+  it("tip 2: from 2 in to under 9 in (230 mm) says a filler, or a wider end cabinet, and the door and drawer words", () => {
+    const list = say(metric ? 200 : 8.9);
+    expect(list).toHaveLength(1);
+    expect(list[0].text).toContain(`${metric ? "200 mm" : "8.9 in"} left at wall 1: a filler of ${metric ? "200 mm" : "8.9 in"}, or make the end cabinet ${metric ? "200 mm" : "8.9 in"} wider`);
+    expect(list[0].text).toContain("600 mm (23 5/8 in)");
+    expect(list[0].text).toContain("no drawer width limit was found");
+    expect(list[0].more).toBe(WHY.deadSpace);
+    expect(list[0].more).toContain("NOT FOUND in a readable Blum, Grass or Hettich document.");
+  });
+  it("tip 2 does not fire at 9 in (230 mm): that is a cabinet's width", () => {
+    expect(say(metric ? 230 : 9)).toEqual([]);
+    expect(say(metric ? 400 : 16)).toEqual([]);
+  });
+  it("not at a door or a walkway in the gap, and not on a wall with nothing built", () => {
+    const { rm, cabs } = wallEnd(metric ? 100 : 4);
+    rm.openings = [{ id: 1, wall: 0, from: k.inch(143, 3560) * k.u, to: k.inch(144, 3600) * k.u, kind: "door", sill: 0, head: 80 * IN }];
+    expect(tips(rm, cabs, k.fmt)).toEqual([]);
+    rm.openings[0].kind = "window";
+    expect(tips(rm, cabs, k.fmt)).toHaveLength(1);
+    expect(tips(rm, [], k.fmt)).toEqual([]);
+  });
+  it("the near end too: a gap before the first cabinet names the same wall", () => {
+    const rm = k.room(k.inch(144, 3600), k.inch(120, 3000));
+    const r = k.run("A", 0, 0, k.inch(144, 3600));
+    rm.runs = [r];
+    const list = tips(rm, k.row(rm, r, metric ? 30 : 1.2, [k.inch(100, 2500)]), k.fmt);
+    expect(named(list, metric ? "30 mm" : "1.2 in")).toHaveLength(1);
+  });
+});
+
+describe.each(KITS)("corner (%s)", (_n, metric) => {
+  const k = kit(metric);
+  /** Run A on wall 1 (from the corner at the origin) and run B up wall 4 stopping where A's strip begins; A's cabinets start at `a0`. */
+  const ell = (a0: number, names = "Base") => {
+    const rm = k.room(k.inch(144, 3600), k.inch(120, 3000));
+    const a = k.run("A", 0, 0, k.inch(144, 3600));
+    const b = k.run("B", 3, 0, k.inch(120, 3000) - k.depth);
+    rm.runs = [a, b];
+    const first = k.cab(rm, a, names, k.inch(36, 900), a0);
+    const rest = k.row(rm, a, a0 + k.inch(36, 900), [k.inch(36, 900)]);
+    const bs = k.row(rm, b, 0, [k.inch(36, 900)]);
+    return { rm, cabs: [first, ...rest, ...bs] };
+  };
+  it("tip 3: an empty corner, and a plain cabinet in it, both say what fills it", () => {
+    for (const a0 of [k.depth, 0]) {
+      const { rm, cabs } = ell(a0);
+      const list = named(tips(rm, cabs, k.fmt), "Corner");
+      expect(list).toHaveLength(1);
+      expect(list[0].text).toContain("Corner between runs B and A");
+      expect(list[0].text).toContain("NKBA-KPG 29");
+      expect(list[0].text).toContain("JLC-SC");
+      expect(list[0].more).toBe(WHY.corner);
+    }
+  });
+  it("tip 3 does not fire with a blind corner in it, but does just out of its reach", () => {
+    const { rm, cabs } = ell(0, "Blind base");
+    expect(named(tips(rm, cabs, k.fmt), "Corner")).toEqual([]);
+    const away = ell(metric ? 40 : 1.6, "Blind base");
+    expect(named(tips(away.rm, away.cabs, k.fmt), "Corner")).toHaveLength(1);
+    const near = ell(metric ? 38 : 1.5, "Blind base");
+    expect(named(tips(near.rm, near.cabs, k.fmt), "Corner")).toEqual([]);
+  });
+  it("tip 3 does not fire with an appliance in the corner, or with only one run", () => {
+    const { rm, cabs } = ell(k.inch(30, 760));
+    rm.appliances = [k.app(rm, rm.runs[0], "refrigerator", 0)];
+    expect(named(tips(rm, cabs, k.fmt), "Corner")).toEqual([]);
+    rm.appliances = [];
+    rm.runs = [rm.runs[0]];
+    expect(named(tips(rm, cabs.slice(0, 2), k.fmt), "Corner")).toEqual([]);
+  });
+});

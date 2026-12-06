@@ -145,6 +145,7 @@ export function frontLine(room: Room, r: Run, cabs: Cab[]): number;
 export function halfPieces(room: Room): { half: number; poly: V2[]; z0: number; z1: number }[];
 export function runRect(room: Room, r: Run): V2[];
 export function runMark(room: Room, r: Run): { poly: V2[]; z0: number; z1: number };
+export function sSpan(room: Room, r: Run, t0: number, t1: number): [number, number];
 export function runEnds(room: Room, r: Run): { g: Seg; left: V2; length: number; forward: boolean };
 export function apply(m: Frame, p: V3): V3;
 export function compose(a: Frame, b: Frame): Frame;
