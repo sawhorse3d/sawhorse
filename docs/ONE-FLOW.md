@@ -26,9 +26,11 @@ The owner's words: "nested menu after nested menu", "buttons aren't near each ot
 | F2 | A wall (or half wall or invisible wall) with no run on it, with the **Run** tool or from **2 · Runs** | One pop-over: **Base**, **Uppers** or **Both**; depth and heights from the project; **Fill with** a list of cabinets that fit the free length between doors and windows, each with its width; a countertop tick for base runs | The run, its cabinets side by side from the wall's corner, each on its ladder when the project base is a ladder, the top, labelled A1, A2 ..., in one undo step | "Run along it", "Draw a run", "Add uppers over the base runs", Generate + Place + "Fill the run" for a plain run | M |
 | F3 | A cabinet's left or right side on a run | **Add cabinet** (the kinds that fit the space left), **Add refrigerator**, **Add dishwasher**, **Add range**, **Add filler** | The cabinet or appliance against that side, the run grown or split to hold it, its clearances kept, its ladder with it | **2b · Appliances › On run / Add**, Cabinet › **Place › Right of / Left of**, Rows › **Filler / Scribe filler / New cabinet** | M |
 | F4 | A cabinet (the ladder is made with it) | The cabinet's checks show its ladder's line: length, depth, "on the floor"; **Put it on the floor** when it is not | A base frame is made with every base cabinet when the project base is a ladder; a row's frames are joined when cabinets meet | **Rows and base frames › Put the row on a base frame** for the common case; the panel stays for splits and lumber choices | M |
+| F6 | A cabinet or a row of cabinets (one or several selected) | **Uppers over it** and **Base under it** on the selected cabinets' checks, with the project's depth and heights shown | An uppers run over exactly the row's span (stopped by windows and tall cabinets), filled with uppers one per base cabinet below, joints lined up, the project's depth; or the reverse, a base run under an uppers row | **2 · Runs › Add uppers over the base runs / over run X**, **2b › Add uppers over fridge** for a run with cabinets | M |
+| F7 | **New cabinet** (a button at the top of the Cabinet panel) | A cabinet started from the project alone: its sheet, ladder base with no toe kick, height for its kind, pulls, and one of the shop's standard widths | Nothing until **Generate**; the panel no longer silently edits the cabinet it just made | The click on empty space that today starts a new cabinet; the draft copied from the last cabinet | S |
 | F5 | Nothing: the strip at the top of the Room panel | One list of findings across both plugins (room check, rows, doors that cannot open, a frame off the floor, a cabinet not the project's), each with its button | Nothing new is made; fixes act as they do now | The checks spread over the Room panel, the Rows panel and the Cabinet panel's **Checks** | M |
 
-Order: F1, F2, F3, F4, F5. F2 and F3 need the room plugin to ask the cabinet plugin to build (a plugin-to-plugin request through the platform, or one plugin). F4 needs the base-frame follow fixes of 2026-12-05.
+Order: F1, F7, F2, F3, F6, F4, F5. F2 and F3 need the room plugin to ask the cabinet plugin to build (a plugin-to-plugin request through the platform, or one plugin). F4 needs the base-frame follow fixes of 2026-12-05.
 
 ### F2 in detail: a run from one pop-over
 
@@ -44,6 +46,73 @@ Order: F1, F2, F3, F4, F5. F2 and F3 need the room plugin to ask the cabinet plu
 - **What fits.** The space from that side to the next thing on the run (a cabinet, an appliance's clearance, the wall, the run's end). Cabinets whose width fits; appliances whose width with clearances fits; a filler of the whole gap when under 9 in.
 - **Refrigerator.** The owner's fridge wall is a pantry, the fridge, a pantry, a cabinet over ([ROADMAP](ROADMAP.md) 2d). After **Add refrigerator** the cabinet over it is offered in the same pop-over, as the Cabinet panel's "Cabinet over the fridge" does today.
 - **Growing the run.** On a wall with length left, the run grows by what was added; across the run's end into free wall, the run extends; into a door, refused.
+
+### F6 in detail: uppers over a row, a base under one
+
+- **What exists.** `uppersOver` (room.js) already makes empty uppers runs over base runs, minus doors, windows and runs already there, from the hidden "New run: Uppers" sizes; `overAppliance` makes a run tied to an appliance (`over`); the Cabinet panel's "Cabinet over the fridge" is the one case that makes a cabinet over something. Nothing makes uppers over a row of cabinets, and nothing makes a base under uppers.
+- **The flow.** Select a cabinet, or several in one row. The checks under it show one line: "Uppers over this row: 60 in, 12 in deep, 30 in high, from 54 in." with the button. The run spans the row (not the whole wall), so a pantry at the end is not covered; a window in the span stops it and the line says so. The uppers are one per base cabinet below, same widths, so the joints line up; a base cabinet under 9 in shares an upper with its neighbour. **Base under it** is the mirror for a row of uppers, the base cabinets the project's depth and height.
+- **Refusals.** No project heights ("Set the heights in Project setup first"); the row is on a half wall ("Uppers hang on a full wall"); a tall cabinet in the row ("Pantry 1 reaches the uppers: it is left out"); a span under 9 in.
+- **Needs.** The room plugin asking the cabinet plugin to build (as F2), the uppers depth from the project heights rather than `settings.wall`, and the preset "wall" with the fill widths.
+
+## What a walk through the screens found
+
+Two reviewers walked the room and cabinet flows on 2026-12-05, reading every status line, help note and refusal (from the code, not clicked through). What they counted:
+
+| Job | Clicks and keys | Panel switches | Section headers opened |
+|---|---|---|---|
+| A room with a door and a window, two base runs, uppers, a fridge, a top, before any cabinet | about 45 | the Plugins pane once, then Room layout to Cabinet generator and back for each kind of cabinet | 7 or more; the sections are one accordion, so each opens by closing the last |
+| A 25 in pantry, a 15 in drawer base, a sink base, the row on a ladder | about 22 | 2 | 1 |
+
+Three steps in the cabinet flow are not in the shop workflow page at all: a click on empty space to start a new cabinet, that the new cabinet is selected after **Generate** so the panel then edits it, and clicking a cabinet to see its row. The owner's words for this: the instructions do not make sense.
+
+### Silent changes to stop
+
+Each of these moves or changes something without a word on the screen. They break the fail-closed rule and are fixed before, or with, the flow that touches them.
+
+| What happens | Where | Fix |
+|---|---|---|
+| A base cabinet carried over an uppers run is dropped on it, at the uppers' height; the status says "Click to put Base 1 on run B" | `spotFor` sorts runs by kind but never filters; `whyNot` does not check kind; `addSpot` does (`runTakes`) | Place uses `runTakes`: a run of the wrong kind is not a target, the status says "Run B is uppers" |
+| "Add refrigerator" with "On run —" puts it on the first tall run | `applianceAction` falls back to the first run of the kind | Refuse: "Pick the run first" (gone with F3) |
+| A fridge is added at the first free gap, not where the owner looks | `addAppliance` with no `at` | Gone with F3 (it goes where you clicked) |
+| "Walls on the other side" with no wall picked flips wall 1, and drops the runs and doors on the flipped walls | `flipWalls`, `Number(editWall) \|\| 0` | The button names the wall; a confirm lists what goes |
+| "Remove wall 2" drops its runs and doors | `removeWall` | Confirm: "Remove wall 2 and the run and door on it?" |
+| "Remove the room" drops the appliances; the confirm does not say so | `clearRoom` | Say it |
+| "Set runs to the project's heights" also changes the countertop thickness | `snapRuns` | Name both in the button |
+| "Add uppers over the base runs" uses the hidden "New run: Uppers" depth, which can differ from the project's, and makes empty runs with no message | `uppersOver(room, runs, settings.wall)` | Gone with F6 |
+| Esc, or picking any other tool, commits the walls drawn so far as an open chain | the painter's `onCancel` and `onDeactivate` | Esc asks, or the status says "Walls kept" |
+| A typed door or window top is clamped to the wall height without a word | `addSpan`, `paintRoom` | Say "Top set to the wall's 96 in" |
+| A click more than 12 in from a wall does nothing and says nothing | `reach()` | Status: "Nothing near: click within 12 in of a wall" (and F1's snap distance) |
+| The next new cabinet starts from the last one: its end pieces, appliance opening, blind corner, sink, hinge and pulls carry over | `draft = { ...typed, name }` after Generate | F7: a new cabinet starts from the project |
+| **Start from** right after **Generate** rebuilds the cabinet just made as the new preset, renamed, because the new cabinet is selected | the select after Generate | F7: a **New cabinet** button; the panel says whose settings it shows |
+| **Start from** throws away a width typed before it | `applyPreset` sets the preset's width | Keep a typed width |
+| Typing a thickness clears the sheet's name, so the cabinet is no longer "the project's sheet" | the Sheet select's "Typed below" | Keep the sheet; say when the thickness differs |
+| The Place choice, filler and base are kept per app, not per document, and change after a corner cabinet | app storage `place`, `filler`, `base` | Keep them with the document; show the choice on the Generate button ("Generate right of Pantry 1") |
+| "Cabinet over the fridge" applies the wall preset over the panel's settings and ignores the Depth field | `overFridgeNow` | Gone with F3 (the fridge offers its cabinet over) |
+
+### One name for one thing
+
+The same action or value has several names on screen. Each gets one.
+
+| Thing | Names today | One name |
+|---|---|---|
+| Uppers | "Uppers (wall cabinets)", "wall run", "Add uppers over the base runs", "Add uppers over fridge" (an empty run), "Cabinet over the fridge" (a cabinet) | **Uppers** for the run and the cabinets; "over" always makes cabinets |
+| Change a wall's length | **Pick**, **Change wall** select, the wall table, "pick Wall" in the first status line | **Pick**, and a click on a table row is Pick; the status says "Click Wall" |
+| Doors and windows | the painter's Door and Window, **3 · Doors and windows** with "Mark a", two Sill fields writing one setting | The painter; the section keeps the table only |
+| Depth | "Depth" (new runs), "Depth" (the picked run), "Cabinet over it: depth", "Depth over the fridge" | "Depth of new runs", "Depth of run B", one fridge-cabinet depth |
+| Label cabinets | "Label cabinets by run", "Label cabinets", "Labels out of date" | **Label cabinets** |
+| Rebuild a cabinet | "Replace it with these settings", "Rebuild it anyway", "Add another like this" | **Rebuild** and **Add another** |
+| Blind corner | "Right end in the corner", "Make Base 1 blind right", "Blind corner base" | "Blind: right end in the corner" |
+| The ladder | "base frame", "ladder", "frame", "sleeper" (its parts) | **Ladder base**, as Project setup says; sleeper and rail stay as part names |
+| Not the project's | "Not the project's", "Differs" | **Differs from Project setup** |
+| The sink | **Start from** presets, Layout's "Farmhouse sink", Ends' "Farmhouse (apron-front) sink" and "Sink width" | One **Sink** group on a sink base only |
+
+### Sections in the order you work
+
+- **Room panel:** today 1 Room, 2 Runs, 2b Appliances, 3 Doors and windows, 4 Cabinets, 5 Countertops, 6 Lights. The order a person works is walls (with doors and windows painted in), runs, cabinets, appliances, tops, lights. Section 3 duplicates the painter and goes. Numbers go too: the Room panel's "4 · Cabinets", the Cabinet panel's "4 · Materials" and Project setup's "4 · Cabinets" are three different fours.
+- **Cabinet panel:** about 104 fields in 11 groups. For this shop a cabinet differs from the project on about 15: start from, name, where it goes, width, height, depth, style, shelves, drawers, doors and hinge side, blind corner, end pieces, appliance openings, the sink, the fridge cabinet's depth. Those stay open. The other nine groups fold under **More**, each with one line that says what it is set to and "from Project setup" when it is. **Test cuts** is not a cabinet setting and moves beside Nesting; **Cuts and holes** is a check and moves to the checks.
+- **Units on every number.** The panels print lengths with no unit ("24 × 34 1/2 × 23 1/4", "60 long", "the width 15"), some with a hard-coded unit the document may not use ("fronts 1 mm"). Every printed length carries the document's unit. The exact lines are in [ONE-FLOW-TEXT.md](ONE-FLOW-TEXT.md).
+
+The words to change, line by line with rewrites, are in [ONE-FLOW-TEXT.md](ONE-FLOW-TEXT.md).
 
 ## What else to streamline
 

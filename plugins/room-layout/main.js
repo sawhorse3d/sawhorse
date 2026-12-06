@@ -18,7 +18,7 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, runTakes, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, startOn, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, wrongKind, isPlain } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, runTakes, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, startOn, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, wrongKind, isPlain } from "./room.js";
 import { roomItems } from "./items.js";
 import { applianceAction, applianceChange, applianceFindings, applianceSection } from "./appliances.js";
 import { flipWalls, goesLine, removeRoomLine, removeWall } from "./walledit.js";
@@ -259,7 +259,11 @@ async function build(next, title, more, cabsNow) {
 
 /** Every cabinet standing at the top of the model: component copies, shown, not the room, not a
  * base frame and not a test cut. @returns {Promise<Cab[]>} */
-async function cabinets() {
+const cabinets = async () => (await scan()).cabs;
+
+/** The cabinets, and the base frames (ladders) standing at the top of the model, in one read: a
+ * cabinet's floor is its frame's top (room.js floorFor). @returns {Promise<{ cabs: Cab[], frames: import("./room.js").FrameBox[] }>} */
+async function scan() {
   const [nodes, defs, solids] = await Promise.all([model.nodes(), model.definitions(), model.solids()]);
   const byDef = new Map(defs.map((d) => [d.id, d]));
   const byNode = new Map(nodes.map((n) => [n.id, n]));
@@ -277,11 +281,16 @@ async function cabinets() {
   }
   /** @type {Cab[]} */
   const out = [];
+  /** @type {import("./room.js").FrameBox[]} */
+  const frames = [];
   for (const n of nodes) {
     if (n.kind !== "instance" || n.parent != null || !n.visible || n.id === groupId || n.tag === "Test cuts" || n.tag === WALLS_TAG || n.tag === RUNS_TAG || n.tag === TOPS_TAG) continue;
-    if (/^Base frame\b/.test(n.label)) continue;
     const d = n.definition == null ? undefined : byDef.get(n.definition);
     if (!d || !(d.max[0] > d.min[0] && d.max[1] > d.min[1] && d.max[2] > d.min[2])) continue;
+    if (/^Base frame\b/.test(n.label)) {
+      frames.push({ id: n.id, name: n.name ?? n.label, min: d.min, max: d.max, world: n.transform });
+      continue;
+    }
     // Where it really stands: its parts say, since the generator builds a cabinet beside a neighbour already turned.
     // A farmhouse sink is drawn in its cabinet and is no part of it (the cabinet generator's SINK).
     const every = parts.get(n.id) ?? [];
@@ -292,7 +301,7 @@ async function cabinets() {
     const f = cabinetFrame(n.transform, d, { left: hull(named("Left side")), right: hull(named("Right side")), all: mine, shown: mine.length < every.length });
     out.push({ id: n.id, name: n.name ?? n.label, min: f.min, max: f.max, world: f.world, node: n, ...(sink ? { sink } : {}) });
   }
-  return out;
+  return { cabs: out, frames };
 }
 
 /** Name each run's cabinets by their place, and take the place off loose ones. @param {import("sawhorse").Batch} b @param {Cab[]} cabs @param {Room} r */
@@ -338,7 +347,10 @@ async function packRun(id) {
   list.forEach((m, k) => {
     if (plan.held.has(m.cab.id)) return;
     const back = alongRun(room, r, m.cab).back;
-    const target = frameOnRun(room, r, m.cab, p.t[k], footprint(m.cab).z0, back < -TOL && lineOf(room, r.wall) ? back : 0);
+    // On the floor or its base frame (a wall run's cabinets keep their height).
+    const off = back < -TOL && lineOf(room, r.wall) ? back : 0;
+    const z0 = r.kind === "wall" ? footprint(m.cab).z0 : floorFor(m.cab, lastFrames, frameOnRun(room, r, m.cab, p.t[k], 0, off));
+    const target = frameOnRun(room, r, m.cab, p.t[k], z0, off);
     moves.set(m.cab.id, target);
     b.transform([{ node: m.cab.id }], /** @type {import("sawhorse").Transform} */ (moveTo(IDENTITY, m.cab.world, target)));
   });
@@ -357,7 +369,7 @@ async function addToRun(id, runId) {
   const c = cabs.find((x) => x.id === id);
   const r = room.runs.find((x) => x.id === runId);
   if (!c || !r || !isPlain(c.node.transform)) return;
-  const spot = addSpot(room, r, c, cabs);
+  const spot = addSpot(room, r, c, cabs, lastFrames);
   if (!spot) return void (await ui.notify(`No room for ${bareName(c.name)} on run ${runId} now.`, { kind: "warning" }));
   const b = model.batch(`Add ${bareName(c.name)} to run ${runId}`);
   b.transform([{ node: c.id }], /** @type {import("sawhorse").Transform} */ (moveTo(IDENTITY, c.world, spot.frame)));
@@ -366,6 +378,25 @@ async function addToRun(id, runId) {
     await b.commit();
   } catch (e) {
     await ui.notify(`Add to run: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
+  }
+}
+
+/** Put a cabinet on the floor, or on its base frame (room.js floorMoves): it and the frame it stands on
+ * move straight down (or up) together, one undo step. A plugin's batch is not followed by the cabinet
+ * generator (model.followTransforms hears the person's tools only), so the frame is moved here, once.
+ * @param {number} id */
+async function putOnFloor(id) {
+  const { cabs, frames } = await scan();
+  const c = cabs.find((x) => x.id === id);
+  if (!c) return;
+  const moves = floorMoves(c, frames);
+  if (!moves.length) return void (await ui.notify(`${bareName(c.name)} is where it belongs already.`));
+  const b = model.batch(`Put ${bareName(c.name)} on the floor`);
+  for (const m of moves) b.transform([{ node: m.id }], /** @type {import("sawhorse").Transform} */ ({ ...IDENTITY, translation: [0, 0, m.dz] }));
+  try {
+    await b.commit();
+  } catch (e) {
+    await ui.notify(`Put on the floor: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
   }
 }
 
@@ -422,6 +453,8 @@ function faceLabel(g) {
 let findings = [];
 /** @type {Cab[]} */
 let lastCabs = [];
+/** The base frames standing in the model, read with the cabinets: a cabinet's floor is one's top (room.js floorFor). @type {import("./room.js").FrameBox[]} */
+let lastFrames = [];
 /** What "Add to run" offers for the cabinets on no run: a button each, or a line saying why not. @type {{ offers: { cab: Cab, run: Run }[], none: Cab[] }} */
 let adds = { offers: [], none: [] };
 /** The loose cabinets "Add to run" is for: the selected ones, else the first five. @param {Cab[]} loose */
@@ -476,7 +509,7 @@ function body() {
   if (planNow) out.push({ type: "image", id: "plan", src: planNow, alt: "The room from above: walls solid, half walls dotted, invisible walls dashed, runs filled", width: 276 });
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
-    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs and top to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : "Label cabinets", primary: f.tone === "error" });
+    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs and top to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : f.fix.kind === "floor" ? (f.fix.what === "frame" ? "Put it on its base frame" : "Put it on the floor") : "Label cabinets", primary: f.tone === "error" });
   });
 
   out.push({ type: "checkbox", id: "snapOn", label: "Snap", value: settings.snapOn }, length("snapNear", "Catch within", settings.snapNear));
@@ -666,18 +699,18 @@ function refresh() {
     .then(async () => {
       await syncProject();
       await load();
-      lastCabs = await cabinets();
+      ({ cabs: lastCabs, frames: lastFrames } = await scan());
       // As the model has it (an undo or the Tags pane may have changed it).
       const solids = await model.solids();
       const walls = solids.filter((x) => x.tag === WALLS_TAG);
       wallsShown = !walls.length || walls.some((x) => x.visible);
-      findings = [...sketchFindings(room, fmt), ...check(room, lastCabs, fmt, proj), ...applianceFindings(room, lastCabs, fmt)];
+      findings = [...sketchFindings(room, fmt), ...check(room, lastCabs, fmt, proj, lastFrames), ...applianceFindings(room, lastCabs, fmt)];
       // The tops in the model are as the cabinets stand when the room was last built: say so when they have moved since.
       if (groupId != null && topsStale(tops(room, lastCabs), solids.filter((x) => x.tag === TOPS_TAG))) findings.push({ tone: "info", text: "The countertops do not match the cabinets as they stand now.", fix: { kind: "tops" } });
       const loose = membership(room, lastCabs).loose.filter((c) => isPlain(c.node.transform));
       adds = { offers: [], none: [] };
       for (const c of await addCandidates(loose)) {
-        const runs = room.runs.filter((r) => addSpot(room, r, c, lastCabs));
+        const runs = room.runs.filter((r) => addSpot(room, r, c, lastCabs, lastFrames));
         if (runs.length) adds.offers.push(...runs.map((run) => ({ cab: c, run })));
         else adds.none.push(c);
       }
@@ -824,6 +857,7 @@ panel = await ui.registerPanel({
         editRun = f.run;
       }
       else if (f?.kind === "tops") await build(room, "Fit the countertops to the cabinets");
+      else if (f?.kind === "floor" && f.cab != null) await putOnFloor(f.cab);
       else if (f?.kind === "close") {
         const c = closeGap(room);
         if ("error" in c) await ui.notify(c.error, { kind: "error" });
@@ -1393,6 +1427,8 @@ await ui.registerTool(guarded(wallsTool("line")));
 
 /** The cabinet being placed. @type {Cab | null} */
 let carry = null;
+/** The cabinets read when the carry was picked up, for the moves while `lastCabs` is empty. @type {Cab[]} */
+let carryCabs = [];
 /** Where it would go. `made`: over no run, so it starts one on its wall (or joins the run it touches). `refused`: the run under the
  * cursor does not take this kind of cabinet; `why` is the whole line. @type {{ run: Run, t: number, frame: import("./room.js").Frame, ok: boolean, why: string, made: boolean, refused?: boolean, caught?: import("./room.js").Caught } | null} */
 let spot = null;
@@ -1439,12 +1475,12 @@ function spotFor(p, c, cabs) {
   const others = cabs.filter((x) => x.id !== c.id);
   const taken = (membership(room, others).byRun.get(r.id) ?? []).map((m) => /** @type {[number, number, string]} */ ([m.t0, m.t1, bareName(m.cab.name)]));
   const snap = snapAlong(want, w, length, taken, grid(), near(), r.id);
-  // On the floor, or the base frame it stood on (under 12 in); one that hung on a wall comes down.
-  const stood = footprint(c).z0;
-  const z0 = r.kind === "wall" ? r.bottom : stood > 12 * IN ? 0 : Math.max(stood, 0);
   // On an invisible wall a cabinet deeper than the run has its front in line with the run's fronts and its back past the line.
   const deep = lineOf(room, r.wall) && c.max[1] - c.min[1] > r.depth + TOL;
-  const frame = frameOnRun(room, r, c, snap.t, z0, deep ? frontLine(room, r, others) - (c.max[1] - c.min[1]) : 0);
+  const back = deep ? frontLine(room, r, others) - (c.max[1] - c.min[1]) : 0;
+  // On the floor or a base frame (floorFor), never at whatever height it was left at; a wall run's bottom for uppers.
+  const z0 = r.kind === "wall" ? r.bottom : floorFor(c, lastFrames, frameOnRun(room, r, c, snap.t, 0, back));
+  const frame = frameOnRun(room, r, c, snap.t, z0, back);
   // Fail closed: say why it would not fit before it is dropped.
   const why = whyNot(room, r, { ...c, world: frame }, others);
   return { run: r, t: snap.t, frame, ok: !why, why, made: false, caught: snap.caught };
@@ -1455,9 +1491,8 @@ function startSpot(p, c, cabs) {
   const hit = startOn(room, c, p, reach(), grid(), near());
   if (!hit) return null;
   const others = cabs.filter((x) => x.id !== c.id);
-  // The same base as a run's own cabinet: on the floor, or the uppers' bottom.
-  const stood = footprint(c).z0;
-  const z0 = hit.run.kind === "wall" ? hit.run.bottom : stood > 12 * IN ? 0 : Math.max(stood, 0);
+  // The same floor as a run's own cabinet: the floor or its base frame, or the wall run's bottom.
+  const z0 = hit.run.kind === "wall" ? hit.run.bottom : floorFor(c, lastFrames, frameOnRun(room, hit.run, c, hit.t, 0, 0));
   const frame = frameOnRun(room, hit.run, c, hit.t, z0, 0);
   const why = hit.why || whyNot(room, hit.run, { ...c, world: frame }, others);
   return { run: hit.run, t: hit.t, frame, ok: !why, why, made: true, caught: hit.caught };
@@ -1517,7 +1552,10 @@ await ui.registerTool(guarded({
     carry = null;
     // A cabinet already selected is the one to place.
     const sel = await model.selection();
-    if (sel.length === 1) carry = await cabinetOf(sel[0], await cabinets());
+    if (sel.length === 1) {
+      carryCabs = await cabinets();
+      carry = await cabinetOf(sel[0], carryCabs);
+    }
     return showPlace(tool);
   },
   onDeactivate: () => {
@@ -1532,13 +1570,15 @@ await ui.registerTool(guarded({
     if (!carry) {
       if (e.type === "click") {
         const cabs = await cabinets();
+        carryCabs = cabs;
         carry = await cabinetOf(e.picked?.entity ?? e.snap?.entity, cabs);
         if (!carry) await ui.notify("Click a cabinet, not the room or a wall.", { kind: "warning" });
       }
       return showPlace(tool);
     }
     const p = floorPoint(e);
-    spot = p ? spotFor(p, carry, lastCabs.length ? lastCabs : await cabinets()) : null;
+    // The cabinets as last read (refresh keeps them; carryCabs from the click that picked the carry): no model read per move.
+    spot = p ? spotFor(p, carry, lastCabs.length ? lastCabs : carryCabs) : null;
     if (e.type === "click") {
       if (spot?.ok) {
         const c = carry;

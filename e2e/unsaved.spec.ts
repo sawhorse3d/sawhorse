@@ -650,7 +650,7 @@ test("the naming dialog: a press outside its field leaves the typing in the fiel
   const d = (await page.locator("dialog.name-dialog").boundingBox())!;
   await page.mouse.click(d.x + 3, d.y + 3);
   await expect(name).toBeFocused();
-  await page.keyboard.press("Control+a");
+  await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("Side");
   await expect(name).toHaveValue("Side");
   await page.keyboard.press("Enter");

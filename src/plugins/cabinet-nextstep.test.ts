@@ -21,13 +21,16 @@ describe("the Cabinet panel's next step", () => {
     expect(nextStep(at({ cabinets: 2 }))).toBe("Next: Cut list > Nesting.");
     expect(nextStep(at({ cabinets: 2, hasProject: true, selected: true }))).toBe("Next: Cut list > Nesting.");
   });
+  it("cabinets and a room with walls but no run: place it on a run, not the cut list", () => {
+    expect(nextStep(at({ cabinets: 2, room: "bare" }))).toBe("Next: Room layout, to place it on a run.");
+    expect(nextStep(at({ cabinets: 2, room: "bare", selected: true }))).toBe("Next: Room layout, to place it on a run.");
+    expect(nextStep(at({ cabinets: 1, hasProject: true, room: "bare" }))).not.toMatch(/Nesting/);
+  });
   it("any other state says nothing", () => {
     expect(nextStep(at({ cabinets: 2, room: "runs" }))).toBe("");
-    expect(nextStep(at({ cabinets: 2, room: "bare", selected: true }))).toBe("");
-    expect(nextStep(at({ cabinets: 2, room: "bare" }))).toBe("");
   });
-  it("is at most eight words", () => {
-    for (const s of [at({}), at({ cabinets: 1, room: "runs", selected: true }), at({ cabinets: 1 })]) expect(nextStep(s).split(/\s+/).length).toBeLessThanOrEqual(8);
+  it("is at most nine words", () => {
+    for (const s of [at({}), at({ cabinets: 1, room: "runs", selected: true }), at({ cabinets: 1 }), at({ cabinets: 1, room: "bare" })]) expect(nextStep(s).split(/\s+/).length).toBeLessThanOrEqual(9);
   });
   it("is added after a note, and a note with no step is as it was", () => {
     expect(withNext("Adds Base 1: 24 wide.", at({}))).toBe("Adds Base 1: 24 wide. Next: Shop > Project setup.");

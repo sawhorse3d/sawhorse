@@ -9,7 +9,7 @@ import { HAND_WORK_TYPE } from "../nesting/cnc";
 import { SVG_TYPE as NEST_SVG } from "../nesting/svg";
 import { DXF_TYPE as SHEET_DXF, PNG_TYPE as SHEET_PNG, SVG_TYPE as SHEET_SVG } from "../sheets/runExport";
 import { EXPORTS, MTL_TYPE, textureType } from "./exports";
-import { type FileType, saveFile, SHZ, withExtension } from "./files";
+import { type FileType, saveFile, saveFileLate, SHZ, withExtension } from "./files";
 
 /** An export type, as the STL exporter names it. */
 const STL: FileType = { description: "STL", mime: "model/stl", extensions: [".stl"] };
@@ -234,6 +234,21 @@ describe("every save the page sends to the shell", () => {
     expect(core.invoke).toHaveBeenCalledOnce();
   });
 
+  it("the bytes are made before the dialog opens (#120): the file is the model at the click", async () => {
+    const order: string[] = [];
+    dialog.save.mockImplementation(async () => {
+      order.push("dialog");
+      return "/home/me/cabinet.shz";
+    });
+    const r = await saveFileLate("Untitled.shz", SHZ, undefined, {}, async () => {
+      order.push("bytes");
+      return bytes;
+    });
+    expect(order).toEqual(["bytes", "dialog"]);
+    expect(r).toEqual({ name: "cabinet.shz", handle: { kind: "tauri", path: "/home/me/cabinet.shz" } });
+    expect(core.invoke.mock.calls.filter((c) => c[0] === "save_file_atomic")[0][1]).toBe(bytes);
+  });
+
   it("a plugin's file.save (no handle, only the dialog's answer) is asked about like any Save As, and never sends consent by itself", async () => {
     // The plugin bridge calls saveFile(name, bytes, type, undefined, { confirmDownload, signal }):
     // the headers come from the dialog's path alone.
@@ -245,5 +260,136 @@ describe("every save the page sends to the shell", () => {
     expect(headers(0)).toEqual({ ...only("/home/me/report.md"), "x-chosen": encodeURIComponent("/home/me/report") });
     expect(dialog.confirm).toHaveBeenCalledWith("report.md already exists. Replace it?", expect.anything());
     expect(core.invoke).toHaveBeenCalledOnce();
+  });
+});
+
+// A browser (no desktop bridge): the save picker where the browser has one, opened before the
+// bytes are made; else a download, named by the person (Save As) or asked about
+// (confirmDownload, a plugin's save), never under a name nobody chose.
+describe("saving in a browser", () => {
+  const w = window as unknown as Record<string, unknown>;
+  const bytes = new Uint8Array([80, 75, 3, 4]);
+  /** The names of the downloads handed to the browser, in order. */
+  let named: string[] = [];
+  let clicked: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    delete w.__TAURI_INTERNALS__;
+    named = [];
+    clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      named.push(this.download);
+    });
+    (URL as unknown as { createObjectURL: unknown }).createObjectURL ??= () => "blob:x";
+    (URL as unknown as { revokeObjectURL: unknown }).revokeObjectURL ??= () => {};
+  });
+  afterEach(() => {
+    clicked.mockRestore();
+    delete w.showOpenFilePicker;
+    delete w.showSaveFilePicker;
+  });
+  /** A browser with the File System Access API, whose save picker answers `pick`. */
+  const picker = (pick: () => Promise<unknown>) => {
+    w.showOpenFilePicker = vi.fn();
+    w.showSaveFilePicker = vi.fn(pick);
+  };
+  /** A file handle the picker gives: its name, and what is written to it. */
+  const fileNamed = (name: string, writes: Uint8Array[], fail?: Error) => ({
+    name,
+    getFile: async () => new File([], name),
+    createWritable: async () => {
+      if (fail) throw fail;
+      return {
+        write: async (d: BufferSource) => void writes.push(new Uint8Array(d as ArrayBuffer)),
+        close: async () => {},
+      };
+    },
+  });
+  const abort = () => new DOMException("The user aborted a request.", "AbortError");
+  const refused = () => new DOMException("Must be handling a user gesture to show a file picker.", "SecurityError");
+
+  it("the picker opens before the bytes are made, and the bytes go to the file it gave", async () => {
+    const order: string[] = [];
+    const writes: Uint8Array[] = [];
+    picker(async () => {
+      order.push("picker");
+      return fileNamed("kitchen.shz", writes);
+    });
+    const r = await saveFileLate("Untitled.shz", SHZ, undefined, {}, async () => {
+      order.push("bytes");
+      return bytes;
+    });
+    expect(order).toEqual(["picker", "bytes"]);
+    expect(writes).toEqual([bytes]);
+    expect(r).toMatchObject({ name: "kitchen.shz", handle: { kind: "fsa" } });
+    expect(r?.downloaded).toBeUndefined();
+    expect(w.showSaveFilePicker).toHaveBeenCalledWith({ suggestedName: "Untitled.shz", types: [{ description: "Sawhorse document", accept: { "application/vnd.sawhorse.shz": [".shz"] } }] });
+  });
+
+  it("a picker the person cancels saves nothing, and the bytes are never made", async () => {
+    picker(async () => {
+      throw abort();
+    });
+    const made = vi.fn(async () => bytes);
+    expect(await saveFileLate("Untitled.shz", SHZ, undefined, { askName: async () => "never" }, made)).toBeNull();
+    expect(made).not.toHaveBeenCalled();
+    expect(named).toEqual([]);
+  });
+
+  it("a picker the browser refuses (the click is too long ago): Save As asks the name, and the download is that name with the extension", async () => {
+    picker(async () => {
+      throw refused();
+    });
+    const askName = vi.fn(async () => "kitchen v2");
+    const r = await saveFileLate("Untitled.shz", SHZ, undefined, { askName }, async () => bytes);
+    expect(askName).toHaveBeenCalledWith("Untitled");
+    expect(r).toEqual({ name: "kitchen v2.shz", downloaded: true });
+    await vi.waitFor(() => expect(named).toEqual(["kitchen v2.shz"]));
+  });
+
+  it("no picker (Firefox, Safari, ?io=basic): the name is asked, offered as the stem; a typed extension or slash is taken care of", async () => {
+    const askName = vi.fn(async () => " shop/bench.shz ");
+    const r = await saveFile("cabinet.shz", bytes, SHZ, undefined, { askName });
+    expect(askName).toHaveBeenCalledWith("cabinet");
+    expect(r).toEqual({ name: "shop-bench.shz", downloaded: true });
+    await vi.waitFor(() => expect(named).toEqual(["shop-bench.shz"]));
+  });
+
+  it("Cancel in the question saves nothing", async () => {
+    expect(await saveFile("cabinet.shz", bytes, SHZ, undefined, { askName: async () => null })).toBeNull();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(named).toEqual([]);
+  });
+
+  it("a download no one named here (a plugin's save) is asked about, as before: No saves nothing, Yes downloads under the name given", async () => {
+    expect(await saveFile("report.csv", bytes, CSV_TYPE, undefined, { confirmDownload: async () => false })).toBeNull();
+    const r = await saveFile("report.csv", bytes, CSV_TYPE, undefined, { confirmDownload: async () => true });
+    expect(r).toEqual({ name: "report.csv", downloaded: true });
+    await vi.waitFor(() => expect(named).toEqual(["report.csv"]));
+  });
+
+  it("a save with no question at all downloads under the name given, and says so", async () => {
+    const r = await saveFile("Untitled.shz", bytes, SHZ);
+    expect(r).toEqual({ name: "Untitled.shz", downloaded: true });
+    await vi.waitFor(() => expect(named).toEqual(["Untitled.shz"]));
+  });
+
+  it("a file the picker gave that cannot be written goes to the downloads under its name, with no second question", async () => {
+    picker(async () => fileNamed("kitchen.shz", [], new Error("NotAllowedError")));
+    const askName = vi.fn(async () => "other");
+    const r = await saveFile("Untitled.shz", bytes, SHZ, undefined, { askName });
+    expect(askName).not.toHaveBeenCalled();
+    expect(r).toEqual({ name: "kitchen.shz", downloaded: true });
+    await vi.waitFor(() => expect(named).toEqual(["kitchen.shz"]));
+  });
+
+  it("Save to the file a picker gave before writes back to it without a picker", async () => {
+    const writes: Uint8Array[] = [];
+    const h = fileNamed("kitchen.shz", writes);
+    picker(async () => {
+      throw new Error("not asked");
+    });
+    const r = await saveFile("kitchen.shz", bytes, SHZ, { kind: "fsa", handle: h });
+    expect(w.showSaveFilePicker).not.toHaveBeenCalled();
+    expect(writes).toEqual([bytes]);
+    expect(r).toMatchObject({ name: "kitchen.shz", handle: { kind: "fsa", handle: h } });
   });
 });
