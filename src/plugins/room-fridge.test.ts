@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addAppliance } from "../../plugins/room-layout/appliances.js";
+import { addAppliance, applianceChange, applianceSection, applianceState } from "../../plugins/room-layout/appliances.js";
 import { emptyRoom, readRoom, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
 import { fridgeParts } from "../../plugins/room-layout/fridge.js";
 import { FRIDGE_STYLES } from "../../plugins/room-layout/appliancekinds.js";
@@ -87,5 +87,28 @@ describe("a refrigerator in the room", () => {
     const { room } = fridgeRoom();
     const gone = { ...room, runs: [] };
     expect(fridgeParts(gone, room.appliances![0])).toBeNull();
+  });
+});
+
+describe("the fridge's style in the panel", () => {
+  it("offers the style for a refrigerator and changes its doors, as one step", () => {
+    const { room, cabs } = fridgeRoom();
+    applianceState.edit = room.appliances![0].id;
+    const controls = applianceSection(room, true);
+    const style = controls.find((c: { id: string }) => c.id === "appStyle");
+    expect(style.value).toBe("french");
+    expect(style.options.map((o: { value: string }) => o.value)).toEqual([...FRIDGE_STYLES]);
+    const x = applianceChange(room, cabs, "appStyle", "single", null);
+    expect(x.room!.appliances![0].style).toBe("single");
+    expect(x.title).toBe("Style · Refrigerator");
+    applianceState.edit = 0;
+  });
+
+  it("does not offer a style for another kind of appliance", () => {
+    const { room } = fridgeRoom();
+    const range = { ...room, appliances: [{ ...room.appliances![0], id: 7, kind: "dishwasher" as const, name: "Dishwasher" }] };
+    applianceState.edit = 7;
+    expect(applianceSection(range, true).some((c: { id: string }) => c.id === "appStyle")).toBe(false);
+    applianceState.edit = 0;
   });
 });

@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: a refrigerator's style, 2026-12-05)
+
+- **Style, in the appliance panel.** A refrigerator has a Style: French door (the start), side by side, top freezer, bottom freezer or single door. It changes the doors drawn, not the size, and it is one undo step.
+
 ### Added (Room layout: a refrigerator drawn like one, 2026-12-05)
 
 - **A refrigerator in the room is drawn with its doors.** The case, a toe grille, a door or drawer for each front, a gap between them and a handle on each. French door (two doors over a freezer drawer) is drawn for one with no style, as it is now. It is still never cut: its parts are on the appliances tag, and the cut list is the same as with no fridge. Starting values, not a maker's look.

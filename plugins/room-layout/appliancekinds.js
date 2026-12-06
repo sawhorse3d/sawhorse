@@ -30,6 +30,8 @@ export const OPENS = ["front", "left", "right"];
  * doors. Top freezer: a freezer door over a fridge door. Bottom freezer: a fridge door over a freezer drawer. Single: one door.
  * @typedef {"french" | "side" | "top" | "bottom" | "single"} FridgeStyle */
 export const FRIDGE_STYLES = /** @type {FridgeStyle[]} */ (["french", "side", "top", "bottom", "single"]);
+/** The panel's name for each style. @type {Record<FridgeStyle, string>} */
+export const FRIDGE_LABEL = { french: "French door", side: "Side by side", top: "Top freezer", bottom: "Bottom freezer", single: "Single door" };
 
 /** The kinds, in the order the panel lists them. @type {ApplianceKind[]} */
 export const KIND_KEYS = /** @type {ApplianceKind[]} */ (Object.keys(KINDS));

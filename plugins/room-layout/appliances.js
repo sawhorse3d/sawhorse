@@ -3,7 +3,7 @@
 // it (from above it and its clearance up to the project's upper top), and what the check says about them. Pure: main.js
 // reads the model and makes the change as one undo step. The kinds and their starting sizes are appliancekinds.js.
 import { applianceBox, footprint, freeAt, membership, nextRunId, obstacles, overlaps, readHeights, runEnds, TOL, wallCount } from "./room.js";
-import { KIND_KEYS, KINDS, OPENS } from "./appliancekinds.js";
+import { FRIDGE_LABEL, FRIDGE_STYLES, KIND_KEYS, KINDS, OPENS } from "./appliancekinds.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").Run} Run */
@@ -201,6 +201,7 @@ export function applianceSection(room, open) {
   out.push({ type: "number", id: "appAbove", label: "Space above", unit: "length", value: a.clear.above, min: 0 });
   out.push({ type: "select", id: "appCounter", label: "Countertop", value: a.counter, options: [{ value: "stop", label: "Stops at it" }, { value: "over", label: "Passes over it" }] });
   out.push({ type: "select", id: "appOpens", label: "Door opens", value: a.opens, options: OPENS.map((v) => ({ value: v, label: v === "front" ? "To the room" : `To the ${v}` })) });
+  if (a.kind === "refrigerator") out.push({ type: "select", id: "appStyle", label: "Style", value: a.style ?? "french", options: FRIDGE_STYLES.map((v) => ({ value: v, label: FRIDGE_LABEL[v] })) });
   out.push({ type: "number", id: "appOverDepth", label: "Cabinet over it: depth", unit: "length", value: st.overDepth, min: 0 });
   out.push({ type: "button", id: "appOver", label: `Add uppers over ${a.name.toLowerCase()}` });
   out.push({ type: "button", id: "appRemove", label: `Remove ${a.name.toLowerCase()}` });
@@ -218,6 +219,11 @@ export function applianceChange(room, cabs, id, v, num) {
   else if (id === "appOverDepth" && num != null) st.overDepth = num;
   else if (id === "appCounter" && (v === "over" || v === "stop")) return applianceEdit(room, cabs, { counter: v }, "Countertop");
   else if (id === "appOpens" && typeof v === "string" && (/** @type {string[]} */ (OPENS)).includes(v)) return applianceEdit(room, cabs, { opens: /** @type {Appliance["opens"]} */ (v) }, "Door");
+  else if (id === "appStyle" && typeof v === "string" && (/** @type {string[]} */ (FRIDGE_STYLES)).includes(v)) {
+    // A refrigerator's door split (the other kinds have none).
+    if (room.appliances?.find((x) => x.id === st.edit)?.kind !== "refrigerator") return {};
+    return applianceEdit(room, cabs, { style: /** @type {Appliance["style"]} */ (v) }, "Style");
+  }
   else if (num != null && /^app(At|Width|Height|Depth|Bottom|Left|Right|Above)$/.test(id)) {
     /** @type {Record<string, Patch>} */
     const key = {

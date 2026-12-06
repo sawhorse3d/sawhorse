@@ -4,6 +4,7 @@ export declare const OPENS: ("front" | "left" | "right")[];
 export declare const KIND_KEYS: ApplianceKind[];
 export type FridgeStyle = "french" | "side" | "top" | "bottom" | "single";
 export declare const FRIDGE_STYLES: FridgeStyle[];
+export declare const FRIDGE_LABEL: Record<FridgeStyle, string>;
 export interface Appliance {
   id: number;
   kind: ApplianceKind;
