@@ -7,6 +7,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Added (Room layout: a refrigerator's details, 2026-12-05)
 
 - **The refrigerator's details in the panel.** Door thickness, gap between doors, toe grille height, handle length, how far the handles stand out, the freezer's share of the height (French door, top or bottom freezer) and, on a side by side, the freezer door's share of the width (35% to start, a labelled starting value). Each shows for the styles it applies to, and a "Why?" says they are starting values. A value that cannot be (a handle longer than its door, a gap of half a front or more, a door over a quarter of the depth) is refused in one line. A fridge saved before this draws as it did, its side-by-side at half the width.
+### Changed (Start-up: the setup dialogs load when opened, 2026-12-05)
+
+- **The setup dialogs are fetched when they open.** Stock, CNC setup, Finishes, Project setup, Settings, the nesting problem and the import report are no longer part of the first download; each arrives in a moment the first time it opens, and is not drawn before then. If that download fails (offline, or an old page after an update), the dialog closes and the status line says so with a reload. Nothing else changes.
+
 ### Changed (Start-up: the sample plugins load when they are needed, 2026-12-05)
 
 - **Start-up downloads about 310 KB less.** The four sample plugins' files are about a third of the app's start-up script, and they are now fetched when the Plugins pane opens, when one is enabled or installed, or at start only if a plugin was enabled before. The Plugins pane shows "Loading the sample plugins…" for the moment it takes. If the files cannot be fetched (offline, or an old page after an update), the app says so on one line and the pane can be opened again after a reload. Nothing else changes: the samples, their permissions and what they write are the same.

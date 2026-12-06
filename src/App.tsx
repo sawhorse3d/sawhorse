@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TopBar, type MenuItem } from "./components/TopBar";
 import { DemoBanner } from "./components/DemoBanner";
 import { isWebDemo } from "./lib/site";
@@ -11,8 +11,6 @@ import { CutListReport } from "./components/CutListReport";
 import { rowKey } from "./components/CutListPane";
 import { NestingSection } from "./components/NestingSection";
 import { ShoppingSection } from "./components/ShoppingSection";
-import { StockDialog } from "./components/StockDialog";
-import { CncSetupDialog } from "./components/CncSetupDialog";
 import { nestingPdf } from "./nesting/booklet";
 import { jobSheets, jobSheetsText, type JobSheet } from "./nesting/jobsheet";
 import { DXF_TYPE, nestingDxf, type DxfFlavour } from "./nesting/dxf";
@@ -22,8 +20,6 @@ import { measureNest, type MeasuredNest } from "./nesting/measure";
 import { asDrawnOps, cncNotes, cutProblems, handWork, handWorkText, isBlocking, nestProblems, routerShare, routerSheetProblems, sawShare, type HandWork, type NestProblem } from "./nesting/cnc";
 import { caliperKey, caliperProblems, rememberSheets } from "./nesting/caliper";
 import { CABINET_PLUGIN, ROOM_PLUGIN, applyToShop, cabinetDraft, cabinetProject, loadSetup, orderedRunner, saveSetup, shopSetup, stockPlan, withProjectBits, type ProjectSetup } from "./cam/project";
-import { FinishesDialog } from "./components/FinishesDialog";
-import { ProjectSetupDialog } from "./components/ProjectSetupDialog";
 import { AppStore } from "./plugins/store";
 import { cabinetFinish, finishOps, loadFinishes, pullDraft, roomFinish, saveFinishes, type Finishes } from "./finishes/finishes";
 import { renestPatch } from "./nesting/spacingFix";
@@ -41,7 +37,7 @@ import pkg from "../package.json";
 import { loadOptions } from "./c2d/options-store";
 import { assemblyIndex } from "./lib/assembly";
 import { applyFromLibrary, ownStockMaterials, patchSettings, type NestSettingsPatch } from "./nesting/settingsQueue";
-import { NestProblemDialog, type NestProblemRequest } from "./components/NestProblemDialog";
+import type { NestProblemRequest } from "./components/NestProblemDialog";
 import { overflowOps, sheetSetOps } from "./nesting/sheetset";
 import { pieceFileName, pieceSvg, SVG_TYPE } from "./nesting/svg";
 import { grainOverlay } from "./cutlist/arrows";
@@ -57,7 +53,6 @@ import { ValueBar, type StatusMessage } from "./components/ValueBar";
 import { createKernel, KernelUnavailableError, type EditResult, type EmptySkp, type KernelClient, type RestartInfo } from "./kernel/client";
 import { CancelHandle, RequestDropped } from "./kernel/cancel";
 import { useRenderGate } from "./credits/gate";
-import { SettingsDialog } from "./components/SettingsDialog";
 import type { DocState, Entity, KernelOp, MeshData, SceneData, V3 } from "./kernel/types";
 import { describeTarget, nextTarget, type Target } from "./lib/edit";
 import { entityKey, eraseOps, heldByModel, objectOf, selectionHighlight, selectionLookup, withHover } from "./lib/entities";
@@ -102,9 +97,10 @@ import { notOpenedNote, openLabel, startupOrder, takeStartupFile, waitingNote } 
 import { showTitle } from "./io/title";
 import { EXPORTS, MTL_TYPE, textureType, type ExportChoice } from "./io/exports";
 import type { ExportOptions, ImportUnit, OpOutcome } from "./kernel/types";
-import { ImportReport, type Report } from "./components/ImportReport";
+import type { Report } from "./components/ImportReport";
 import { NameDialog, type NameRequest } from "./components/NameDialog";
 import { UnsavedDialog } from "./components/UnsavedDialog";
+import { Deferred } from "./components/Deferred";
 import { SceneTabs } from "./components/SceneTabs";
 import { SheetsWorkspace } from "./sheets/SheetsWorkspace";
 import { ModeSwitch, type WorkMode } from "./sheets/SheetTabs";
@@ -192,6 +188,16 @@ export function contextBoxOverlay(st: import("./kernel/types").DocState | null):
 /** What the Value Control Box offers before anything is typed: 12 in up, 24 x 16 in rectangles. */
 export const DEFAULT_DISTANCE = 12 * M_PER_IN;
 export const DEFAULT_RECT: [number, number] = [24 * M_PER_IN, 16 * M_PER_IN];
+
+// The dialogs are downloaded the first time they open (components/Deferred.tsx), not at start-up.
+const StockDialog = lazy(() => import("./components/StockDialog").then((m) => ({ default: m.StockDialog })));
+const CncSetupDialog = lazy(() => import("./components/CncSetupDialog").then((m) => ({ default: m.CncSetupDialog })));
+const FinishesDialog = lazy(() => import("./components/FinishesDialog").then((m) => ({ default: m.FinishesDialog })));
+const ProjectSetupDialog = lazy(() => import("./components/ProjectSetupDialog").then((m) => ({ default: m.ProjectSetupDialog })));
+const NestProblemDialog = lazy(() => import("./components/NestProblemDialog").then((m) => ({ default: m.NestProblemDialog })));
+const SettingsDialog = lazy(() => import("./components/SettingsDialog").then((m) => ({ default: m.SettingsDialog })));
+const ImportReport = lazy(() => import("./components/ImportReport").then((m) => ({ default: m.ImportReport })));
+
 
 const UNITS_KEY = "sawhorse.units";
 /** The Cut list pane's Nesting section was left open (lane 9). */
@@ -4222,60 +4228,70 @@ export function App() {
       />
       {dragging ? <div className="drop-hint">Drop a .shz to open it, or a SketchUp, STL, 3MF, glTF, OBJ, DXF or SVG file to import it</div> : null}
       {isWebDemo() ? <DemoBanner /> : null}
-      {report ? <ImportReport report={report} onClose={() => setReport(null)} /> : null}
+      {report ? <Deferred what="The import report" fail={(text) => { setReport(null); setMessage({ text, error: true }); }}><ImportReport report={report} onClose={() => setReport(null)} /></Deferred> : null}
       {nameRequest ? <NameDialog req={nameRequest} onClose={() => setNameRequest(null)} /> : null}
-      {problemRequest ? <NestProblemDialog req={problemRequest} onClose={() => setProblemRequest(null)} /> : null}
+      {problemRequest ? <Deferred what="The problem dialog" fail={(text) => { setProblemRequest(null); setMessage({ text, error: true }); }}><NestProblemDialog req={problemRequest} onClose={() => setProblemRequest(null)} /></Deferred> : null}
       {unsavedPrompt ? <UnsavedDialog prompt={unsavedPrompt} /> : null}
-      {settingsOpen ? <SettingsDialog url={gate.url} status={gate.status} onUrl={gate.setUrl} onRecheck={gate.recheck} onClose={() => setSettingsOpen(false)} /> : null}
+      {settingsOpen ? <Deferred what="Settings" fail={(text) => { setSettingsOpen(false); setMessage({ text, error: true }); }}><SettingsDialog url={gate.url} status={gate.status} onUrl={gate.setUrl} onRecheck={gate.recheck} onClose={() => setSettingsOpen(false)} /></Deferred> : null}
       {plugins.dialogs}
       <CutListReport list={printing ? cutList : null} title={cutTitle} />
-      {cncSetupOpen ? <CncSetupDialog units={units} onClose={() => setCncSetupOpen(false)} stocks={nesting ? [...new Set(nesting.pieces.filter((p) => !p.saw).map((p) => p.stock))] : []} /> : null}
+      {cncSetupOpen ? (
+        <Deferred what="CNC setup" fail={(text) => { setCncSetupOpen(false); setMessage({ text, error: true }); }}>
+          <CncSetupDialog units={units} onClose={() => setCncSetupOpen(false)} stocks={nesting ? [...new Set(nesting.pieces.filter((p) => !p.saw).map((p) => p.stock))] : []} />
+        </Deferred>
+      ) : null}
       {finishesOpen ? (
-        <FinishesDialog value={finishes} pulls={pullsNeeded} onChange={changeFinishes} onModel={colorModel} onLink={(url) => openLink(url, (text) => setMessage({ text, error: true }))} onClose={() => setFinishesOpen(false)} />
+        <Deferred what="Finishes" fail={(text) => { setFinishesOpen(false); setMessage({ text, error: true }); }}>
+          <FinishesDialog value={finishes} pulls={pullsNeeded} onChange={changeFinishes} onModel={colorModel} onLink={(url) => openLink(url, (text) => setMessage({ text, error: true }))} onClose={() => setFinishesOpen(false)} />
+        </Deferred>
       ) : null}
       {projectOpen ? (
-        <ProjectSetupDialog
-          units={units}
-          rounding={nestUnits}
-          nesting={nesting}
-          tools={withProjectBits(loadShop().tools)}
-          initial={loadSetup() ?? shopSetup()}
-          onApply={applyProject}
-          onClose={() => setProjectOpen(false)}
-        />
+        <Deferred what="Project setup" fail={(text) => { setProjectOpen(false); setMessage({ text, error: true }); }}>
+          <ProjectSetupDialog
+            units={units}
+            rounding={nestUnits}
+            nesting={nesting}
+            tools={withProjectBits(loadShop().tools)}
+            initial={loadSetup() ?? shopSetup()}
+            onApply={applyProject}
+            onClose={() => setProjectOpen(false)}
+          />
+        </Deferred>
       ) : null}
       {stockOpen && nesting ? (
-        <StockDialog
-          library={nesting.library}
-          materials={nestMaterials}
-          rounding={nestUnits}
-          units={units}
-          onDefine={defineStock}
-          onDelete={deleteStock}
-          onDefault={setMaterialStock}
-          onReset={resetStock}
-          onSheetSize={(sheetSize) => void patchNestSettings({ sheetSize })}
-          onSheetSet={(size) => {
-            let added: string[] = [];
-            let kept: string[] = [];
-            let set = size;
-            void applyFromStock(
-              (lib) => {
-                // In a metric document the sheets are metric (1220 x 1220 at 18, 12 and 6 mm).
-                const made = sheetSetOps(lib, size.width, size.length, units === "mm" || units === "cm" || units === "m");
-                added = made.added;
-                set = made.size;
-                kept = ownStockMaterials(lib, made.size);
-                return made.op;
-              },
-              () =>
-                `${added.length ? `Added ${added.join(", ")}; ` : "The sheets were already in the library; "}sheet goods nest on ${lenU(Math.min(set.width, set.length), nestUnits)} x ${lenU(Math.max(set.width, set.length), nestUnits)}.${
-                  kept.length ? ` ${kept.join(", ")} ${kept.length === 1 ? "keeps its" : "keep their"} own stock, which is another size: change ${kept.length === 1 ? "it" : "them"} under Stock for each material to nest ${kept.length === 1 ? "it" : "them"} on these sheets.` : ""
-                }`,
-            );
-          }}
-          onClose={() => setStockOpen(false)}
-        />
+        <Deferred what="Stock" fail={(text) => { setStockOpen(false); setMessage({ text, error: true }); }}>
+          <StockDialog
+            library={nesting.library}
+            materials={nestMaterials}
+            rounding={nestUnits}
+            units={units}
+            onDefine={defineStock}
+            onDelete={deleteStock}
+            onDefault={setMaterialStock}
+            onReset={resetStock}
+            onSheetSize={(sheetSize) => void patchNestSettings({ sheetSize })}
+            onSheetSet={(size) => {
+              let added: string[] = [];
+              let kept: string[] = [];
+              let set = size;
+              void applyFromStock(
+                (lib) => {
+                  // In a metric document the sheets are metric (1220 x 1220 at 18, 12 and 6 mm).
+                  const made = sheetSetOps(lib, size.width, size.length, units === "mm" || units === "cm" || units === "m");
+                  added = made.added;
+                  set = made.size;
+                  kept = ownStockMaterials(lib, made.size);
+                  return made.op;
+                },
+                () =>
+                  `${added.length ? `Added ${added.join(", ")}; ` : "The sheets were already in the library; "}sheet goods nest on ${lenU(Math.min(set.width, set.length), nestUnits)} x ${lenU(Math.max(set.width, set.length), nestUnits)}.${
+                    kept.length ? ` ${kept.join(", ")} ${kept.length === 1 ? "keeps its" : "keep their"} own stock, which is another size: change ${kept.length === 1 ? "it" : "them"} under Stock for each material to nest ${kept.length === 1 ? "it" : "them"} on these sheets.` : ""
+                  }`,
+              );
+            }}
+            onClose={() => setStockOpen(false)}
+          />
+        </Deferred>
       ) : null}
       <TopBar
         view={camView}
