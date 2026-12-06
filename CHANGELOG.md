@@ -7,6 +7,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Added (Cabinet generator / Room layout: uppers over a row, 2026-12-06)
 
 - **The uppers over a row of base cabinets, and the base cabinets under a row of uppers, are worked out.** One cabinet per cabinet of the row, the same width, over (or under) the same place, its back on the row's back line; a cabinet narrower than 9 in shares one with its neighbour; a tall cabinet, a filler or an opening gets nothing over it and is named. Only the arithmetic for now: no button yet. Nothing changes for any cabinet.
+- **What "Uppers over it" would make is worked out, or refused in one line.** Each new cabinet is started as the panel starts one (the wall or base starting point, the project's height for its kind, no toe kick under a ladder base, the project's pulls), at its span's width, the typed depth, from the project's upper bottom (or the floor). Refused before anything is made: no project heights, a row turned off the room's axes, a mixed row, a cabinet the planner will not take, a cabinet already standing there. Still no button.
 
 ### Changed (docs: the kitchen in one flow, 2026-12-05)
 
