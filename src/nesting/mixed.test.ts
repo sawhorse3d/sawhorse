@@ -266,6 +266,14 @@ describe("naming the saw's sheets", () => {
     expect(nestNote(n, "sixteenth")).not.toContain("track saw");
     expect(nestSummary(n, "sixteenth").sheetsLabel).toBe("sheet: 4 x 8 sheet, 1/4");
   });
+
+  it("the footer says a part may turn only where a sheet has no grain; a nesting without one reads as before", () => {
+    const n = smallNesting();
+    expect(nestNote(n, "sixteenth")).toContain("; grain runs along each sheet's and board's length. Sizes in");
+    expect(nestNote(n, "sixteenth")).not.toContain("may turn");
+    n.pieces[0].grain = "none";
+    expect(nestNote(n, "sixteenth")).toContain("; grain runs along each sheet's and board's length, except a sheet with no grain, where a part may turn. Sizes in");
+  });
 });
 
 describe("the track saw switch", () => {

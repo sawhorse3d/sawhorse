@@ -155,9 +155,12 @@ export interface ProjectSetup {
   thickness: Record<SheetRole, number | null>;
   /** A name for the main carcass sheet ("Laminated birch"); "" keeps the sheet's own name. */
   carcassName: string;
+  /** Whether the main carcass sheet has no grain (laminate both sides): its parts may turn 90
+   * degrees on it when nested (`StockDef.grain` "none"). Off: the sheet keeps the grain it has. */
+  carcassNoGrain: boolean;
   /** Other carcass sheets (at most `MORE_CARCASS`), each named, with its caliper thickness
-   * (metres; null: not typed yet, and then nothing is applied). */
-  moreCarcass: { name: string; thickness: number | null }[];
+   * (metres; null: not typed yet, and then nothing is applied). `noGrain` as `carcassNoGrain`. */
+  moreCarcass: { name: string; thickness: number | null; noGrain?: boolean }[];
   /** "frame": no toe kicks, every row stands on a ladder base. */
   base: "toekick" | "frame";
   /** The room's heights (null: not used; each cabinet says). */
@@ -238,6 +241,7 @@ export function defaultSetup(): ProjectSetup {
     // Nothing assumed: the carcass is measured before the setup can be applied.
     thickness: { carcass: null, box: null, back: null },
     carcassName: "",
+    carcassNoGrain: false,
     moreCarcass: [],
     base: "toekick",
     heights: null,
@@ -341,11 +345,12 @@ export function readSetup(x: unknown): ProjectSetup {
     sheet: w && l ? { width: w, length: l } : d.sheet,
     thickness: { carcass: len(t.carcass, 2 * IN), box: len(t.box, 2 * IN), back: len(t.back, 2 * IN) },
     carcassName: nameOf(o.carcassName),
+    carcassNoGrain: bool(o.carcassNoGrain, d.carcassNoGrain),
     moreCarcass: Array.isArray(o.moreCarcass)
       ? o.moreCarcass
           .filter((x): x is Record<string, unknown> => !!x && typeof x === "object")
           .slice(0, MORE_CARCASS)
-          .map((x) => ({ name: nameOf(x.name), thickness: len(x.thickness, 2 * IN) }))
+          .map((x) => ({ name: nameOf(x.name), thickness: len(x.thickness, 2 * IN), ...(x.noGrain === true ? { noGrain: true } : {}) }))
       : [],
     base: o.base === "frame" ? "frame" : "toekick",
     heights: readHeights(o.heights),
@@ -466,20 +471,21 @@ const fits = (s: StockDef, size: { width: number; length: number }) => s.kind ==
 export interface StockPlan {
   op: KernelOp;
   /** One line per sheet: "4 x 4 sheet, 3/4: 23/32 in → 0.752 in". `was` is there when the sheet
-   * was also renamed (a carcass sheet given a name). */
-  lines: { name: string; from: number | null; to: number; was?: string }[];
+   * was also renamed (a carcass sheet given a name); `grain` "none" when it was set to no grain. */
+  lines: { name: string; from: number | null; to: number; was?: string; grain?: "none" }[];
   /** The router's sheets as measured (stock name and thickness), for the caliper check. */
   measured: { stock: string; thickness: number }[];
 }
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** The carcass sheets, the main one first, as typed: a name ("" for none) and the thickness. */
-export function carcassSheets(s: ProjectSetup): { name: string; thickness: number }[] {
-  const out: { name: string; thickness: number }[] = [];
+/** The carcass sheets, the main one first, as typed: a name ("" for none), the thickness and
+ * whether it has no grain. */
+export function carcassSheets(s: ProjectSetup): { name: string; thickness: number; noGrain: boolean }[] {
+  const out: { name: string; thickness: number; noGrain: boolean }[] = [];
   if (s.thickness.carcass === null) return out;
-  out.push({ name: s.carcassName.trim(), thickness: s.thickness.carcass });
-  for (const m of s.moreCarcass) if (m.thickness !== null && m.name.trim()) out.push({ name: m.name.trim(), thickness: m.thickness });
+  out.push({ name: s.carcassName.trim(), thickness: s.thickness.carcass, noGrain: s.carcassNoGrain });
+  for (const m of s.moreCarcass) if (m.thickness !== null && m.name.trim()) out.push({ name: m.name.trim(), thickness: m.thickness, noGrain: m.noGrain === true });
   return out;
 }
 
@@ -507,24 +513,27 @@ export function stockPlan(lib: StockLibrary, s: ProjectSetup, metric: boolean, p
         .filter((x) => fits(x, fp.size) && !used.has(x.name) && Math.abs(x.thickness - t) <= SAME_THICKNESS)
         .sort((a, b) => Math.abs(a.thickness - t) - Math.abs(b.thickness - t))[0];
     /** One sheet wanted: `near` is the existing sheet that becomes it (or none: one is added). */
-    const make = (t: number, nominal: string, tag: string, near: StockDef | undefined) => {
+    // A sheet with no grain is set so; one without it keeps the grain it has (a sheet set by hand stays).
+    const make = (t: number, nominal: string, tag: string, near: StockDef | undefined, noGrain: boolean) => {
       const base = baseOf(nominal);
       const want = tag ? `${base} (${tag})` : base;
       let name: string;
       if (near) {
         name = tag ? want : near.name;
         const renamed = name !== near.name;
-        if (renamed || Math.abs(near.thickness - t) > 1e-9) {
-          ops.push({ op: "define_stock", stock: { ...near, name, thickness: t }, replace: near.name });
-          lines.push({ name, from: near.thickness, to: t, ...(renamed ? { was: near.name } : {}) });
+        const grain = noGrain ? "none" : near.grain;
+        const regrained = grain !== near.grain;
+        if (renamed || regrained || Math.abs(near.thickness - t) > 1e-9) {
+          ops.push({ op: "define_stock", stock: { ...near, name, thickness: t, grain }, replace: near.name });
+          lines.push({ name, from: near.thickness, to: t, ...(renamed ? { was: near.name } : {}), ...(regrained ? { grain: "none" as const } : {}) });
         }
       } else {
         name = want;
         for (let k = 2; stocks.some((x) => sameName(x.name, name)); k++) name = `${want} (${k})`;
-        const stock: StockDef = { name, kind: "sheet", width: fp.size.width, length: fp.size.length, thickness: t, nominal: metric ? null : nominal, grain: "length" };
+        const stock: StockDef = { name, kind: "sheet", width: fp.size.width, length: fp.size.length, thickness: t, nominal: metric ? null : nominal, grain: noGrain ? "none" : "length" };
         stocks.push(stock);
         ops.push({ op: "define_stock", stock, replace: null });
-        lines.push({ name, from: null, to: t });
+        lines.push({ name, from: null, to: t, ...(noGrain ? { grain: "none" as const } : {}) });
       }
       used.add(near ? near.name : name);
       if (fp.router) measured.push({ stock: name, thickness: t });
@@ -546,10 +555,10 @@ export function stockPlan(lib: StockLibrary, s: ProjectSetup, metric: boolean, p
       claimed.set(p.i, p.x);
       used.add(p.x.name);
     }
-    group.forEach((w, i) => make(w.thickness, nominal, w.name, claimed.get(i)));
+    group.forEach((w, i) => make(w.thickness, nominal, w.name, claimed.get(i), w.noGrain));
     for (const role of ROLES.slice(1)) {
       const t = s.thickness[role.id];
-      if (t !== null) make(t, role.nominal[metric ? 1 : 0], "", nearest(t));
+      if (t !== null) make(t, role.nominal[metric ? 1 : 0], "", nearest(t), false);
     }
   }
   const patch: NestSettingsPatch = { sheetSize: { ...s.sheet } };
@@ -592,7 +601,7 @@ export interface CabinetProject {
  * store (new documents start from it) and its document store (saved in the .shz). Empty `stocks`
  * when the main carcass thickness is not typed; a facing not yet measured is null. */
 export function cabinetProject(s: ProjectSetup): CabinetProject {
-  return { v: 1, stocks: carcassSheets(s), base: s.base, facing: usableFacing(s), box: s.thickness.box, back: s.thickness.back, heights: s.heights ? { ...s.heights } : null, pulls: s.pulls ? structuredClone(s.pulls) : null };
+  return { v: 1, stocks: carcassSheets(s).map(({ name, thickness }) => ({ name, thickness })), base: s.base, facing: usableFacing(s), box: s.thickness.box, back: s.thickness.back, heights: s.heights ? { ...s.heights } : null, pulls: s.pulls ? structuredClone(s.pulls) : null };
 }
 
 /** A setting of the cabinet panel for new cabinets (`sizes` in its app store). */
