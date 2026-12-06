@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Cabinet generator: a New cabinet button, 2026-12-06)
+
+- **New cabinet, one button.** While a cabinet is selected, the Cabinet panel edits it and starts with a "New cabinet" button: press it and the panel leaves that cabinet (a change still waiting is built on it first), clears the selection and shows the next cabinet, numbered on, with the status "New cabinet: Base 2. Generate adds it." Picking a Start from then changes nothing in the model. Clicking empty space still does the same. The status while editing now reads "Base 1 is selected: this panel edits it. New cabinet starts the next one." (it said "Editing Base 1: changes apply as you make them"; every change still applies as you make it, with one undo step each).
+
 ### Changed (docs: the kitchen in one flow, 2026-12-05)
 
 - **The layout plan.** [docs/ONE-FLOW.md](docs/ONE-FLOW.md) says how the room and cabinet tools become one flow: click a wall for a run with its cabinets, ladders and top; click a cabinet's side to add a cabinet, an appliance or a filler; a snap switch and catch distance; one list of checks. With what else to streamline after it. The roadmap's "Next" table points to it.

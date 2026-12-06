@@ -8,8 +8,8 @@
 // Two modes. With nothing of ours selected the panel holds the settings for a NEW cabinet,
 // and Generate adds it beside the model. Select a cabinet this plugin made (a click, or a
 // double-click into it) and the panel shows THAT cabinet's settings (kept in the document by
-// its instance id); every change rebuilds it in place, one undo step each. Click empty space
-// to go back to a new cabinet.
+// its instance id); every change rebuilds it in place, one undo step each. New cabinet (or a
+// click on empty space) goes back to a new cabinet.
 //
 // Every part is a named component on a plywood material with its grain set (doors, faces and
 // sides as asked, the hidden parts free to turn), so the cut list nests it as sheet goods, and
@@ -1017,7 +1017,10 @@ async function applyFit(values) {
 /** The whole panel for the sizes and the open group. @returns {Field[]} */
 function body() {
   /** @type {Field[]} */
-  const out = [
+  const out = [];
+  // While a cabinet is selected the panel edits it: New cabinet leaves it and starts the next one.
+  if (editing !== null) out.push({ type: "button", id: "newCabinet", label: "New cabinet" });
+  out.push(
     {
       type: "select",
       id: "preset",
@@ -1026,7 +1029,7 @@ function body() {
       options: [{ value: "", label: "Choose a cabinet..." }, ...PRESETS.map((p) => ({ value: p.id, label: p.label }))],
     },
     { type: "text", id: "name", label: "Name", value: sizes.name, placeholder: "Sink base 1" },
-  ];
+  );
   if (anchor) {
     const by = anchor.name;
     out.push(
@@ -1189,6 +1192,7 @@ const panel = await ui.registerPanel({
         await flushEdit();
         return generate("new", sizes);
       }
+      if (id === "newCabinet") return startNew();
       if (id === "makeTest") {
         sizes = read(values);
         await flushEdit();
@@ -1262,7 +1266,7 @@ async function explain() {
           ? { text: editing === null ? wrong : `${wrong} The cabinet keeps its last good build.`, tone: "warning" }
           : editing === null
             ? { text: withNext(`Adds ${freeName(sizes.name, taken)}: ${what}${anchor && place !== "apart" ? `, ${place === "right" ? "right of" : place === "left" ? "left of" : deadSide(place) ? "at a dead corner, " + deadSide(place) + " of" : "around the corner from"} ${anchor.name}'s row` : ""}.`, stepState()), tone: "info" }
-            : { text: withNext(`Editing ${sizes.name}: changes apply as you make them (Ctrl+Z undoes each). Click empty space for a new cabinet.`, stepState()), tone: "info" },
+            : { text: withNext(`${sizes.name} is selected: this panel edits it. New cabinet starts the next one.`, stepState()), tone: "info" },
     summary: { text: planned ? summary(sizes, planned, m) : "" },
   };
   if (editing !== null && replace) fields.replace = { disabled: !!wrong };
@@ -1579,6 +1583,29 @@ function flushEdit() {
     .finally(() => queued.delete(p));
 }
 
+/**
+ * New cabinet: the panel leaves the cabinet it edits and shows the next cabinet's draft,
+ * numbered on. A change still waiting is built first, on the cabinet it was made for. The
+ * selection is cleared with it, so the next change is the draft's, not that cabinet's (a click
+ * on empty space does the same through the selection).
+ */
+async function startNew() {
+  await flushEdit();
+  if (editing !== null) {
+    editing = null;
+    editingKey = null;
+    kept = null;
+    why = null;
+    replace = null;
+    sizes = draft;
+    if (!SECTIONS.some((x) => x.id === view && x.applies())) view = "";
+    shown = "";
+    await model.select([]);
+  }
+  await refresh();
+  await ui.notify(`New cabinet: ${freeName(draft.name, taken)}. Generate adds it.`);
+}
+
 /** A change to a cabinet was refused: the panel goes back to what the model is. @param {number} id */
 async function restore(id) {
   if (pending && pending.id === id) {
@@ -1887,7 +1914,7 @@ async function generateNow(mode, s, target = null, force = false, extra = null, 
   await syncOnce();
   if (!own) {
     const parts = planned.parts.map((p) => (p.copies.length > 1 ? `${p.name} x ${p.copies.length}` : p.name)).join(", ");
-    await ui.notify(`Made ${name}: ${parts}.${rebuild && deadAt ? ` ${rebuild.sizes.name} now has its ${deadAt} filler.` : ""} It is selected, so changes now apply to it; click empty space for a new cabinet.`);
+    await ui.notify(`Made ${name}: ${parts}.${rebuild && deadAt ? ` ${rebuild.sizes.name} now has its ${deadAt} filler.` : ""} It is selected, so changes now apply to it; New cabinet starts the next one.`);
   }
 }
 

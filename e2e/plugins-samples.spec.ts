@@ -111,7 +111,7 @@ test("cabinet generator: a 30 x 72 x 12 in cabinet with 3 shelves; the Outliner 
   const hi = [0, 1, 2].map((k) => Math.max(...s.map((x) => x.max[k])));
   expect(hi.map((h, k) => h - lo[k]).map((d) => Math.round(d * 1e6) / 1e6)).toEqual([30, 12, 72]);
   // It is selected, so the panel edits it (changes apply as they are made); the button adds another.
-  await expect(page.locator(`[data-panel="${panel}"] [data-note="status"]`)).toContainText("Editing Cabinet 1");
+  await expect(page.locator(`[data-panel="${panel}"] [data-note="status"]`)).toContainText("Cabinet 1 is selected");
   await expect(page.locator(`[data-panel="${panel}"] [data-action="generate"]`)).toHaveText("Add another like this");
 
   // The Outliner: the cabinet, unfolded, shows its named parts.
@@ -186,7 +186,7 @@ test("cabinet generator: the selected cabinet changes as its settings do, in pla
   // Same place: the same overall box.
   const box = (ss: typeof first) => [0, 1, 2].map((k) => [Math.min(...ss.map((x) => x.min[k])), Math.max(...ss.map((x) => x.max[k]))].map((v) => Math.round(v * 1e6) / 1e6));
   expect(box(second)).toEqual(box(first));
-  await expect(status).toContainText("Editing Cabinet 1");
+  await expect(status).toContainText("Cabinet 1 is selected");
   // Empty space: a new cabinet, numbered on, beside the first.
   const vp = (await page.locator("main.vp").boundingBox())!;
   await page.keyboard.press("Escape");
@@ -198,7 +198,7 @@ test("cabinet generator: the selected cabinet changes as its settings do, in pla
   await page.getByRole("tab", { name: "Outliner" }).click();
   await page.locator('.outline li[data-kind="instance"]', { hasText: "Cabinet 1" }).first().locator(".label").first().click();
   await page.getByRole("tab", { name: "Plugins" }).click();
-  await expect(status).toContainText("Editing Cabinet 1");
+  await expect(status).toContainText("Cabinet 1 is selected");
   await expect(page.locator(`[data-panel="${panel}"] [data-field="shelves"]`)).toHaveValue("2");
 });
 
@@ -625,7 +625,7 @@ test("cabinet generator: a wider cabinet moves its row along; Line up butts cabi
   await page.getByRole("tab", { name: "Outliner" }).click();
   await outline("Cabinet 1").click();
   await page.getByRole("tab", { name: "Plugins" }).click();
-  await expect(page.locator(`[data-panel="${panel}"] [data-note="status"]`)).toContainText("Editing Cabinet 1");
+  await expect(page.locator(`[data-panel="${panel}"] [data-note="status"]`)).toContainText("Cabinet 1 is selected");
   await field(page, panel, "width", "30");
   await expect.poll(async () => (await extent())[0]).toBe(48);
   // Made shallower, it keeps its back on the wall: still in the row with Cabinet 2.
@@ -694,7 +694,7 @@ test("cabinet generator: a cabinet updated in place saves and opens as the same 
   await page.getByRole("tab", { name: "Outliner" }).click();
   await page.locator('.outline li[data-kind="instance"]', { hasText: "Cabinet" }).first().locator(".label").first().click();
   await page.getByRole("tab", { name: "Plugins" }).click();
-  await expect(page.locator(`[data-panel="${panel}"] [data-note="status"]`)).toContainText("Editing Cabinet 1");
+  await expect(page.locator(`[data-panel="${panel}"] [data-note="status"]`)).toContainText("Cabinet 1 is selected");
   await field(page, panel, "shelves", "3");
   await expect.poll(async () => (await solids(page)).length).toBe(9);
   // And the model saves again.
@@ -849,7 +849,7 @@ test("cabinet generator: 45 changes in a row keep the cabinet editable; a row on
     await expect(page.locator(`[data-panel="${panel}"] [data-field="width"]`)).toHaveValue(w);
     await page.waitForTimeout(250);
   }
-  await expect(status).toContainText("Editing Cabinet 1");
+  await expect(status).toContainText("Cabinet 1 is selected");
   await expect(page.locator("#hint")).not.toContainText("could not be kept");
   // A second cabinet beside it, the row on a base frame.
   await page.keyboard.press("Escape");
@@ -872,7 +872,7 @@ test("cabinet generator: 45 changes in a row keep the cabinet editable; a row on
   await page.getByRole("tab", { name: "Outliner" }).click();
   await page.locator('.outline li[data-kind="instance"]', { hasText: "Cabinet 2" }).first().locator(".label").first().click();
   await page.getByRole("tab", { name: "Plugins" }).click();
-  await expect(status).toContainText("Editing Cabinet 2");
+  await expect(status).toContainText("Cabinet 2 is selected");
   await field(page, panel, "width", "30");
   await expect(page.locator(`[data-panel="${rows}"] [data-note="row"]`)).toContainText(/Row of 2: .* · 54 long, .* · on Base frame 1/);
   await page.getByRole("tab", { name: "Outliner" }).click();

@@ -120,7 +120,7 @@ test("#1 a double-click on Generate, Line up and Put the row on a base frame doe
   expect((await extent(page))[0]).toBe(48);
   // The row on a base frame, double-clicked: one frame, the cabinets lifted once (4 in, to 38 1/2).
   await clickAt(page, [12, 11.6, 34.5]);
-  await expect(status(page)).toContainText("Editing Cabinet 1");
+  await expect(status(page)).toContainText("Cabinet 1 is selected");
   await expect(rowNote(page)).toContainText("Row of 2");
   await action(page, rows, "makeBase").dblclick();
   await expect(hint(page)).toContainText("Made Base frame 1");
@@ -152,7 +152,7 @@ test("#2 an edit made inside an open cabinet, undone: the panel shows what the m
   expect((await extent(page))[0]).toBe(48);
   // And a later rebuild of Cabinet 1 (its row put on a base frame) builds it 24 wide, not 30.
   await clickAt(page, [12, 11.6, 34.5]);
-  await expect(status(page)).toContainText("Editing Cabinet 1");
+  await expect(status(page)).toContainText("Cabinet 1 is selected");
   await action(page, rows, "makeBase").click();
   await expect(hint(page)).toContainText("Made Base frame 1");
   expect((await extent(page))[0]).toBe(48);
@@ -167,13 +167,13 @@ test("#3 an id handed out again after an Undo is not taken for a cabinet: the ro
   await page.keyboard.press("Control+z");
   await expect.poll(async () => (await solids(page)).length).toBe(7);
   await clickAt(page, [12, 11.6, 34.5]);
-  await expect(status(page)).toContainText("Editing Cabinet 1");
+  await expect(status(page)).toContainText("Cabinet 1 is selected");
   await empty(page);
   await make(page, 2);
   await empty(page);
   await make(page, 3);
   await clickAt(page, [12, 11.6, 34.5]);
-  await expect(status(page)).toContainText("Editing Cabinet 1");
+  await expect(status(page)).toContainText("Cabinet 1 is selected");
   // It said "Row of 3: Cabinet 1, Cabinet 2, Left side", and refused the base frame and a width change.
   await expect(rowNote(page)).toContainText("Row of 3: Cabinet 1, Cabinet 2, Cabinet 3");
   await field(page, panel, "width", "30");
@@ -197,7 +197,7 @@ test("#4 no new cabinet inside an open one; a cabinet holding what the plugin di
   await page.keyboard.press("Escape");
   await empty(page);
   await clickAt(page, [12, 11.6, 34.5]);
-  await expect(status(page)).toContainText("Editing Cabinet 1");
+  await expect(status(page)).toContainText("Cabinet 1 is selected");
   await field(page, panel, "shelves", "2");
   await expect(status(page)).toContainText("Cabinet 1 holds something this plugin did not make (a solid): rebuilding it would delete it. Move it out first, or press Rebuild it anyway.");
   await page.waitForTimeout(800);
@@ -207,7 +207,7 @@ test("#4 no new cabinet inside an open one; a cabinet holding what the plugin di
   await expect.poll(async () => (await solids(page)).length).toBe(8);
   await expect(fld(page, panel, "shelves")).toHaveValue("2");
   await expect(action(page, panel, "replace")).toHaveCount(0);
-  await expect(status(page)).toContainText("Editing Cabinet 1: changes apply as you make them");
+  await expect(status(page)).toContainText("Cabinet 1 is selected: this panel edits it");
 });
 
 /** Save the document (a download, with io=basic) and give back its bytes. */
@@ -264,7 +264,7 @@ test("#5 a cabinet from plugin 1.1.0 (no settings kept) is never replaced by the
   await action(page, panel, "replace").click();
   await expect.poll(async () => (await extent(page))[2]).toBe(35);
   expect((await extent(page))[0]).toBe(18);
-  await expect(status(page)).toContainText("Editing Drawer base");
+  await expect(status(page)).toContainText("Drawer base");
   await expect(action(page, panel, "replace")).toHaveCount(0);
 });
 
@@ -277,7 +277,7 @@ test("#6 a change, then a click on another cabinet before it is built: it is bui
   for (const gap of [0, 120, 240, 300, 360]) {
     await empty(page);
     await clickAt(page, [12, 11.6, h]);
-    await expect(status(page)).toContainText("Editing Cabinet 1");
+    await expect(status(page)).toContainText("Cabinet 1 is selected");
     h += 1;
     await openSection(page, panel, "secSize");
     await fld(page, panel, "height").fill(String(h));
@@ -285,20 +285,20 @@ test("#6 a change, then a click on another cabinet before it is built: it is bui
     await fld(page, panel, "height").press("Enter");
     if (gap) await page.waitForTimeout(gap);
     await page.mouse.click(x2, y2);
-    await expect(status(page)).toContainText("Editing Cabinet 2");
+    await expect(status(page)).toContainText("Cabinet 2 is selected");
     await expect.poll(async () => (await extent(page))[2], `gap ${gap}`).toBe(h);
     await page.waitForTimeout(600);
-    await expect(status(page), `gap ${gap}`).toContainText("Editing Cabinet 2");
+    await expect(status(page), `gap ${gap}`).toContainText("Cabinet 2 is selected");
     await expect(fld(page, panel, "height")).toHaveValue("34 1/2");
   }
   // Typed and not committed: the click away commits it, to Cabinet 1; Cabinet 2 is not rebuilt for it.
   await empty(page);
   await clickAt(page, [12, 11.6, 30]);
-  await expect(status(page)).toContainText("Editing Cabinet 1");
+  await expect(status(page)).toContainText("Cabinet 1 is selected");
   const c2 = (await graph(page)).nodes.find((n) => n.name === "Cabinet 2")!.id;
   await fld(page, panel, "width").fill("30");
   await clickAt(page, [36, 11.6, 30]);
-  await expect(status(page)).toContainText("Editing Cabinet 2");
+  await expect(status(page)).toContainText("Cabinet 2 is selected");
   await expect.poll(async () => (await extent(page))[0]).toBe(54);
   expect((await graph(page)).nodes.find((n) => n.name === "Cabinet 2")!.id).toBe(c2);
 });
@@ -387,7 +387,7 @@ test("#10 a Move+Ctrl copy of a cabinet is that cabinet: in the row, editable, n
   // The copy is edited as a cabinet: only it changes.
   await empty(page);
   await clickAt(page, [36, 11.6, 30]);
-  await expect(status(page)).toContainText("Editing Cabinet 1");
+  await expect(status(page)).toContainText("Cabinet 1 is selected");
   await field(page, panel, "shelves", "2");
   await expect.poll(async () => (await solids(page)).length).toBe(22);
   // Cabinet 1 itself still has its one shelf.
@@ -412,7 +412,7 @@ test("#11 #12 #13 a rebuild keeps a cabinet hidden; Add another takes a name not
   await page.getByRole("tab", { name: "Outliner" }).click();
   await page.getByRole("button", { name: "Hide Cabinet 2" }).click();
   await outline(page, "Cabinet 2");
-  await expect(status(page)).toContainText("Editing Cabinet 2");
+  await expect(status(page)).toContainText("Cabinet 2 is selected");
   await field(page, panel, "shelves", "2");
   await expect.poll(async () => (await solids(page)).length).toBe(22);
   await page.waitForTimeout(500);

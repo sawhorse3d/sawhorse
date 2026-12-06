@@ -72,7 +72,7 @@ test("edge banding: off to start; on, each banded part finished and cut; a cup t
 
   await action(page, "generate").click();
   await expect.poll(() => tops(page)).toBe(1);
-  await expect(note(page, "status")).toContainText("Editing Base 1");
+  await expect(note(page, "status")).toContainText("Base 1 is selected");
 
   // The cut list: the banded parts say so, and the note says what their sizes are.
   await page.getByRole("tab", { name: "Cut list" }).click();
