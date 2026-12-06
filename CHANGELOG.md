@@ -4,6 +4,11 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Room layout: Appliances › Add asks which space, 2026-12-06)
+
+- **Add range at its right end (30 in).** **Add** put an appliance in the first space on the run that held it, and the way to the space you meant was to type **Starts from the left end**. When two or more spaces hold it, the group now shows a button for each, with where it is and how wide ("Add range at its left end (30 in)", "Add range between A1 and A2 (36 in)"; at most four), and the appliance goes in the one pressed, at that space's left with its side clearance. The note under them says what the kind needs ("A range needs 30 in with its sides.").
+- Nothing changes with one space that holds it, or an empty run: the one **Add** button, the same place, and a test says so.
+
 ### Fixed (Room layout: a run through a half wall is said, with the button that stops it there, 2026-12-06)
 
 - **Stop run B at half wall H2.** A run drawn along a wall could pass straight through a half wall standing out from that wall, and nothing said so until a cabinet was put there ("B2 would stand in half wall H2"). The check now says "Run B runs through half wall H2." as an error, with one button that cuts the run at the half wall the way **Stop run A at the door** does at a door: the run stops at the half wall's face, or is split in two when there is room for a run on both sides, and the line under the toolbar says what it is now ("Run B stops at the half wall: 31 in now."). One undo step. A half wall the run is on (a peninsula's own) is not counted, and uppers are only stopped by a half wall that reaches up to them.

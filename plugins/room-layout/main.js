@@ -1091,7 +1091,7 @@ panel = await ui.registerPanel({
     if (id === "pick") return ui.activateTool("pick");
     if (id === "besideLeft" || id === "besideRight") return pressBeside(id === "besideLeft" ? "left" : "right");
     if (id === "besideFit_left" || id === "besideFit_right") return pressBeside(id === "besideFit_left" ? "left" : "right", true);
-    if (/^app(Add|Over|Remove)$/.test(id)) {
+    if (/^app(Add|Add_\d+|Over|Remove)$/.test(id)) {
       const x = applianceAction(room, lastCabs, id, readHeights(proj));
       if (x.room) return rebuild(x.room, x.title ?? "Appliance");
       if (x.error) await ui.notify(x.error, { kind: "error" });

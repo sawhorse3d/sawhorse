@@ -1406,7 +1406,7 @@ export function tops(room, cabs = []) {
  * the two things on either side (a cabinet's label, an appliance's name, or "the corner" for another run's cabinet).
  * @param {number} a @param {number} b @param {number} length @param {{ t0: number, t1: number, label: string }[]} list @param {[number, number][]} block
  * @param {{ t0: number, t1: number, label: string }[]} [named] the run's appliances, each with the room it needs round it */
-function spaceAt(a, b, length, list, block, named = []) {
+export function spaceAt(a, b, length, list, block, named = []) {
   if (b >= length - TOL) return "at its right end";
   if (a <= TOL) return "at its left end";
   /** @param {number} x @param {boolean} endsAtX */
@@ -1415,6 +1415,9 @@ function spaceAt(a, b, length, list, block, named = []) {
   const r = beside(b, false);
   return l && r && !(l === "the corner" && r === "the corner") ? `between ${l} and ${r}` : "between cabinets";
 }
+
+/** A run's appliances, each with the room it needs round it (from the run's left end) and its name, for `spaceAt`. @param {Room} room @param {Run} r */
+export const appliancesNamed = (room, r) => (room.appliances ?? []).filter((x) => x.run === r.id).map((x) => ({ t0: x.at - x.clear.left, t1: x.at + x.width + x.clear.right, label: x.name || "the appliance" }));
 
 /** A run's span along its wall (from the wall's first point) for `t0` to `t1` from its left end. @param {Room} room @param {Run} r @param {number} t0 @param {number} t1 @returns {[number, number]} */
 export const sSpan = (room, r, t0, t1) => (runEnds(room, r).forward ? [r.from + t0, r.from + t1] : [r.to - t1, r.to - t0]);
@@ -1559,7 +1562,7 @@ export function check(room, cabs, fmt, project = null, frames = []) {
       // the first space that is not at the right end, and only when it would move a cabinet.
       let offered = false;
       // An appliance is named, not called "the corner": "between A1 and Range".
-      const named = (room.appliances ?? []).filter((x) => x.run === r.id).map((x) => ({ t0: x.at - x.clear.left, t1: x.at + x.width + x.clear.right, label: x.name || "the appliance" }));
+      const named = appliancesNamed(room, r);
       for (const [a, b] of spansLeft(length, [...list.map((m) => /** @type {[number, number]} */ ([m.t0, m.t1])), ...block])) {
         const atEnd = b >= length - TOL;
         const fix = p.moves && !atEnd && !offered ? { fix: { kind: /** @type {const} */ ("pack"), run: r.id } } : {};

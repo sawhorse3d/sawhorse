@@ -2,7 +2,7 @@
 // Appliances in a room: placing one on a run, changing its sizes and clearances, removing it, making a cabinet run over
 // it (from above it and its clearance up to the project's upper top), and what the check says about them. Pure: main.js
 // reads the model and makes the change as one undo step. The kinds and their starting sizes are appliancekinds.js.
-import { applianceBox, footprint, freeAt, membership, nextRunId, obstacles, overlaps, readHeights, runEnds, spansLeft, TOL, wallCount } from "./room.js";
+import { applianceBox, appliancesNamed, footprint, freeAt, membership, nextRunId, obstacles, overlaps, readHeights, runEnds, spaceAt, spansLeft, TOL, wallCount } from "./room.js";
 import { aKind, FRIDGE_LABEL, FRIDGE_STYLES, KIND_KEYS, KINDS, OPENS } from "./appliancekinds.js";
 import { lookDiff, lookError, lookFor } from "./fridge.js";
 
@@ -101,6 +101,30 @@ export function widestGap(room, cabs, runId) {
   const taken = [...list.map((m) => /** @type {[number, number]} */ ([m.t0, m.t1])), ...obstacles(room, r, cabs, list.map((m) => m.cab))];
   return Math.max(0, ...spansLeft(r.to - r.from, taken).map(([a, b]) => b - a));
 }
+
+/** Every space on a run that holds a kind with its sides, in order from the run's left end, each with where it is in a few
+ * words ("at its left end", "between A1 and A2"). None when the run does not take the kind. With two or more the panel asks
+ * which (a button each) in place of taking the first.
+ * @param {Room} room @param {Cab[]} cabs @param {ApplianceKind} kind @param {string} runId @returns {{ a: number, b: number, where: string }[]} */
+export function gapsFor(room, cabs, kind, runId) {
+  const r = room.runs.find((x) => x.id === runId);
+  const k = KINDS[kind];
+  if (!r || !k || k.run !== r.kind || (k.run === "wall" && typeof r.wall !== "number")) return [];
+  const s = startSize(kind);
+  const need = s.clear.left + s.width + s.clear.right;
+  const length = r.to - r.from;
+  const list = membership(room, cabs).byRun.get(r.id) ?? [];
+  const block = obstacles(room, r, cabs, list.map((m) => m.cab));
+  const named = appliancesNamed(room, r);
+  return spansLeft(length, [...list.map((m) => /** @type {[number, number]} */ ([m.t0, m.t1])), ...block])
+    .filter(([a, b]) => b - a >= need - TOL)
+    .map(([a, b]) => ({ a, b, where: spaceAt(a, b, length, list, block, named) }));
+}
+
+/** The id of the button that adds the next appliance in the `k`th space that holds it (`gapsFor`). @param {number} k */
+export const gapAddId = (k) => `appAdd_${k}`;
+/** The most spaces asked about: a run with more is asked about its first ones. */
+export const GAPS_MOST = 4;
 
 /** The gap a kind would go in on a run, and whether it fits with its sides: the panel's note under the run choice.
  * @param {Room} room @param {Cab[]} cabs @param {ApplianceKind} kind @param {string} runId @returns {{ text: string, tone: "info" | "warning" } | null} */
@@ -258,14 +282,20 @@ export function applianceSection(room, open, cabs = [], heights = null) {
   // The run it goes on is the one picked; with one run of the kind there is nothing to pick. Never the first of several.
   const picked = runFor(room, st.kind, st.run);
   out.push({ type: "select", id: "appRun", label: "On run", value: picked ?? "", options: [{ value: "", label: "—" }, ...onKind.map((r) => ({ value: r.id, label: `Run ${r.id}` }))] });
-  out.push({ type: "button", id: "appAdd", label: `Add ${KINDS[st.kind].label.toLowerCase()}`, disabled: !picked });
+  // Two or more spaces hold it: a button for each, so it goes where it is wanted and not in the first.
+  const gaps = picked ? gapsFor(room, cabs, st.kind, picked) : [];
+  if (gaps.length > 1) gaps.slice(0, GAPS_MOST).forEach((g, k) => out.push({ type: "button", id: gapAddId(k), label: `Add ${KINDS[st.kind].label.toLowerCase()} ${g.where} (${fmtIn(g.b - g.a)})` }));
+  else out.push({ type: "button", id: "appAdd", label: `Add ${KINDS[st.kind].label.toLowerCase()}`, disabled: !picked });
   if (!onKind.length) out.push({ type: "note", id: "appNoRun", text: `Draw ${A_RUN[KINDS[st.kind].run]} first: ${aKind(st.kind)} goes on one.`, tone: "info" });
   else if (!picked) out.push({ type: "note", id: "appPick", text: PICK_RUN, tone: "info" });
   out.push({ type: "note", id: "appStart", text: "Starting sizes, not a maker's: type the owner's.", tone: "info" });
   // The one being changed is not in its own way: the gap is the room it would have if it were not there.
   const others = { ...room, appliances: list.filter((x) => x.id !== st.edit) };
   const gap = st.run ? gapNote(others, cabs, st.kind, st.run) : null;
-  if (gap) out.push({ type: "note", id: "appGap", text: gap.text, tone: gap.tone });
+  // With a button for each space (its width on it), the note says only what the kind needs.
+  const sz = startSize(st.kind);
+  if (gaps.length > 1) out.push({ type: "note", id: "appGap", text: `${aKind(st.kind, true)} needs ${fmtIn(sz.clear.left + sz.width + sz.clear.right)} with its sides.`, tone: "info" });
+  else if (gap) out.push({ type: "note", id: "appGap", text: gap.text, tone: gap.tone });
   if (!list.length) return out;
   out.push({ type: "select", id: "appEdit", label: "Change", value: st.edit ? `${st.edit}` : "", options: [{ value: "", label: "—" }, ...list.map((a) => ({ value: `${a.id}`, label: a.name }))] });
   const a = list.find((x) => x.id === st.edit);
@@ -357,7 +387,7 @@ function applianceEdit(room, cabs, patch, what) {
   return "error" in x ? { error: x.error } : { room: x.room, title: `${what} · ${a.name}` };
 }
 
-/** The panel's buttons for appliances (`appAdd`, `appOver`, `appRemove`): the room with the change and its undo step's title,
+/** The panel's buttons for appliances (`appAdd`, `appAdd_0` and on for a space picked, `appOver`, `appRemove`): the room with the change and its undo step's title,
  * or an error. @param {Room} room @param {Cab[]} cabs @param {string} id @param {ReturnType<typeof readHeights>} heights
  * @returns {{ room?: Room, title?: string, error?: string }} */
 export function applianceAction(room, cabs, id, heights) {
@@ -366,6 +396,15 @@ export function applianceAction(room, cabs, id, heights) {
     const runId = runFor(room, st.kind, st.run);
     if (!runId) return { error: room.runs.some((r) => r.kind === KINDS[st.kind].run) ? PICK_RUN : `Draw ${A_RUN[KINDS[st.kind].run]} first: ${aKind(st.kind)} goes on one.` };
     const x = addAppliance(room, cabs, st.kind, runId);
+    if ("error" in x) return x;
+    st.edit = x.appliance.id;
+    return { room: x.room, title: `Add ${x.appliance.name}` };
+  }
+  if (id.startsWith("appAdd_")) {
+    const runId = runFor(room, st.kind, st.run);
+    const g = runId ? gapsFor(room, cabs, st.kind, runId)[Number(id.slice(7))] : null;
+    if (!runId || !g) return { error: "That space is not free any more: pick again." };
+    const x = addAppliance(room, cabs, st.kind, runId, { at: g.a + startSize(st.kind).clear.left });
     if ("error" in x) return x;
     st.edit = x.appliance.id;
     return { room: x.room, title: `Add ${x.appliance.name}` };

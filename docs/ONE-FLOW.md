@@ -109,7 +109,7 @@ Each of these moved or changed something without a word on the screen. They brea
 |---|---|---|
 | A base cabinet carried over an uppers run is dropped on it, at the uppers' height; the status says "Click to put Base 1 on run B" | `spotFor` sorts runs by kind but never filters; `whyNot` does not check kind; `addSpot` does (`runTakes`) | Done. Place uses `runTakes`: a run of the wrong kind is not a target, the status says "Run B is uppers" |
 | "Add refrigerator" with "On run —" puts it on the first tall run | `applianceAction` falls back to the first run of the kind | Done. Refuse: "Pick the run first" (gone with F3) |
-| A fridge is added at the first free gap, not where the owner looks | `addAppliance` with no `at` | Open: **Appliances › Add** still takes the first free gap. The appliance beside a selected cabinet goes where you say (built 2026-12-06). |
+| A fridge is added at the first free gap, not where the owner looks | `addAppliance` with no `at` | Done, 2026-12-06: with two or more spaces that hold it, **Appliances › Add** is a button for each ("Add range at its right end (30 in)"). The appliance beside a selected cabinet goes where you say. |
 | "Walls on the other side" with no wall picked flips wall 1, and drops the runs and doors on the flipped walls | `flipWalls`, `Number(editWall) \|\| 0` | Done. The button names the wall; a confirm lists what goes |
 | "Remove wall 2" drops its runs and doors | `removeWall` | Done. Confirm: "Remove wall 2 and the run and door on it?" |
 | "Remove the room" drops the appliances; the confirm does not say so | `clearRoom` | Done. Say it |
