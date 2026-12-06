@@ -165,10 +165,14 @@ export const RUNNERS = {
       runnerLen(533, "563H5330B", 557, [37, 261, 517]),
     ],
     screwHeight: 37,
+    // Blum's TANDEM plus BLUMOTION 563H specifications (Blum Inc., (c) 2017, printed p. 15; docs/research/dado-vs-dowel-sources.md section 2):
+    // "Bottom clearance 14 (9/16")" and "Maximum drawer height = opening minus 21 (13/16")".
     bottomClearance: 14,
     heightDeduct: 21,
     boxShort: 0,
-    // Blum: 13 (1/2 in) to 16 (5/8 in), its table down to 12; 11.5 lets 15/32 in plywood in.
+    // Blum's text says "13 (1/2") to 16 (5/8") drawer thickness" (p. 14) and its deduction table goes
+    // down to 12 (15/32") (p. 15). The 11.5 is Sawhorse's own extension, to let 15/32 in plywood in:
+    // a starting value, not Blum's figure. Blum's maximum is 16 (p. 15); the 16.2 is Sawhorse's too.
     minSide: 11.5,
     maxSide: 16.2,
     sides: "12 to 16 mm (15/32 to 5/8 in)",
@@ -267,10 +271,15 @@ export const RUNNERS_EU = {
 /** The runner line for these sizes. @param {{ slides: Slides, catalog: Catalog }} s */
 export const runnerLine = (s) => (s.catalog === "eu" ? RUNNERS_EU : RUNNERS)[s.slides];
 
-/** Blum drawer rules shared by both runners (mm). */
+/** Blum drawer rules shared by both runners (mm). Quoted from Blum's TANDEM plus BLUMOTION 563H
+ * "Drawer and Cabinet Specifications" (Blum Inc., (c) 2017; docs/research/dado-vs-dowel-sources.md section 2). */
 export const BLUM = {
+  // "Inside drawer width must equal opening width minus 42 (1-21/32") for TANDEM to align and
+  // function optimally." (BL-563H-SPEC p. 15, drawer box specifications, note).
   insideDeduct: 42,
+  // "13 (1/2") ... Bottom recess" (p. 15, front view; a drawing label).
   bottomRecess: 13,
+  // "Minimum inside drawer width 170 (6-11/16")" (p. 14).
   minInside: 170,
   // The rear hook holes: in the drawer BACK's rear face, one at each end, 7 from the inside
   // face of the drawer side and 11 above the 13 mm notch line (24 up from the bottom of the
@@ -307,7 +316,10 @@ const PLATE_HALF = 26 * MM;
 /** The least wood left between a drilled hole and a cut or an edge. */
 export const WEB = 3 * MM;
 const WEB_MM = 3;
-/** System 32 screw holes for runners (5 mm, for Blum system screws). */
+/** System 32 screw holes for runners (5 mm, for Blum system screws). The 5 mm is Blum's system
+ * screw 662.1150.HG (BL-563H-SPEC p. 14, "Components") and the "Ø 5 typ." row of Blum's Process 32
+ * (BL-P32 p. 3). The 13 mm depth: no maker's figure was found; a starting value
+ * (docs/research/dado-vs-dowel-sources.md sections 1 and 2). */
 const SYS = { dia: 5, depth: 13 };
 /** Hinge mounting plate holes: Blum draws them 5 mm, 11.5 deep, for the plate's pre-mounted
  * system screws (173L8100, 175L8100 ...; the 173L6100 family takes wood screws instead). */
@@ -322,7 +334,10 @@ export const slotStepStart = (metric) => (metric ? 50 * MM : 2 * IN);
 /** A shelf behind an inset door stops this far behind the door's back face: room for the
  * door's bumpers, so the door closes on the cabinet and not on the shelf. */
 const DOOR_ROOM = 3 * MM;
-/** Shelf pin holes: 5 mm, 10 deep, on the System 32 grid (37 from the front, 32 apart). */
+/** Shelf pin holes: 5 mm, 10 deep, on the System 32 grid (37 from the front, 32 apart). The 5, the
+ * 37 and the 32 are Blum's Process 32 drawing ("Ø 5 typ.", "32 c. to c. typ.", "37"; BL-P32 p. 3,
+ * docs/research/dado-vs-dowel-sources.md section 1). The 10 mm depth is derived from pin lengths (docs/research/joinery-sources.md
+ * section 2); no maker's figure for it was found: a starting value. */
 export const PIN = { dia: 5, depth: 10, setback: 37, pitch: 32 };
 /** Pin holes stop this far from the bottom and top of the space they serve. */
 const PIN_END = 64 * MM;
@@ -556,7 +571,11 @@ export const MATERIALS = {
   drawerFronts: { name: "Drawer front plywood", color: rgba([170, 140, 100, 255]) },
 };
 
-/** The widest span a 3/4 in plywood shelf is advised to cross between the sides: 36 in (914.4 mm). */
+/** The widest span a 3/4 in plywood shelf is advised to cross between the sides: 36 in (914.4 mm).
+ * docs/research/shelf-span-sources.md has no maker's or standard's row for it: the AWS, KCMA and APA
+ * documents were not readable, and the 36 in is the highest figure its forum rows call fine ("This has
+ * been good for us up to 36" ...", WOODWEB, 2012; others say 32 and 34 in; Low confidence, opinion). A
+ * starting value. */
 const SHELF_SPAN = 36 * IN;
 
 /** The three carcass-class sheets, which a cabinet's `stock` names (a project sheet). */
