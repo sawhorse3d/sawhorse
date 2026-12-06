@@ -20,7 +20,7 @@ vi.mock("sawhorse", () => {
     },
   });
   const model = open({ nodes: async () => st.nodes, definitions: async () => st.defs, solids: async () => [], selection: async () => [] });
-  return { events: any(), model, storage: { app: store(st.app), document: store(st.doc) }, ui, units: { system: () => "frac-in", format: (m: number) => `${(m / IN).toFixed(3).replace(/\.?0+$/, "")} in` } };
+  return { events: any(), model, storage: { app: store(st.app), document: store(st.doc) }, ui, units: { system: () => "frac-in", short: () => "in", format: (m: number) => `${(m / IN).toFixed(3).replace(/\.?0+$/, "")}` } };
 });
 
 const fmt = (m: number) => `${(m / IN).toFixed(3).replace(/\.?0+$/, "")} in`;

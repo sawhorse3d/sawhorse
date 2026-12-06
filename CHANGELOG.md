@@ -4,6 +4,11 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Room layout and Cabinet generator: every length is written with its unit, 2026-12-06)
+
+- **Every length the Room panel writes carries its unit.** Before, a status line or a note said "The walls do not close: the last corner is 128 from the first." and "B1's top is at 93". Now it says "128 in from the first" and "B1's top is at 93 in". A metric document gets "mm", a feet-and-inches one keeps its own marks, and the measurement boxes and length fields stay bare.
+- **The Cabinet generator's floor line and its base frame's tables carry the unit.** Before, a cut row read "Base back rail, 1, 42, 4" and a note "Cabinet 2 is 3 above the floor" had no unit on the frame's table; now the rail reads "42 in, 4 in" and the floor line "3 in above the floor". The ladder layout's positions have it too.
+
 ### Fixed (Room layout: a tall cabinet on a base run is one line and one button, 2026-12-06)
 
 - **A pantry standing on a base run is said once, with the button that mends it.** On the owner's fridge wall the second pantry overlapped base run B by 2 in, so the room counted it as "B1" and said four things about it ("B1 sticks out past run B's end", "B1 is 25 3/4 deep, deeper than run B", "B1's top is at 93, the project's base cabinets stop at 35 5/16", "labels are out of date: B1"), with a **Close gaps in run B** button that would have moved the pantry. Now: "Pantry 30 is tall and stands on base run B." and **Put Pantry 30 on a tall run**. One press, one undo step: every base or uppers run on that wall that the pantry stands in stops at its side (one left empty and under 9 in goes), the tall run that touches the pantry is lengthened under it (or a new one is made exactly under it), appliances stay where they stand, and the labels follow ("Pantry 30 is on tall run A. Run B is 55 in now. Run C is 55 in now."; it becomes A2). Refused, with what to change, when the pantry stands in the middle of a run, when another cabinet stands in its place, or when a run with cabinets or an appliance would be left under 9 in. A room with no tall cabinet on a base run is checked exactly as before. `plugins/room-layout/tallrun.js`; tests `src/plugins/room-tallrun.test.ts` (both wall directions, the owner's wall first), `e2e/room-tall-run.spec.ts`.

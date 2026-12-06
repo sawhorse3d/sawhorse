@@ -193,7 +193,7 @@ test("a peninsula: a half wall, base runs back to back under one top, and uppers
   expect([t.min[0], t.max[0]].map((v) => Math.round(v * 100) / 100)).toEqual([0, 24]);
 
   // The half wall sticks up through it: one click lowers it to the cabinets.
-  await expect(page.locator(`[data-panel="${panel}"]`)).toContainText(/H1 is 7(\.5| 1\/2)"? higher than its base cabinets/);
+  await expect(page.locator(`[data-panel="${panel}"]`)).toContainText(/H1 is 7(\.5| 1\/2) in higher than its base cabinets/);
   await action(page, panel, "fix0").click();
   await expect.poll(async () => (await half())?.max[2]).toBeCloseTo(34.5, 2);
   await expect(status).not.toContainText("problem");

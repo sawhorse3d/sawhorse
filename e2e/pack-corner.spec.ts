@@ -63,7 +63,7 @@ test("Pack run at a corner: the run starts past the corner cabinet's box, the co
   // Pack run B: B1 ends up against the corner cabinet's box (y from 23 31/32), not at the run's start (y = 0).
   const before = await shape(page);
   await pack(page, "B").click();
-  await expect(hint(page)).toContainText("Run B packed: 4 left at its right end.");
+  await expect(hint(page)).toContainText("Run B packed: 4 in left at its right end.");
   await expect(pack(page, "B")).toHaveCount(0);
   const cab = (await solidsNow(page)).filter((s) => s.min[0] >= -0.001 && s.max[0] <= 23.26 && s.min[1] > 20 && s.max[2] > 1 && s.max[2] < 35 && s.min[1] < 40);
   expect(boxed(await solidsNow(page), [0, FACE, 0, 23.25, FACE + T, 34.5]).length).toBe(1);

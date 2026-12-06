@@ -2396,7 +2396,7 @@ function floorFields() {
   out.push(heading("Off the floor"));
   for (const o of floorNow) {
     const name = o.base.node.name ?? "A base frame";
-    out.push({ type: "note", id: `floor_note_${o.base.id}`, text: `${name} is ${f(Math.abs(o.drop))} ${o.drop > 0 ? "above" : "below"} the floor${o.cabs.length ? `, with ${o.cabs.length === 1 ? o.cabs[0].name : `${o.cabs.length} cabinets`} on it` : ""}.`, more: "A frame is made on the floor. A move that carried a height (a Mate's clicked points, a vertical Move) took it off. The fix moves the frame and the cabinets standing on it straight down to the floor, one undo step.", tone: "warning" });
+    out.push({ type: "note", id: `floor_note_${o.base.id}`, text: `${name} is ${said(Math.abs(o.drop))} ${o.drop > 0 ? "above" : "below"} the floor${o.cabs.length ? `, with ${o.cabs.length === 1 ? o.cabs[0].name : `${o.cabs.length} cabinets`} on it` : ""}.`, more: "A frame is made on the floor. A move that carried a height (a Mate's clicked points, a vertical Move) took it off. The fix moves the frame and the cabinets standing on it straight down to the floor, one undo step.", tone: "warning" });
     out.push({ type: "button", id: `floor_${o.base.id}`, label: "Put it on the floor" });
   }
   return out;
@@ -2621,7 +2621,7 @@ async function explainRows() {
     const x0 = lay.items.length ? lay.items[0].x0 : 0;
     const word = { cabinet: "Cabinet", panel: "End panel", filler: "Filler", opening: "Opening" };
     // The table is there only when something stands beside a cabinet (rowsBody).
-    if (hasPieces(row)) fields.rowItems = { rows: lay.items.map((it) => [it.label, it.kind === "cabinet" ? word.cabinet : `${word[it.kind]}, ${it.side} of ${row[it.cab].name}`, f(it.x0 - x0), f(it.x1 - it.x0)]) };
+    if (hasPieces(row)) fields.rowItems = { rows: lay.items.map((it) => [it.label, it.kind === "cabinet" ? word.cabinet : `${word[it.kind]}, ${it.side} of ${row[it.cab].name}`, said(it.x0 - x0), said(it.x1 - it.x0)]) };
   }
   {
     const warn = row.length ? checksAround(row, (await placed()).list, metric(), said) : [];
@@ -2683,12 +2683,12 @@ async function explainRows() {
     if (v.kind === "row") fields.makeBase = { disabled: !p || !!p.error };
     fields.baseStatus = status;
     const cuts = p && !p.error ? cutRows(p.parts) : [];
-    fields.baseCuts = { rows: cuts.map((r) => [r.name, r.qty, f(r.length), f(r.width), stock(r.thickness)]) };
+    fields.baseCuts = { rows: cuts.map((r) => [r.name, r.qty, said(r.length), said(r.width), stock(r.thickness)]) };
     const pieces = cuts.reduce((n, r) => n + r.qty, 0);
     const run = cuts.reduce((n, r) => n + r.qty * r.length, 0);
     fields.baseTotal = { text: cuts.length ? `${pieces} pieces, ${said(run)} of ${said(baseSizes.height)} ${baseSizes.stock === "plywood" ? `strips of ${stock(baseSizes.thickness)} plywood` : `by ${stock(baseSizes.thickness)} lumber`}. They are in the Cut list too, as Base front rail, Base back rail and Base sleeper.` : "" };
     fields.baseNotes = { rows: p && !p.error ? p.notes : [] };
-    fields.ladderLayout = { rows: p && !p.error ? p.layout.ladders.map((l) => [l.tag, f(l.x1 - l.x0), l.sleepers.map((x) => f(x + p.layout.thickness / 2 - l.x0)).join(", ")]) : [] };
+    fields.ladderLayout = { rows: p && !p.error ? p.layout.ladders.map((l) => [l.tag, said(l.x1 - l.x0), l.sleepers.map((x) => said(x + p.layout.thickness / 2 - l.x0)).join(", ")]) : [] };
     if (typeof OffscreenCanvas !== "undefined") {
       const src = p && !p.error ? await pictureOf(p.layout, p.length) : BLANK_PNG;
       if (src) fields.ladderPic = { src };
