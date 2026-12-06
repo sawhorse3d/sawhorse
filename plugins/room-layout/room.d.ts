@@ -169,6 +169,7 @@ export function pack(length: number, widths: number[]): { t: number[]; left: num
 export function obstacleCabs(room: Room, r: Run, cabs: Cab[], mine: Cab[]): { cab: Cab; span: [number, number] }[];
 export function obstacles(room: Room, r: Run, cabs: Cab[], mine: Cab[]): [number, number][];
 export function applianceRunSpans(room: Room, r: Run): [number, number][];
+export function runLeft(room: Room, r: Run, list: { t0: number; t1: number }[]): number;
 export function applianceBox(room: Room, a: Appliance): { box: { poly: V2[]; z0: number; z1: number }; space: { poly: V2[]; z0: number; z1: number }; opens: Appliance["opens"] } | null;
 export function applianceRect(room: Room, a: Appliance, t0: number, t1: number, d0: number, d1: number, z0: number, z1: number): { poly: V2[]; z0: number; z1: number } | null;
 export function cutTop(s0: number, s1: number, stop: [number, number][], over: [number, number][]): [number, number][];

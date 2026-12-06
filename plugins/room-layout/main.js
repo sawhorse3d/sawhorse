@@ -18,7 +18,7 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, plugin, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, nearestWall, nextRunId, packPlan, readHeights, readRoom, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, nearestWall, nextRunId, packPlan, readHeights, runLeft, readRoom, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain } from "./room.js";
 import { MOST, tips } from "./tips.js";
 import { aimHeight, faceLines, wallUnderRay } from "./aim.js";
 import { LOW_TAG, lowItems, lowWall } from "./lowwall.js";
@@ -643,8 +643,7 @@ function body() {
 
   const runRows = room.runs.map((r) => {
     const list = byRun.get(r.id) ?? [];
-    const used = list.reduce((s, m) => s + (m.t1 - m.t0), 0);
-    return [r.id, KIND_LABEL[r.kind], wallName(r.wall), fmtU(r.to - r.from), `${list.length}`, fmtU(r.to - r.from - used)];
+    return [r.id, KIND_LABEL[r.kind], wallName(r.wall), fmtU(r.to - r.from), `${list.length}`, fmtU(runLeft(room, r, list))];
   });
   out.push(section("runs", "2 · Runs", room.runs.length ? room.runs.map((r) => `${r.id} ${fmtU(r.to - r.from)}`).join(" · ") : "None yet", open === "runs"));
   if (open === "runs") {

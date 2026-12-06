@@ -864,6 +864,13 @@ export function applianceRunSpans(room, r) {
   return (room.appliances ?? []).filter((a) => a.run === r.id).map((a) => /** @type {[number, number]} */ ([a.at - a.clear.left, a.at + a.width + a.clear.right]));
 }
 
+/** What is left on a run: its length less its cabinets (`list`, its members) and its appliances with their clearances, never under 0.
+ * @param {Room} room @param {Run} r @param {{ t0: number, t1: number }[]} list @returns {number} metres */
+export function runLeft(room, r, list) {
+  const taken = list.reduce((s, m) => s + (m.t1 - m.t0), 0) + applianceRunSpans(room, r).reduce((s, [a, b]) => s + (b - a), 0);
+  return Math.max(0, r.to - r.from - taken);
+}
+
 /** What stands in a run's way, as spans along the run from its left end, merged, in order (see
  * `obstacleCabs`). An obstacle's span is its whole box's extent along the run, so a turned one blocks
  * more, not less. @param {Room} room @param {Run} r @param {Cab[]} cabs @param {Cab[]} mine
