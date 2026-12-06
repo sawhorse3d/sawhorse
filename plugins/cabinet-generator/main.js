@@ -33,6 +33,7 @@ import { fillOffers, withUnit } from "./filloffers.js";
 import { withNext } from "./nextstep.js";
 import { nextDraft } from "./nextdraft.js";
 import { generateLabel, readLength, readPlace } from "./placing.js";
+import { sheetNamed } from "./sheetname.js";
 import { differences } from "./differ.js";
 import { pullPatch } from "./pulls.js";
 import { facingPatch, heightKind, heightsOf, inFinish, ladderStart, projectHeight, readProject, withoutKick } from "./project.js";
@@ -383,23 +384,23 @@ const read = (values) => {
   return normalize({ ...sizes, .../** @type {Partial<Sizes>} */ (v) }, metric());
 };
 
-/** The project's sheets as a select: each by name and measured thickness, or "Typed below" (the
+/** The project's sheets as a select: each by name and measured thickness, or "Typed by hand" (the
  * thicknesses under it are whatever is typed). Picking one sets the carcass and drawer face
  * thickness and the cabinet's `stock` together. @param {Sizes} s @returns {Field} */
 function sheetField(s) {
   const sheets = project?.stocks ?? [];
   const at = sheets.findIndex((x) => x.name === s.stock && Math.abs(x.thickness - s.thickness) < 1e-9 && Math.abs(x.thickness - s.frontThickness) < 1e-9);
-  return pick("sheet", "Sheet", at < 0 ? "typed" : String(at), [...sheets.map((x, i) => /** @type {[string, string]} */ ([String(i), `${x.name || "Carcass"} · ${exactThickness(x.thickness, metric())}`])), ["typed", "Typed below"]]);
+  return pick("sheet", "Sheet", at < 0 ? "typed" : String(at), [...sheets.map((x, i) => /** @type {[string, string]} */ ([String(i), `${x.name || "Carcass"} · ${exactThickness(x.thickness, metric())}`])), ["typed", "Typed by hand"]]);
 }
 
 /** The doors' and drawer faces' sheet as a select: "As the box", a project sheet (its thickness
- * and name for the doors and the faces), or "Typed above". @param {Sizes} s @returns {Field} */
+ * and name for the doors and the faces), or "Typed by hand". @param {Sizes} s @returns {Field} */
 function frontsField(s) {
   const sheets = project?.stocks ?? [];
   const same = (/** @type {number} */ a, /** @type {number} */ b) => Math.abs(a - b) < 1e-9;
   const box = !(s.doorThickness > 0) && !s.doorStock && same(s.frontThickness, s.thickness);
   const at = sheets.findIndex((x) => s.doorStock === x.name && same(x.thickness, doorThick(s)) && same(x.thickness, s.frontThickness) && s.doorThickness > 0);
-  return pick("frontsSheet", "Fronts sheet", box ? "box" : at < 0 ? "typed" : String(at), [["box", "As the box"], ...sheets.map((x, i) => /** @type {[string, string]} */ ([String(i), `${x.name || "Carcass"} · ${exactThickness(x.thickness, metric())}`])), ["typed", "Typed above"]]);
+  return pick("frontsSheet", "Fronts sheet", box ? "box" : at < 0 ? "typed" : String(at), [["box", "As the box"], ...sheets.map((x, i) => /** @type {[string, string]} */ ([String(i), `${x.name || "Carcass"} · ${exactThickness(x.thickness, metric())}`])), ["typed", "Typed by hand"]]);
 }
 
 /** @param {string} id @param {string} label @param {number} value */
@@ -1181,9 +1182,10 @@ const panel = await ui.registerPanel({
       } else if (id === "doorThickness" && sizes.doorStock && !project?.stocks.some((x) => x.name === sizes.doorStock && Math.abs(x.thickness - sizes.doorThickness) < 1e-9)) {
         // Typed by hand to what is no project sheet: no sheet is named for the doors.
         sizes = { ...sizes, doorStock: "" };
-      } else if ((id === "thickness" || id === "frontThickness") && sizes.stock && !project?.stocks.some((x) => x.name === sizes.stock && Math.abs(x.thickness - sizes.thickness) < 1e-9 && Math.abs(x.thickness - sizes.frontThickness) < 1e-9)) {
-        // Typed by hand to what is no project sheet: no sheet is named.
-        sizes = { ...sizes, stock: "" };
+      } else if (id === "thickness" || id === "frontThickness") {
+        // The sheet's name stays while the thicknesses are a project sheet's; typed to anything else, no sheet is named.
+        const named = sheetNamed(project, sizes);
+        if (named !== sizes.stock) sizes = { ...sizes, stock: named };
       }
       // Fewer bands: a kind of part that took one no longer listed takes band 1.
       if (id === "bandCount") {
