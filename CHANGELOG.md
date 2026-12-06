@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (docs: what the owner found laying out a fridge wall, and the fixes, 2026-12-06)
+
+- **[docs/ONE-FLOW.md](docs/ONE-FLOW.md) has a new section**: eight findings from a real layout (a ladder that does not follow its row, a ladder offered for uppers, two cabinets with one label, Place hidden in a folded group, walls that cannot be lowered, a run that makes no cabinets, an appliance that needs a run, no right-click on a face), each with what the code does today and its fix, in the order they are built.
+
 ### Changed (Cabinet generator: the wide-shelf Check row quotes the standards, 2026-12-05)
 
 - **"Shelf spans X" now says where the number comes from.** The row for a shelf wider than 36 in between the sides keeps its value and its test (past 36 in, advice only, no part changes), but its text drops "cabinetmakers put a shelf at 32 to 36 in" (a forum figure) for what the research read: the Architectural Woodwork Standards allow a sag of the length over 144 (1/4 in in 36 in) and the Journal of Light Construction puts a 3/4 in plywood shelf at 26 in (22 in for canned goods) before it sags visibly (docs/DESIGN-TIPS.md). The plan and the cuts are unchanged.
