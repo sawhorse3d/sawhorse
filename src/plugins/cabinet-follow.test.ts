@@ -280,3 +280,69 @@ describe("a base frame off the floor is found, with the cabinets standing on it"
     expect(offFloor([frame(1, W, [0, 0, 0.0004]) as never, frame(2, W) as never], [])).toEqual([]);
   });
 });
+
+// An upper (a wall cabinet) hangs on the wall: it never joins a frame, never gets one, and a frame is never
+// refit around it. A frame made before that was so, standing only under uppers, still goes with them.
+describe("an upper never gets a ladder base", () => {
+  const UPPER = { top: "full", nailers: "both", height: 0.762 };
+  const BASE = { top: "stretchers", nailers: "none", height: 0.9 };
+  /** A cabinet like cab(), with its sizes (the kind of cabinet it is). */
+  const kind = (c: ReturnType<typeof cab>, sizes: object) => ((c.sizes = sizes as never), c);
+
+  it("a cabinet with no upper in its row is planned exactly as before", () => {
+    const f = frame(1, 1.8);
+    const cabs = [kind(cab(2, 0), BASE), kind(cab(3, W), BASE), kind(cab(4, 2 * W), BASE)];
+    const plan = planFollow({ cabs, bases: [f], moved: new Set([3]), xform: move([0, 0.8, 0]) });
+    expect(plan.rebuild.map((r) => ({ ids: r.cabs.map((c) => c.id), old: r.old?.base.id ?? null })).sort((a, b) => a.ids[0] - b.ids[0])).toEqual([
+      { ids: [2], old: 1 },
+      { ids: [3], old: null },
+      { ids: [4], old: 1 },
+    ]);
+  });
+
+  it("a moved upper, in a document with a frame elsewhere: no frame is made, joined or refit", () => {
+    const f = frame(1, W);
+    const c1 = kind(cab(2, 0), BASE);
+    // The upper hangs 1.5 m up, somewhere else, and is moved 0.5 m.
+    const up = kind(cab(3, 3, "Cab 3", [3, 0, 1.5]), UPPER);
+    expect(planFollow({ cabs: [c1, up], bases: [f], moved: new Set([3]), xform: move([0.5, 0, 0]) })).toEqual({ refused: null, translate: [], rebuild: [] });
+  });
+
+  it("a moved upper that lands flush with a frame's end, at its top, does not join it", () => {
+    const f = frame(1, W);
+    const c1 = kind(cab(2, 0), BASE);
+    const up = kind(cab(3, 3, "Cab 3", [3, 0, H]), UPPER);
+    const plan = planFollow({ cabs: [c1, up], bases: [f], moved: new Set([3]), xform: move([W - 3, 0, 0]) });
+    expect(plan).toEqual({ refused: null, translate: [], rebuild: [] });
+  });
+
+  it("a moved base cabinet in the same place still joins (the upper is the only difference)", () => {
+    const f = frame(1, W);
+    const c1 = kind(cab(2, 0), BASE);
+    const c2 = kind(cab(3, 3, "Cab 3", [3, 0, H]), BASE);
+    const plan = planFollow({ cabs: [c1, c2], bases: [f], moved: new Set([3]), xform: move([W - 3, 0, 0]) });
+    expect(plan.rebuild.map((r) => r.cabs.map((c) => c.id))).toEqual([[2, 3]]);
+  });
+
+  it("an upper touching the end of a floor row is not in that row's refit", () => {
+    // An old frame under three cabinets, the last of them an upper; the first one leaves.
+    const f = frame(1, 1.8);
+    const cabs = [kind(cab(2, 0), BASE), kind(cab(3, W), BASE), kind(cab(4, 2 * W), UPPER)];
+    const plan = planFollow({ cabs, bases: [f], moved: new Set([2]), xform: move([0, 0.8, 0]) });
+    const refit = plan.rebuild.filter((r) => r.old);
+    expect(refit.map((r) => r.cabs.map((c) => c.id))).toEqual([[3]]);
+    expect(plan.rebuild.flatMap((r) => r.cabs.map((c) => c.id))).not.toContain(4);
+  });
+
+  it("an old frame under uppers only still carries them when they all move", () => {
+    const f = frame(1, 1.2);
+    const cabs = [kind(cab(2, 0), UPPER), kind(cab(3, W), UPPER)];
+    expect(planFollow({ cabs, bases: [f], moved: new Set([2, 3]), xform: move([1, 0, 0]) })).toEqual({ refused: null, translate: [1], rebuild: [] });
+  });
+
+  it("an old frame under uppers only is left alone when one of them moves away (nothing is refit around an upper)", () => {
+    const f = frame(1, 1.2);
+    const cabs = [kind(cab(2, 0), UPPER), kind(cab(3, W), UPPER)];
+    expect(planFollow({ cabs, bases: [f], moved: new Set([3]), xform: move([0, 0.8, 0]) })).toEqual({ refused: null, translate: [], rebuild: [] });
+  });
+});
