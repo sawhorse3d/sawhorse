@@ -238,7 +238,7 @@ export class KernelClient {
   private restart(reason: string, asked = false): Promise<void> {
     if (this.dead) return Promise.resolve();
     // Whatever was running is refused: it changed nothing.
-    const refused = new KernelRestarted(`The kernel stopped (${reason}) and was restarted from your last step; this did not change the model.`);
+    const refused = new KernelRestarted(`The modeller stopped (${reason}) and was restarted from your last step; this did not change the model.`);
     // During a rebuild that is the rebuild's own request, and the rebuild moves on to a
     // fresh worker (and counts it).
     if (this.restarting) {
@@ -277,7 +277,7 @@ export class KernelClient {
     this.recent = this.recent.filter((t) => now - t < 30_000);
     this.recent.push(now);
     if (this.recent.length <= 3) return true;
-    this.dead = `The kernel failed ${this.recent.length} times in half a minute (${reason}); reload the page.`;
+    this.dead = `The modeller failed ${this.recent.length} times in half a minute (${reason}); reload the page.`;
     this.rejectAll(new KernelUnavailableError(this.dead));
     this.worker.terminate();
     this.onRestart?.({ reason, scene: null, error: this.dead });
@@ -351,7 +351,7 @@ export class KernelClient {
           // Restarted when the answer came (onmessage). #155: that restart was one too many,
           // and this request says so too.
           if (this.dead) throw new KernelUnavailableError(this.dead);
-          throw new KernelRestarted(`The kernel stopped (${r.error}) and was restarted from your last step; this did not change the model.`);
+          throw new KernelRestarted(`The modeller stopped (${r.error}) and was restarted from your last step; this did not change the model.`);
         }
         throw r.missing ? new KernelUnavailableError(r.error) : new KernelRefusal(r.error);
       }

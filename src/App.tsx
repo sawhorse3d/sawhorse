@@ -1480,8 +1480,8 @@ export function App() {
       w.__sawhorse = { ...(w.__sawhorse ?? {}), lastRestart: { reason: info.reason, error: info.error ?? null, rebuilt: !!info.scene && !info.error } };
       setMessage(
         info.error
-          ? { text: `The kernel stopped (${friendlyError(info.reason)}) and the model could not be rebuilt: ${friendlyError(info.error)}`, error: true }
-          : { text: `The kernel stopped (${friendlyError(info.reason)}) and was restarted from your last step: nothing was lost, and undo works as before.`, error: true },
+          ? { text: `The modeller stopped (${friendlyError(info.reason)}) and the model could not be rebuilt: ${friendlyError(info.error)}`, error: true }
+          : { text: `The modeller stopped (${friendlyError(info.reason)}) and was restarted from your last step: nothing was lost, and undo works as before.`, error: true },
       );
     };
     // #144: what the kernel is working on, for the status line and the cursor.
@@ -1952,7 +1952,7 @@ export function App() {
     // reaches the tool, nor does its double-click; its moves still do, as during a middle-drag.
     if ((p.type === "down" || p.type === "dblclick") && p.button === 0 && leftButtonNav(activeRef.current, p)) return;
     if (!activeRef.current) {
-      if (p.type === "up" && p.button === 0) setMessage({ text: `${toolById(toolIdRef.current).label} arrives in a later lane.`, error: false });
+      if (p.type === "up" && p.button === 0) setMessage({ text: `${toolById(toolIdRef.current).label} is not built yet.`, error: false });
       return;
     }
     driverRef.current?.pointer(p);
@@ -2145,7 +2145,7 @@ export function App() {
       const made = reviewFiles({ ...input, format: (m) => formatLength(m, units).replace(/^~\s*/, "") });
       const res = await saveFile(made.zip, zipFiles(made.files), ZIP_TYPE);
       if (!res) return setMessage({ text: "Nothing saved: cancelled.", error: false });
-      setMessage({ text: `Saved ${res.name}: ${made.cabinets} ${made.cabinets === 1 ? "cabinet" : "cabinets"}, the checker and the guide. Hand it to a chat agent.`, error: false });
+      setMessage({ text: `Saved ${res.name}: ${made.cabinets} ${made.cabinets === 1 ? "cabinet" : "cabinets"}, the checker and the guide. Hand it to a reviewer.`, error: false });
     } catch (e) {
       setMessage({ text: `Could not save the review file: ${e instanceof Error ? e.message : String(e)}`, error: true });
     }
@@ -3633,7 +3633,7 @@ export function App() {
         if (t?.valueLabel()) t.onValue(text);
         else {
           const def = toolById(toolIdRef.current);
-          if (def.vcb) setMessage({ text: `${def.label} arrives in a later lane.`, error: false });
+          if (def.vcb) setMessage({ text: `${def.label} is not built yet.`, error: false });
         }
       });
     },
@@ -4025,7 +4025,7 @@ export function App() {
             { label: "Sheets (PDF)…", disabled: !scene?.sheets?.length, title: "Every drawing sheet, a page each, vector, at its paper size", onSelect: () => exportSheets("pdf-all") },
             "-" as const,
             { label: "Build plans (PDF)…", title: "An install plan, a page per wall, and an assembly sheet per cabinet, in the job's folder under Plans", onSelect: () => void exportPlans() },
-            { label: "Review file (.zip)…", title: "The room, every cabinet and the fit check as one file for a chat agent to review, with a checker script", onSelect: () => void exportReview() },
+            { label: "Review file (.zip)…", title: "The room, every cabinet and the fit check as one file for a reviewer, with a checker script", onSelect: () => void exportReview() },
           ],
         },
         { label: "Print Sheets…", disabled: !scene?.sheets?.length, title: "Every drawing sheet through the system print dialog, at 100%", onSelect: () => exportSheets("print-all") },
@@ -4182,7 +4182,7 @@ export function App() {
         { label: "Finishes…", title: "Cabinet color, countertop and pulls, with prices", onSelect: () => void openFinishes() },
         "-",
         { label: "Build plans (PDF)…", title: "An install plan, a page per wall, and an assembly sheet per cabinet, in the job's folder under Plans", onSelect: () => void exportPlans() },
-        { label: "Review file (.zip)…", title: "The room, every cabinet and the fit check as one file for a chat agent to review, with a checker script", onSelect: () => void exportReview() },
+        { label: "Review file (.zip)…", title: "The room, every cabinet and the fit check as one file for a reviewer, with a checker script", onSelect: () => void exportReview() },
       ],
       // Lane 67 (#97): the way to the guide, the changelog and the source, in every build; the
       // desktop app opens them in the system's browser (src/lib/help.ts).

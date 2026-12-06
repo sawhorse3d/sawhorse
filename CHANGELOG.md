@@ -7,6 +7,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Changed (the main screens say one thing one way, 2026-12-05)
 
 - **One name for one thing on the main screens.** Project setup says "Upper doors" and "tall" (not "Wall doors" and "pantries"), the cut list's grouping tooltip says "ladder base", and the cabinet tool is "the Cabinets panel". CNC setup says "In hand" for bits you own, "Which bit cuts what" in both places, "Feed boost" for the push stepper, and its last tab is "Files and labels". The problem box says "No outline bit chosen" and its buttons read "CNC setup…" and "Stock…". Grain reads "Along the length", "Across the width" and "No grain (free to turn)" in the cut list, Nesting and Stock. The plugin file type says "Plugin (.zip)" and the Carbide Create check says "Sawpeoko". Screen text only: saved files, cut files, job sheets and DXF layer names are unchanged.
+- **No repo paths, source tags or developer words on screen.** The Start card and the Plugins pane no longer print `docs/...` paths, the bit source no longer shows its research tag, the review file says "a reviewer" (not "a chat agent"), a tool that is not built says "is not built yet", the Select hint says "Click a part", and a kernel stop reads "The modeller stopped". Screen text only.
 
 ### Fixed (plugins: a base frame goes where another plugin moves its cabinet, 2026-12-05)
 
