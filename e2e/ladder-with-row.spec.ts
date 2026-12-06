@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { solids, type Solid } from "./helpers";
+import { at, solids, type Solid, type V3 } from "./helpers";
 import { action, empty, fld, generate, hint, note, panel, pick, rows, selectCabinet, start, type } from "./kitchen";
 
 // A ladder base follows its row, and an upper never gets one (plugins/cabinet-generator: row.js floorRow,
@@ -14,6 +14,25 @@ async function frameSpan(page: Page) {
   const f = frameSolids(await solids(page));
   const r = (v: number) => Math.round(v * 1000) / 1000;
   return [r(Math.min(...f.map((s) => s.min[0]))), r(Math.max(...f.map((s) => s.max[0])))];
+}
+
+/** A click on a part of the model, point in inches. */
+async function clickAt(page: Page, p: V3) {
+  const [x, y] = await at(page, p);
+  await page.mouse.click(x, y);
+}
+/** Move the selection `d` in along red (either way) with the Move tool, typed, as base-follows.spec does. */
+async function moveAlong(page: Page, from: V3, d: number) {
+  await page.keyboard.press("m");
+  const [x, y] = await at(page, from);
+  await page.mouse.move(x, y, { steps: 3 });
+  await page.mouse.click(x, y);
+  const [x2, y2] = await at(page, [from[0] + Math.sign(d) * 4, from[1], from[2]]);
+  await page.mouse.move(x2, y2, { steps: 6 });
+  await page.keyboard.type(String(Math.abs(d)));
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Space");
 }
 
 test("an upper has no ladder base: its row's ladder runs under the floor cabinets only, and the panel says so", async ({ page }) => {
@@ -50,4 +69,56 @@ test("an upper has no ladder base: its row's ladder runs under the floor cabinet
   await selectCabinet(page, "Wall 2");
   await expect(note(page, rows, "noBase")).toHaveText("Uppers hang on the wall: no ladder base.");
   await expect(action(page, rows, "selectBase")).toHaveCount(0);
+});
+
+test("a cabinet of the row that is on no frame is named, and one button fits the ladder to the row; two frames are named, not guessed at", async ({ page }) => {
+  test.setTimeout(300_000);
+  await start(page);
+  await fld(page, panel, "preset").selectOption("base");
+  await type(page, "width", "24");
+  await generate(page, "Base 1");
+  await empty(page);
+  await pick(page, "place", "right");
+  await generate(page, "Base 2");
+  await selectCabinet(page, "Base 1");
+  await expect(note(page, rows, "row")).toContainText("Row of 2");
+  await action(page, rows, "makeBase").click();
+  await expect(hint(page)).toContainText("Made Base frame 1 under 2 cabinets");
+  await expect.poll(() => frameSpan(page)).toEqual([0, 48]);
+  await page.waitForTimeout(1000);
+  // Base 2 moved 30 in away gets a frame of its own (the first is cut back to 24 in), then moved 30 in back: flush with the first
+  // cabinet and its frame, standing on its own frame. The row now stands on two frames.
+  await clickAt(page, [36, 11.6, 34.5]);
+  await moveAlong(page, [36, 11.6, 34.5], 30);
+  await expect.poll(() => frameSpan(page).then((s) => s[1])).toBeGreaterThan(70);
+  await page.waitForTimeout(800);
+  await clickAt(page, [66, 11.6, 34.5]);
+  await moveAlong(page, [66, 11.6, 34.5], -30);
+  await expect.poll(async () => Math.min(...cabSolids(await solids(page)).filter((s) => s.min[0] > 23.9).map((s) => s.min[0]))).toBeCloseTo(24, 3);
+  await selectCabinet(page, "Base 1");
+  await expect(note(page, rows, "baseOff")).toHaveText("This row stands on Base frame 1 and Base frame 2.");
+  await expect(action(page, rows, "fitBase")).toHaveCount(0);
+  await expect(action(page, rows, "selectBase")).toBeVisible();
+
+  // Frame 2 taken away: Base 2 is in the row and on no frame. One line, one button.
+  await selectCabinet(page, "Base frame 2");
+  await page.keyboard.press("Delete");
+  await expect.poll(async () => frameSolids(await solids(page)).length).toBeGreaterThan(0);
+  await selectCabinet(page, "Base 1");
+  await expect(note(page, rows, "baseOff")).toHaveText("Base 2 is not on Base frame 1.");
+  await expect(action(page, rows, "fitBase")).toHaveText("Fit the ladder to the row");
+  expect(await frameSpan(page)).toEqual([0, 24]);
+  await action(page, rows, "fitBase").click();
+  await expect(hint(page)).toContainText("Base frame 1 now runs under 2 cabinets.");
+  await expect.poll(() => frameSpan(page)).toEqual([0, 48]);
+  // Base 2 stands on the frame's top, the frame on the floor.
+  const ss = await solids(page);
+  expect(Math.min(...cabSolids(ss).filter((s) => s.min[0] > 23.9).map((s) => s.min[2]))).toBeCloseTo(4, 3);
+  expect(Math.min(...frameSolids(ss).map((s) => s.min[2]))).toBeCloseTo(0, 3);
+  await expect(note(page, rows, "baseOff")).toHaveCount(0);
+  await expect(action(page, rows, "fitBase")).toHaveCount(0);
+  // One undo takes the fit back: Base 2 is off the frame again.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => frameSpan(page)).toEqual([0, 24]);
 });

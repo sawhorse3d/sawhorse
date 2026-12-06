@@ -28,6 +28,7 @@ import { APPLIANCES, finishedLine, KCMA, openingStart, OTR, planCabinet, trimChe
 import { blindOn } from "./blind.js";
 import { fillerStart } from "./trimsizes.js";
 import { followXform, offFloor, planFollow, standsOn } from "./follow.js";
+import { fingerprint, ladderNote, ladderState } from "./ladderfit.js";
 import { blindFixes, checksAround, cornerPlace, stripDefault } from "./blindrow.js";
 import { deadCorner, deadSide } from "./deadcorner.js";
 import { fillOffers } from "./filloffers.js";
@@ -2185,17 +2186,11 @@ async function placedBases(byId, snap) {
 }
 
 
-/** Where a row's joints are, its length and depth: to tell when it changed under its frame. @param {Placed[]} row */
-const fingerprint = (row) => {
-  const { starts, length, depth } = rowLayout(row);
-  return [...starts, length, depth].map((v) => Math.round(v / TOUCH)).join(",");
-};
-
 /** What the rows panel shows: nothing of ours; a row (from a selected cabinet); or a base frame.
  * A row's `floor` is the part of it a ladder base runs under (row.js floorRow: the selected cabinet and its neighbours as far as
- * the first upper; empty when the selected cabinet is an upper), and the `base` of a row is the frame under that part. The `row` of
+ * the first upper; empty when the selected cabinet is an upper), its `ladder` says which frames it stands on and which cabinets are on none (ladderfit.js), and the `base` of a row is its first frame. The `row` of
  * a base frame is the floor part it stands under.
- * @typedef {{ kind: "none" } | { kind: "row", row: Placed[], floor: Placed[], selected: Placed[], base: PlacedBase | null } | { kind: "base", base: PlacedBase, row: Placed[] }} RowView */
+ * @typedef {{ kind: "none" } | { kind: "row", row: Placed[], floor: Placed[], selected: Placed[], base: PlacedBase | null, ladder: import("./ladderfit.js").LadderState } | { kind: "base", base: PlacedBase, row: Placed[] }} RowView */
 /** @type {RowView} */
 let rowView = { kind: "none" };
 /** The base frame settings for a new frame (kept for next time). */
@@ -2242,7 +2237,8 @@ async function rowFocus(/** @type {Snapshot} */ snap) {
   if (!selected.length) return { kind: "none" };
   const row = rowOf(list, selected[0].id);
   const floor = floorRow(row, selected[0].id);
-  return { kind: "row", row, floor, selected, base: frames.find((b) => floor.some((c) => standsOn(b, c))) ?? null };
+  const ladder = ladderState(floor, frames);
+  return { kind: "row", row, floor, selected, base: ladder.frames[0] ?? null, ladder };
 }
 
 /** The row a ladder base runs under, as the frame has it: the floor part of the row of a cabinet standing on it that is not
@@ -2494,6 +2490,12 @@ function rowsBody() {
     return out;
   }
   if (v.kind === "row" && v.base) {
+    // A frame that does not reach every cabinet of the row (or two frames): what is wrong, and the one fix.
+    const note = ladderNote(v.ladder);
+    if (note) {
+      out.push({ type: "note", id: "baseOff", text: note.text, ...(note.more ? { more: note.more } : {}), tone: "warning" });
+      if (note.fit) out.push({ type: "button", id: "fitBase", label: "Fit the ladder to the row", primary: true });
+    }
     out.push({ type: "button", id: "selectBase", label: `Select ${v.base.node.name ?? "its base frame"}` });
     return out;
   }
@@ -2553,6 +2555,10 @@ async function explainRows() {
     const lay = rowLayout(row);
     const on = v.kind === "row" && v.base ? ` · on ${v.base.node.name ?? "a base frame"}` : "";
     fields.row = { text: `Row of ${row.length}: ${row.map((c) => c.name).join(", ")} · ${said(lay.length)} long, ${said(lay.depth)} deep${on}`, tone: "info" };
+    if (v.kind === "row" && v.base) {
+      const note = ladderNote(v.ladder);
+      if (note) fields.baseOff = { text: note.text, more: note.more ?? "" };
+    }
     const x0 = lay.items.length ? lay.items[0].x0 : 0;
     const word = { cabinet: "Cabinet", panel: "End panel", filler: "Filler", opening: "Opening" };
     // The table is there only when something stands beside a cabinet (rowsBody).
@@ -2841,6 +2847,7 @@ const rowsPanel = await ui.registerPanel({
       if (fills && v.kind === "row") return fillRun(/** @type {"left" | "right"} */ (fills[1]), fills[2]);
       if (id === "selectBase" && v.kind === "row" && v.base) return model.select([{ kind: "instance", id: v.base.id }]);
       if (id === "makeBase" && v.kind === "row") return buildBase({ kind: "make", sizes: baseSizes });
+      if (id === "fitBase" && v.kind === "row" && v.base && ladderNote(v.ladder)?.fit) return fitLadder(v.base);
       if (id === "refit" && v.kind === "base") {
         // A change waiting for this frame is made by the refit itself.
         if (pendingBase?.id === v.base.id) {
@@ -3015,7 +3022,16 @@ async function lineUpNow(ids) {
 function buildBase(job) {
   return exclusive(() => buildBaseNow(job));
 }
-/** @param {BaseJob} job */
+
+/** "Fit the ladder to the row": the frame made again under its floor part of the row with its own saved settings (the refit
+ * job), every cabinet of the row ending on its top. Says how many cabinets it runs under now; a refusal is the refit's own line.
+ * @param {PlacedBase} base */
+async function fitLadder(base) {
+  const made = await buildBase({ kind: "refit", id: base.id, sizes: base.sizes });
+  if (made) await ui.notify(`${made.name} now runs under ${made.count} ${made.count === 1 ? "cabinet" : "cabinets"}.`);
+}
+
+/** @param {BaseJob} job @returns {Promise<{ name: string, count: number } | void>} the frame as it was made; nothing when it was not */
 async function buildBaseNow(job) {
   const b = job.sizes;
   // The row and its frame as they are now, not when the change was asked for: a second press
@@ -3160,6 +3176,7 @@ async function buildBaseNow(job) {
   }
   await syncOnce();
   if (!old) await ui.notify(`Made ${name} under ${row.length} ${row.length === 1 ? "cabinet" : "cabinets"}: ${p.ladders} ${p.ladders === 1 ? "ladder" : "ladders"}, ${p.sleepers} sleepers. It is selected: its cut list is in Rows and base frames, and changes apply to it.`);
+  return { name, count: row.length };
 }
 
 await ui.registerCommand({
