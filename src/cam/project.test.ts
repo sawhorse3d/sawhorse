@@ -334,10 +334,30 @@ describe("cabinetDraft with a laminate facing, through the plugin's own normaliz
 });
 
 describe("the fork's own starting answers", () => {
-  it("are the plain start with the track saw on: a Shapeoko 5 Pro on 4 x 4 sheets, the saw for what does not fit", () => {
-    expect(shopSetup()).toEqual({ ...defaultSetup(), trackSaw: true });
+  it("are the plain start with the track saw on and a ladder base: a Shapeoko 5 Pro on 4 x 4 sheets, the saw for what does not fit, no toe kicks", () => {
+    expect(shopSetup()).toEqual({ ...defaultSetup(), trackSaw: true, base: "frame" });
+    expect(shopSetup().base).toBe("frame");
+    expect(shopSetup().heights).toBeNull();
     expect(shopSetup().cnc).toBe(true);
     expect(shopSetup().sheet).toEqual({ width: 48 * 0.0254, length: 48 * 0.0254 });
+  });
+});
+
+describe("the fork's start leaves what is kept alone", () => {
+  it("keeps the plain start on toe kicks, as upstream", () => {
+    expect(defaultSetup().base).toBe("toekick");
+  });
+  it("reads a kept toe-kick setup back as it was saved, whatever the shop starts from", () => {
+    const kept = { ...defaultSetup(), base: "toekick" as const, trackSaw: true };
+    const raw = JSON.stringify(kept);
+    expect(JSON.stringify(readSetup(JSON.parse(raw)))).toBe(raw);
+    expect(readSetup(JSON.parse(raw)).base).toBe("toekick");
+    expect(readSetup(JSON.parse(raw))).toEqual(kept);
+    expect(readSetup({ ...kept, base: "frame" }).base).toBe("frame");
+  });
+  it("reads a setup saved with no base as toe kicks, not as the shop's frame", () => {
+    const { base: _b, ...old } = defaultSetup();
+    expect(readSetup(old).base).toBe("toekick");
   });
 });
 

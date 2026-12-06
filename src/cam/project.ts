@@ -253,9 +253,10 @@ export function defaultSetup(): ProjectSetup {
 
 /** What Project setup starts from in this fork when nothing is kept on the device: the shop it
  * is built for, a Shapeoko 5 Pro on 4 x 4 sheets with a track saw for what does not fit the bed.
- * `defaultSetup` stays the plain start everything else is measured against. */
+ * It stands every row on a ladder base (no toe kicks). `defaultSetup` stays the plain start
+ * everything else is measured against, and a setup kept on the device is read as it was saved. */
 export function shopSetup(): ProjectSetup {
-  return { ...defaultSetup(), trackSaw: true };
+  return { ...defaultSetup(), trackSaw: true, base: "frame" };
 }
 
 const len = (v: unknown, hi: number): number | null => (typeof v === "number" && Number.isFinite(v) && v > 0 && v <= hi ? v : null);

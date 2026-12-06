@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Project setup: the shop starts on a ladder base, 2026-12-06)
+
+- **A new Project setup starts with no toe kicks.** When nothing is kept on the device, the dialog opens on the ladder base (every row on a frame of 2x4s on edge) with the track saw on, as the shop builds. A setup already kept, a toe-kick one included, is read back exactly as it was saved; the plain `defaultSetup()` is unchanged.
+
 ### Fixed (plugins: a base frame goes where another plugin moves its cabinet, 2026-12-05)
 
 - **A plugin's move is followed like the person's.** When the room's Place, Add to run, Pack or Put on the floor moves a cabinet, the plugins that follow transforms (the cabinet generator, for a base frame) are asked the same way the Move tool asks them: the frame goes with the cabinet, in the same undo step. Before, only the app's own tools asked, and the frame was left behind. A plugin never follows its own batch. A follower's refusal refuses the batch, in one line.
