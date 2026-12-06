@@ -70,8 +70,9 @@ function command(menus: Record<string, MenuItem[]>, name: string): Command | nul
 }
 
 /** The right-click menu for `target`, from the menu bar's own items. Separators only between
- * commands. `inContext`: a group or component is open, so Close Group / Component is offered. */
-export function viewMenuItems(target: ViewMenuTarget, menus: Record<string, MenuItem[]>, inContext: boolean): MenuItem[] {
+ * commands. `inContext`: a group or component is open, so Close Group / Component is offered.
+ * `plugins`: the lines running plugins add (usePlugins), after a separator. */
+export function viewMenuItems(target: ViewMenuTarget, menus: Record<string, MenuItem[]>, inContext: boolean, plugins: MenuItem[] = []): MenuItem[] {
   const names = [...OFFER[target], ...(inContext ? ["-", "Close Group / Component"] : [])];
   const out: MenuItem[] = [];
   for (const name of names) {
@@ -83,6 +84,8 @@ export function viewMenuItems(target: ViewMenuTarget, menus: Record<string, Menu
     if (c) out.push(c);
   }
   while (out[out.length - 1] === "-") out.pop();
+  // The plugins' lines (ADR-0016) come last, after a separator; with none, the menu is as it was.
+  if (plugins.length) out.push(...(out.length ? (["-"] as MenuItem[]) : []), ...plugins);
   return out;
 }
 
@@ -151,7 +154,7 @@ export function ViewMenu({ x, y, items, onClose, view }: ViewMenuProps) {
           <hr key={`-${i}`} />
         ) : "items" in it ? null : (
           <button
-            key={it.label}
+            key={`${i}${it.label}`}
             type="button"
             role="menuitem"
             disabled={it.disabled}

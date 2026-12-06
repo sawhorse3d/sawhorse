@@ -118,6 +118,7 @@ import type { ActiveRef } from "./components/MaterialsPane";
 import type { LibraryEntry, MaterialInfo, Shadows } from "./kernel/types";
 import { compactStyle, fullStyle, gridAfterScene, gridShown, materialNameFor, sniffImage, texturePathFor, toBase64, type FullStyle } from "./lib/looks";
 import { usePlugins } from "./plugins/usePlugins";
+import { clickedFace, viewClick } from "./plugins/viewLines";
 import { pickFile as pickAnyFile } from "./io/files";
 import type { AppBridge } from "./plugins/manager";
 // Lane 12: section planes.
@@ -1961,7 +1962,7 @@ export function App() {
     driverRef.current?.pointer(p);
   }, []);
   /** #107: the 3D view's right-click menu: where it opened, and what it was on. */
-  const [viewMenu, setViewMenu] = useState<{ x: number; y: number; target: ViewMenuTarget; on: { scene: SceneData | null; selection: string; tool: ToolId } } | null>(null);
+  const [viewMenu, setViewMenu] = useState<{ x: number; y: number; target: ViewMenuTarget; plugins: MenuItem[]; on: { scene: SceneData | null; selection: string; tool: ToolId } } | null>(null);
   const closeViewMenu = useCallback(() => setViewMenu(null), []);
   /** The 3D view's canvas: a press or the wheel there that closes the menu goes no further. */
   const viewCanvas = useCallback(() => document.getElementById("cv"), []);
@@ -1977,6 +1978,8 @@ export function App() {
       const overtaken = () => pressesRef.current !== presses;
       const tool = activeRef.current;
       if (!tool || tool.busy() || overtaken()) return;
+      // What was selected before this right-click selects anything: a plugin's line is told it.
+      const selectedBefore = live.current.selection;
       const resolve = resolverRef.current;
       if (!resolve) return;
       // Select's own pick context, so a model dimension's number and extension lines take
@@ -2003,9 +2006,14 @@ export function App() {
         }
       }
       const target: ViewMenuTarget = menuTarget(Boolean(ent), live.current.selection);
+      // A running plugin's lines for this right-click, from its manifest (no plugin is called).
+      const manager = pluginsRef.current?.manager;
+      const lines = manager?.viewLines(clickedFace(r.snap)) ?? [];
+      const at = lines.length ? viewClick(r, selectedBefore, live.current.scene?.state ?? null) : null;
+      const pluginItems: MenuItem[] = lines.map((l) => ({ label: l.label, onSelect: () => void manager?.runViewLine(l, at!) }));
       // What it opened on: when the model, the selection or the tool changes under it (a key
       // that reached the app, Undo, a file opened), it closes, so no item acts on what is gone.
-      setViewMenu({ x: e.clientX, y: e.clientY, target, on: { scene: live.current.scene, selection: live.current.selection.map(entityKey).join(" "), tool: toolIdRef.current } });
+      setViewMenu({ x: e.clientX, y: e.clientY, target, plugins: pluginItems, on: { scene: live.current.scene, selection: live.current.selection.map(entityKey).join(" "), tool: toolIdRef.current } });
     },
     [apply, host],
   );
@@ -4427,7 +4435,7 @@ export function App() {
           <StartupNotice message={startupNotice} />
         </div>
       ) : null}
-      {viewMenu ? <ViewMenu x={viewMenu.x} y={viewMenu.y} items={viewMenuItems(viewMenu.target, menus, (st?.graph?.context ?? null) !== null)} onClose={closeViewMenu} view={viewCanvas} /> : null}
+      {viewMenu ? <ViewMenu x={viewMenu.x} y={viewMenu.y} items={viewMenuItems(viewMenu.target, menus, (st?.graph?.context ?? null) !== null, viewMenu.plugins)} onClose={closeViewMenu} view={viewCanvas} /> : null}
       <SidePanel
         credits={credits}
         renderOn={renderOn}
