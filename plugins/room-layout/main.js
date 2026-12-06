@@ -546,7 +546,7 @@ function body() {
     }
   }
 
-  out.push(...applianceSection(room, open === "appliances", lastCabs));
+  out.push(...applianceSection(room, open === "appliances", lastCabs, readHeights(proj)));
 
   out.push(section("openings", "3 · Doors and windows", room.openings.length ? room.openings.map((o) => `${KIND_LABEL[o.kind]} ${fmt(o.to - o.from)}`).join(" · ") : "None yet", open === "openings"));
   if (open === "openings") {

@@ -152,6 +152,16 @@ export function overAppliance(room, id, depth, heights) {
   return { room: { ...room, runs: [...room.runs, run] }, run };
 }
 
+/** The space above an appliance that a cabinet run over it would take: its width (the appliance and its sides), its height
+ * from above it and its clearance up to the project's upper top, and that bottom. Null without the project's heights or
+ * the appliance's run. @param {Room} room @param {number} id @param {ReturnType<typeof readHeights>} heights */
+export function overSpace(room, id, heights) {
+  const a = (room.appliances ?? []).find((x) => x.id === id);
+  if (!a || !heights || !room.runs.some((x) => x.id === a.run)) return null;
+  const bottom = a.bottom + a.height + a.clear.above;
+  return { width: a.width + a.clear.left + a.clear.right, height: heights.upperTop - bottom, bottom };
+}
+
 /** What the check says about appliances: past their run's end, higher than the walls, cabinets in them (an error) or in the
  * space they need (a warning), a run made over one that is gone, and an appliance on a run that is gone. `fmt` writes a length.
  * @param {Room} room @param {Cab[]} cabs @param {(m: number) => string} fmt @returns {Finding[]} */
@@ -197,8 +207,8 @@ export function applianceFindings(room, cabs, fmt) {
 
 /** The panel's appliance group: the list, the next one's kind and run, the one being changed (its sizes, clearances,
  * counter and doors), and the cabinet run over it. The section's own items, for main.js to add to its panel.
- * @param {Room} room @param {boolean} open @param {Cab[]} [cabs] the cabinets on the runs (for the gap note) @returns {any[]} */
-export function applianceSection(room, open, cabs = []) {
+ * @param {Room} room @param {boolean} open @param {Cab[]} [cabs] the cabinets on the runs (for the gap note) @param {ReturnType<typeof readHeights>} [heights] the project's heights (for the space above) @returns {any[]} */
+export function applianceSection(room, open, cabs = [], heights = null) {
   const list = room.appliances ?? [];
   /** @type {any[]} */
   const out = [{ type: "section", id: "appliances", label: "2b · Appliances", summary: list.length ? list.map((a) => `${a.name} · run ${a.run}`).join(" · ") : "None yet", value: open }];
@@ -228,6 +238,10 @@ export function applianceSection(room, open, cabs = []) {
   out.push({ type: "select", id: "appOpens", label: "Door opens", value: a.opens, options: OPENS.map((v) => ({ value: v, label: v === "front" ? "To the room" : `To the ${v}` })) });
   if (a.kind === "refrigerator") out.push({ type: "select", id: "appStyle", label: "Style", value: a.style ?? "french", options: FRIDGE_STYLES.map((v) => ({ value: v, label: FRIDGE_LABEL[v] })) });
   out.push({ type: "number", id: "appOverDepth", label: "Cabinet over it: depth", unit: "length", value: st.overDepth, min: 0 });
+  const sp = overSpace(room, a.id, heights);
+  if (!heights) out.push({ type: "note", id: "appOverSpace", text: "Set the project's heights to see the space above it.", tone: "warning" });
+  else if (sp && sp.height > TOL) out.push({ type: "note", id: "appOverSpace", text: `Above it: ${fmtIn(sp.width)} wide, ${fmtIn(sp.height)} high.`, tone: "info" });
+  else if (sp) out.push({ type: "note", id: "appOverSpace", text: `No room above it: its top with its clearance is ${fmtIn(sp.bottom)}.`, tone: "warning" });
   out.push({ type: "button", id: "appOver", label: `Add uppers over ${a.name.toLowerCase()}` });
   out.push({ type: "button", id: "appRemove", label: `Remove ${a.name.toLowerCase()}` });
   return out;

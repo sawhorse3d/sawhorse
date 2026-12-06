@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: the space above a refrigerator, 2026-12-05)
+
+- **The panel shows the space above the appliance**, as "Above it: 37 in wide, 23.5 in high": the width of the appliance and its sides, and the height from its top with its clearance up to the project's upper top. With no project heights it says to set them. The button beside it still makes the run over it, at the depth typed (24 in).
+
 ### Added (Room layout: a refrigerator between two pantries, 2026-12-05)
 
 - **The panel says whether the gap fits.** Under the run choice it shows the widest gap on the run and whether a refrigerator fits with its sides (for example "Gap 37 in: fits a refrigerator (37 in with its sides)"). A gap too narrow says so in the warning tone.

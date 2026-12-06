@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addAppliance, applianceChange, applianceSection, applianceState } from "../../plugins/room-layout/appliances.js";
-import { emptyRoom, frameOnRun, readRoom, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
+import { addAppliance, applianceChange, applianceSection, applianceState, overSpace } from "../../plugins/room-layout/appliances.js";
+import { emptyRoom, frameOnRun, readHeights, readRoom, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
 import { fridgeParts } from "../../plugins/room-layout/fridge.js";
 import { FRIDGE_STYLES } from "../../plugins/room-layout/appliancekinds.js";
 import { roomItems, type Item } from "../../plugins/room-layout/items.js";
@@ -148,5 +148,31 @@ describe("a refrigerator between two pantries", () => {
     expect(note.tone).toBe("warning");
     expect(note.text).toBe("Gap 35 in: too narrow, needs 37 in.");
     applianceState.run = "";
+  });
+});
+
+describe("the space above a refrigerator", () => {
+  // The project: a 96 in ceiling with a 1 1/2 in gap, so the upper top is 94 1/2 in.
+  const heights = readHeights({ heights: { ceiling: 96 * IN, ceilingGap: 1.5 * IN, counter: 36 * IN, counterThickness: 1.5 * IN, ladder: 1.5 * IN, ladderStock: "plywood", upperBottom: 54 * IN } });
+
+  it("gives the width between the pantries and the height from the fridge's top and clearance to the upper top", () => {
+    const { room } = fridgeRoom();
+    const id = room.appliances![0].id;
+    const sp = overSpace(room, id, heights)!;
+    expect(Math.round(sp.width / IN * 1000) / 1000).toBe(37);
+    expect(Math.round(sp.height / IN * 1000) / 1000).toBe(23.5);
+    applianceState.edit = id;
+    const note = applianceSection(room, true, [], heights).find((c: { id: string }) => c.id === "appOverSpace");
+    expect(note.text).toBe("Above it: 37 in wide, 23.5 in high.");
+    applianceState.edit = 0;
+  });
+
+  it("says so, in the warning tone, when the project has no heights", () => {
+    const { room } = fridgeRoom();
+    applianceState.edit = room.appliances![0].id;
+    const note = applianceSection(room, true, [], null).find((c: { id: string }) => c.id === "appOverSpace");
+    expect(note.tone).toBe("warning");
+    expect(note.text).toBe("Set the project's heights to see the space above it.");
+    applianceState.edit = 0;
   });
 });
