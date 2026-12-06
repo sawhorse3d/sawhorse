@@ -584,10 +584,10 @@ describe("the browser's file paths (lane 17, F2)", () => {
       expect(await saveFile("a.md", new Uint8Array(3), type, undefined, { confirmDownload: ask })).toBeNull();
       expect(ask).toHaveBeenCalledOnce();
       expect(created).toEqual([]);
-      expect(await saveFile("a.md", new Uint8Array(3), type, undefined, { confirmDownload: async () => true })).toEqual({ name: "a.md" });
+      expect(await saveFile("a.md", new Uint8Array(3), type, undefined, { confirmDownload: async () => true })).toEqual({ name: "a.md", downloaded: true });
       expect(created.length).toBe(1);
       // The app's own saves (no confirmDownload) download as before.
-      expect(await saveFile("b.md", new Uint8Array(3), type)).toEqual({ name: "b.md" });
+      expect(await saveFile("b.md", new Uint8Array(3), type)).toEqual({ name: "b.md", downloaded: true });
       expect(created.length).toBe(2);
       // Downloads go a moment apart (a row of them is dropped by a real browser).
       await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(2));
