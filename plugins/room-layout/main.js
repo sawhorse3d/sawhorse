@@ -36,6 +36,7 @@ import { drawPlan } from "./planimage.js";
 import { sayArea, topAreas, topCost, topFinish, topsStale } from "./countertops.js";
 import { planLights, STRIPS, TIED_WHY } from "./lights.js";
 import { afterRun, NO_WALL, NO_WALL_TO_PLACE, noRoomLine, onlyLeftLine, overlapLine, placeLabel, placeMore, placeNo, roomStatus, spanStatus, topSetLine } from "./words.js";
+import { against } from "./against.js";
 import { spotFor as placeSpotFor } from "./placespot.js";
 import { caughtLine, gridOf, nearOf, penTail, readSnap, sayAfter, snapDefaults } from "./snap.js";
 
@@ -1640,6 +1641,37 @@ await ui.registerTool(guarded({
     return showPlace(tool);
   },
 }));
+
+// --- Right-click a face: the selected cabinet goes against it ----------------------------
+
+/** The face a right-click landed on, as against.js reads it: a wall solid of the room (full or low), a cabinet's solid, or anything else.
+ * @param {import("sawhorse").SurfaceHit | null | undefined} surface @param {Cab[]} cabs @returns {Promise<import("./against.js").Face | null>} */
+async function faceOf(surface, cabs) {
+  if (!surface || surface.at.kind !== "face") return null;
+  const solid = await model.solid(surface.at.solid);
+  const base = { normal: surface.frame.normal, point: surface.point };
+  if (solid && groupId != null && solid.parent === groupId && (solid.tag === WALLS_TAG || solid.tag === LOW_TAG)) return { ...base, part: "wall" };
+  const cab = await cabinetOf({ kind: "solid", id: surface.at.solid }, cabs);
+  return cab ? { ...base, part: "cabinet", cab: cab.id } : { ...base, part: "other" };
+}
+
+await ui.registerCommand({
+  id: "against-face",
+  /** @param {import("sawhorse").ViewClick} [click] */
+  run: async (click) => {
+    try {
+      const { cabs, frames } = await scan();
+      const sel = click?.selection ?? [];
+      const mine = sel.length === 1 ? await cabinetOf(sel[0], cabs) : null;
+      const found = against(room, cabs, frames, mine?.id ?? null, mine ? await faceOf(click?.snap?.surface, cabs) : null, { reach: reach(), grid: grid(), near: near() });
+      if ("error" in found) return void (await ui.notify(found.error, { kind: "warning" }));
+      await drop(found.cab, found.spot);
+      await model.select([{ kind: "instance", id: found.cab.id }]);
+    } catch (e) {
+      await ui.notify(`Something went wrong: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
+    }
+  },
+});
 
 // --- Tool: Pick a wall to change its length ------------------------------------------------
 

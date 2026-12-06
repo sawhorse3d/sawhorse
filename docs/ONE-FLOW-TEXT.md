@@ -70,6 +70,7 @@ The rewrites are proposals. A builder changing a line checks the browser spec th
 | "Add uppers over fridge" | appliances.js | Makes an empty run; the Cabinet panel's "Cabinet over the fridge" makes a cabinet | Gone with F3 and F6; until then "Reserve an upper run over the fridge" |
 | "pack the run round it" with the button "Close gaps in run A" | appliances.js | Text and button disagree | "Close gaps in run A to clear it" |
 | "The door is more than a quarter of the depth (7 1/4 in) or none: type a thickness between 0 and that." | fridge.js | "or none" and "between 0 and that" contradict | "Door thickness: type between 0 and 7 1/4 in." |
+| (new, built) The right-click line on a face: "Put the cabinet against this face", and its four refusals | plugin.json, against.js | None: they follow the rules (the answer first, the next step, no jargon). | "Select one cabinet first, then right-click the face it goes against." / "That is not a face a cabinet's back goes on." / "Right-click a wall, or the side of a cabinet." / "Place Pantry 29 first: Pantry 30 goes beside it on its run." A refusal of the room's own rules is Place's line for the same spot. |
 
 ## Cabinet
 

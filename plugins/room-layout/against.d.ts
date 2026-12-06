@@ -15,4 +15,4 @@ export const SELECT_FIRST: string;
 export const NOT_BACK_FACE: string;
 export const WALL_OR_SIDE: string;
 export function placeFirst(target: string, mover: string): string;
-export function against(room: Room, cabs: Cab[], frames: FrameBox[], selectedId: number | null, surface: Face | null, settings: Settings): { spot: Spot; cab: Cab } | { error: string };
+export function against<C extends Cab>(room: Room, cabs: C[], frames: FrameBox[], selectedId: number | null, surface: Face | null, settings: Settings): { spot: Spot; cab: C } | { error: string };

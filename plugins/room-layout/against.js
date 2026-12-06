@@ -37,9 +37,10 @@ const unit = (v) => {
 
 /** Where the selected cabinet goes against the clicked face, as `drop` takes it (`spot`), or the one line that says why not. `selectedId`:
  * the one cabinet that was selected, or null when the selection was not exactly one cabinet of the room.
- * @param {Room} room @param {Cab[]} cabs every cabinet @param {import("./room.js").FrameBox[]} frames @param {number | null} selectedId
+ * @template {Cab} C
+ * @param {Room} room @param {C[]} cabs every cabinet @param {import("./room.js").FrameBox[]} frames @param {number | null} selectedId
  * @param {Face | null} surface @param {Settings} settings
- * @returns {{ spot: import("./placespot.js").Spot, cab: Cab } | { error: string }} */
+ * @returns {{ spot: import("./placespot.js").Spot, cab: C } | { error: string }} */
 export function against(room, cabs, frames, selectedId, surface, settings) {
   const cab = cabs.find((c) => c.id === selectedId);
   if (!cab) return { error: SELECT_FIRST };
@@ -88,7 +89,7 @@ export function against(room, cabs, frames, selectedId, surface, settings) {
   return spot ? said(cab, spot) : { error: NOT_BACK_FACE };
 }
 
-/** The spot, or the line Place gives for the same spot when the room's rules refuse it. @param {Cab} cab @param {import("./placespot.js").Spot} spot */
+/** The spot, or the line Place gives for the same spot when the room's rules refuse it. @template {Cab} C @param {C} cab @param {import("./placespot.js").Spot} spot */
 function said(cab, spot) {
   return spot.ok ? { spot, cab } : { error: spot.refused ? spot.why : placeNo(bareName(cab.name), spot.why) };
 }
