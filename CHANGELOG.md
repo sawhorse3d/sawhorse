@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (app: Project setup's steps in order, 2026-12-05)
+
+- **Check is the last step.** Project setup runs 1 Hardware, 2 Router, 3 Stock, 4 Bits, 5 Cabinets, 6 Check (Bits was last, after Check), so Apply and the line saying what is missing sit on the summary. Without the CNC it is Hardware, Stock, Cabinets, Check, numbered 1 to 4. What each step holds is unchanged.
+
 ### Fixed (app: CNC setup opens on Machine, 2026-12-05)
 
 - **CNC setup opens on its first tab.** The dialog opened on Bits, the second tab; it opens on Machine, as the tabs read left to right. A caller that asks for a tab still gets it.

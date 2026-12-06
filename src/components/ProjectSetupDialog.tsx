@@ -20,7 +20,7 @@ export interface ProjectSetupDialogProps {
   onClose: () => void;
 }
 
-type Step = "hardware" | "head" | "stock" | "cabinets" | "check" | "bits";
+type Step = "hardware" | "head" | "stock" | "bits" | "cabinets" | "check";
 
 const IN = 0.0254;
 const isMetric = (u: UnitSystem) => u === "mm" || u === "cm" || u === "m";
@@ -156,14 +156,16 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
   const [step, setStep] = useState<Step>("hardware");
   const metric = isMetric(p.units);
   const set = (patch: Partial<ProjectSetup>) => setS((x) => ({ ...x, ...patch }));
-  const steps: [Step, string][] = [
-    ["hardware", "1 · Hardware"],
-    ...(s.cnc ? ([["head", "2 · Router"]] as [Step, string][]) : []),
-    ["stock", `${s.cnc ? 3 : 2} · Stock`],
-    ["cabinets", `${s.cnc ? 4 : 3} · Cabinets`],
-    ["check", `${s.cnc ? 5 : 4} · Check`],
-    ...(s.cnc ? ([["bits", "6 · Bits"]] as [Step, string][]) : []),
+  // The numbers run in order, with the CNC steps (Router, Bits) or without.
+  const order: [Step, string][] = [
+    ["hardware", "Hardware"],
+    ...(s.cnc ? ([["head", "Router"]] as [Step, string][]) : []),
+    ["stock", "Stock"],
+    ...(s.cnc ? ([["bits", "Bits"]] as [Step, string][]) : []),
+    ["cabinets", "Cabinets"],
+    ["check", "Check"],
   ];
+  const steps: [Step, string][] = order.map(([id, name], i) => [id, `${i + 1} · ${name}`]);
   const at = Math.max(0, steps.findIndex(([id]) => id === step));
   const last = at === steps.length - 1;
   const problem = setupProblem(s, p.tools);
