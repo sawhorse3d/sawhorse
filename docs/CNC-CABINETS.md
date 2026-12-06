@@ -175,7 +175,7 @@ Click a group's title to open it; a closed group shows a one-line summary. Field
 | Field | Starts at (in / mm) | Notes |
 |---|---|---|
 | Width, Height, Depth | 24 / 600, 34 1/2 / 870, 23 1/4 / 560 | Height includes the toe kick. Depth is the box, without the door. |
-| Toe kick | Notched into the sides | **None (on a separate base)** for a cabinet that will sit on a base frame. A base frame takes the kick off for you, so you can leave it on. |
+| Toe kick | Notched into the sides | **None (on a separate base)** for a cabinet that will sit on a ladder base. **Put the row on a ladder base** takes the kick off each cabinet in the row for you. With Project setup's **Ladder base, no toe kicks**, a cabinet that still has a kick is listed under **Differs from Project setup** as "has a toe kick", with **Remove its toe kick**. |
 | Kick height, Kick setback | 4 / 100, 3 / 75 | The height is at least 1 in (25 mm). The setback must leave the side standing. |
 
 **2 · Layout:** the **Style** (doors and shelves, drawers, drawers over a door, trash pull-out, open shelves), then:
@@ -296,6 +296,7 @@ Click a group's title to open it; a closed group shows a one-line summary. Field
 - **Change the one you just made:** it is selected and the panel edits it. Every change rebuilds it in place, with one undo step (Ctrl+Z) per change and no button to press.
 - **Edit an older one:** click it (or click it in the Outliner, or double-click into it). The panel shows that cabinet's own settings.
 - **Start a new one:** press **New cabinet** at the top of the panel (or click empty space). The panel goes back to a new cabinet, numbered on (Base 2). It starts from Project setup (its sheet and thicknesses, ladder base with no toe kick, the height for its kind, pulls and facing) and keeps the last cabinet's width, height, depth, layout, shelves, drawers, doors and hinge side. End pieces, fillers, appliance openings, a blind corner, a sink and a microwave do not carry over. A width you typed stays when you pick a **Start from**.
+- **A cabinet over the refrigerator:** with nothing selected, **Depth over the fridge** and **Cabinet over the fridge** make a wall cabinet in the space over the room's refrigerator (Room layout): from the refrigerator's top clearance up to the project's uppers' top, between the cabinets either side of it. It needs Project setup's heights. With no refrigerator, no room above it or no heights, it says what to change and makes nothing.
 - **Copy one:** **Add another like this** makes a copy of the cabinet being edited, placed as **Where it goes** says, and named on (it skips a name already in use). A copy made with **Move** and Ctrl is that cabinet too: select it to edit it, and only that copy is rebuilt. It keeps the original's name until you change it.
 - **Undo** (Ctrl+Z) puts the cabinet back, and the panel shows it as it is after the undo, also inside an open cabinet.
 - **Typed a change, then clicked another cabinet?** The change goes to the cabinet you typed it for, and the panel then shows the one you clicked.
@@ -420,11 +421,11 @@ A row is cabinets side by side: turned the same way, each against the last one's
 1. Make the first cabinet.
 2. Press **New cabinet** (or click empty space).
 3. In **Where it goes**, choose where the next one goes, relative to the last cabinet made or edited:
-   - **Right of …, at its row's end** (the default);
-   - **Left of …, at its row's start**;
+   - **Right of … (the end of its row)** (the default);
+   - **Left of … (the start of its row)**;
    - **Around the corner, right of …'s row** or **left of …'s row**: turned a quarter, its back on the next wall. **Corner filler** (3 in, 75 mm) is the gap from the corner cabinet's carcass front to the new cabinet's side, so doors and pulls clear. The new cabinet's own filler or end panel on that side is counted too. After a corner, Place carries on down the new wall.
-   - **Dead corner, right of …'s row** or **left of …'s row**: for two rows that stop at a corner and leave the square between them empty. The new cabinet is turned a quarter and stands beyond the row's end, and a filler strip on each cabinet meets the other at a right angle and closes the corner. **Corner filler** (3 in, 75 mm) is each strip's width, so each row's fronts end that far short of the other's: JLC asks for at least 2 1/2 in of clearance each way, and KraftMaid ships a 3 in filler with its blind base ([sources](research/blind-corner-sources.md)). The row's last cabinet and the new one are rebuilt and made in one undo step. It stops, saying what to clear, if the row's end or the new cabinet's near side already has an end panel, filler or opening, or the row's end is a blind corner base.
-   - **Apart, beside the model**.
+   - **Closing a dead corner, right of …** or **left of …**: for two rows that stop at a corner and leave the square between them empty. The new cabinet is turned a quarter and stands beyond the row's end, and a filler strip on each cabinet meets the other at a right angle and closes the corner. **Corner filler** (3 in, 75 mm) is each strip's width, so each row's fronts end that far short of the other's: JLC asks for at least 2 1/2 in of clearance each way, and KraftMaid ships a 3 in filler with its blind base ([sources](research/blind-corner-sources.md)). The row's last cabinet and the new one are rebuilt and made in one undo step. It stops, saying what to clear, if the row's end or the new cabinet's near side already has an end panel, filler or opening, or the row's end is a blind corner base.
+   - **Not on a row: beside the model**.
 4. Pick the next cabinet in **Start from** and click **Generate**. The button says where the cabinet goes: "Generate right of Pantry 1", "Generate left of Pantry 1", "Generate around the corner, right of Pantry 1", "Generate closing a dead corner, right of Pantry 1" or "Generate apart" ("Generate cabinet" when there is nothing to go against). **Where it goes**, the corner filler and the depth over the fridge are kept with the document, so each model keeps its own.
 
 Widening or narrowing a cabinet moves the cabinets right of it along, in the same undo step. Making one deeper or shallower keeps its back where it was, on the wall.
@@ -559,7 +560,7 @@ KCMA A161.1 asks a toe kick to be at least 3 in (76 mm) high and 2 in (51 mm) de
 
 ### Appliance openings
 
-**Left of it** and **Right of it** put an opening beside the cabinet, past its end panel or filler: space in the row where no cabinet goes. Nothing is cut and no appliance is drawn. A base frame stops at an opening, so each side of it is its own ladder. Picking a preset sets the opening's width; change it to what your appliance asks.
+**Opening on the left** and **Opening on the right** put an opening beside the cabinet, past its end panel or filler: space in the row where no cabinet goes. Nothing is cut and no appliance is drawn. A base frame stops at an opening, so each side of it is its own ladder. Picking a preset sets the opening's width; change it to what your appliance asks.
 
 | Preset | Starts at | Checked | Source |
 |---|---|---|---|
@@ -573,7 +574,7 @@ KCMA A161.1 asks a toe kick to be at least 3 in (76 mm) high and 2 in (51 mm) de
 
 A metric document reads the millimetres where the maker prints them (Bosch's 610 and 860 mm) and converts the rest. The **height under the countertop** is the top of the cabinets beside the opening above the floor (the lower one, if they differ), since the countertop is not modelled. GE's 24 in depth is shown, not checked. The floor is the model's ground.
 
-**Over-the-range microwave.** A microwave over a range hangs under a wall cabinet in the wall row, not in a gap. Tick **An over-the-range microwave hangs under it** on that wall cabinet (no toe kick). GE's installation guide asks for the space between the cabinets to be 30 in wide: a narrower cabinet over it is warned of, and a wider one is warned of too, the warning naming the Filler Panel Kit GE says may be used where the space is wider. The cabinet over it is checked at most 13 in deep for a standard installation, and 66 in or more from the floor to the microwave's top, against the cabinet's bottom. GE's 30 in from the cooking surface is in the panel's text only.
+**Over-the-range microwave.** A microwave over a range hangs under a wall cabinet in the wall row, not in a gap. Tick **A microwave over the range hangs under this cabinet** on that wall cabinet (no toe kick). GE's installation guide asks for the space between the cabinets to be 30 in wide: a narrower cabinet over it is warned of, and a wider one is warned of too, the warning naming the Filler Panel Kit GE says may be used where the space is wider. The cabinet over it is checked at most 13 in deep for a standard installation, and 66 in or more from the floor to the microwave's top, against the cabinet's bottom. GE's 30 in from the cooking surface is in the panel's text only.
 
 ### Sinks
 

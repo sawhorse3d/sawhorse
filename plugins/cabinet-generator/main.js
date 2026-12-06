@@ -71,6 +71,8 @@ let editing = /** @type {number | null} */ (null);
 let editingKey = /** @type {string | null} */ (null);
 /** Whether the width was typed since the last Start from pick: a pick then keeps it. */
 let typedWidth = false;
+/** The Start from pick this cabinet's settings began as ("" for none yet, or for a cabinet that was selected): the select keeps showing it. */
+let presetId = "";
 /** The edited cabinet's settings as built (null when they were never kept), and its units. */
 let kept = /** @type {Sizes | null} */ (null);
 let keptUnits = false;
@@ -615,7 +617,7 @@ function details() {
     }
     if ((hasDoors() && s.doorPull !== "none") || (hasDrawers() && drawerHoles())) {
       out.push(len("pullHole", "Pull hole", s.pullHole));
-      if (!s.hardware) out.push(help("Pull holes are drilled when Hardware > Drill holes is on."));
+      if (!s.hardware) out.push(help("Pull holes are drilled when Drill hinge, runner and pull holes (6 · Hardware) is on."));
     }
   } else if (view === "secMaterials") {
     if (project?.stocks.length) out.push(sheetField(s));
@@ -639,7 +641,7 @@ function details() {
       out.push(len("dadoDepth", "Dado depth", s.dadoDepth));
       // A through dado has no stop: the field is left out.
       if (s.dadoEnd === "stopped") out.push(len("dadoStop", "Dado stop", s.dadoStop));
-      out.push(s.dadoEnd === "through" ? help("Dados run out of the front, so the rails are plain rectangles (no notches).", "Not with inset fronts and fixed shelves, nor with edge banding on the carcass.") : help("Dados stop short of the front so they don't show; the rails are notched to match."));
+      out.push(s.dadoEnd === "through" ? help("Refused with inset fronts, fixed shelves or carcass edge banding.", "Dados run out of the front, so the rails are plain rectangles (no notches).") : help("Dados stop short of the front so they don't show; the rails are notched to match."));
     } else if (s.fastener === "dowels") {
       out.push(help("8 mm dowels where the top, bottom and fixed shelves meet the sides.", `Häfele's layout: 37 mm from the front and back edges, at least 3 up to 18 in deep, 4 up to 24 in, those between on the 32 mm grid. The router drills the sides' holes, 11 mm deep; the rails' end holes, 25 mm deep, are listed for a doweling jig (Cuts and holes). The depths are Häfele's for its 8 mm assembly dowel.`));
     } else if (s.fastener === "confirmat") {
@@ -647,7 +649,7 @@ function details() {
       out.push(help("Self-countersinking Confirmat screws: no countersink cut.", `The router drills a 7 mm through hole in the sides; the rails' 5 mm end pilots are listed for a jig, as deep as the screw maker's instructions give. Placed by ${CONFIRMAT_LAYOUT}.`));
     }
     out.push(pick("top", "Top", s.top, [["full", "Full panel"], ["stretchers", "Two stretchers"]]));
-    if (s.top === "stretchers") out.push(len("stretcher", "Stretcher width", s.stretcher), help("Front and rear, under the countertop: open for a sink.", !s.dados && s.fastener !== "none" ? "With dowels or Confirmat they are made at least 117 mm (4-5/8 in) wide, for Häfele's three." : undefined));
+    if (s.top === "stretchers") out.push(len("stretcher", "Stretcher width", s.stretcher), help("Front and rear, under the countertop: open for a sink.", !s.dados && s.fastener !== "none" ? `With dowels or Confirmat they are made at least ${said(117 * MM)} wide, for the three dowels in each end.` : undefined));
     out.push(pick("backType", "Back", !s.back ? "none" : s.backMount, [["groove", "In a groove"], ["butt", "Between the sides"], ["none", "None"]]));
     if (s.back && s.backMount === "groove") {
       out.push(len("backGrooveDepth", "Groove depth", s.backGrooveDepth), len("backInset", "Back inset", s.backInset));
@@ -710,11 +712,11 @@ function sectionFields(s) {
     out.push(pick(`${id}In`, "Inside", x.inside, [["trays", "Pull-out trays, no faces"], ["shelves", "Shelves"], ["drawers", "Drawers with faces"]]));
     out.push({ type: "number", id: `${id}Count`, label: "How many", unit: "count", value: x.count, min: 0, max: 12 });
     if (i < all.length - 1) out.push(len(`${id}High`, "Height inside", x.high));
-    if (x.inside !== "drawers") out.push(pick(`${id}Front`, "Door", x.front, [["door", "Its own"], ...(i ? [/** @type {[string, string]} */ (["shared", "The one below goes on up"])] : []), ["open", "None: it shows"]]));
+    if (x.inside !== "drawers") out.push(pick(`${id}Front`, "Door", x.front, [["door", "Its own"], ...(i ? [/** @type {[string, string]} */ (["shared", "Shared with the section below"])] : []), ["open", "None: it shows"]]));
   }
   if (all.some((x) => x.inside === "trays")) out.push(heading("Trays and shelves"), len("trayHigh", "Tray height", s.trayHigh));
   if (all.some((x) => x.inside === "shelves" && x.count)) out.push(...shelfTypeFields(s));
-  out.push(help("The top section takes the height that is left.", "A fixed shelf stands between two sections. Behind a door, trays run on strips that keep them clear of the open hinges, each side a thickness narrower. Sources: docs/research/pullout-pantry-sources.md."));
+  out.push(help("The top section takes the height that is left.", "A fixed shelf stands between two sections. Behind a door, trays run on strips that keep them clear of the open hinges, each side a thickness narrower."));
   return out;
 }
 
@@ -725,7 +727,7 @@ function sinkFields(s) {
   if (s.apron === "other") {
     out.push(len("apronBody", "Body width", s.apronBody), len("apronDeep", "Body depth", s.apronDeep), len("apronHigh", "Sink height", s.apronHigh), len("apronDoors", "Top to doors", s.apronDoors), len("apronRail", "Rail below top", s.apronRail));
     out.push(help("From the sink's own sheet.", "Body: the part behind the apron, side to side and front to back. Top to doors: the least the maker asks from the cabinet's top to the doors. Rail below top: the rim's thickness and a little, so the rim is not above the cabinet."));
-  } else if (apronOn(s)) out.push(help("The apron shows over the doors. Two rails and four posts carry the sink.", "Sizes from Kohler's spec sheets and installation guides (docs/research/sink-base-sources.md). Have the sink in hand before the rails are fixed."));
+  } else if (apronOn(s)) out.push(help("The apron shows over the doors. Two rails and four posts carry the sink.", "Sizes from Kohler's spec sheets and installation guides. Have the sink in hand before the rails are fixed."));
   return out;
 }
 
@@ -751,11 +753,11 @@ function trimFields() {
     if (s.base === "toekick") out.push(pick("endDown", "Panel bottom", s.endDown, [["floor", "To the floor, over the toe kick"], ["box", "Flush with the cabinet's bottom"]]));
     out.push(pick("endFront", "Panel front", s.endFront, [["doors", "Flush with the door faces"], ["carcass", "Flush with the carcass front"]]));
     out.push(pick("endBand", "Panel edges banded", s.endBand, [["front", "Front edge"], ["frontBottom", "Front and bottom edges"], ["frontTopBottom", "Front, bottom and top edges"], ["none", "None"]]));
-    out.push(help("An end panel is a part of its own on the side's outer face.", `Its grain is up, ${exactThickness(s.thickness, m)} thick (the stock's thickness in 4 · Materials). Screw it on from inside the cabinet: Decor's guide uses 1-1/8 in screws. It is not drilled: no source gives a hole pattern. Its edges take the band the carcass front edges take (10 · Edge banding${s.band ? "" : ", off now"}). On a base frame the panel stops at the cabinet's bottom: set the frame's showing end back (Rows and base frames › Ends) so the toe space turns the corner.`));
+    out.push(help("An end panel is a part of its own on the side's outer face.", `Its grain is up, ${exactThickness(s.thickness, m)} thick (the stock's thickness in 4 · Materials). Screw it on from inside the cabinet, with 1-1/8 in screws (source: Decor's guide). It is not drilled: no source gives a hole pattern. Its edges take the band the carcass front edges take (10 · Edge banding${s.band ? "" : ", off now"}). On a base frame the panel stops at the cabinet's bottom: set the frame's showing end back (Rows and base frames › Ends) so the toe space turns the corner.`));
   }
   if (scribes) {
     out.push(len("endScribe", "Scribe allowance", s.endScribe));
-    out.push(help("Extra width cut for scribing to the wall by hand.", "Your setting, not a standard: how much wider a scribe filler is cut, and how much deeper an end panel is cut at its back edge, to scribe to the wall by hand. The AWS standard allows scribes up to 1-1/2 in (38.1 mm) wide at wall-to-wall installations: wider is warned of."));
+    out.push(help("Extra width cut for scribing to the wall by hand.", "Your setting, not a standard: how much wider a scribe filler is cut, and how much deeper an end panel is cut at its back edge, to scribe to the wall by hand. Wider than 1-1/2 in (38.1 mm) is warned of (source: the Architectural Woodwork Standards, AWS, for scribes at wall-to-wall installations)."));
   }
   if (fillers) out.push(help("A filler strip keeps doors and drawers clear of a wall.", `A filler is a strip ${s.base === "toekick" ? "above the toe kick" : "the cabinet's height"}, its face flush with the carcass front, so doors and drawers clear a wall or the next cabinet: the row counts its width. KraftMaid ships a 3 in filler with each blind corner base; IKEA's planning guide puts at least 50 mm between a cabinet and a wall (its Canadian checklist says 1 in). No general table of filler widths was found. Screw through the cabinet's side into the filler (IKEA); not drilled.`));
   out.push(heading("Blind corner"));
@@ -765,7 +767,7 @@ function trimFields() {
   /** @type {[string, string][]} */
   const openOptions = [["none", "None"], ...Object.entries(APPLIANCES).map(([k, a]) => /** @type {[string, string]} */ ([k, a.label]))];
   for (const [side, kind, w] of /** @type {const} */ ([["Left", s.openLeft, s.openLeftWidth], ["Right", s.openRight, s.openRightWidth]])) {
-    out.push(pick(`open${side}`, `${side} of it`, kind, openOptions));
+    out.push(pick(`open${side}`, `Opening on the ${side.toLowerCase()}`, kind, openOptions));
     if (kind !== "none") out.push(len(`open${side}Width`, `${side} opening width`, w), help("Preset width from the maker's installation guide.", `${APPLIANCES[kind].source} Check your appliance's installation guide: models differ.`));
   }
   out.push(help("An opening is space in the row where no cabinet goes.", "The next cabinet stands past it, and nothing is cut. Picking a preset sets its width; every check is a warning."));
@@ -781,7 +783,7 @@ function trimFields() {
     out.push(help("Narrower than the sink needs is warned of.", "Kohler's spec sheets: a 24 to 25 in sink needs a base at least 27 in (686 mm) wide; 32 to 33 in, 36 in; its 35 in sink, 36 in (which may need modifications); a farmhouse sink, at least 36 in (914 mm). A narrower cabinet is warned of. Check your sink's own spec sheet."));
   }
   if (s.base === "none") {
-    out.push({ type: "checkbox", id: "otr", label: "An over-the-range microwave hangs under it", value: s.otr });
+    out.push({ type: "checkbox", id: "otr", label: "A microwave over the range hangs under this cabinet", value: s.otr });
     if (s.otr) out.push(help("Space limits from GE's installation guide.", `${OTR.source} Check your microwave's installation guide.`));
   }
   out.push(heading("Checks"), { type: "note", id: "trimChecks", text: "" }, ...blindFixFields(editing !== null ? aroundFixes : []));
@@ -1058,7 +1060,7 @@ function body() {
       type: "select",
       id: "preset",
       label: "Start from",
-      value: "",
+      value: presetId,
       options: [{ value: "", label: "Choose a cabinet..." }, ...PRESETS.map((p) => ({ value: p.id, label: p.label }))],
     },
     { type: "text", id: "name", label: "Name", value: sizes.name, placeholder: "Sink base 1" },
@@ -1067,13 +1069,13 @@ function body() {
     const by = anchor.name;
     out.push(
       pick("place", "Where it goes", place, [
-        ["right", `Right of ${by}, at its row's end`],
-        ["left", `Left of ${by}, at its row's start`],
+        ["right", `Right of ${by} (the end of its row)`],
+        ["left", `Left of ${by} (the start of its row)`],
         ["cornerRight", `Around the corner, right of ${by}'s row`],
         ["cornerLeft", `Around the corner, left of ${by}'s row`],
-        ["deadRight", `Dead corner, right of ${by}'s row`],
-        ["deadLeft", `Dead corner, left of ${by}'s row`],
-        ["apart", "Apart, beside the model"],
+        ["deadRight", `Closing a dead corner, right of ${by}`],
+        ["deadLeft", `Closing a dead corner, left of ${by}`],
+        ["apart", "Not on a row: beside the model"],
       ]),
     );
     if (place === "cornerRight" || place === "cornerLeft") out.push(len("filler", "Corner filler", filler), help("From the corner cabinet's carcass front to the new one's side, for its doors and pulls to clear."), { type: "checkbox", id: "stripOn", label: "Add the filler strip", value: stripOn() });
@@ -1158,6 +1160,7 @@ const panel = await ui.registerPanel({
     if (id === "preset") {
       const p = String(values.preset ?? "");
       if (!p) return;
+      presetId = PRESETS.some((x) => x.id === p) ? p : "";
       // On a ladder base (the project's) a cabinet starts with no toe kick, its box the kick shorter: the base frame's own arithmetic.
       const typed = read(values);
       let started = applyPreset(typed, p, metric());
@@ -1463,6 +1466,7 @@ async function syncOnce() {
     editing = id;
     editingKey = key;
     typedWidth = false;
+    presetId = "";
     kept = f?.sizes ?? null;
     keptUnits = f ? f.metric : metric();
     why = f ? whyNot(f, snap) : null;
@@ -1635,6 +1639,7 @@ async function startNew() {
     editing = null;
     editingKey = null;
     typedWidth = false;
+    presetId = "";
     kept = null;
     why = null;
     replace = null;
@@ -2322,7 +2327,7 @@ function rowsBody() {
   const out = [...diffFields(), ...clashFields()];
   if (v.kind === "none") {
     out.push({ type: "note", id: "row", text: "Select a cabinet to see its row and plan the base frame it stands on. Select two or more to line them up.", tone: "info" });
-    out.push(help("Rows build themselves: Cabinet › Place puts each new cabinet against the last one, its back in line."));
+    out.push(help("Build a row with Where it goes: each new cabinet goes against the last, backs in line."));
     return out;
   }
   out.push({ type: "note", id: "row", text: "", tone: "info" });
@@ -3024,6 +3029,7 @@ events.on("documentOpened", () => {
   lastId = null;
   editing = null;
   editingKey = null;
+  presetId = "";
   editingBase = null;
   baseHeld.clear();
   picks = {};
