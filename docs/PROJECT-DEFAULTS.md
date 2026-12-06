@@ -27,7 +27,7 @@ thickness nobody typed stays empty and nothing is cut from it.
   (at most 1/2 in), one rule each for base, wall and tall doors (type, hole spacing, the nearer
   hole's distance from the door's end, from its edge) and for drawers (type, spacing, the holes'
   distance from the top, and the front width from which a drawer takes two pulls, 0 for never),
-  and saved pulls (a name and a spacing, so the next rule takes it without retyping). Starting
+  and saved pulls (a name and a spacing, so the next rule takes it without retyping). Under "Use a saved pull", after the saved ones, "Known pulls" lists the pulls the app knows (`src/cam/pulls.ts`, sources in [research/pulls-sources.md](research/pulls-sources.md)): the Goldenwarm edge pull, 128 mm centres, champagne bronze (LS7030). Picking it sets that rule's hole spacing (128 mm) and the project's pull hole (4.5 mm, the ISO 273 medium clearance hole for its M4 screws), and shows one line about mounting while the rule keeps that spacing. A known pull is never stored in the project; only the numbers it set are. Starting
   values only: the cabinet panel's own starting numbers (3 in, 96 mm, 2 1/2 in, 1 1/2 in, 38 mm,
   3/16 in, 5 mm), and a tall door's nearer hole 30 in (760 mm) up from its bottom, as the tall
   pantry preset has it (2 1/2 in would sit at the floor). No maker's figure. Read by `readPulls` on both sides; a bad set is ignored whole.

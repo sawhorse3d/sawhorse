@@ -212,6 +212,15 @@ describe("CNC setup: tools", () => {
     expect(Object.keys(localStorage)).toEqual([SHOP_KEY]);
   });
 
+  it("opens on its first tab, Machine, unless asked for another", () => {
+    const { unmount } = render(<CncSetupDialog units="frac-in" onClose={vi.fn()} />);
+    expect(screen.getByRole("tab", { name: "Machine" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "Bits" }).getAttribute("aria-selected")).toBe("false");
+    unmount();
+    render(<CncSetupDialog units="frac-in" onClose={vi.fn()} tab="tools" />);
+    expect(screen.getByRole("tab", { name: "Bits" }).getAttribute("aria-selected")).toBe("true");
+  });
+
   it("Escape and Done close it", () => {
     const onClose = vi.fn();
     render(<CncSetupDialog units="frac-in" onClose={onClose} />);

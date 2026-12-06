@@ -13,7 +13,8 @@ const IN = 0.0254;
 const MM = 0.001;
 /** Closer than this, two cabinets touch and their backs are in line. */
 export const TOUCH = 0.5 * MM;
-/** A sleeper's tongue is this much shorter than its dado, so the shoulders close (as the cabinet's rails). */
+/** A sleeper's tongue is this much shorter than its dado, so the shoulders close (as the cabinet's rails).
+ * A starting value: no maker's or standard's figure was found (audit 2026-12-05). */
 const TONGUE_SHORT = 0.5 * MM;
 
 /** @typedef {[number, number, number]} V3 */
@@ -222,7 +223,8 @@ export function lineUp(cabs, all = cabs) {
  * or "facing": the project's laminate on the front rails, no part made (planBase's `facing`).
  */
 
-/** @param {boolean} metric @returns {BaseSizes} */
+/** @param {boolean} metric @returns {BaseSizes} The figures are starting values: no maker's or standard's
+ * figure was found (audit 2026-12-05). */
 export function baseDefaults(metric) {
   return metric
     ? // 100 mm plinth, 75 mm toe space: the cabinet's own toe kick. A 1220 x 1220 sheet less a

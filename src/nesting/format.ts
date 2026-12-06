@@ -140,6 +140,11 @@ export function dims(a: number, b: number, r: Units): string {
   return `${len(a, r)} × ${len(b, r)}`;
 }
 
+/** The same with its unit once after the pair: "11 1/4 × 34 1/2 in", "285.5 × 876 mm". */
+export function dimsU(a: number, b: number, r: Units): string {
+  return `${dims(a, b, r)} ${sizeUnit(r)}`;
+}
+
 /** #49: what a placed piece is cut to, width and length: the part's size, or for a strip of
  * a glue-up the strip's width and the part's length. */
 export function placedSize(q: Placement): [number, number] {

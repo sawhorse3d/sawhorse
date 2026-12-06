@@ -12,7 +12,8 @@ const MM = 0.001;
  * the cabinet panel asks for (main.js) both start from it. A starting value, not a standard.
  * @param {boolean} metric */
 export const fillerStart = (metric) => (metric ? 50 * MM : 3 * IN);
-/** A hand-laminated side's laminate: the thickness of a measured edge band (0.1 mm to 1/4 in). */
+/** A hand-laminated side's laminate: the thickness of a measured edge band (0.1 mm to 1/4 in).
+ * A starting value: no maker's or standard's figure was found (audit 2026-12-05). */
 export const LAMINATE_MIN = 0.1 * MM;
 export const LAMINATE_MAX = 6.35 * MM;
 

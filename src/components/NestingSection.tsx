@@ -18,7 +18,7 @@ import { handWorkLegend, KERF_MAX, nestProblems, type HandWork } from "../nestin
 import { spacingLine, trimMin } from "../nesting/spacingFix";
 import type { NestSettingsPatch } from "../nesting/settingsQueue";
 import { SCORE_INCH, SCORE_METRIC, SCORE_MIN, scoreDepthOf } from "../nesting/sawFinish";
-import { ALGORITHMS, cutBody, dims, SAW_CUT_NOTES, sawAfterScore, fineU, glueText, JOINT_LOSS_DEFAULT, type Units, nestNote, nestSummary, pieceCount, pieceNumber, pieceYield, placedSize, reasonText, stripText } from "../nesting/format";
+import { ALGORITHMS, cutBody, dimsU, SAW_CUT_NOTES, sawAfterScore, fineU, glueText, JOINT_LOSS_DEFAULT, type Units, nestNote, nestSummary, pieceCount, pieceNumber, pieceYield, placedSize, reasonText, stripText } from "../nesting/format";
 
 export interface NestingSectionProps {
   nesting: Nesting | null;
@@ -290,7 +290,7 @@ function PieceDiagram({ piece, rounding, lit, onHover, onSelect }: { piece: Stoc
             }}
             onClick={() => onSelect(q.p)}
           >
-            <title>{`${q.p.tag} ${q.p.name}${stripText(q.p)}: ${dims(...placedSize(q.p), rounding)}${q.p.turned ? " (turned)" : ""}. Click to select it and set its grain.`}</title>
+            <title>{`${q.p.tag} ${q.p.name}${stripText(q.p)}: ${dimsU(...placedSize(q.p), rounding)}${q.p.turned ? " (turned)" : ""}. Click to select it and set its grain.`}</title>
             <rect x={q.x * S} y={q.y * S} width={q.w * S} height={q.h * S} />
             {fs > font * 0.18 ? (
               <text x={(q.x + q.w / 2) * S} y={(q.y + q.h / 2) * S + fs * 0.35} fontSize={fs}>
@@ -816,7 +816,7 @@ export function NestingSection(p: NestingSectionProps) {
                   {piece.placements.map((q) => (
                     <li key={q.tag}>
                       <span className="tag">{q.tag}</span> {q.name}
-                      {stripText(q)} {dims(...placedSize(q), r)}
+                      {stripText(q)} {dimsU(...placedSize(q), r)}
                       {q.turned ? " (turned)" : ""}
                     </li>
                   ))}

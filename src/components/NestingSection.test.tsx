@@ -831,8 +831,8 @@ describe("Nesting section", () => {
     render(<NestingSection {...p} />);
     expect(screen.getByTestId("nest-glued").textContent).toContain("1a Shelf: glued up from 2 strips of 4/4 x 12 x 96, 12 + 3 1/8 in");
     const parts = within(screen.getAllByRole("figure")[0]).getAllByRole("listitem").map((li) => li.textContent);
-    expect(parts).toContain("1a.1 Shelf, strip 1 of 2 12 × 34 1/2");
-    expect(parts).toContain("1a.2 Shelf, strip 2 of 2 3 1/8 × 34 1/2");
+    expect(parts).toContain("1a.1 Shelf, strip 1 of 2 12 × 34 1/2 in");
+    expect(parts).toContain("1a.2 Shelf, strip 2 of 2 3 1/8 × 34 1/2 in");
     // The model's part lights both strips, and not the other shelf.
     const lit = [...document.querySelectorAll(".nest-diagram .part.on")].map((g) => g.getAttribute("data-tag"));
     expect(lit.sort()).toEqual(["1a.1", "1a.2"]);
@@ -995,6 +995,8 @@ describe("Stock dialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save stock" }));
     expect(p.onDefine).toHaveBeenLastCalledWith(expect.objectContaining({ name: "4/4 x 12 x 96", kind: "board", length: 120 * IN, nominal: "4/4" }), "4/4 x 12 x 96");
     // Nest sheet goods on a footprint already in the library. A preset only fills the form.
+    // Each size says its unit once, after the pair.
+    expect(Array.from((screen.getByLabelText("Nest sheet goods on") as HTMLSelectElement).options).map((o) => o.textContent)).toContain("48 × 96 in");
     fireEvent.change(screen.getByLabelText("Nest sheet goods on"), { target: { value: "0" } });
     expect(p.onSheetSize).toHaveBeenLastCalledWith({ width: 48 * IN, length: 96 * IN });
     const defines = (p.onDefine as ReturnType<typeof vi.fn>).mock.calls.length;
