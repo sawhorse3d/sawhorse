@@ -1,0 +1,124 @@
+# Words on the screen: what to change
+
+The lines the owner reads in the Room layout and Cabinet panels that fail the "Short screens" rule: a term not defined on screen, no next step, a control named differently from its button, a number without its unit, a refusal or an instruction hidden under "Why?". Each with a rewrite in the repo's voice: the answer first, a few plain words, reasons folded. Gathered on 2026-12-05 by reading the code; the quotes are exact, so `grep` finds them. Part of [ONE-FLOW.md](ONE-FLOW.md).
+
+The rewrites are proposals. A builder changing a line checks the browser spec that reads it (`e2e/room-*.spec.ts`, `e2e/cabinet*.spec.ts`, `e2e/kitchen.ts`) and changes both in one commit.
+
+## Rules the rewrites follow
+
+1. Say what to click next, not only what went wrong. "Click on a wall, not on open floor." beats "Doors and windows go on the room's walls."
+2. Name a control as its button reads. If the button is "Place it", the line says "Place it", not "Place".
+3. Every length carries the document's unit. `said()` in the cabinet plugin and `fmt()` plus the unit in the room plugin; no hard-coded "mm" or "in".
+4. No repo paths, plugin names, source names or code citations on screen. "docs/research/...", "this plugin", "Decor's guide", "NEC 725.121(B)" go to the long guide.
+5. "Why?" holds reasons. An instruction or a refusal under it moves up to the line.
+6. No undefined words: component, group, tag, Outliner, carcass, overlay, scribe, sleeper, "upper top", "top out", "one undo step". Say the thing, or define it in the same line.
+
+## Room layout
+
+| Text today | Where | Why it fails | Rewrite |
+|---|---|---|---|
+| "Start in 1 · Room: pick Wall, then click the room's inside corners on the floor." | main.js, status | "pick Wall" reads like the Pick button, which does something else | "Click Wall, then click the room's inside corners." |
+| "Fits. 3 cabinets on 2 runs." | main.js, status | Says "Fits" with no cabinets and while warnings show | "No problems. 3 cabinets on 2 runs." and, with none, "No cabinets placed yet." |
+| "Pick" | main.js, painter row | A different tool from Wall, one word, no object | "Change a wall's length" |
+| "Raise the walls" / "Back to the sketch" | main.js | Nothing says what a sketch is | After closing the walls: "Flat lines for now. Raise the walls to make them solid." |
+| "Walls on the other side" and "Room on the other side of wall 2" | main.js | Two labels for one action; it also removes the runs and doors on those walls, unsaid | "Turn the room over (the runs and doors on these walls go)" with a confirm |
+| "The walls, half walls, runs, doors and windows go (one undo step). The cabinets stay." | main.js, Remove the room | "one undo step" is jargon; appliances go too | "Walls, half walls, runs, doors, windows and appliances go. Undo brings them back. Cabinets stay." |
+| "Remove wall 2" | main.js | No confirm; its runs and doors go | Confirm: "Remove wall 2 and the run and door on it?" |
+| "Uppers (wall cabinets)" / "wall run" / "Click on a wall where the wall run starts." | main.js, run kind and tool status | Two words for one kind | "Uppers" everywhere: "Click on a wall where the uppers start." |
+| "Depth" (new run) and "Depth" (the picked run) | main.js | Same label, two different stores | "Depth of new runs" / "Depth of run B" |
+| "Along" and "Run along it" | main.js | "Along" is not a thing to read; "it" is unclear | "Wall to fill" and "Fill wall 2 with a run" |
+| "Add uppers over the base runs (36 in, 42 in)" | main.js | The numbers are the base runs' lengths; it makes empty runs and says nothing | "Add empty upper runs over the base runs" and a message naming the depth and heights (F6 replaces it) |
+| "Every base run already has uppers over it (or a window there)." | main.js | Also shown when the space is under 9 in or a tall run is there; no next step | "No uppers fit: each base run's free span is under 9 in, or a window or tall run is there." |
+| "Remove run B" | main.js | Its cabinets become loose without a word | "Remove run B (its cabinets stay, off any run)" |
+| "Mark a" (select) in 3 · Doors and windows | main.js | Reads as half a sentence; the painter already does this | Section 3 goes; the painter stays |
+| "Sill above floor" and "Top above floor" twice | main.js, sections 1 and 3 | Two fields writing one setting | One field |
+| "Place a cabinet" with no cabinet in the model | main.js | The tool then says to make one | Show it only when a cabinet is off a run; else "Make a cabinet first (Cabinet panel)." |
+| "No run has 36 in free for Base 3." | main.js | No next step | "No run has 36 in free for Base 3: make it narrower, or a run that long." |
+| "Label cabinets by run" / "Label cabinets" / "Labels out of date" | main.js, room.js | Three names | "Label cabinets" |
+| "The room is left out of the cut list: Nesting cuts every cabinet here at once." | main.js | "cut list" and "Nesting" are not on this screen | "The walls are not cut. Every cabinet is." |
+| "Watts a metre", "Cut every (mm)", "Width (mm)" | main.js, lights | Hard-coded mm | The document's unit |
+| "Driver in a cabinet you can open, on a lighting circuit (not a counter outlet). CL2-rated cable in the wall, out just under each cabinet at its feed end." | main.js, lights | Four terms in one line, not a step | "Put the power supply in a cabinet you can open, on a lighting circuit. The rest under Why?" |
+| "(NEC 725.121(B))" | main.js, lights | A code citation on screen | Under Why?, or the long guide |
+| "Close the group or component that is open first (click empty space with Select, or Esc): the room goes at the top of the model." | main.js, build() | "group or component", "top of the model" | "Leave the cabinet you are inside first: click empty space with Select." |
+| "Sketch a wall first (Room layout › Sketch the room)." | main.js, tools | No "Sketch the room" on screen | "Click Wall in the Room panel first." |
+| "Click where the base run ends, or type its length. Esc starts over." | main.js, run tool | Typing needs Tab first; unsaid | "Click where it ends, or Tab, type its length, Enter. Esc starts over." |
+| "A base or tall run cannot start in a door or walkway." | main.js | What not to do, not what to do | "Start the run past the door: base and tall runs stop at doors." |
+| "Doors and windows go on the room's walls." | main.js | No next step | "Click on a wall, not on open floor." |
+| "That overlaps another opening on this wall." | main.js | No next step | "That overlaps the door on wall 1: start past it, or make it narrower." |
+| "The top must be above the sill." | main.js | No next step | "Raise the top, or lower the sill." |
+| "Only 30 in of wall 1 is left that way." (then a 30 in run is made) | main.js | Warns, then acts | "Only 30 in of wall 1 is left: the run stops at the wall's end." |
+| "Run B: 36 in on wall 1, stopped at the door. Place puts cabinets on it." | main.js | "Place" is a tool's name; the button is "Place a cabinet" | "... Click Place a cabinet to put cabinets on it." |
+| "Move Base 1 over a run or against a wall. Esc lets go." | main.js, Place | "lets go" | "Esc leaves it where it is." |
+| "That is not a cabinet: click one of the cabinets (a component at the top of the model)." | main.js, Place | "component" | "Click a cabinet, not the room or a wall." |
+| "Base 3 would be past run A's end." | main.js, Place | No next step | "Base 3 would stick past run A's end: move it along the run." |
+| "Run A is 3 in short for its cabinets (sum of cabinets on 78 in, ...)" | room.js, check | "sum of cabinets on" | "Run A is 3 in short: its cabinets are 81 in on 78 in." |
+| "(fill it from the Cabinet panel: Rows and base frames)" | room.js, check | Points at a panel the owner may not know | "(select a cabinet of that row: its checks offer what fills the gap)" |
+| "Run A runs past the end of wall 1: change it (Change run)." | room.js, check | "Change run" is a select; the button is "Change run A" | "Run A is longer than wall 1: shorten it." (the button) |
+| "C1 and C2 are in each other: move one (Place)." | room.js, check | "in each other"; the button is "Place it" | "C1 and C2 overlap: move one (Place it)." |
+| "Runs A, B are not at the project's heights." with the button "Set runs to the project's heights" | room.js | The button also changes the countertop thickness | "Set runs and top to the project's heights" |
+| "above the project's upper bound", "top out at", "the upper top" | room.js, appliances.js, overfridge.js | Three names | "the project's upper top" (and define it once: "where the uppers stop") |
+| "The walls are in 2 pieces. Start a wall on an open end to join them." | closure.js | "pieces" | "The walls are 2 separate stretches. Start a wall on an open end to join them." |
+| "Walls 1 and 3 should match but are 42 in and 44 in." | closure.js | No fix | "Walls 1 and 3 are meant to be the same length: 42 in and 44 in. Change one with Pick." |
+| "Starting values, not a maker's: type the owner's model's." | appliances.js | Ungrammatical | "Starting values. Type your model's sizes." |
+| "docs/research/refrigerator-enclosure-sources.md gives none of these." | appliances.js | A repo path on screen | Remove |
+| "Run A has a 30 in gap; a refrigerator with its sides needs 37 in: type a narrower width, or move a cabinet." | appliances.js | No appliance exists yet, so there is no Width to type | "Run A has a 30 in gap; a refrigerator with its sides needs 37 in: move a cabinet, or add it on another run." |
+| "Countertop: Stops at it / Passes over it" | appliances.js | Unclear subject | "Countertop: stops at it / continues over it" |
+| "Door opens: To the room / To the left / To the right" | appliances.js | Left of what | "Door swings: into the room / to the left / to the right" |
+| "Add uppers over fridge" | appliances.js | Makes an empty run; the Cabinet panel's "Cabinet over the fridge" makes a cabinet | Gone with F3 and F6; until then "Reserve an upper run over the fridge" |
+| "pack the run round it" with the button "Close gaps in run A" | appliances.js | Text and button disagree | "Close gaps in run A to clear it" |
+| "The door is more than a quarter of the depth (7 1/4 in) or none: type a thickness between 0 and that." | fridge.js | "or none" and "between 0 and that" contradict | "Door thickness: type between 0 and 7 1/4 in." |
+
+## Cabinet
+
+| Text today | Where | Why it fails | Rewrite |
+|---|---|---|---|
+| "24 × 34 1/2 × 23 1/4 · no toe kick" | main.js, Size summary | No unit | "24 × 34 1/2 × 23 1/4 in · no toe kick" |
+| "Full overlay · 1/8 gaps · hinged left" | main.js, Fronts summary | No unit; "hinged left" ambiguous | "Full overlay · 1/8 in gaps · hinge on the left" |
+| "23/32 carcass · 23/32 doors · 23/32 faces · 23/32 boxes · 1/4 back" | main.js, Materials summary | No unit; metric reads "18 carcass" | "Sheets 23/32 in: carcass, doors, faces, boxes · 1/4 in back" |
+| "fronts 1 mm" | main.js, banding summary | Hard-coded mm | The document's unit |
+| "Project: counter 36, uppers to 93." | main.js | No unit; "uppers to" is not Project setup's word | "Project setup: counter 36 in, uppers' top 93 in" |
+| "Finished: 24 wide, 34 1/2 tall, 23 1/4 deep with the doors" | trim.js | No unit | "Finished: 24 in wide (laminate included), 34 1/2 in tall, 23 3/4 in deep with the doors" |
+| "Row of 3: ... · 60 long, 23 1/4 deep", "Tops at 36, 34 3/4 above the floor.", "2 ladders, 4 sleepers, 3 1/2 tall." | main.js, Rows | No unit | With the unit, every one |
+| "the width 15", "Make Drawer base 1 wider" | main.js, filloffers.js | No unit; the button does not say how much | "Make Drawer base 1 2 3/8 in wider" |
+| "96 tall, the project's base boxes are 93" and "Make it 93 tall" | differ.js | No unit on a warning and its button | "96 in tall; the project's base boxes are 93 in" / "Make it 93 in tall" |
+| "Toe kick: Notched into the sides / None (on a separate base)" | main.js | The label names a part, the options name styles | "Toe kick: notched into the sides / none (the ladder base is the kick)" |
+| "full top", "through dados", "full-height pins" | main.js, Construction summary | Jargon | "Top: full panel · dados run out the front · pin holes full height" |
+| "Pull holes are drilled when Hardware > Drill holes is on." | main.js | No setting by that name; the box is "Drill hinge, runner and pull holes" | "Pull holes are drilled when Drill hinge, runner and pull holes (Hardware) is on." |
+| "Dados run out of the front, so the rails are plain rectangles (no notches)." with Why? "Not with inset fronts and fixed shelves, nor with edge banding on the carcass." | main.js | A refusal hidden under Why? | Line: "Refused with inset fronts, fixed shelves or carcass edge banding." |
+| "...made at least 117 mm (4-5/8 in) wide, for Häfele's three." | main.js | Mixed units; "Häfele's three" undefined | "At least 117 mm wide, for the three dowels in each end." |
+| "Catalogue: Blum Inc. (US, inch lengths) / Blum Europe (mm lengths)" | main.js, Hardware | A second units setting, per cabinet | Move to Project setup › Hardware |
+| "The one below goes on up" | main.js, sections | Unclear | "Shared with the section below" |
+| "Sources: docs/research/pullout-pantry-sources.md." | main.js | A repo path on screen | Remove |
+| "An end panel is a part of its own on the side's outer face." with a Why? of three instructions | main.js, Ends | Instructions under Why? | Line: "End panel: screwed on from inside, not drilled." The rest in the long guide |
+| "Left of it" / "Right of it" (appliance openings) | main.js | "it" | "Opening on the left" / "Opening on the right" |
+| "Right end in the corner" and the button "Make Base 1 blind right" | main.js, Ends and Rows | One setting, two names | "Make Base 1 blind: right end in the corner" |
+| "An over-the-range microwave hangs under it" | main.js | Jargon | "A microwave over the range hangs under this cabinet" |
+| "Place" / "Place a copy" | main.js | One select, two labels | "Where it goes" |
+| "Right of Pantry 1, at its row's end" | main.js | "row" undefined | "Right of Pantry 1 (the end of its row)" |
+| "Apart, beside the model" | main.js | Jargon | "Not on a row: beside the model" |
+| "Dead corner, right of Base 2's row" | main.js | "Dead corner" undefined | "Closing a dead corner, right of Base 2" |
+| "Replace it with these settings" / "Rebuild it anyway" | main.js | Two words for one action | "Rebuild it" |
+| "Editing Pantry 1: changes apply as you make them (Ctrl+Z undoes each). Click empty space for a new cabinet." | main.js | The way to a new cabinet is a click on nothing | "Pantry 1 is selected: this panel edits it. New cabinet starts the next one." (F7) |
+| "...holds 2 things this plugin did not make..." | main.js | "this plugin" | "...holds 2 things the Cabinet panel did not make..." |
+| "Rows build themselves: Cabinet › Place puts each new cabinet against the last one, its back in line." | main.js, Rows | False as a sentence | "Build a row with Where it goes: each new cabinet goes against the last, backs in line." |
+| "Put the row on a base frame", "Base frame", "Sleeper centres from its left end" | main.js, Rows | Base frame, ladder, frame, sleeper | "Put the row on a ladder base"; sleeper and rail stay as part names |
+| "Show it in the model" | main.js, Rows | A click in the model then builds it | "Preview the ladder base (a click in the model makes it)" |
+| "Not the project's" | main.js, Rows | A noun phrase; unclear what it lists | "Differs from Project setup" |
+| "And 3 more cabinets." | main.js, Rows | No way to fix | "3 more differ: Project setup › Check." |
+| "edges are not the laminate facing" | differ.js | No number | "edges are not the 0.9 mm laminate facing" |
+| "Nothing fits: the planner takes no change here." | filloffers.js | No number, no fix | "Nothing fits the 2 3/8 in gap: widen a cabinet, or change where it goes." |
+| "New cabinet" (fill offer) | filloffers.js | Its width is not shown | "New cabinet, 15 in wide" |
+| "That no longer fits: the space has changed." | main.js | No fix | "The space has changed: Fill the run again." |
+| "Next: Cut list > Nesting." (after a cabinet, with a room drawn) | nextstep.js | Sends the owner to cut before placing | "Next: Room layout, to place it on a run." |
+| "Typed below" (Sheet) and "Typed above" (Fronts sheet) | main.js | Two directions for one idea | "Typed by hand" |
+| "Choose a cabinet..." after a preset is picked | main.js, Start from | The select forgets what it applied | Show the preset's name |
+| "...hinge side is 0 from X: add a filler" with the button "Hinges on the right" | clearance.js | The text names one fix, the button another | Name the button's fix in the line |
+| "JLC", "Decor", "Sutherland", "AWS" in Why? text | clearance.js, main.js | Sources by first word | "(source: JLC, 2 1/2 in)" or the long guide |
+
+## Guide pages that quote the wrong words
+
+- `docs/SHOP-WORKFLOW.md` step 1 quotes "pick Base: toe kicks, or Ladder base, no toe kicks" and "Under Edges"; Project setup shows "Toe kick in each cabinet" and "Ladder base, no toe kicks", and Edges is a subheading, not a tab.
+- `docs/SHOP-WORKFLOW.md` step 3 leaves out the click on empty space before the next cabinet, and that **Generate** selects the new cabinet so the panel then edits it.
+- `docs/SHOP-WORKFLOW.md` step 5 says "Read Not the project's at its top" as if it were the row's; it lists every cabinet in the model.
+- `docs/CNC-CABINETS.md` says a base frame "takes the kick off for you, so you can leave it on"; the Rows check says "has a toe kick" and offers to remove it. One of them is wrong.
+- The "Cabinet over the fridge" button is in no guide.

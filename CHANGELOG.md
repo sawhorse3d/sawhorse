@@ -4,6 +4,9 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (docs: what a walk through the screens found, 2026-12-05)
+
+- **The layout plan, part two.** [docs/ONE-FLOW.md](docs/ONE-FLOW.md) gains two flows (uppers over a selected row or a base under it; a new cabinet that starts from the project, not the last cabinet), the counts from walking the room and cabinet screens, seventeen silent changes to stop, one name for each thing, and the sections in the order you work. [docs/ONE-FLOW-TEXT.md](docs/ONE-FLOW-TEXT.md) lists every line on the screen to change, with its rewrite.
 ### Fixed (Files: Save As asks for a name in every browser, 2026-12-05)
 
 - **Save As always asks where the file goes.** In a browser with its own save dialog (Chrome, Edge) the dialog opens on the click itself, before the model is serialised, so it is never refused for coming too late. In a browser with no such dialog (Firefox, Safari), or when the dialog is refused, Save As asks the file's name in the app's own dialog and downloads it under that name; Escape cancels. Before, these cases downloaded the file at once under the name it had, with no question. File > Save still downloads at once there, and the status line now says the file went to the browser's downloads and that Save As names it. The desktop app is unchanged.
