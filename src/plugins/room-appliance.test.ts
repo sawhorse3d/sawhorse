@@ -164,7 +164,7 @@ describe("placing an appliance", () => {
     const room = wall(30);
     room.runs = [run("A", 0, 30, "tall", 24, 94.5)];
     const x = addAppliance(room, [], "refrigerator", "A");
-    expect("error" in x && x.error).toContain("No room on run A");
+    expect("error" in x && x.error).toBe("Run A has a 30 in gap; a refrigerator with its sides needs 37 in: type a narrower width, or move a cabinet.");
   });
 
   it("puts a microwave in the uppers, at the run's bottom, and refuses it on a base run", () => {
