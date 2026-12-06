@@ -24,7 +24,7 @@ thickness nobody typed stays empty and nothing is cut from it.
   (at most 1/2 in), one rule each for base, wall and tall doors (type, hole spacing, the nearer
   hole's distance from the door's end, from its edge) and for drawers (type, spacing, the holes'
   distance from the top, and the front width from which a drawer takes two pulls, 0 for never),
-  and saved pulls (a name and a spacing, so the next rule takes it without retyping). Starting
+  and saved pulls (a name and a spacing, so the next rule takes it without retyping). Under "Use a saved pull", after the saved ones, "Known pulls" lists the pulls the app knows (`src/cam/pulls.ts`, sources in [research/pulls-sources.md](research/pulls-sources.md)): the Goldenwarm edge pull, 128 mm centres, champagne bronze (LS7030). Picking it sets that rule's hole spacing (128 mm) and the project's pull hole (4.5 mm, the ISO 273 medium clearance hole for its M4 screws), and shows one line about mounting while the rule keeps that spacing. A known pull is never stored in the project; only the numbers it set are. Starting
   values only: the cabinet panel's own starting numbers (3 in, 96 mm, 2 1/2 in, 1 1/2 in, 38 mm,
   3/16 in, 5 mm), and a tall door's nearer hole 30 in (760 mm) up from its bottom, as the tall
   pantry preset has it (2 1/2 in would sit at the floor). No maker's figure. Read by `readPulls` on both sides; a bad set is ignored whole.
@@ -97,7 +97,11 @@ the store is written in the same step, before any save can read it.
   renamed and retuned, not duplicated; two carcass sheets never claim the same one. A sheet ticked
   No grain is grain `"none"`; the summary line says so.
 - **Cabinet panel, new cabinets** (`cabinetDraft`, app store key `sizes`): as before
-  (`thickness`, `frontThickness`, `drawerThickness`, `backThickness`, `bit`). With a facing it also
+  (`thickness`, `frontThickness`, `drawerThickness`, `backThickness`, `bit`), and `stock`, the main
+  carcass sheet's name, when it has one. The cabinet panel starts each later new cabinet from the
+  project again, not from the last cabinet (`nextdraft.js`): its sheet and name, thicknesses, ladder
+  base, height for its kind, pulls and facing come from the project; only the last cabinet's size,
+  layout, shelves, drawers, doors and hinge side carry over. With a facing it also
   sets edge banding to a measured band: `band: true`, `bandCount: 1`, `band1Size: "custom"`,
   `band1Thick: <facing thickness>`, `band1Name: <facing name>`, and `bandFronts`, `bandCarcass`,
   `bandShelves` all `"1"` (the edges the plugin bands by default). Without a facing it sets no

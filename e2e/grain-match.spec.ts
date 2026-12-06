@@ -73,7 +73,7 @@ test("grain-matched fronts: off to start; a pair of doors refused; on, one block
   await expect(action(page, "generate")).toBeEnabled();
   await action(page, "generate").click();
   await expect.poll(() => tops(page)).toBe(1);
-  await expect(note(page, "status")).toContainText("Editing");
+  await expect(note(page, "status")).toContainText("is selected: this panel edits it");
 
   // The nesting: the three drawer fronts, one block on one sheet, bottom first (grain across),
   // ripped one off the next a kerf apart, lined up.

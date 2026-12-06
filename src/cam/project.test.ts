@@ -90,6 +90,11 @@ describe("cabinetDraft", () => {
     const s = measured({ thickness: { carcass: 0.752 * IN, box: 0.5 * IN, back: 0.236 * IN } });
     expect(cabinetDraft(s, withProjectBits([]))).toEqual({ thickness: 0.752 * IN, frontThickness: 0.752 * IN, drawerThickness: 0.5 * IN, backThickness: 0.236 * IN, bit: IN / 4 });
   });
+  it("names the main sheet on the materials when it has a name, and not otherwise", () => {
+    const named = measured({ thickness: { carcass: 0.752 * IN, box: null, back: null }, carcassName: "Laminated birch" });
+    expect(cabinetDraft(named, withProjectBits([]))).toMatchObject({ thickness: 0.752 * IN, stock: "Laminated birch" });
+    expect(cabinetDraft(measured({ thickness: { carcass: 0.752 * IN, box: null, back: null } }), withProjectBits([]))).not.toHaveProperty("stock");
+  });
 });
 
 describe("setupProblem", () => {

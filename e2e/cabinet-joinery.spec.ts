@@ -95,7 +95,7 @@ test("joinery and line boring: dados to start; dowels for the router and a jig; 
 
   await action(page, "generate").click();
   await expect.poll(() => tops(page)).toBe(1);
-  await expect(note(page, "status")).toContainText("Editing Wall 1");
+  await expect(note(page, "status")).toContainText("Wall 1 is selected");
 
   // The shopping list: the top's and the bottom's screws, 3 a joint, 2 joints each: 12.
   await page.getByRole("tab", { name: "Cut list" }).click();

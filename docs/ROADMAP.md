@@ -86,7 +86,7 @@ What was built after 2026-12-03, in order. It covers the shop's own goals; upstr
 |---|---|---|
 | Blind corner base | A wide base that runs into the corner: one door hinged away from the corner, a fixed panel beside it, a stile behind the panel. A preset, three fields, and a warning when a cabinet stands in front of another's door. | Built |
 | Corner filler strip | Placing a cabinet around the corner can add the strip that covers the gap, as a part in the cut list. | Built |
-| Dead corner | Both rows stop at the corner; two filler strips joined at a right angle close the empty square. Place has **Dead corner, right** and **left**. | Built |
+| Dead corner | Both rows stop at the corner; two filler strips joined at a right angle close the empty square. Where it goes has **Closing a dead corner, right** and **left**. | Built |
 | Sources | Maker and trade documents for the sizes above, in `docs/research/blind-corner-sources.md`. The 3 in filler and the 8 in panel have a maker's figure; the blind width rule, the 4 in stile and the box width are starting values. No frameless maker's guide could be read. | Done |
 | Door hinged from the blind panel | What the makers do (KraftMaid, Decor), on a blind corner hinge. Not built: Blum's conditions for that hinge were not found. Today the door hinges on the cabinet's side and opens away from the corner. | Needs Blum's sheet |
 

@@ -46,7 +46,7 @@ test("machine chip: 'Set up the project' with no setup, a click opens Project se
   await chip.click();
   await expect(page.getByRole("dialog", { name: "Project setup" })).toBeVisible();
   await applyDefaults(page);
-  await expect(chip).toHaveText("Shapeoko 5 Pro · 4 x 4 · track saw");
+  await expect(chip).toHaveText("Shapeoko 5 Pro · 4 × 4 ft · track saw");
 });
 
 /** A room with a base run and two cabinets on it: what plans-export.spec.ts builds. */
@@ -124,7 +124,7 @@ test("start card: on an empty model under the empty text; its buttons go to the 
   // A saved setup: step 1 shows a tick and the machine line.
   await card(page).getByRole("button", { name: "Project setup", exact: true }).click();
   await applyDefaults(page);
-  await expect(page.getByTestId("start-setup")).toHaveText("✓ Shapeoko 5 Pro · 4 x 4 · track saw");
+  await expect(page.getByTestId("start-setup")).toHaveText("✓ Shapeoko 5 Pro · 4 × 4 ft · track saw");
 
   // Hide removes it, for good.
   await card(page).getByRole("button", { name: "Hide" }).click();

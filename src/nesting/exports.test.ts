@@ -155,3 +155,11 @@ describe("nesting in shop words", () => {
   it("the DXF holds a polyline per part on its piece's layer, in both flavours", () => checkDxf(smallNesting()));
   it("the PDF booklet has a summary and a page per piece with every part and cut", () => checkPdf(smallNesting(), "Bookshelf"));
 });
+
+describe("dimsU", () => {
+  it("writes the unit once after a pair of lengths", async () => {
+    const { dimsU } = await import("./format");
+    expect(dimsU(11.25 * 0.0254, 34.5 * 0.0254, "sixteenth")).toBe("11 1/4 × 34 1/2 in");
+    expect(dimsU(1.22, 1.22, "half_mm")).toBe("1220 × 1220 mm");
+  });
+});
