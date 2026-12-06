@@ -8,10 +8,11 @@ import { fineU, sizeUnit, type Units } from "./format";
 const IN = 0.0254;
 /** Kerf is set in whole 1/64 in (inch documents) or 0.5 mm (metric ones). */
 export const kerfStep = (metric: boolean) => (metric ? 0.0005 : IN / 64);
-/** The least Trim a CNC sheet gets, 1/2 in or 12 mm: the room for a sheet set down by hand, which
+/** The least Trim a CNC sheet gets, 1/2 in or 13 mm: the room for a sheet set down by hand, which
  * is not square to the machine, or full size, to better than that. Every part is that far inside
  * the sheet's edge, so one up to that far out still gives whole parts. */
-export const trimMin = (metric: boolean) => (metric ? 0.012 : IN / 2);
+// 13 mm: the owner's rule is never under 1/2 in (12.7 mm); see docs/research or AGENTS.md. 12 mm is 0.472 in.
+export const trimMin = (metric: boolean) => (metric ? 0.013 : IN / 2);
 
 /** The router sheet with the least margin, when that is under `trimMin` (null: every router sheet
  * with a part has it). A part nearer the edge runs off a sheet that is a little out of square. */

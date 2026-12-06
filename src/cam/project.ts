@@ -8,7 +8,7 @@ import type { KernelOp, Nesting, StockDef, StockLibrary } from "../kernel/types"
 import { THICKNESS_TOLERANCE } from "../nesting/cnc";
 import { SAME_THICKNESS, feet, millimetres, same, sawDefaults, sawSheet } from "../nesting/sheetset";
 import { patchSettings, type NestSettingsPatch } from "../nesting/settingsQueue";
-import { renestPatch } from "../nesting/spacingFix";
+import { renestPatch, trimMin } from "../nesting/spacingFix";
 import type { BitType } from "./chipload";
 import { COMPACT_ROUTER, SHAPEOKO_5_PRO_4X4 } from "./data";
 import { CUSTOM_ROUTER, type Shop } from "./store";
@@ -564,7 +564,7 @@ export function stockPlan(lib: StockLibrary, s: ProjectSetup, metric: boolean, p
   }
   const patch: NestSettingsPatch = { sheetSize: { ...s.sheet } };
   if (s.cnc) {
-    const trim = Math.max(lib.settings.trim, metric ? 0.012 : IN / 2);
+    const trim = Math.max(lib.settings.trim, trimMin(metric));
     patch.algorithm = "maxrects";
     if (profileDiameter !== null) Object.assign(patch, renestPatch(profileDiameter, metric, trim));
     else Object.assign(patch, metric ? { kerf: 0.01, trim } : { kerf: 0.375 * IN, trim });

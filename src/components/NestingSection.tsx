@@ -249,10 +249,10 @@ const MIN_STRIP_MAX = 0.3048;
 const SCORE_MAX = 0.0254;
 
 /** A CNC router with a 1/4 in (6 mm) bit: the tightest layout, parts 3/8 in (10 mm) apart so
- * one part's cut never reaches the next, and a 1/2 in (12 mm) margin at every sheet edge for
+ * one part's cut never reaches the next, and a 1/2 in (13 mm) margin at every sheet edge for
  * the hold-downs and a sheet that is not quite square or full size. */
 export function cncSettings(metric: boolean): Pick<NestSettings, "algorithm" | "kerf" | "trim"> {
-  return metric ? { algorithm: "maxrects", kerf: 0.01, trim: 0.012 } : { algorithm: "maxrects", kerf: 0.375 * 0.0254, trim: 0.5 * 0.0254 };
+  return metric ? { algorithm: "maxrects", kerf: 0.01, trim: trimMin(true) } : { algorithm: "maxrects", kerf: 0.375 * 0.0254, trim: 0.5 * 0.0254 };
 }
 
 function PieceDiagram({ piece, rounding, lit, onHover, onSelect }: { piece: StockPiece; rounding: Units; lit?: string | null; onHover: (p: Placement | null) => void; onSelect: (p: Placement) => void }) {
@@ -543,7 +543,7 @@ export function NestingSection(p: NestingSectionProps) {
             type="button"
             className="btn"
             onClick={() => set(cncSettings(p.units === "mm" || p.units === "cm" || p.units === "m"))}
-            title="Set up for a 1/4 in (6 mm) bit: tightest layout, parts 3/8 in (10 mm) apart, 1/2 in (12 mm) margin at the sheet edges. For a bigger bit, set Kerf larger than the bit."
+            title="Set up for a 1/4 in (6 mm) bit: tightest layout, parts 3/8 in (10 mm) apart, 1/2 in (13 mm) margin at the sheet edges. For a bigger bit, set Kerf larger than the bit."
           >
             CNC spacing
           </button>
@@ -568,7 +568,7 @@ export function NestingSection(p: NestingSectionProps) {
               onChange={(e) => {
                 const on = e.currentTarget.checked;
                 // The notches' ends are cut square only past the part's edge, into the sheet's margin: Trim
-                // goes up to 1/2 in (12 mm) if it is below, in the same step.
+                // goes up to 1/2 in (13 mm) if it is below, in the same step.
                 const trim = settings.trim < trimMin(metricUnits) ? { trim: trimMin(metricUnits) } : {};
                 set(on ? { finishSaw: true, scoreDepth: settings.scoreDepth ?? (metricUnits ? SCORE_METRIC : SCORE_INCH), ...trim } : { finishSaw: undefined, scoreDepth: undefined });
               }}

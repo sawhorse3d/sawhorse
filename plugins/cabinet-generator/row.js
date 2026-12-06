@@ -226,7 +226,7 @@ export function lineUp(cabs, all = cabs) {
 export function baseDefaults(metric) {
   return metric
     ? // 100 mm plinth, 75 mm toe space: the cabinet's own toe kick. A 1220 x 1220 sheet less a
-      // 12 mm trim each side is 1196: rails up to 1190 nest on a 4 x 4 bed.
+      // 13 mm trim each side (the owner's rule: never under 1/2 in, 12.7 mm) is 1194: rails up to 1190 nest on a 4 x 4 bed.
       { height: 100 * MM, setback: 75 * MM, backInset: 0, ends: "none", stock: "plywood", thickness: 18 * MM, joints: "dado", dadoDepth: 6 * MM, fit: 0.2 * MM, spacing: 400 * MM, maxLength: 1190 * MM, skin: "none" }
     : // 4 x 3 in, as the toe kick; a 48 in sheet less the CNC preset's 1/2 in trim each side is 47.
       { height: 4 * IN, setback: 3 * IN, backInset: 0, ends: "none", stock: "plywood", thickness: (23 / 32) * IN, joints: "dado", dadoDepth: 0.25 * IN, fit: 0.008 * IN, spacing: 16 * IN, maxLength: 47 * IN, skin: "none" };

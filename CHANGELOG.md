@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Nesting: a metric CNC sheet's margin is 13 mm, 2026-12-06)
+
+- **The least margin at a metric CNC sheet's edge is 13 mm, not 12.** 12 mm is 0.472 in, under the 1/2 in (12.7 mm) a sheet that sits out of square on the bed needs. CNC spacing, Re-nest for my bit, Finish on the saw, the check before the CNC files are saved, and Project setup's stock plan all use 13 mm in a metric document. An inch document is unchanged: 1/2 in. A metric document with a margin under 13 mm now gets the "Sheet margin" line with Re-nest for my bit, as an inch one under 1/2 in always did; a wider margin stays. The cabinet generator's longest base rail on a 4 x 4 bed stays 1190 mm (it fits inside 1220 less 2 x 13 mm = 1194).
+
 ### Fixed (Cabinet generator: one starting width for a filler, 2026-12-06)
 
 - **The corner filler starts at 50 mm in a metric document, like every other filler.** It started at 75 mm while the row's fillers started at 50 mm (both 3 in in an inch document); both now read one value (`fillerStart` in `trimsizes.js`). A width already stored on the device is read first and kept, and an inch document is unchanged.

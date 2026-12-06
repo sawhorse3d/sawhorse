@@ -35,6 +35,21 @@ describe("stockPlan", () => {
     expect(ops.filter((o) => o.op === "define_stock")).toHaveLength(1);
   });
 
+  it("sets a metric document's Trim to 13 mm at least (never under 1/2 in), keeps a wider one, and leaves an inch one at 1/2 in", () => {
+    const withTrim = (trim: number): StockLibrary => ({ ...lib(), settings: { ...lib().settings, trim } });
+    const trimOf = (l: StockLibrary, metric: boolean) => {
+      const last = opsOf(stockPlan(l, measured(), metric, metric ? 0.006 : IN / 4).op).at(-1);
+      if (!last || last.op !== "set_nest_settings") throw new Error("no settings");
+      return last.settings.trim;
+    };
+    expect(trimOf(withTrim(0), true)).toBe(0.013);
+    expect(trimOf(withTrim(0.012), true)).toBe(0.013);
+    expect(trimOf(withTrim(0.02), true)).toBe(0.02);
+    expect(0.013).toBeGreaterThanOrEqual(IN / 2);
+    expect(trimOf(withTrim(0), false)).toBe(IN / 2);
+    expect(trimOf(withTrim(IN), false)).toBe(IN);
+  });
+
   it("adds a sheet when none of the footprint is near the thickness", () => {
     const plan = stockPlan(lib(), measured({ thickness: { carcass: 0.752 * IN, box: 0.5 * IN, back: null } }), false, IN / 4);
     const added = opsOf(plan.op).find((o) => o.op === "define_stock" && o.replace === null);

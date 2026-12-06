@@ -53,6 +53,12 @@ describe("CNC export notes", () => {
     }
   });
 
+  it("the CNC preset's margin is 1/2 in (inch) or 13 mm (metric: 12 mm is under 1/2 in)", () => {
+    expect(cncSettings(false).trim).toBe(0.5 * IN);
+    expect(cncSettings(true).trim).toBe(0.013);
+    expect(cncSettings(true).trim).toBeGreaterThanOrEqual(0.5 * IN);
+  });
+
   it("names each sheet's file by its number, material, stock and place among its stock's sheets", () => {
     const n = smallNesting();
     const piece = n.pieces[0];
