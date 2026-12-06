@@ -15,6 +15,8 @@ export type PluginDialogState =
       /** The bundled sample it takes the place of (same id), by name. */
       replaces?: string;
       lines: { permission: string; title: string; detail: string; items?: string[] }[];
+      /** It was on, and an update asks for more: the permissions that are new, or hold something new. */
+      more?: string[];
       resolve: (ok: boolean) => void;
     }
   | { kind: "plugin"; req: DialogRequest; resolve: (v: string | boolean | null) => void };
@@ -43,7 +45,7 @@ export function PluginDialog({ state, onClose }: { state: PluginDialogState; onC
     return (
       <section className="name-dialog plugin-dialog" role="dialog" aria-label={`Enable ${state.name}`} onKeyDown={keys}>
         <header>
-          <b>Enable {state.name}?</b> <small>
+          <b>{state.more ? `Enable ${state.name} again?` : `Enable ${state.name}?`}</b> <small>
             {state.version} · {state.author}
           </small>
         </header>
@@ -53,13 +55,19 @@ export function PluginDialog({ state, onClose }: { state: PluginDialogState; onC
             It has the same id as the bundled sample <b>{state.replaces}</b> and takes its place. It is not the copy that came with Sawpeoko.
           </p>
         ) : null}
+        {state.more ? (
+          <p className="plugin-asks" data-more="">
+            It was on. This version asks for more (marked <b>new</b>), so it is off until you say yes.
+          </p>
+        ) : null}
         {state.lines.length ? (
           <>
             <p className="plugin-asks">It asks to:</p>
             <ul className="plugin-perms" aria-label="Permissions">
               {state.lines.map((l) => (
-                <li key={l.permission} data-permission={l.permission}>
+                <li key={l.permission} data-permission={l.permission} {...(state.more?.includes(l.permission) ? { "data-new": "" } : {})}>
                   <b>{l.title}</b> <code>{l.permission}</code>
+                  {state.more?.includes(l.permission) ? <b> new</b> : null}
                   <span>{l.detail}</span>
                   {l.items?.map((item, i) => (
                     <span key={i} data-item="">

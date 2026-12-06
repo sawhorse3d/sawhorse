@@ -77,8 +77,18 @@ export function usePlugins({ bridge, toolHost, scene, selection, toolId, units, 
   const manager = managerRef.current;
   const version = useSyncExternalStore(manager.subscribe, manager.version);
 
+  // A plugin that was on and is off because an update asks for more is asked about once, at
+  // start, with its dialog: without this its panels were gone and nothing said why.
+  const askAgain = useRef<(id: string) => void>(() => undefined);
+  const asked = useRef(new Set<string>());
   useEffect(() => {
-    void manager.init();
+    void manager.init().then(() => {
+      for (const e of manager.askingMore()) {
+        if (asked.current.has(e.id)) continue;
+        asked.current.add(e.id);
+        askAgain.current(e.id);
+      }
+    });
     // Developer and test hooks (read the state, load a plugin's files for this session, enable
     // one without the dialog). Lane 17: `enable` grants a whole manifest with no consent, so
     // any script in the page could have used it; the hooks exist only in the dev server, the
@@ -197,14 +207,17 @@ export function usePlugins({ bridge, toolHost, scene, selection, toolId, units, 
         author: m.author,
         description: m.description,
         ...(e.replaces ? { replaces: e.replaces } : {}),
+        ...(e.more ? { more: e.more.permissions } : {}),
         lines: permissionLines(m),
         resolve: (ok) => {
           if (ok) void manager.enable(id).catch((err) => bridge.status(`Could not enable ${m.name}: ${err instanceof Error ? err.message : String(err)}`, "error"));
+          else if (e.more) bridge.status(`${m.name} stays off. Enable it in the Plugins pane.`, "warning");
         },
       });
     },
     [manager, openDialog, bridge],
   );
+  askAgain.current = askEnable;
 
   // ---- the Plugins menu and shortcuts -------------------------------------------------------------
   const menu = useMemo<MenuItem[]>(() => {

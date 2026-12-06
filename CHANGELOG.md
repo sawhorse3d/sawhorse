@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (plugins: an update that asks for more is asked about at start, 2026-12-06)
+
+- **A plugin that was on and now asks for one more permission asks you as the app starts.** Before, it was simply off: its panels and tools were gone and only the Plugins pane said why ("This version asks for more"). Now its enable dialog opens at start, headed **Enable Room layout again?**, with each permission that is new (or holds a new entry) marked **new**; **Enable** turns it back on, **Cancel** leaves it off and the status line says "Room layout stays off. Enable it in the Plugins pane." Each plugin is asked about once a session. The grant check is unchanged: nothing is granted without the press, other files with an enabled plugin's id still wait in the Plugins pane, and a plugin never enabled is never asked about. Browser tests: `e2e/plugins-enable-again.spec.ts`.
+
 ### Fixed (Room layout: Place is in sight, 2026-12-06)
 
 - **Walls: Full, Low or Hidden, beside Snap.** One select replaces the Hide walls / Show walls button. Full and Hidden are what the button did. Low hides the walls and draws a 6 in stand-in for each stretch of wall (150 mm in a metric document) on the tag `Room walls (low)`, inside the Room group, so the floor and the cabinets show over the walls: doors and walkways are left open, a window with its sill above 6 in is no hole, a half wall is cut to 6 in. The stand-ins are only drawn: the Room group is left out of the cut list, the tag `Room walls` (the one the door check reads) is untouched, and they exist only while Low is chosen, made by the same build as the room so a moved wall, a new door or Raise the walls keeps them in step in the same undo step. Full or Hidden deletes them and their tag. Which is chosen is read back from the model, so Undo, Redo and the Tags pane keep the control true. A room never put in Low has no new solid and no new tag.
