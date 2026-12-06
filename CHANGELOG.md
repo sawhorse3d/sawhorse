@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (fit: a report of every joint, measured from the parts, 2026-12-06)
+
+- **Where a part has wood along a line, to the face.** The first piece of the fit report (`docs/ASSEMBLY-GUIDE-PLAN.md`): `src/fit/runs.ts` reads a part's shape and gives the stretches of wood along any straight line through it, exactly, by every face the line crosses. Nothing in the app uses it yet; a test holds it against the older sampled measure.
+
 ### Changed (docs: the guides name the Kitchen tab and Shop > Stock…, 2026-12-06)
 
 - **The User guide and the cabinet guide use the new names.** The last side tab is the Kitchen tab, Stock opens from Shop > Stock…, and `docs/ONE-FLOW-TEXT.md` has a "Main app screens" table with the four changes.
