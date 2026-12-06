@@ -16,3 +16,6 @@ export declare function applianceAction(room: Room, cabs: Cab[], id: string, hei
 
 export const PICK_RUN: string;
 export function runFor(room: Room, kind: ApplianceKind, runId: string): string | null;
+export function gapsFor(room: Room, cabs: Cab[], kind: ApplianceKind, runId: string): { a: number; b: number; where: string }[];
+export function gapAddId(k: number): string;
+export const GAPS_MOST: number;
