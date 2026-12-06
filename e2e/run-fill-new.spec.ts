@@ -143,3 +143,42 @@ test("Leave it empty puts the line away, and the run stays", async ({ page }) =>
   await openRoomSection(page, "runs");
   await expect(page.locator(`[data-panel="${roomPanel}"] [data-table="runTable"]`)).toContainText("A");
 });
+
+test("a wall of base and wall cabinets is one flow at the top of the panel: fill, Add uppers over run A, fill", async ({ page }) => {
+  test.setTimeout(300_000);
+  await start(page, true);
+  await drawRoom(page, 96, 30);
+  await drawRunA(page, "57");
+  await fill(page, 2).click();
+  await expect.poll(() => names(page)).toEqual(["A1 · Base 1", "A2 · Base 2"]);
+  // The base run is filled: the same place asks about uppers.
+  const next = note(page, roomPanel, "fillNext");
+  await expect(next).toHaveText("Run A is filled. Uppers over it?");
+  await expect(action(page, roomPanel, "fillRun_uppers")).toHaveText("Add uppers over run A");
+  await action(page, roomPanel, "fillRun_uppers").click();
+  await expect(hint(page)).toContainText("Uppers B 57 in:");
+  // The uppers run asks what to fill it with, as a drawn run does.
+  await expect(next).toHaveCount(0);
+  await expect(line(page)).toHaveText("Run B is empty · 57 in. Fill with:");
+  await fill(page, 2).click();
+  await expect.poll(() => names(page)).toEqual(["A1 · Base 1", "A2 · Base 2", "B1 · Wall 1", "B2 · Wall 2"]);
+  await expect(note(page, roomPanel, "status")).toHaveText("No problems. 4 cabinets on 2 runs.");
+  // Nothing more is asked: uppers are not offered over uppers, nor twice over run A.
+  await expect(next).toHaveCount(0);
+  await expect(line(page)).toHaveCount(0);
+});
+
+test("No uppers puts the question away; the Runs group still has the button", async ({ page }) => {
+  test.setTimeout(240_000);
+  await start(page, true);
+  await drawRoom(page, 96, 30);
+  await drawRunA(page, "57");
+  await fill(page, 1).click();
+  await expect.poll(() => names(page)).toEqual(["A1 · Base 1"]);
+  await expect(note(page, roomPanel, "fillNext")).toHaveText("Run A is filled. Uppers over it?");
+  await action(page, roomPanel, "fillRun_nouppers").click();
+  await expect(note(page, roomPanel, "fillNext")).toHaveCount(0);
+  expect(await names(page)).toEqual(["A1 · Base 1"]);
+  await openRoomSection(page, "runs");
+  await expect(action(page, roomPanel, "addUppers")).toBeVisible();
+});

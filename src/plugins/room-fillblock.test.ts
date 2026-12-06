@@ -17,7 +17,7 @@ const room = (...runs: Run[]): Room => {
 };
 const offers = (length: number, ok = [1, 2, 3]) => ({ offers: ok.map((count) => ({ count, width: (length * IN) / count, depth: 23.25 * IN, height: 34.8189 * IN })) });
 /** A stand-in for the Cabinet generator. */
-function stand(answer: (request: string, data: unknown) => unknown, after?: (run: string) => Promise<string>) {
+function stand(answer: (request: string, data: unknown) => unknown, after?: (run: string) => Promise<string>, uppers?: { can: (room: Room, run: string) => boolean; add: (run: string) => unknown }) {
   const asks: { request: string; data: unknown }[] = [];
   const notes: [string, string | undefined][] = [];
   const redraw = vi.fn();
@@ -33,6 +33,7 @@ function stand(answer: (request: string, data: unknown) => unknown, after?: (run
     redraw,
     now: () => clock.t,
     ...(after ? { after } : {}),
+    ...(uppers ? { uppers } : {}),
   });
   return { fill, asks, notes, redraw, clock };
 }
@@ -338,5 +339,72 @@ describe("which run the block is asking about, for the room's own lines", () => 
     expect(s.fill.fields(r, [], "")).toEqual([]);
     s.fill.gap("B", 0, 20 * IN, "at its left end");
     expect(s.fill.shown(r, [], "")).toBe("B");
+  });
+});
+
+describe("after a base run is filled: uppers over it?", () => {
+  const answer = (request: string, data: unknown) => (request === "run-offers" ? offers((data as { length: number }).length / IN) : { ids: [7, 8], names: [], ladder: null });
+  /** Run B filled with two: the cabinets as the room then reads them. */
+  async function filled(kind: Run["kind"], can = true) {
+    const added: string[] = [];
+    const s = stand(answer, undefined, { can: () => can, add: (run) => void added.push(run) });
+    const r = room(run("B", 10, 67, kind));
+    s.fill.drawn("B");
+    s.fill.sync(r, [], "");
+    await settle();
+    await s.fill.press("fillRun_2", r, [], "");
+    const p = fillPlan(r, r.runs[0], { count: 2, width: 28.5 * IN, depth: 23.25 * IN, height: 34.5 * IN }, []);
+    if (p.error !== undefined) throw new Error(p.error);
+    const cabs = p.cabs.map((c, i) => ({ ...c, id: 7 + i }));
+    return { ...s, r, cabs, added };
+  }
+  it("asks in the block's place, with a button that adds them and one that does not", async () => {
+    const { fill, r, cabs } = await filled("base");
+    expect(fill.fields(r, cabs, "")).toEqual([
+      { type: "note", id: "fillNext", text: "Run B is filled. Uppers over it?", tone: "info" },
+      { type: "button", id: "fillRun_uppers", label: "Add uppers over run B" },
+      { type: "button", id: "fillRun_nouppers", label: "No uppers" },
+    ]);
+  });
+  it("Add uppers over run B asks the room for them, once, and the question is gone", async () => {
+    const { fill, r, cabs, added, redraw } = await filled("base");
+    redraw.mockClear();
+    await fill.press("fillRun_uppers", r, cabs, "");
+    expect(added).toEqual(["B"]);
+    expect(fill.fields(r, cabs, "")).toEqual([]);
+    expect(redraw).toHaveBeenCalled();
+    await fill.press("fillRun_uppers", r, cabs, "");
+    expect(added).toEqual(["B"]);
+  });
+  it("No uppers puts the question away and adds nothing", async () => {
+    const { fill, r, cabs, added } = await filled("base");
+    await fill.press("fillRun_nouppers", r, cabs, "");
+    expect(added).toEqual([]);
+    expect(fill.fields(r, cabs, "")).toEqual([]);
+  });
+  it("not asked for an uppers or tall run, nor where no uppers can go over it, nor once the run is gone or another question is up", async () => {
+    for (const kind of ["wall", "tall"] as const) {
+      const { fill, r, cabs } = await filled(kind);
+      expect(fill.fields(r, cabs, "")).toEqual([]);
+    }
+    const no = await filled("base", false);
+    expect(no.fill.fields(no.r, no.cabs, "")).toEqual([]);
+    const gone = await filled("base");
+    expect(gone.fill.fields({ ...gone.r, runs: [] }, [], "")).toEqual([]);
+    const other = await filled("base");
+    other.fill.drawn("C");
+    expect(other.fill.fields(other.r, other.cabs, "")).toEqual([]);
+  });
+  it("a refused fill asks nothing", async () => {
+    const s = stand((request) => {
+      if (request === "run-offers") return offers(57);
+      throw new Error("no");
+    }, undefined, { can: () => true, add: () => {} });
+    const r = room(run("B", 10, 67));
+    s.fill.drawn("B");
+    s.fill.sync(r, [], "");
+    await settle();
+    await s.fill.press("fillRun_2", r, [], "");
+    expect(s.fill.fields(r, [], "").map((f) => f.id)).toEqual(["fillRun", "fillRun_1", "fillRun_2", "fillRun_3", "fillRun_0"]);
   });
 });

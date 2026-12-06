@@ -467,6 +467,17 @@ async function settleRun(id) {
   return ok && to != null ? `Run ${id} is ${fmtU(to)} deep now, as they are.` : "";
 }
 
+/** Uppers runs over these base runs, as one step: from **2 · Runs**, and from the question after a base run is filled. @param {import("./room.js").Run[]} under */
+async function addUppers(under) {
+  const ups = uppersOver(room, under, settings.wall);
+  if (!ups.length) return ui.notify(`No uppers fit: each base run's free span is under ${fmtU(MIN_RUN)}, or a window or tall run is there.`);
+  // One new run asks what to fill it with at the top of the panel, as a drawn one does; and what was made is said, with the sizes it was given.
+  if (ups.length === 1) fill.drawn(ups[0].id);
+  const sz = settings.wall;
+  if (await rebuild({ ...room, runs: [...room.runs, ...ups] }, `Uppers ${ups.map((r) => r.id).join(", ")}`))
+    await ui.notify(uppersMadeLine(ups.map((r) => ({ id: r.id, length: fmtU(r.to - r.from) })), { depth: fmtU(sz.depth), height: fmtU(sz.height), bottom: fmtU(sz.bottom) }));
+}
+
 async function relabelAll() {
   const b = model.batch("Label cabinets");
   const n = relabel(b, await cabinets(), room);
@@ -528,7 +539,7 @@ let picking = false;
 let open = /** @type {"room" | "runs" | "appliances" | "openings" | "cabinets" | "tops" | "lights" | null} */ ("room");
 let editRun = "";
 /** The block at the top of the panel that asks what to fill an empty run with (fillblock.js). */
-const fill = createFill({ ask: (id, request, data) => plugin.ask(id, request, data), notify: (text, kind) => ui.notify(text, kind ? { kind } : undefined), fmt: fmtU, redraw: () => refresh(), after: (id) => settleRun(id) });
+const fill = createFill({ ask: (id, request, data) => plugin.ask(id, request, data), notify: (text, kind) => ui.notify(text, kind ? { kind } : undefined), fmt: fmtU, redraw: () => refresh(), after: (id) => settleRun(id), uppers: { can: (rm, run) => uppersOver(rm, rm.runs.filter((r) => r.id === run), settings.wall).length > 0, add: (run) => addUppers(room.runs.filter((r) => r.id === run)) } });
 /** What the Walls control says, as the model has it (refresh reads it back): Full is the walls' tag shown, Low the tag hidden
  * with short stand-ins (lowwall.js) shown in their place, Hidden neither. @typedef {"full" | "low" | "hidden"} WallsMode
  * @type {WallsMode} */
@@ -1091,17 +1102,7 @@ panel = await ui.registerPanel({
       return;
     }
     if (id === "drawOpening") return ui.activateTool("opening");
-    if (id === "addUppers" || id === "addUppersOne") {
-      const under = id === "addUppers" ? room.runs : room.runs.filter((r) => r.id === editRun);
-      const ups = uppersOver(room, under, settings.wall);
-      if (!ups.length) return ui.notify(`No uppers fit: each base run's free span is under ${fmtU(MIN_RUN)}, or a window or tall run is there.`);
-      // One new run asks what to fill it with at the top of the panel, as a drawn one does; and what was made is said, with the sizes it was given.
-      if (ups.length === 1) fill.drawn(ups[0].id);
-      const sz = settings.wall;
-      if (await rebuild({ ...room, runs: [...room.runs, ...ups] }, `Uppers ${ups.map((r) => r.id).join(", ")}`))
-        await ui.notify(uppersMadeLine(ups.map((r) => ({ id: r.id, length: fmtU(r.to - r.from) })), { depth: fmtU(sz.depth), height: fmtU(sz.height), bottom: fmtU(sz.bottom) }));
-      return;
-    }
+    if (id === "addUppers" || id === "addUppersOne") return addUppers(id === "addUppers" ? room.runs : room.runs.filter((r) => r.id === editRun));
     if (id === "deleteHalf") {
       const h = room.halves.find((x) => `${x.id}` === editHalf);
       if (!h) return;

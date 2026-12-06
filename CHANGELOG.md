@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: a filled base run asks about uppers in the same place, 2026-12-06)
+
+- **Uppers over it?** A wall of base and wall cabinets was: draw the run, fill it, open **2 · Runs**, find **Add uppers over the base runs**, then fill. Once a base run is filled, the top of the Room panel now asks "Run A is filled. Uppers over it?" with **Add uppers over run A** and **No uppers**. The first makes the uppers run and asks what to fill it with, so the whole wall is four presses in one place. It is asked only where uppers can go over the run (not on a half wall, not where uppers already are), never for an uppers or tall run, and not again once answered. The buttons in **2 · Runs** are as they were.
+
 ### Fixed (Cabinet generator: a ladder made for the project is the project's height, 2026-12-06)
 
 - **Generate on a ladder project, and a run the Room layout fills, make the ladder at the project's ladder height.** The ladder was made from the frame settings last used in the Rows panel. Opening a file whose project has a 3 1/2 in ladder in a session whose settings said 4 in put the new cabinets' tops 1/2 in over the project's height, and the room then said "B2's top is at 35 13/16 in, the project's base cabinets stop at 35 5/16 in." with no button. The project's cabinets are sized to stand on its ladder, so that is the height used. **Put the row on a ladder base** in the Rows panel still makes what its fields show. Nothing changes without a project with heights and a ladder base, or when the two heights agree.
