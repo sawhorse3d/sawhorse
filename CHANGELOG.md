@@ -10,7 +10,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ### Fixed (app: CNC setup opens on Machine, 2026-12-05)
 
-- **CNC setup opens on its first tab.** The dialog opened on Bits, the second tab; it opens on Machine, as the tabs read left to right. A caller that asks for a tab still gets it.
+- **CNC setup opens on its first tab.** The dialog opened on Bits, the second tab; it opens on Machine, as the tabs read left to right. A caller that asks for a tab still gets it. A nest problem that needs a bit (no outline bit, a bit that does not fit) still opens it on Bits.
 
 ### Fixed (app: every length says its unit, 2026-12-05)
 
