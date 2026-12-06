@@ -127,6 +127,8 @@ export function lineOf(room: Room, key: WallKey): Half | null;
 export function halfLines(room: Room): { half: number; poly: V2[]; z0: number; z1: number }[];
 export function freeAt(length: number, taken: [number, number][], block: [number, number][], w: number): number | null;
 export function runTakes(r: Run, c: Cab): boolean;
+export const KIND_WORD: Record<Run["kind"], string>;
+export function wrongKind(r: Run, c: Cab): string;
 export function isPlain(w: Frame): boolean;
 export function whyNot(room: Room, r: Run, moved: Cab, others: Cab[]): string;
 export function addSpot(room: Room, r: Run, c: Cab, cabs: Cab[]): { t: number; frame: Frame } | null;

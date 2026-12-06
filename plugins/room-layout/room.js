@@ -934,6 +934,18 @@ export function freeAt(length, taken, block, w) {
  * @param {Run} r @param {Cab} c */
 export const runTakes = (r, c) => (kindOf(c) === "wall" ? r.kind === "wall" || (r.kind === "base" && Math.abs(c.max[2] - c.min[2] - r.height) <= 1 * IN) : r.kind !== "wall");
 
+/** A run's kind as the screen says it: base, tall, uppers. @type {Record<Run["kind"], string>} */
+export const KIND_WORD = { base: "base", tall: "tall", wall: "uppers" };
+
+/** Why a run does not take a cabinet by kind, in one line for the status ("Run B is uppers: a base cabinet does not go on it."),
+ * or "" when it does (`runTakes`). A cabinet dropped on the wrong kind of run would stand at that run's height, so Place says this
+ * instead of placing it. @param {Run} r @param {Cab} c */
+export function wrongKind(r, c) {
+  if (runTakes(r, c)) return "";
+  const k = kindOf(c);
+  return `Run ${r.id} is ${KIND_WORD[r.kind]}: ${k === "wall" ? "an uppers" : `a ${KIND_WORD[k]}`} cabinet does not go on it.`;
+}
+
 /** Standing upright and unscaled: its axes unit length, z up. @param {Frame} w */
 export const isPlain = (w) => {
   const L = w.linear;

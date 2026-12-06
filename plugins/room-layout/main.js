@@ -18,7 +18,7 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, startOn, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, isPlain } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, runTakes, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, startOn, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, wrongKind, isPlain } from "./room.js";
 import { roomItems } from "./items.js";
 import { applianceAction, applianceChange, applianceFindings, applianceSection } from "./appliances.js";
 import { flipWalls, removeWall } from "./walledit.js";
@@ -1356,7 +1356,8 @@ await ui.registerTool(guarded(wallsTool("line")));
 
 /** The cabinet being placed. @type {Cab | null} */
 let carry = null;
-/** Where it would go. `made`: over no run, so it starts one on its wall (or joins the run it touches). @type {{ run: Run, t: number, frame: import("./room.js").Frame, ok: boolean, why: string, made: boolean } | null} */
+/** Where it would go. `made`: over no run, so it starts one on its wall (or joins the run it touches). `refused`: the run under the
+ * cursor does not take this kind of cabinet; `why` is the whole line. @type {{ run: Run, t: number, frame: import("./room.js").Frame, ok: boolean, why: string, made: boolean, refused?: boolean } | null} */
 let spot = null;
 
 /** The top-level cabinet a picked thing is in. @param {import("sawhorse").SelectionItem | null | undefined} it @param {Cab[]} cabs */
@@ -1385,11 +1386,17 @@ function spotFor(p, c, cabs) {
     const { s, d } = project(g, p);
     return s > r.from - w / 2 && s < r.to + w / 2 && d > (halfOf(room, r.wall) ? -g.t / 2 : -g.t - 6 * IN) && d < r.depth + 12 * IN;
   });
-  // Its own kind first, then the run whose face is nearest (either side of a half wall).
+  // Its own kind first, then the run whose face is nearest (either side of a half wall). A run of a kind that does not take
+  // the cabinet (a base cabinet over an uppers run) is never a target: it would stand at that run's height. Against a wall
+  // it starts a run of its own kind instead; otherwise the status says why nothing is offered.
   const dist = (/** @type {Run} */ x) => Math.abs(project(face(room, x.wall), p).d - x.depth / 2);
   hits.sort((x, y) => Number(y.kind === kind) - Number(x.kind === kind) || dist(x) - dist(y));
-  const r = hits[0];
-  if (!r) return startSpot(p, c, cabs);
+  const r = hits.find((x) => runTakes(x, c));
+  if (!r) {
+    const start = startSpot(p, c, cabs);
+    if (start || !hits[0]) return start;
+    return { run: hits[0], t: 0, frame: c.world, ok: false, why: wrongKind(hits[0], c), made: false, refused: true };
+  }
   const { left, g, length } = runEnds(room, r);
   const want = (p[0] - left[0]) * g.u[0] + (p[1] - left[1]) * g.u[1] - w / 2;
   const others = cabs.filter((x) => x.id !== c.id);
@@ -1427,12 +1434,12 @@ async function showPlace(tool) {
     pic.overlay.push({ kind: "loop", points: fp.corners.map((p) => v3(p, fp.z1)), color: spot.ok ? "ok" : "warning", width: 1, dashed: true });
     const cx = fp.corners.reduce((s, p) => s + p[0], 0) / 4;
     const cy = fp.corners.reduce((s, p) => s + p[1], 0) / 4;
-    pic.labels.push({ at: [cx, cy, fp.z1], text: `${spot.run.id} · ${fmt(spot.t)} from its left${spot.ok ? "" : ` · ${spot.why}`}` });
+    if (!spot.refused) pic.labels.push({ at: [cx, cy, fp.z1], text: `${spot.run.id} · ${fmt(spot.t)} from its left${spot.ok ? "" : ` · ${spot.why}`}` });
   }
   await tool.setView({
     ...pic,
     busy: !!carry,
-    status: !faces(room).length ? "Sketch a wall first (Room layout › Sketch the room)." : !carry ? "Click a cabinet to place it (make one with the Cabinet generator)." : spot ? (spot.ok ? `Click to put ${bareName(carry.name)} on run ${spot.run.id}.` : `${bareName(carry.name)} would be ${spot.why}: move along the run.`) : `Move ${bareName(carry.name)} over a run or against a wall. Esc lets go.`,
+    status: !faces(room).length ? "Sketch a wall first (Room layout › Sketch the room)." : !carry ? "Click a cabinet to place it (make one with the Cabinet generator)." : spot ? (spot.ok ? `Click to put ${bareName(carry.name)} on run ${spot.run.id}.` : spot.refused ? `${spot.why} Move it over a ${KIND_WORD[kindOf(carry)]} run or against a wall.` : `${bareName(carry.name)} would be ${spot.why}: move along the run.`) : `Move ${bareName(carry.name)} over a run or against a wall. Esc lets go.`,
     inference: { plane: FLOOR, grid: false },
   });
 }
@@ -1502,7 +1509,7 @@ await ui.registerTool(guarded({
         carry = null;
         spot = null;
         await drop(c, s);
-      } else if (spot) await ui.notify(`${bareName(carry.name)} would be ${spot.why}.`, { kind: "warning" });
+      } else if (spot) await ui.notify(spot.refused ? spot.why : `${bareName(carry.name)} would be ${spot.why}.`, { kind: "warning" });
     }
     return showPlace(tool);
   },

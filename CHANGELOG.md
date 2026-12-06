@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Room layout: Place does not drop a cabinet on the wrong kind of run, 2026-12-05)
+
+- **A base cabinet is not placed on an uppers run.** Place only offers runs that take the cabinet's kind, as "Add to run" already did. Over a run of the wrong kind the status says "Run B is uppers: a base cabinet does not go on it. Move it over a base run or against a wall." and a click places nothing; against a wall the cabinet still starts a run of its own kind. Before, it was dropped on the uppers run at the uppers' height with the status saying it fit.
+
 ### Changed (docs: the kitchen in one flow, 2026-12-05)
 
 - **The layout plan.** [docs/ONE-FLOW.md](docs/ONE-FLOW.md) says how the room and cabinet tools become one flow: click a wall for a run with its cabinets, ladders and top; click a cabinet's side to add a cabinet, an appliance or a filler; a snap switch and catch distance; one list of checks. With what else to streamline after it. The roadmap's "Next" table points to it.
