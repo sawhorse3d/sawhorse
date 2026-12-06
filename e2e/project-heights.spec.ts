@@ -29,11 +29,12 @@ test("a cabinet made before is fixed with a button, and new ones start at the pr
   await expect.poll(() => tall(page)).toBeCloseTo(BASE, 2);
   await expect(page.locator(`[data-panel="${rows}"] [data-action$="_height"]`)).toHaveCount(0);
 
-  for (const [preset, high] of [["base", BASE], ["wall", 39], ["tall", 89.5]] as const) {
+  // A new floor cabinet stands on its ladder at once, so its top is the project's: the cabinets' tops, and 3 in under the ceiling.
+  for (const [preset, high] of [["base", TOP], ["wall", 39], ["tall", 93]] as const) {
     await clearModel(page);
     await fld(page, panel, "preset").selectOption(preset);
     await generateAny(page);
-    expect(await tall(page), preset).toBeCloseTo(high, 2);
+    await expect.poll(() => tall(page), { message: preset }).toBeCloseTo(high, 2);
   }
 });
 
