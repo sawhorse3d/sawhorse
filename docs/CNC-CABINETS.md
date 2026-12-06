@@ -461,7 +461,7 @@ A base frame is a ladder the row stands on, in place of each cabinet's toe kick.
 
 ### Plan it
 
-Select any cabinet in the row. The **Rows and base frames** panel names the row ("Row of 3: Base 1, Drawer base 2, Sink base 3 · 78 long, 23 1/4 deep") and shows the frame's settings:
+Select any cabinet in the row. The **Rows and base frames** panel names the row ("Row of 3: Base 1, Drawer base 2, Sink base 3 · 78 in long, 23 1/4 in deep") and shows the frame's settings:
 
 | Field | Starts at (in / mm) | What it dials in |
 |---|---|---|

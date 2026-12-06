@@ -8,6 +8,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **New cabinet, one button.** While a cabinet is selected, the Cabinet panel edits it and starts with a "New cabinet" button: press it and the panel leaves that cabinet (a change still waiting is built on it first), clears the selection and shows the next cabinet, numbered on, with the status "New cabinet: Base 2. Generate adds it." Picking a Start from then changes nothing in the model. Clicking empty space still does the same. The status while editing now reads "Base 1 is selected: this panel edits it. New cabinet starts the next one." (it said "Editing Base 1: changes apply as you make them"; every change still applies as you make it, with one undo step each).
 
+### Fixed (Cabinet generator: every length carries the unit, 2026-12-06)
+
+- **Every length the Cabinet panel prints now carries the document's unit.** The Size, Fronts, Materials, Ends and edge-banding summaries ("24 × 34 1/2 × 23 1/4 in · 4 in toe kick", "1/8 in gaps", "23/32 in carcass"; a metric document reads "600 × 870 × 560 mm"), the status "Adds ...", the project line, the finished size, the Rows panel ("78 in long", "Tops at 34 1/2 in above the floor"), what fills a run ("Make Base 3 2 3/8 in wider", "New cabinet, 12 in wide"), the project's height warning and its button ("96 in tall", "Make it 93 in tall") and the refusal over a refrigerator. The banding summary used a hard-coded "mm" in every document: an inch document now reads its band in inches. A document in feet and inches keeps its own marks and gets no unit added. The tables' numbers (cut lists, ladder lengths) have none, their columns say what they are.
+
 ### Fixed (Cabinet generator: a typed thickness keeps the sheet, 2026-12-06)
 
 - **Typing a thickness no longer drops the sheet's name** while the carcass and the faces are still a project sheet's thickness: the Sheet select keeps showing that sheet. Typed to anything else, it reads "Typed by hand" (it said "Typed below"; the Fronts sheet select said "Typed above"). A cabinet made with no project, or with no sheet named, is as it was.

@@ -29,7 +29,8 @@ import { blindOn } from "./blind.js";
 import { planFollow, standsOn } from "./follow.js";
 import { blindFixes, checksAround, cornerPlace, stripDefault } from "./blindrow.js";
 import { deadCorner, deadSide } from "./deadcorner.js";
-import { fillOffers, withUnit } from "./filloffers.js";
+import { fillOffers } from "./filloffers.js";
+import { writers } from "./unitsay.js";
 import { withNext } from "./nextstep.js";
 import { nextDraft } from "./nextdraft.js";
 import { generateLabel, readLength, readPlace } from "./placing.js";
@@ -420,14 +421,18 @@ const help = (text, why) => /** @type {Field} */ (why ? { type: "note", text, mo
 const heading = (text) => /** @type {Field} */ ({ type: "note", text: text.toUpperCase() });
 
 const f = (/** @type {number} */ m) => units.format(m);
-/** A length for a sentence that stands alone, with the document's unit (f has none: the fields carry it). */
-const said = (/** @type {number} */ m) => withUnit(units.format(m), units.system(), typeof units.short === "function" ? units.short() : "");
+/** A length for a sentence that stands alone, with the document's unit (f has none: the fields carry it), and text of such lengths with the unit once after it. */
+const { said, unit } = writers(units);
 const stock = (/** @type {number} */ m) => exactThickness(m, metric()).replace(/ (in|mm)$/, "");
 /** A length as the document writes it, but exact where its precision would round ("~ 24" for 23 31/32 in). */
 const exact = (/** @type {number} */ m) => {
   const t = f(m);
   return t.startsWith("~ ") ? stock(m) : t;
 };
+/** A sheet's thickness exactly, with its unit: "23/32 in" (inch documents), "18 mm" (metric). */
+const thick = (/** @type {number} */ m) => exactThickness(m, metric());
+/** The same, with the document's unit: "23 31/32 in". */
+const exactSaid = (/** @type {number} */ m) => unit(exact(m));
 
 /** What the Joinery select says for each choice. */
 const JOINERY = { dado: "Blind dados", butt: "Butt joints", dowels: "Dowels", confirmat: "Confirmat screws" };
@@ -442,7 +447,7 @@ const capSummary = (text) => {
 
 /** The panel's groups, in a cabinet shop's order. Each says what is in it while closed. */
 const SECTIONS = [
-  { id: "secSize", label: "1 · Size", applies: () => true, summary: () => `${f(sizes.width)} × ${f(sizes.height)} × ${f(sizes.depth)} · ${sizes.base === "toekick" ? `${f(sizes.toeKick)} toe kick` : "no toe kick"}` },
+  { id: "secSize", label: "1 · Size", applies: () => true, summary: () => `${unit(`${f(sizes.width)} × ${f(sizes.height)} × ${f(sizes.depth)}`)} · ${sizes.base === "toekick" ? `${said(sizes.toeKick)} toe kick` : "no toe kick"}` },
   {
     id: "secLayout",
     label: "2 · Layout",
@@ -454,7 +459,7 @@ const SECTIONS = [
       if (s.layout === "sections") return sectionsText(s);
       if (s.layout === "doors") return `Doors · ${shelves}`;
       if (s.layout === "shelves") return `Open · ${shelves}`;
-      if (s.layout === "drawers") return `${drawers} · ${s.drawerFronts === "graduated" ? `${f(s.drawerFront)} top, rest equal` : "equal fronts"}`;
+      if (s.layout === "drawers") return `${drawers} · ${s.drawerFronts === "graduated" ? `${said(s.drawerFront)} top, rest equal` : "equal fronts"}`;
       if (s.layout === "mixed") return `${drawers} over a door · ${shelves}`;
       if (s.trashUnit !== "built") return `Trash · ${TRASH_KITS[s.trashUnit].label}`;
       return `Trash · ${s.trashBins === "one" ? "one bin" : s.trashBins === "side" ? "two side by side" : "two front to back"} · ${s.bin === "custom" ? "measured bins" : BINS[s.bin].label.replace("Rev-A-Shelf ", "")}`;
@@ -464,13 +469,13 @@ const SECTIONS = [
     id: "secFronts",
     label: "3 · Fronts and pulls",
     applies: () => sizes.layout !== "shelves",
-    summary: () => `${sizes.front === "overlay" ? "Full overlay" : "Inset"} · ${f(sizes.gap)} gaps${sizes.grainMatch ? " · grain-matched" : ""}${hasDoors() ? ` · hinged ${blindOn(sizes) ? (sizes.blind === "right" ? "left" : "right") : sizes.doors === "two" ? "both sides" : sizes.hingeSide}` : ""}`,
+    summary: () => `${sizes.front === "overlay" ? "Full overlay" : "Inset"} · ${said(sizes.gap)} gaps${sizes.grainMatch ? " · grain-matched" : ""}${hasDoors() ? ` · hinged ${blindOn(sizes) ? (sizes.blind === "right" ? "left" : "right") : sizes.doors === "two" ? "both sides" : sizes.hingeSide}` : ""}`,
   },
   {
     id: "secMaterials",
     label: "4 · Materials",
     applies: () => true,
-    summary: () => [`${stock(sizes.thickness)} carcass`, ...(hasDoors() && sizes.doorThickness > 0 ? [`${stock(sizes.doorThickness)} doors`] : []), ...(hasDrawers() ? [`${stock(sizes.frontThickness)} faces`, `${stock(sizes.drawerThickness)} boxes`] : []), `${stock(sizes.backThickness)} back`].join(" · "),
+    summary: () => [`${thick(sizes.thickness)} carcass`, ...(hasDoors() && sizes.doorThickness > 0 ? [`${thick(sizes.doorThickness)} doors`] : []), ...(hasDrawers() ? [`${thick(sizes.frontThickness)} faces`, `${thick(sizes.drawerThickness)} boxes`] : []), `${thick(sizes.backThickness)} back`].join(" · "),
   },
   {
     id: "secBuild",
@@ -499,13 +504,13 @@ function trimSummary() {
   for (const [side, kind, w] of /** @type {const} */ ([["left", s.endLeft, s.fillerLeft], ["right", s.endRight, s.fillerRight]])) {
     if (kind === "panel") out.push(`${side} end panel`);
     else if (kind === "laminate") out.push(`${side} laminate ${exactThickness(s.endLaminate, metric())}`);
-    else if (kind === "filler" || kind === "scribe") out.push(`${side} ${kind === "scribe" ? "scribe filler" : "filler"} ${f(w)}`);
+    else if (kind === "filler" || kind === "scribe") out.push(`${side} ${kind === "scribe" ? "scribe filler" : "filler"} ${said(w)}`);
   }
-  for (const [side, kind, w] of /** @type {const} */ ([["left", s.openLeft, s.openLeftWidth], ["right", s.openRight, s.openRightWidth]])) if (kind !== "none") out.push(`${APPLIANCES[kind].short.toLowerCase()} ${side}${w > 0 ? ` ${f(w)}` : ""}`);
-  if (blindOn(s)) out.push(`blind ${s.blind} ${f(s.blindWidth)}`);
+  for (const [side, kind, w] of /** @type {const} */ ([["left", s.openLeft, s.openLeftWidth], ["right", s.openRight, s.openRightWidth]])) if (kind !== "none") out.push(`${APPLIANCES[kind].short.toLowerCase()} ${side}${w > 0 ? ` ${said(w)}` : ""}`);
+  if (blindOn(s)) out.push(`blind ${s.blind} ${said(s.blindWidth)}`);
   if (s.base === "toekick" && s.kickSkin !== "none") out.push("kick skin");
   if (apronOn(s)) out.push("farmhouse sink");
-  else if (s.sinkWidth > 0 || s.sinkApron) out.push(s.sinkApron ? "farmhouse sink" : `${f(s.sinkWidth)} sink`);
+  else if (s.sinkWidth > 0 || s.sinkApron) out.push(s.sinkApron ? "farmhouse sink" : `${said(s.sinkWidth)} sink`);
   if (s.otr) out.push("over a microwave");
   if (!out.length) return "Nothing beside it: no end panels, fillers or openings";
   const text = out.join(" · ");
@@ -519,7 +524,7 @@ function bandSummary() {
   const list = bandList(s, planMetric());
   const mm = (/** @type {import("./cabinet.js").BandPick} */ p) => {
     const b = list[Number(p) - 1];
-    return b ? `${Math.round((b.thickness / MM) * 100) / 100} mm` : "?";
+    return b ? thick(b.thickness) : "?";
   };
   const on = /** @type {[import("./cabinet.js").BandPick, string][]} */ ([
     [s.bandFronts, "fronts"],
@@ -539,9 +544,9 @@ function details() {
     out.push(pick("base", "Toe kick", s.base, [["toekick", "Notched into the sides"], ["none", "None (on a separate base)"]]));
     if (s.base === "toekick") out.push(len("toeKick", "Kick height", s.toeKick), len("toeSetback", "Kick setback", s.toeSetback));
     out.push(help("Height includes the toe kick. Depth is the box, without the doors."));
-    out.push({ type: "note", id: "finishedSize", text: finishedLine(s, exact), tone: "info" });
+    out.push({ type: "note", id: "finishedSize", text: finishedLine(s, exactSaid), tone: "info" });
     if (project?.base === "frame") out.push(help("Project: ladder base, no toe kicks."));
-    if (project?.heights) out.push(help(`Project: counter ${units.format(project.heights.counter)}, uppers to ${units.format(heightsOf(project.heights, project.base).upperTop)}.`));
+    if (project?.heights) out.push(help(`Project: counter ${said(project.heights.counter)}, uppers to ${said(heightsOf(project.heights, project.base).upperTop)}.`));
   } else if (view === "secLayout") {
     out.push(pick("layout", "Style", s.layout, [["doors", "Doors and shelves"], ["drawers", "Drawers"], ["mixed", "Drawers over a door"], ["trash", "Trash pull-out"], ["shelves", "Open shelves"], ["sections", "Sections, each its own"]]));
     if (s.layout === "sections") out.push(...sectionFields(s));
@@ -568,7 +573,7 @@ function details() {
       if (s.bin === "custom") {
         out.push(len("binWidth", "Cutout, side to side", s.binWidth), len("binLength", "Cutout, front to back", s.binLength), len("binHeight", "Frame height", s.binHeight));
         const room = binRoom(s, metric());
-        out.push(help("Measure the bin just under its rim for the cutout.", `Measure the rim's height with the bin standing on the floor for the frame.${room ? ` This cabinet takes cutouts up to ${f(room.across)} × ${f(room.deep)}.` : ""}`));
+        out.push(help("Measure the bin just under its rim for the cutout.", `Measure the rim's height with the bin standing on the floor for the frame.${room ? ` This cabinet takes cutouts up to ${unit(`${f(room.across)} × ${f(room.deep)}`)}.` : ""}`));
       } else {
         const b = BINS[s.bin];
         out.push(help("Each bin hangs by its rim in a cutout.", `The cutout is sized from Rev-A-Shelf's drawing (${b.cut[0]} × ${b.cut[1]} in minimum opening), its bottom 1/4 in off the tray floor. Other brands differ: pick Other and measure.`));
@@ -931,7 +936,7 @@ function explainTests(fields, planned) {
   fields.testRows = { rows: t.error ? [] : t.rows };
   if (t.columns.length) fields.testCuts = { rows: t.error ? [] : t.holes };
   const cab = planned ? partArea(planned.parts) : 0;
-  const size = t.sizes ? ` (${f(t.sizes.width)} × ${f(t.sizes.height)} × ${f(t.sizes.depth)})` : "";
+  const size = t.sizes ? ` (${unit(`${f(t.sizes.width)} × ${f(t.sizes.height)} × ${f(t.sizes.depth)}`)})` : "";
   const pieces = t.parts.reduce((n, p) => n + p.copies.length, 0);
   const pct = cab ? (t.area / cab) * 100 : 0;
   fields.testArea = { text: t.error ? "" : `${t.name}${size}: ${pieces} ${pieces === 1 ? "part" : "parts"}, ${areaText(t.area, m)} of plywood${cab ? `, ${pct < 1 ? pct.toFixed(1) : Math.round(pct)}% of the ${areaText(cab, m)} in ${sizes.name}` : ""}.` };
@@ -1286,7 +1291,7 @@ async function explain() {
   const corner = round ?? deadNow(sizes);
   const all = planCabinet(corner && !corner.error ? corner.sizes : sizes, m);
   const wrong = corner?.error ?? all.error;
-  const what = phrase(sizes, units.format, m);
+  const what = phrase(sizes, units.format, m, unit);
   const planned = wrong ? null : all;
   /** @type {Record<string, Record<string, unknown>>} */
   const fields = {
@@ -1311,7 +1316,7 @@ async function explain() {
   }
   // Each group's heading says what is in it now.
   for (const sec of SECTIONS) if (sec.applies()) fields[sec.id] = { summary: capSummary(sec.summary()) };
-  if (view === "secSize") fields.finishedSize = { text: finishedLine(sizes, exact) };
+  if (view === "secSize") fields.finishedSize = { text: finishedLine(sizes, exactSaid) };
   if (view === "secCuts") fields.holes = { rows: planned ? planned.rows : [] };
   if (view === "secTests") explainTests(fields, planned);
   if (view === "secBand") explainBand(fields, planned);
@@ -2043,7 +2048,7 @@ async function overFridgeNow(depth, s) {
       z1: c.world.translation[2] + c.height,
     }));
   const heights = heightsOf(proj.heights, proj.base);
-  const space = overFridgeSpace({ left, right, top, upperTop: heights.upperTop, beside });
+  const space = overFridgeSpace({ left, right, top, upperTop: heights.upperTop, beside, fmt: said });
   if ("error" in space) return warn(space.error);
   const wall = (space.left ?? space.right)?.back ?? wallFridge;
   const frame = frameOver(/** @type {[number, number, number]} */ (F), space.x0, wall, depth, space.z0);
@@ -2210,9 +2215,9 @@ function baseFields(b) {
     help(
       "Sleepers: centre to centre, and one under every joint between cabinets.",
       b.stock === "plywood"
-        ? `Longest piece: ${f(cncLength(metric()))} fits a 4 × 4 sheet inside the CNC trim; a longer row is split into ladders at the joints between cabinets. Plywood strips nest with the carcass.`
+        ? `Longest piece: ${said(cncLength(metric()))} fits a 4 × 4 sheet inside the CNC trim; a longer row is split into ladders at the joints between cabinets. Plywood strips nest with the carcass.`
         : b.stock === "saw"
-          ? `Longest piece: ${f(sawStripDefaults(metric()).maxLength)} fits a 4 × 8 inside the track saw's trim. Rails longer than ${f(cncLength(metric()))} are ripped on the track saw (Nesting › Track saw what won't fit); the sleepers stay on the CNC.`
+          ? `Longest piece: ${said(sawStripDefaults(metric()).maxLength)} fits a 4 × 8 inside the track saw's trim. Rails longer than ${said(cncLength(metric()))} are ripped on the track saw (Nesting › Track saw what won't fit); the sleepers stay on the CNC.`
           : "Longest piece: the boards you buy; a longer row is split into ladders at the joints between cabinets.",
     ),
   );
@@ -2267,7 +2272,7 @@ async function clashesOf(snap) {
       if (unturned(home) && home.translation.every((v) => Math.abs(v) < 1e-9))
         for (const x of await model.solids()) if ((x.tag === "Room walls" || x.tag === "Room appliances") && x.parent === room.id) solids.push({ name: x.name ?? (x.tag === "Room walls" ? "a wall" : "an appliance"), min: x.min, max: x.max });
     }
-    const say = (/** @type {number} */ m) => units.format(m);
+    const say = said;
     return list.flatMap((c) => {
       const zones = frontZones(c.sizes, c.metric);
       if (!zones) return [];
@@ -2398,7 +2403,7 @@ async function explainRows() {
   else {
     const lay = rowLayout(row);
     const on = v.kind === "row" && v.base ? ` · on ${v.base.node.name ?? "a base frame"}` : "";
-    fields.row = { text: `Row of ${row.length}: ${row.map((c) => c.name).join(", ")} · ${f(lay.length)} long, ${f(lay.depth)} deep${on}`, tone: "info" };
+    fields.row = { text: `Row of ${row.length}: ${row.map((c) => c.name).join(", ")} · ${said(lay.length)} long, ${said(lay.depth)} deep${on}`, tone: "info" };
     const x0 = lay.items.length ? lay.items[0].x0 : 0;
     const word = { cabinet: "Cabinet", panel: "End panel", filler: "Filler", opening: "Opening" };
     // The table is there only when something stands beside a cabinet (rowsBody).
@@ -2413,8 +2418,8 @@ async function explainRows() {
       const m = metric();
       const h = m ? KCMA.height.mm * MM : KCMA.height.in * IN;
       const d = m ? KCMA.depth.mm * MM : KCMA.depth.in * IN;
-      if (bs.height < h - 1e-6) warn.push(`The frame is ${f(bs.height)} tall: KCMA A161.1 asks a toe kick to be at least ${m ? `${KCMA.height.mm} mm` : `${KCMA.height.in} in`} high.`);
-      if (bs.setback - skin.thickness < d - 1e-6 && bs.setback - skin.thickness > 0) warn.push(`With the skin on, the toe space is ${f(bs.setback - skin.thickness)} deep: KCMA A161.1 asks for at least ${m ? `${KCMA.depth.mm} mm` : `${KCMA.depth.in} in`}.`);
+      if (bs.height < h - 1e-6) warn.push(`The frame is ${said(bs.height)} tall: KCMA A161.1 asks a toe kick to be at least ${m ? `${KCMA.height.mm} mm` : `${KCMA.height.in} in`} high.`);
+      if (bs.setback - skin.thickness < d - 1e-6 && bs.setback - skin.thickness > 0) warn.push(`With the skin on, the toe space is ${said(bs.setback - skin.thickness)} deep: KCMA A161.1 asks for at least ${m ? `${KCMA.depth.mm} mm` : `${KCMA.depth.in} in`}.`);
     }
     fields.rowChecks = warn.length ? { text: warn.join(" "), tone: "warning" } : { text: "" };
     for (const f of rowFixes) fields[`blind_${f.id}_${f.side}`] = { label: `Make ${f.name} blind ${f.side}` };
@@ -2445,14 +2450,14 @@ async function explainRows() {
     else if (p.error) status = { text: p.error, tone: "warning" };
     else {
       const kicks = row.filter((c) => c.sizes.base === "toekick");
-      const tops = topsOnFrame(row, baseSizes).map((t) => f(t));
-      const parts = [`${p.ladders} ${p.ladders === 1 ? "ladder" : "ladders"}, ${p.sleepers} sleepers, ${f(baseSizes.height)} tall.`];
+      const tops = topsOnFrame(row, baseSizes).map((t) => said(t));
+      const parts = [`${p.ladders} ${p.ladders === 1 ? "ladder" : "ladders"}, ${p.sleepers} sleepers, ${said(baseSizes.height)} tall.`];
       if (kicks.length) parts.push(`${kicks.length === row.length ? "The cabinets' toe kicks come off" : `${kicks.map((c) => c.name).join(", ")} ${kicks.length === 1 ? "loses its" : "lose their"} toe kick${kicks.length === 1 ? "" : "s"}`}: each box is its kick shorter and stays where it is.`);
       parts.push(`Tops at ${tops.join(", ")} above the floor.`);
       // Rails a 4 x 4 bed cannot take go to the track saw; their dados would be hand work.
       const bed = cncLength(metric());
       const long = baseSizes.stock !== "lumber" && p.layout.ladders.some((l) => l.x1 - l.x0 > bed + 1e-9);
-      if (long) parts.push(`Rails over ${f(bed)} are cut on the track saw (Nesting › Track saw what won't fit)${baseSizes.joints === "dado" ? ", and their dados by hand (CNC files lists them)" : ""}.`);
+      if (long) parts.push(`Rails over ${said(bed)} are cut on the track saw (Nesting › Track saw what won't fit)${baseSizes.joints === "dado" ? ", and their dados by hand (CNC files lists them)" : ""}.`);
       if (v.kind === "base") {
         const stale = fingerprint(row) !== v.base.kept.fit;
         const held = baseHeld.get(v.base.id);
@@ -2466,7 +2471,7 @@ async function explainRows() {
     fields.baseCuts = { rows: cuts.map((r) => [r.name, r.qty, f(r.length), f(r.width), stock(r.thickness)]) };
     const pieces = cuts.reduce((n, r) => n + r.qty, 0);
     const run = cuts.reduce((n, r) => n + r.qty * r.length, 0);
-    fields.baseTotal = { text: cuts.length ? `${pieces} pieces, ${f(run)} of ${f(baseSizes.height)} ${baseSizes.stock === "plywood" ? `strips of ${stock(baseSizes.thickness)} plywood` : `by ${stock(baseSizes.thickness)} lumber`}. They are in the Cut list too, as Base front rail, Base back rail and Base sleeper.` : "" };
+    fields.baseTotal = { text: cuts.length ? `${pieces} pieces, ${said(run)} of ${said(baseSizes.height)} ${baseSizes.stock === "plywood" ? `strips of ${stock(baseSizes.thickness)} plywood` : `by ${stock(baseSizes.thickness)} lumber`}. They are in the Cut list too, as Base front rail, Base back rail and Base sleeper.` : "" };
     fields.baseNotes = { rows: p && !p.error ? p.notes : [] };
     fields.ladderLayout = { rows: p && !p.error ? p.layout.ladders.map((l) => [l.tag, f(l.x1 - l.x0), l.sleepers.map((x) => f(x + p.layout.thickness / 2 - l.x0)).join(", ")]) : [] };
     if (typeof OffscreenCanvas !== "undefined") {
@@ -2562,7 +2567,7 @@ async function projectDiffs(snap) {
   if (!snap.project) return [];
   const { list } = await placed(snap);
   return list.flatMap((c) => {
-    const lines = differences(c.sizes, snap.project, (m) => exactThickness(m, c.metric), (m) => units.format(m));
+    const lines = differences(c.sizes, snap.project, (m) => exactThickness(m, c.metric), said);
     return lines.length ? [{ id: c.id, name: c.name, lines }] : [];
   });
 }
@@ -2749,7 +2754,7 @@ async function showPreview() {
     const at = compose(translation(applyVector(row[0].world, [0, 0, lift])), c.world);
     for (const [a, b] of edgesOf({ min: [0, 0, 0], max: [c.width, c.depth, h] })) boxes.push(apply(at, a), apply(at, b));
   }
-  const labels = p.layout.ladders.map((l) => ({ at: apply(baseWorld, [(l.x0 + l.x1) / 2, p.layout.front, baseSizes.height]), text: `${l.tag}: ${f(l.x1 - l.x0)}, ${l.sleepers.length} sleepers` }));
+  const labels = p.layout.ladders.map((l) => ({ at: apply(baseWorld, [(l.x0 + l.x1) / 2, p.layout.front, baseSizes.height]), text: `${l.tag}: ${said(l.x1 - l.x0)}, ${l.sleepers.length} sleepers` }));
   await tool.setView({
     overlay: [
       { kind: "segments", points: frame, color: "accent", width: 2 },
@@ -2801,7 +2806,7 @@ async function fillRun(side, what) {
       lastId = edge.id;
       await storage.document.set(LAST, edge.id);
       await model.select([]);
-      await ui.notify(`Place is ${side} of ${edge.name}'s row, the width ${f(/** @type {number} */ (offer.width))}. Generate to add it.`);
+      await ui.notify(`Place is ${side} of ${edge.name}'s row, the width ${said(/** @type {number} */ (offer.width))}. Generate to add it.`);
       return;
     }
     if (openPath(snap).some((n) => n.id === edge.id)) return void (await ui.notify(`Leave ${edge.name} first (Esc): the change rebuilds it.`, { kind: "warning" }));

@@ -53,7 +53,7 @@ test("edge banding: off to start; on, each banded part finished and cut; a cup t
   await expect(fld(page, "band")).toBeChecked();
   await expect(fld(page, "bandFronts")).toHaveValue("1");
   await expect(fld(page, "bandFronts").locator("option").nth(1)).toHaveText("Band 1 · 1 mm x 15/16 in");
-  await expect(section(page, "secBand")).toContainText("fronts 1 mm · carcass edges 1 mm · shelves 1 mm");
+  await expect(section(page, "secBand")).toContainText("fronts 0.039 in · carcass edges 0.039 in · shelves 0.039 in");
   const door = table(page, "bandRows").filter({ hasText: /^Door/ });
   await expect(door).toContainText("all four");
   // 23 7/8 x 30 3/8 in finished; a millimetre less on each edge cut.
