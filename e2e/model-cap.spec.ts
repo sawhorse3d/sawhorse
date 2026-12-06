@@ -127,7 +127,7 @@ test("a plugin's two array ops that land exactly at the 100,000-solid limit leav
   await box(page);
   await watchFrames(page);
 
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   const zip = zipSync({ "chain/plugin.json": strToU8(JSON.stringify(manifest)), "chain/main.js": strToU8(main) });
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.locator('[data-do="load-session"]').click()]);
   await chooser.setFiles({ name: "chain.zip", mimeType: "application/zip", buffer: Buffer.from(zip) });

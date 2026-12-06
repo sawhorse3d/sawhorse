@@ -8,7 +8,7 @@ import type { KernelOp, Nesting, StockDef, StockLibrary } from "../kernel/types"
 import { THICKNESS_TOLERANCE } from "../nesting/cnc";
 import { SAME_THICKNESS, feet, millimetres, same, sawDefaults, sawSheet } from "../nesting/sheetset";
 import { patchSettings, type NestSettingsPatch } from "../nesting/settingsQueue";
-import { renestPatch } from "../nesting/spacingFix";
+import { renestPatch, trimMin } from "../nesting/spacingFix";
 import type { BitType } from "./chipload";
 import { COMPACT_ROUTER, SHAPEOKO_5_PRO_4X4 } from "./data";
 import { CUSTOM_ROUTER, type Shop } from "./store";
@@ -253,9 +253,10 @@ export function defaultSetup(): ProjectSetup {
 
 /** What Project setup starts from in this fork when nothing is kept on the device: the shop it
  * is built for, a Shapeoko 5 Pro on 4 x 4 sheets with a track saw for what does not fit the bed.
- * `defaultSetup` stays the plain start everything else is measured against. */
+ * It stands every row on a ladder base (no toe kicks). `defaultSetup` stays the plain start
+ * everything else is measured against, and a setup kept on the device is read as it was saved. */
 export function shopSetup(): ProjectSetup {
-  return { ...defaultSetup(), trackSaw: true };
+  return { ...defaultSetup(), trackSaw: true, base: "frame" };
 }
 
 const len = (v: unknown, hi: number): number | null => (typeof v === "number" && Number.isFinite(v) && v > 0 && v <= hi ? v : null);
@@ -563,7 +564,7 @@ export function stockPlan(lib: StockLibrary, s: ProjectSetup, metric: boolean, p
   }
   const patch: NestSettingsPatch = { sheetSize: { ...s.sheet } };
   if (s.cnc) {
-    const trim = Math.max(lib.settings.trim, metric ? 0.012 : IN / 2);
+    const trim = Math.max(lib.settings.trim, trimMin(metric));
     patch.algorithm = "maxrects";
     if (profileDiameter !== null) Object.assign(patch, renestPatch(profileDiameter, metric, trim));
     else Object.assign(patch, metric ? { kerf: 0.01, trim } : { kerf: 0.375 * IN, trim });

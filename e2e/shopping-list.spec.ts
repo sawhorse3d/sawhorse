@@ -19,7 +19,7 @@ async function start(page: Page) {
   if (!requireKernel && (await vp.getAttribute("data-kernel")) === "missing") test.skip(true, "kernel WASM not built");
   await expect(vp).toHaveAttribute("data-kernel", "ready");
   await page.evaluate(() => localStorage.removeItem("sawhorse.shopPrices"));
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   const row = page.locator(`.plugin-row[data-plugin="${CABINET}"]`);
   await row.locator('[data-do="enable"]').click();
   await page.getByRole("dialog", { name: "Enable Cabinet generator" }).getByRole("button", { name: "Enable" }).click();

@@ -17,7 +17,7 @@ import { diagram } from "../nesting/diagram";
 import { handWorkLegend, KERF_MAX, nestProblems, type HandWork } from "../nesting/cnc";
 import { spacingLine, trimMin } from "../nesting/spacingFix";
 import type { NestSettingsPatch } from "../nesting/settingsQueue";
-import { SCORE_INCH, SCORE_METRIC, SCORE_MIN, scoreDepthOf } from "../nesting/sawFinish";
+import { FINISH_SAW_HELP, SCORE_INCH, SCORE_METRIC, SCORE_MIN, scoreDepthOf } from "../nesting/sawFinish";
 import { ALGORITHMS, cutBody, dimsU, SAW_CUT_NOTES, sawAfterScore, fineU, glueText, JOINT_LOSS_DEFAULT, type Units, nestNote, nestSummary, pieceCount, pieceNumber, pieceYield, placedSize, reasonText, stripText } from "../nesting/format";
 
 export interface NestingSectionProps {
@@ -249,10 +249,10 @@ const MIN_STRIP_MAX = 0.3048;
 const SCORE_MAX = 0.0254;
 
 /** A CNC router with a 1/4 in (6 mm) bit: the tightest layout, parts 3/8 in (10 mm) apart so
- * one part's cut never reaches the next, and a 1/2 in (12 mm) margin at every sheet edge for
+ * one part's cut never reaches the next, and a 1/2 in (13 mm) margin at every sheet edge for
  * the hold-downs and a sheet that is not quite square or full size. */
 export function cncSettings(metric: boolean): Pick<NestSettings, "algorithm" | "kerf" | "trim"> {
-  return metric ? { algorithm: "maxrects", kerf: 0.01, trim: 0.012 } : { algorithm: "maxrects", kerf: 0.375 * 0.0254, trim: 0.5 * 0.0254 };
+  return metric ? { algorithm: "maxrects", kerf: 0.01, trim: trimMin(true) } : { algorithm: "maxrects", kerf: 0.375 * 0.0254, trim: 0.5 * 0.0254 };
 }
 
 function PieceDiagram({ piece, rounding, lit, onHover, onSelect }: { piece: StockPiece; rounding: Units; lit?: string | null; onHover: (p: Placement | null) => void; onSelect: (p: Placement) => void }) {
@@ -543,7 +543,7 @@ export function NestingSection(p: NestingSectionProps) {
             type="button"
             className="btn"
             onClick={() => set(cncSettings(p.units === "mm" || p.units === "cm" || p.units === "m"))}
-            title="Set up for a 1/4 in (6 mm) bit: tightest layout, parts 3/8 in (10 mm) apart, 1/2 in (12 mm) margin at the sheet edges. For a bigger bit, set Kerf larger than the bit."
+            title="Set up for a 1/4 in (6 mm) bit: tightest layout, parts 3/8 in (10 mm) apart, 1/2 in (13 mm) margin at the sheet edges. For a bigger bit, set Kerf larger than the bit."
           >
             CNC spacing
           </button>
@@ -561,14 +561,14 @@ export function NestingSection(p: NestingSectionProps) {
             <input type="checkbox" checked={!!settings.mix} onChange={(e) => set({ mix: e.currentTarget.checked })} data-field="mix" />
             <span>Scrap mode</span>
           </label>
-          <label className="check" title="The CNC cuts the holes, dados and notches, then scores each part's edge and stops. Cut the straight outlines on a track saw or table saw. Sheets are laid out in straight cuts.">
+          <label className="check" title={`${FINISH_SAW_HELP} Sheets are laid out in straight cuts.`}>
             <input
               type="checkbox"
               checked={!!settings.finishSaw}
               onChange={(e) => {
                 const on = e.currentTarget.checked;
                 // The notches' ends are cut square only past the part's edge, into the sheet's margin: Trim
-                // goes up to 1/2 in (12 mm) if it is below, in the same step.
+                // goes up to 1/2 in (13 mm) if it is below, in the same step.
                 const trim = settings.trim < trimMin(metricUnits) ? { trim: trimMin(metricUnits) } : {};
                 set(on ? { finishSaw: true, scoreDepth: settings.scoreDepth ?? (metricUnits ? SCORE_METRIC : SCORE_INCH), ...trim } : { finishSaw: undefined, scoreDepth: undefined });
               }}

@@ -16,7 +16,7 @@ import { defaultShop } from "../cam/store";
 import { cncSettings } from "../components/NestingSection";
 import type { DocState, FaceInfo, Nesting, V3 } from "../kernel/types";
 import { sheetC2d } from "./c2dJob";
-import { newDoc, pkg } from "./cabinetNest.testkit";
+import { newDoc, pkg, SAVED_METRIC_TRIM } from "./cabinetNest.testkit";
 import { cncFileName, routerShare } from "./cnc";
 import { nestingDxf } from "./dxf";
 import { jobSheet, jobSheets, jobSheetText } from "./jobsheet";
@@ -89,7 +89,7 @@ run("every starting cabinet's cut files", () => {
           const nest = () => JSON.parse(d.nest("{}")) as Nesting;
           d.apply_op(JSON.stringify(sheetSetOps(nest().library, 48 * 0.0254, 48 * 0.0254, metric).op));
           const extra = saw ? { finishSaw: true, scoreDepth: metric ? SCORE_METRIC : SCORE_INCH } : {};
-          d.apply_op(JSON.stringify({ op: "set_nest_settings", settings: { ...nest().library.settings, ...cncSettings(metric), ...extra } }));
+          d.apply_op(JSON.stringify({ op: "set_nest_settings", settings: { ...nest().library.settings, ...cncSettings(metric), ...(metric ? { trim: SAVED_METRIC_TRIM } : {}), ...extra } }));
           await files(d, `${key}${saw ? "-saw" : ""}`, metric, got);
         }
       }

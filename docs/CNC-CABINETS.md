@@ -48,7 +48,7 @@ On a 4 x 4 bed, two more problems come up: a run of cabinets needs a base, and s
 
 ## Quick start: one cabinet to CNC files
 
-1. **Turn the plugin on.** Open the **Plugins** pane (the puzzle-piece tab at the end of the right panel). Click **Enable…** beside **Cabinet generator**, read what it asks for, and click **Enable**. Its **Cabinet** panel appears in the pane.
+1. **Turn the plugin on.** Open the **Kitchen** tab (the last tab of the right panel; it is the Plugins pane). Click **Enable…** beside **Cabinet generator**, read what it asks for, and click **Enable**. Its **Cabinet** panel appears in the pane.
 2. **Pick a cabinet.** In **Start from**, choose **Base · door and shelf**. Type a **Name** if you like ("Sink base 1"): it names the cabinet and its CNC files.
 3. **Make it.** Click **Generate cabinet**. The cabinet appears in the model, selected, and the panel now edits it.
 4. **Read the shop sheet.** Open **8 · Cuts and holes** and read every row before you cut anything. A row marked **Check** is a warning to act on before you cut. No **Start from** choice has one as it starts; one can appear when you change sizes ([what to change](#dialling-in-what-to-change-when-something-is-off)).
@@ -116,9 +116,9 @@ To find your clearance, cut the **joint ladders** ([Test cuts](#joint-ladders)):
 In the Nesting section, **CNC spacing** sets:
 - **Saw** to **Tightest (CNC)**;
 - **Kerf** (the gap between parts) to 3/8 in (10 mm);
-- **Trim** (the margin at every sheet edge) to 1/2 in (12 mm).
+- **Trim** (the margin at every sheet edge) to 1/2 in (13 mm).
 
-That suits a 1/4 in (6 mm) bit. For any other bit, click **Re-nest for my bit**: it sets **Kerf** to your **Profile bit** plus 1/16 in, rounded up to the next 1/64 in (0.5 mm in a metric document), and **Trim** to at least 1/2 in (12 mm). It is one undo step. A 1/4 in bit gets 5/16 in, 3/8 in gets 7/16 in, 1/2 in gets 9/16 in, 6 mm gets 8 mm.
+That suits a 1/4 in (6 mm) bit. For any other bit, click **Re-nest for my bit**: it sets **Kerf** to your **Profile bit** plus 1/16 in, rounded up to the next 1/64 in (0.5 mm in a metric document), and **Trim** to at least 1/2 in (13 mm). It is one undo step. A 1/4 in bit gets 5/16 in, 3/8 in gets 7/16 in, 1/2 in gets 9/16 in, 6 mm gets 8 mm.
 
 The gap must be wider than the bit, or the CAM program sees two neighbouring parts as one shape and cuts around the pair. So when router parts are closer than your bit needs, the Nesting section says so in one line with the button, and **nothing is saved** until they are spaced: no CNC files, no DXF. Choose the **Profile bit** in **CNC setup** first; with none chosen the line asks for one and saving is blocked. Kerf goes up to 1 in and trim up to 4 in, so a bit up to 3/4 in can be spaced.
 
@@ -438,6 +438,16 @@ Widening or narrowing a cabinet moves the cabinets right of it along, in the sam
 
 The longest row among them stays where it is. The others butt against its ends in the order they stand, turned its way, backs in line, on its floor. It is one undo step.
 
+### Uppers over a row
+
+Select a cabinet of a row of base cabinets, and **Rows and base frames** says what the uppers would be: "Uppers over this row: 72 in, 12 in deep, 39 in high, from 54 in." Click **Uppers over it** and one wall cabinet is made per base cabinet, the same width over the same place, so the joints line up, its back on the row's back line. The height and the bottom are the project's heights (**Shop > Project setup…**, **Cabinets**, **Set the heights**: the bottom is where the uppers start, the top the ceiling less its gap). **Uppers depth** is a starting value, the wall cabinet's own 12 in (300 mm), kept for next time. The cabinets are named **Wall 1**, **Wall 2** and take the project's sheet, edge facing and pulls as any new cabinet does. It is one undo step.
+
+- A base cabinet narrower than 9 in (229 mm) shares an upper with the cabinet it touches. A pantry in the row is named and left out ("Pantry 2 reaches the uppers: it is left out."), and so is any filler, end panel or appliance opening: nothing is made over them.
+- It stops, in one line and before anything is made, when the project has no heights ("Set the heights in Project setup first."), the row is turned off the room's axes, a cabinet is already where an upper would go, or the planner refuses an upper's width.
+- **The cabinet side cannot see windows.** An upper made over a window is flagged by the room's check afterwards ("… covers the window on wall 2"); move or narrow it then.
+- Select a row of uppers and the same place offers **Base under it**: one base cabinet per upper, the project's base height, on the floor. A ladder base is then made from **Rows and base frames** as for any row (**Put the row on a base frame**); it is not built here.
+- The new cabinets stand against a wall on no run, and the **Room layout** panel says so: "3 uppers on wall 2 have no run." **Make run C for them** makes the one run spanning exactly those cabinets and labels them in the same undo step. On a half wall it refuses ("Uppers hang on a full wall."): a wall cabinet hangs on a full wall.
+
 ## Lay out the whole kitchen
 
 Draw the room first, then put every cabinet in it. You see that it all fits before anything is cut, and you nest the whole kitchen at once. Turn on the **Room layout** plugin (Plugins pane); its reference is [plugins/room-layout/README.md](../plugins/room-layout/README.md).
@@ -679,7 +689,7 @@ Full outlines take the router hours. **Nesting > Finish on the saw** has it do t
 - Each sheet's file gains `NOTCH_THRU`, each outline notch (a side's toe kick, a rail's corners) as a closed shape drawn past the part's edges like a dado's end: pocket it through. It also gains `SCORE_<depth>MM`, each part's outer rectangle: an outside profile that shallow. **Score depth** is 1/16 in (1.5 mm in a metric document), 0.5 mm to half the sheet's thickness.
 - `PROFILE_THRU` stays, last, and is optional: the job sheet says "Optional: or stop here and finish on the saw." Cut order: drills and pockets, `NOTCH_THRU`, cutouts, the score, then the profile. Stop after the score and lay the track's edge on the part side of each score line.
 - **How much time it saves.** Each router sheet in the Nesting list says about how long it cuts and, with this off, how much less it would be with it on: the outlines' minutes less one pass round them (the score). The run sheet says the same at the top of each sheet. These are Sawhorse's estimates from the toolpaths it writes (the length at the feed, a plunge each pass; moves between cuts not counted, so the real run is longer). Carbide Create shows its own estimate but does not save it in the `.c2d`.
-- The score is cut with the down-cut pocket bit (a compression bit's up-cut tip would lift the laminate). Ticking the box raises Trim to 1/2 in (12 mm) if it is lower: the notches need that margin, and without it the last check stops the save ("Finish on the saw needs a sheet margin"), with **Re-nest for my bit**.
+- The score is cut with the down-cut pocket bit (a compression bit's up-cut tip would lift the laminate). Ticking the box raises Trim to 1/2 in (13 mm) if it is lower: the notches need that margin, and without it the last check stops the save ("Finish on the saw needs a sheet margin"), with **Re-nest for my bit**.
 - **Score with the outline bit** (CNC setup > Files and labels): a compression outline bit whose up-cut length is typed scores with its own first pass, just past the up-cut part, on every sheet at least twice that thick. It is one pass with the bit that is already in for the dados, and its down-cut flutes cut the top edge. Thinner sheets keep the Score depth above and the down-cut bit.
 - The PDF, the SVG and the Nesting list call a router sheet's cuts **Saw cuts (after the score)** and give no fence sizes: a blade removes less than the gap between parts, so a size from a fresh edge would land inside the next part. Lay the track on the part side of each score line, and never carry a line past its panel. A part with a slanted edge is not scored: the job sheet names it, and the profile pass cuts it.
 - The last check reads each score line (a part's outer rectangle, closed, spaced like the profiles) and each notch (on its own part, past its edge by the overcut, never in a part's wood, none missing).
@@ -696,7 +706,7 @@ Step by step in your CAM program: [Carbide Create](CAM-CARBIDE-CREATE.md) and [V
 
 The file is in millimetres and says so in its header, but not every CAM program reads that header. Choose millimetres if the program asks. Then measure the outer rectangle on the `STOCK` layer. It is your sheet, so for a 48 x 48 in sheet it must measure 1219.2 x 1219.2 mm, and for a metric document's 1220 x 1220 sheet, 1220 x 1220 mm. If it is 25.4 times too big or too small, the program has the units wrong: fix the import before you make a toolpath.
 
-The sheet's lower-left corner is at 0,0. Set the job's X and Y zero at that corner of the real sheet, with the sheet square to the machine. Every part is at least 1/2 in (12 mm) inside the sheet's edge, so a sheet up to 1/2 in out of square at its far corner, or that much short, still gives whole parts; past that, a part runs off the edge. **CNC files** and **Carbide Create files** are not saved with a smaller Trim: the Nesting section says so, and **Re-nest for my bit** raises it. The inner rectangle on `STOCK` is the trim line: every part's outline lies inside it.
+The sheet's lower-left corner is at 0,0. Set the job's X and Y zero at that corner of the real sheet, with the sheet square to the machine. Every part is at least 1/2 in (13 mm) inside the sheet's edge, so a sheet up to 1/2 in out of square at its far corner, or that much short, still gives whole parts; past that, a part runs off the edge. **CNC files** and **Carbide Create files** are not saved with a smaller Trim: the Nesting section says so, and **Re-nest for my bit** raises it. The inner rectangle on `STOCK` is the trim line: every part's outline lies inside it.
 
 ### 2. Give each layer its toolpath
 
@@ -748,7 +758,7 @@ With plywood that has one good face, lay the door sheets good face down, and cho
 
 - The last pass of a profile frees the part. Give every profile tabs, or hold every part with a vacuum table. Narrow parts need it most: 3 in nailers, 4 in stretchers, the toe kick, drawer sides.
 - Put screws and clamps only where nothing is cut. The bit runs half its width outside every outline, and a dado that runs out of a part is cut just under half the gap past its edge.
-- **CNC spacing** leaves a 1/2 in (12 mm) margin at the sheet's edges. If that is too narrow for your screws, raise **Trim** (up to 4 in).
+- **CNC spacing** leaves a 1/2 in (13 mm) margin at the sheet's edges. If that is too narrow for your screws, raise **Trim** (up to 4 in).
 
 ### 7. Cut one small part first
 

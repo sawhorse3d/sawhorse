@@ -1424,7 +1424,7 @@ describe("Finish on the saw", () => {
     const m = props({ units: "mm", rounding: "half_mm" });
     render(<NestingSection {...m} />);
     fireEvent.click(screen.getByLabelText("Finish on the saw"));
-    expect(m.onSettings).toHaveBeenLastCalledWith(expect.objectContaining({ finishSaw: true, scoreDepth: 0.0015, trim: 0.012 }), { finishSaw: true, scoreDepth: 0.0015, trim: 0.012 });
+    expect(m.onSettings).toHaveBeenLastCalledWith(expect.objectContaining({ finishSaw: true, scoreDepth: 0.0015, trim: 0.013 }), { finishSaw: true, scoreDepth: 0.0015, trim: 0.013 });
   });
 
   it("ticking it leaves a Trim that is already wide enough as it is", () => {

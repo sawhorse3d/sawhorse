@@ -144,6 +144,15 @@ The same rule as the two plugins, for the screens of the app itself: one name fo
 
 Left as it was, on purpose: "Group", "Component" and "Make Unique" (modelling words the modelling side needs); "the checker". Saved job sheets and Carbide Create warnings now name the CNC setup tabs as they read on screen (Bits, Bits > Which bit cuts what, Files and labels).
 
+Found by an inventory of the main screens on 2026-12-06: controls for one job split across dialogs, and a tab nobody could find. Done in the `feature/app-regroup` branch; each row is its own commit.
+
+| Text today | Where | Why it fails | Rewrite |
+|---|---|---|---|
+| The side panel's last tab: a puzzle-piece icon, named "Plugins" | `SidePanel.tsx` TABS | It holds the Room layout and Cabinets panels, and nothing in the icon says so | Done: the tab reads "Kitchen" (id and Plugins menu unchanged; the pane keeps its own title) |
+| Stock… only under Cut list > Nesting | `App.tsx`, Shop menu | The sheets are a setup, like Project setup and CNC setup, which are in Shop | Done: Shop > Stock… after Project setup…; the Nesting button stays |
+| "CNC does dados and holes, the saw cuts the outlines" (Project setup), "Finish on the saw" (Nesting), "Finish on the saw" over "Score with the outline bit" (CNC setup) | `ProjectSetupDialog.tsx`, `NestingSection.tsx`, `CncSetupDialog.tsx` | Three names for one setting | Done: "Finish on the saw" with "The CNC cuts the dados and holes and scores each outline; the saw cuts the parts out along the scores." under Project setup's box and as the Nesting toggle's hint (`FINISH_SAW_HELP`, `src/nesting/sawFinish.ts`) |
+| A 65 to 75 word note under the cut list table | `CutListPane.tsx`, `scopeNote` in `src/cutlist/format.ts` | The first thing shown is a paragraph of reasons | Done: its first sentence and the unit show, the rest under Why? (`FoldedNote.tsx`; the string itself is unchanged) |
+
 ## Guide pages that quote the wrong words
 
 - `docs/SHOP-WORKFLOW.md` step 1 quotes "pick Base: toe kicks, or Ladder base, no toe kicks" and "Under Edges"; Project setup shows "Toe kick in each cabinet" and "Ladder base, no toe kicks", and Edges is a subheading, not a tab.

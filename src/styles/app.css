@@ -49,7 +49,7 @@ button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);ou
 .side-grip:focus-visible{outline:none}
 .tabs{display:flex;border-bottom:1px solid var(--line);background:var(--rail)}
 .tabs button:hover{color:var(--fg);background:var(--hover)}
-.tabs button{flex:1 1 auto;padding:9px 3px;font-family:var(--display);font-weight:600;font-size:12.5px;letter-spacing:.01em;text-transform:uppercase;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
+.tabs button{flex:1 1 auto;padding:9px 2px;font-family:var(--display);font-weight:600;font-size:12.5px;letter-spacing:.01em;text-transform:uppercase;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
 .tabs button[aria-selected="true"]{color:var(--fg);background:var(--panel);border-bottom-color:var(--accent);font-weight:700}
 .pane{padding:12px;overflow:auto;flex:1;min-height:0}
 .pane h3{font-family:var(--display);font-weight:600;font-size:15px;margin:0 0 8px;letter-spacing:.02em}
@@ -626,8 +626,6 @@ dialog.name-dialog::backdrop{background:#0003}
 .slider input{width:100%}
 .vp .vlabel.uvlabel{font:11px var(--mono);background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:1px 4px;transform:translate(8px,-50%)}
 /* ---- Lane 11: plugins (the Plugins pane, plugin panels, the plugin dialogs, the rail's plugin group) ---- */
-.tabs button.glyph-tab{flex:0 0 34px;display:flex;align-items:center;justify-content:center;padding:6px 0}
-.tabs button.glyph-tab svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
 .plugins h4{font-family:var(--display);font-weight:600;font-size:13px;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px}
 .plugin-section{border:1px solid var(--line);border-radius:4px;background:var(--bg);margin-bottom:8px}
 .plugin-section>summary{cursor:pointer;padding:7px 9px;font-size:13px;list-style-position:inside}
