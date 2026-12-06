@@ -18,11 +18,6 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 - **A Tips switch in the Room panel, off to start.** Under the status line, kept in the plugin's app settings like the grid. On, the check list grows a "Tips" group after the findings, up to six notes, each one line with the quote and its source under "Why?" ("Tips (first 6 of 9)" when there are more). Off, the findings, the model and the files are as they were. Tips are worked out with the check (a selection or model change), never on a pointer move, and one that fails to work out is left out, not the check.
 - `sSpan` (a run's span on its wall) is exported from `room.js`, the same function.
 
-### Added (Room layout: design tips worked out from the room, 2026-12-05)
-
-- **Nine design tips, each with its quote.** `plugins/room-layout/tips.js` reads a room and its cabinets and returns one line for each place a quoted measure is short: a run that ends 2 in or less (then under 9 in) from a wall, an inside corner with no corner cabinet, an aisle under 42 in or a walkway under 36 in, a sink without 24 in and 18 in of countertop, a range without 12 in and 15 in, a refrigerator without 15 in, a dishwasher more than 36 in from a sink or with less than 21 in of standing room. Each carries the source key and its quote from [docs/research/design-tips-sources.md](docs/research/design-tips-sources.md). Nothing shows yet (the switch is the next commit); nothing in the room, its cabinets, its findings or its files changes.
-- `sSpan` (a run's span on its wall) is exported from `room.js`, unchanged.
-
 ### Changed (docs: the guides name the Kitchen tab and Shop > Stock…, 2026-12-06)
 
 - **The User guide and the cabinet guide use the new names.** The last side tab is the Kitchen tab, Stock opens from Shop > Stock…, and `docs/ONE-FLOW-TEXT.md` has a "Main app screens" table with the four changes.
