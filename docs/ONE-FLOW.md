@@ -103,27 +103,27 @@ Three steps in the cabinet flow are not in the shop workflow page at all: a clic
 
 ### Silent changes to stop
 
-Each of these moves or changes something without a word on the screen. They break the fail-closed rule and are fixed before, or with, the flow that touches them.
+Each of these moved or changed something without a word on the screen. They break the fail-closed rule and are fixed before, or with, the flow that touches them. Checked against the code on 2026-12-06: the last column says what is done and what is still open.
 
 | What happens | Where | Fix |
 |---|---|---|
-| A base cabinet carried over an uppers run is dropped on it, at the uppers' height; the status says "Click to put Base 1 on run B" | `spotFor` sorts runs by kind but never filters; `whyNot` does not check kind; `addSpot` does (`runTakes`) | Place uses `runTakes`: a run of the wrong kind is not a target, the status says "Run B is uppers" |
-| "Add refrigerator" with "On run —" puts it on the first tall run | `applianceAction` falls back to the first run of the kind | Refuse: "Pick the run first" (gone with F3) |
-| A fridge is added at the first free gap, not where the owner looks | `addAppliance` with no `at` | Gone with F3 (it goes where you clicked) |
-| "Walls on the other side" with no wall picked flips wall 1, and drops the runs and doors on the flipped walls | `flipWalls`, `Number(editWall) \|\| 0` | The button names the wall; a confirm lists what goes |
-| "Remove wall 2" drops its runs and doors | `removeWall` | Confirm: "Remove wall 2 and the run and door on it?" |
-| "Remove the room" drops the appliances; the confirm does not say so | `clearRoom` | Say it |
-| "Set runs to the project's heights" also changes the countertop thickness | `snapRuns` | Name both in the button |
-| "Add uppers over the base runs" uses the hidden "New run: Uppers" depth, which can differ from the project's, and makes empty runs with no message | `uppersOver(room, runs, settings.wall)` | Gone with F6 |
-| Esc, or picking any other tool, commits the walls drawn so far as an open chain | the painter's `onCancel` and `onDeactivate` | Esc asks, or the status says "Walls kept" |
-| A typed door or window top is clamped to the wall height without a word | `addSpan`, `paintRoom` | Say "Top set to the wall's 96 in" |
-| A click more than 12 in from a wall does nothing and says nothing | `reach()` | Status: "Nothing near: click within 12 in of a wall" (and F1's snap distance) |
-| The next new cabinet starts from the last one: its end pieces, appliance opening, blind corner, sink, hinge and pulls carry over | `draft = { ...typed, name }` after Generate | F7: a new cabinet starts from the project |
-| **Start from** right after **Generate** rebuilds the cabinet just made as the new preset, renamed, because the new cabinet is selected | the select after Generate | F7: a **New cabinet** button; the panel says whose settings it shows |
-| **Start from** throws away a width typed before it | `applyPreset` sets the preset's width | Keep a typed width |
-| Typing a thickness clears the sheet's name, so the cabinet is no longer "the project's sheet" | the Sheet select's "Typed below" | Keep the sheet; say when the thickness differs |
-| The Place choice, filler and base are kept per app, not per document, and change after a corner cabinet | app storage `place`, `filler`, `base` | Keep them with the document; show the choice on the Generate button ("Generate right of Pantry 1") |
-| "Cabinet over the fridge" applies the wall preset over the panel's settings and ignores the Depth field | `overFridgeNow` | Gone with F3 (the fridge offers its cabinet over) |
+| A base cabinet carried over an uppers run is dropped on it, at the uppers' height; the status says "Click to put Base 1 on run B" | `spotFor` sorts runs by kind but never filters; `whyNot` does not check kind; `addSpot` does (`runTakes`) | Done. Place uses `runTakes`: a run of the wrong kind is not a target, the status says "Run B is uppers" |
+| "Add refrigerator" with "On run —" puts it on the first tall run | `applianceAction` falls back to the first run of the kind | Done. Refuse: "Pick the run first" (gone with F3) |
+| A fridge is added at the first free gap, not where the owner looks | `addAppliance` with no `at` | Open: **Appliances › Add** still takes the first free gap. The appliance beside a selected cabinet goes where you say (built 2026-12-06). |
+| "Walls on the other side" with no wall picked flips wall 1, and drops the runs and doors on the flipped walls | `flipWalls`, `Number(editWall) \|\| 0` | Done. The button names the wall; a confirm lists what goes |
+| "Remove wall 2" drops its runs and doors | `removeWall` | Done. Confirm: "Remove wall 2 and the run and door on it?" |
+| "Remove the room" drops the appliances; the confirm does not say so | `clearRoom` | Done. Say it |
+| "Set runs to the project's heights" also changes the countertop thickness | `snapRuns` | Done. Name both in the button |
+| "Add uppers over the base runs" uses the hidden "New run: Uppers" depth, which can differ from the project's, and makes empty runs with no message | `uppersOver(room, runs, settings.wall)` | Done in part (2026-12-06): it says what it made and with which depth and heights, and one new run asks what to fill it with. The sizes are still the panel's **New run: Uppers** ones. |
+| Esc, or picking any other tool, commits the walls drawn so far as an open chain | the painter's `onCancel` and `onDeactivate` | Done: the status says "3 walls drawn. Next: Run, along a wall." |
+| A typed door or window top is clamped to the wall height without a word | `addSpan`, `paintRoom` | Done. Say "Top set to the wall's 96 in" |
+| A click more than 12 in from a wall does nothing and says nothing | `reach()` | Done. Status: "Nothing near: click within 12 in of a wall" (and F1's snap distance) |
+| The next new cabinet starts from the last one: its end pieces, appliance opening, blind corner, sink, hinge and pulls carry over | `draft = { ...typed, name }` after Generate | Done. F7: a new cabinet starts from the project |
+| **Start from** right after **Generate** rebuilds the cabinet just made as the new preset, renamed, because the new cabinet is selected | the select after Generate | Done. F7: a **New cabinet** button; the panel says whose settings it shows |
+| **Start from** throws away a width typed before it | `applyPreset` sets the preset's width | Done. Keep a typed width |
+| Typing a thickness clears the sheet's name, so the cabinet is no longer "the project's sheet" | the Sheet select's "Typed below" | Done. Keep the sheet; say when the thickness differs |
+| The Place choice, filler and base are kept per app, not per document, and change after a corner cabinet | app storage `place`, `filler`, `base` | Done. Keep them with the document; show the choice on the Generate button ("Generate right of Pantry 1") |
+| "Cabinet over the fridge" applies the wall preset over the panel's settings and ignores the Depth field | `overFridgeNow` | Done in part: the Depth field is used. The wall preset is still applied over the panel's settings. |
 
 ### One name for one thing
 

@@ -37,7 +37,7 @@ import { planPicture } from "./plan.js";
 import { drawPlan } from "./planimage.js";
 import { sayArea, topAreas, topCost, topFinish, topsStale } from "./countertops.js";
 import { planLights, STRIPS, TIED_WHY } from "./lights.js";
-import { afterRun, NO_WALL, NO_WALL_TO_PLACE, noRoomLine, onlyLeftLine, overlapLine, placeLabel, placeMore, placeNo, roomStatus, spanStatus, topSetLine } from "./words.js";
+import { afterRun, NO_WALL, NO_WALL_TO_PLACE, noRoomLine, onlyLeftLine, overlapLine, placeLabel, placeMore, placeNo, roomStatus, spanStatus, topSetLine, uppersMadeLine } from "./words.js";
 import { createFill } from "./fillblock.js";
 import { withUnit } from "./fillrun.js";
 import { against } from "./against.js";
@@ -1064,7 +1064,12 @@ panel = await ui.registerPanel({
       const under = id === "addUppers" ? room.runs : room.runs.filter((r) => r.id === editRun);
       const ups = uppersOver(room, under, settings.wall);
       if (!ups.length) return ui.notify(`No uppers fit: each base run's free span is under ${fmtU(MIN_RUN)}, or a window or tall run is there.`);
-      return rebuild({ ...room, runs: [...room.runs, ...ups] }, `Uppers ${ups.map((r) => r.id).join(", ")}`);
+      // One new run asks what to fill it with at the top of the panel, as a drawn one does; and what was made is said, with the sizes it was given.
+      if (ups.length === 1) fill.drawn(ups[0].id);
+      const sz = settings.wall;
+      if (await rebuild({ ...room, runs: [...room.runs, ...ups] }, `Uppers ${ups.map((r) => r.id).join(", ")}`))
+        await ui.notify(uppersMadeLine(ups.map((r) => ({ id: r.id, length: fmtU(r.to - r.from) })), { depth: fmtU(sz.depth), height: fmtU(sz.height), bottom: fmtU(sz.bottom) }));
+      return;
     }
     if (id === "deleteHalf") {
       const h = room.halves.find((x) => `${x.id}` === editHalf);

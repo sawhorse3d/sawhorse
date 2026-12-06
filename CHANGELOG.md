@@ -23,6 +23,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 - **The Runs table's Left counts the appliances on the run.** Before, run A with a 35 in refrigerator and its sides on it still showed its whole length less the cabinets as Left. Now Left is the length less the cabinets and the appliances with their clearances, never under 0.
 - **A cabinet deeper than its run has a button that makes the run that deep.** Before, the note "A1 is 25 3/4 in deep, deeper than run A (24 in)." offered nothing. Now the first such note has **Make run A 25 3/4 in deep**, and one undo step takes it back.
 
+### Fixed (Room layout: Add uppers says what it made, 2026-12-06)
+
+- **Add uppers over the base runs says what it made.** It made empty runs with the uppers' own depth and heights, which are not on screen while Base is the kind picked, and said nothing. Now: "Uppers D 12 in: 12 in deep, 30 in high, bottoms 54 in above the floor. Fill it from the top of the Room panel, or leave it empty." One new run asks what to fill it with at the top of the panel, as a run you draw does; several say to pick one. The runs themselves are what they were. The plan's table of silent changes (docs/ONE-FLOW.md) now says which are done and which are open.
+
 ### Fixed (Room layout and Cabinet generator: every length is written with its unit, 2026-12-06)
 
 - **Every length the Room panel writes carries its unit.** Before, a status line or a note said "The walls do not close: the last corner is 128 from the first." and "B1's top is at 93". Now it says "128 in from the first" and "B1's top is at 93 in". A metric document gets "mm", a feet-and-inches one keeps its own marks, and the measurement boxes and length fields stay bare.
