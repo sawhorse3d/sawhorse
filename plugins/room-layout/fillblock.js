@@ -5,20 +5,26 @@
 // panel calls `drawn` when the Run tool has drawn a run, `gap` when the person asks to fill free space on a run that has cabinets
 // (the check's "left over" line has the button), `sync` as it redraws, `fields` for the body and `press` for a button; the
 // words and the place of each cabinet are fillrun.js. Unit-tested in src/plugins/room-fillblock.test.ts.
-import { CABINETS, doneLine, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, MAKE, offersAsk, OFFERS, readOffers, spanFree } from "./fillrun.js";
+import { CABINETS, doneLine, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, MAKE, offersAsk, OFFERS, packDoneLine, packId, packLabel, readOffers, spanFree } from "./fillrun.js";
 import { applianceRunSpans, membership } from "./room.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").Run} Run */
 /** @typedef {import("./room.js").Cab} Cab */
-/** What was asked and came back: `offers` null when the Cabinet generator did not answer, and then `at`: when (the host's clock). @typedef {{ offers: import("./fillrun.js").Offer[] | null, why: string, at?: number }} Answer */
+/** What was asked and came back: `offers` null when the Cabinet generator did not answer, and then `at`: when (the host's clock). `packs`: the run in the shop's standard widths, when it has any. @typedef {{ offers: import("./fillrun.js").Offer[] | null, packs?: import("./fillrun.js").Offer[], why: string, at?: number }} Answer */
+
+/** The buttons of the question after a base run is filled (handled by `press`, as the fill's are). */
+export const UPPERS_ID = "fillRun_uppers";
+export const NO_UPPERS_ID = "fillRun_nouppers";
 
 /** How long a "did not answer" is kept before the next redraw asks again (the Cabinet generator may have been enabled or started since). Timing only: nothing is cut from it. */
 export const ASK_AGAIN_MS = 2000;
 
 /**
  * `after`: what the room does once a run's cabinets are made (the run made as deep as they are), and the sentence that says it, or "".
- * @param {{ ask: (plugin: string, request: string, data: unknown) => Promise<unknown>, notify: (text: string, kind?: "warning") => unknown, fmt: (m: number) => string, redraw: () => unknown, now?: () => number, after?: (run: string) => Promise<string> }} host
+ * `uppers`: whether an uppers run can go over a base run (`can`), and making it (`add`): once a base run is filled the block asks
+ * "Uppers over it?" in the same place, so a wall of base and wall cabinets is one flow (docs/ONE-FLOW.md, F2 "Both").
+ * @param {{ ask: (plugin: string, request: string, data: unknown) => Promise<unknown>, notify: (text: string, kind?: "warning") => unknown, fmt: (m: number) => string, redraw: () => unknown, now?: () => number, after?: (run: string) => Promise<string>, uppers?: { can: (room: Room, run: string) => boolean, add: (run: string) => unknown } }} host
  */
 export function createFill(host) {
   const now = host.now ?? Date.now;
@@ -31,6 +37,8 @@ export function createFill(host) {
   /** The keys being asked now. @type {Set<string>} */
   const asking = new Set();
 
+  /** The base run filled last, while the block asks whether uppers go over it. @type {string | null} */
+  let next = null;
   /** The free space the person asked to fill, on a run with cabinets on it: `a` to `b` from the run's left end, and where that is in words. @type {{ run: string, a: number, b: number, where: string } | null} */
   let gap = null;
 
@@ -58,12 +66,14 @@ export function createFill(host) {
     drawn(id) {
       just = id;
       gap = null;
+      next = null;
       left.delete(id);
     },
 
     /** The person asked to fill free space on a run (the "left over" line's button). @param {string} run @param {number} a @param {number} b from the run's left end @param {string} where in words, "at its right end" */
     gap(run, a, b, where) {
       gap = { run, a, b, where };
+      next = null;
     },
 
     /** The run the block asks about now, or null: the room does not say that run is empty a second time. @param {Room} room @param {Cab[]} cabs @param {string} picked */
@@ -86,7 +96,7 @@ export function createFill(host) {
           const read = readOffers(a, t.b - t.a);
           asked.set(key, read.offers === null ? { ...read, at: now() } : read);
         },
-        () => asked.set(key, { offers: null, why: "", at: now() }),
+        () => asked.set(key, { offers: null, packs: [], why: "", at: now() }),
       ).then(() => {
         asking.delete(key);
         return host.redraw();
@@ -96,15 +106,30 @@ export function createFill(host) {
     /** The fields for the top of the panel: a note and a button for each offer and for leaving it empty; none when there is nothing to say. @param {Room} room @param {Cab[]} cabs @param {string} picked */
     fields(room, cabs, picked) {
       const t = target(room, cabs, picked);
+      // Nothing to fill: a base run just filled asks whether uppers go over it, while they can.
+      if (!t && next && room.runs.some((r) => r.id === next) && host.uppers?.can(room, next))
+        return [
+          { type: /** @type {const} */ ("note"), id: "fillNext", text: `Run ${next} is filled. Uppers over it?`, tone: /** @type {const} */ ("info") },
+          { type: /** @type {const} */ ("button"), id: UPPERS_ID, label: `Add uppers over run ${next}` },
+          { type: /** @type {const} */ ("button"), id: NO_UPPERS_ID, label: "No uppers" },
+        ];
       const a = t ? asked.get(keyOf(t)) : null;
       if (!t || !a) return [];
-      const note = fillNote(t.r.id, host.fmt(t.b - t.a), a.offers, a.why, t.where);
-      return [{ type: /** @type {const} */ ("note"), id: "fillRun", ...note, tone: /** @type {const} */ ("info") }, ...fillButtons(a.offers ?? [], host.fmt).map((b) => ({ type: /** @type {const} */ ("button"), ...b }))];
+      const packs = a.packs ?? [];
+      // A pack is something that fits, so "no cabinet fits" is said only with neither.
+      const note = fillNote(t.r.id, host.fmt(t.b - t.a), a.offers && [...packs, ...a.offers], a.why, t.where);
+      return [{ type: /** @type {const} */ ("note"), id: "fillRun", ...note, tone: /** @type {const} */ ("info") }, ...fillButtons(a.offers ?? [], host.fmt, packs).map((b) => ({ type: /** @type {const} */ ("button"), ...b }))];
     },
 
     /** A button of the block: leave it empty, or make the fill of that count (the room's checks, then the Cabinet generator). @param {string} id @param {Room} room @param {Cab[]} cabs @param {string} picked
      * @param {{ frames: import("./room.js").FrameBox[], ladder: boolean }} [floor] the base frames standing in the model, and whether the project stands cabinets on one */
     async press(id, room, cabs, picked, floor) {
+      if (id === UPPERS_ID || id === NO_UPPERS_ID) {
+        const run = next;
+        next = null;
+        if (id === UPPERS_ID && run) await host.uppers?.add(run);
+        return host.redraw();
+      }
       const t = target(room, cabs, picked);
       if (id === LEAVE_ID) {
         // Free space is left by putting the question away; an empty run is remembered as left.
@@ -113,7 +138,7 @@ export function createFill(host) {
         return host.redraw();
       }
       const a = t ? asked.get(keyOf(t)) : null;
-      const offer = a ? a.offers?.find((o) => `fillRun_${o.count}` === id) : null;
+      const offer = a ? (a.packs?.find((_, k) => packId(k) === id) ?? a.offers?.find((o) => `fillRun_${o.count}` === id)) : null;
       if (!t || !offer) return host.redraw();
       const r = t.r;
       const plan = fillPlan(room, r, offer, cabs, t.where ? { a: t.a, b: t.b } : undefined, floor);
@@ -122,7 +147,9 @@ export function createFill(host) {
         const made = await host.ask(CABINETS, MAKE, plan.data);
         // The cabinets stand: what the room does next cannot undo that, so its failing is not the fill's.
         const more = host.after ? await host.after(r.id).catch(() => "") : "";
-        host.notify(`${doneLine(r.id, offer.count, host.fmt(offer.width), ladderOf(made))}${more ? ` ${more}` : ""}`);
+        next = r.kind === "base" ? r.id : null;
+        const done = offer.widths ? packDoneLine(r.id, offer.count, packLabel(offer.widths, host.fmt), ladderOf(made)) : doneLine(r.id, offer.count, host.fmt(offer.width), ladderOf(made));
+        host.notify(`${done}${more ? ` ${more}` : ""}`);
       } catch (e) {
         host.notify(`Run ${r.id}: ${e instanceof Error ? e.message : "the cabinets could not be made."}`, "warning");
       }
