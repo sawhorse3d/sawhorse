@@ -873,6 +873,13 @@ export function applianceRunSpans(room, r) {
   return (room.appliances ?? []).filter((a) => a.run === r.id).map((a) => /** @type {[number, number]} */ ([a.at - a.clear.left, a.at + a.width + a.clear.right]));
 }
 
+/** What is left on a run: its length less its cabinets (`list`, its members) and its appliances with their clearances, never under 0.
+ * @param {Room} room @param {Run} r @param {{ t0: number, t1: number }[]} list @returns {number} metres */
+export function runLeft(room, r, list) {
+  const taken = list.reduce((s, m) => s + (m.t1 - m.t0), 0) + applianceRunSpans(room, r).reduce((s, [a, b]) => s + (b - a), 0);
+  return Math.max(0, r.to - r.from - taken);
+}
+
 /** What stands in a run's way, as spans along the run from its left end, merged, in order (see
  * `obstacleCabs`). An obstacle's span is its whole box's extent along the run, so a turned one blocks
  * more, not less. @param {Room} room @param {Run} r @param {Cab[]} cabs @param {Cab[]} mine
@@ -1455,7 +1462,7 @@ export function runFor(room, wall, cabs) {
 
 /** One thing the check found. `fix` names a one-click fix the panel offers: `lower` a half wall
  * to `to` high; `floor` puts cabinet `cab` on the floor (`what` "frame": on its base frame).
- * @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor" | "run" | "tall", run?: string, half?: number, to?: number, cab?: number, what?: string, wall?: WallKey, cabs?: number[] } }} Finding */
+ * @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor" | "run" | "tall" | "depth", run?: string, half?: number, to?: number, cab?: number, what?: string, wall?: WallKey, cabs?: number[] } }} Finding */
 
 /** Everything that would not fit, or would not be cut as meant: cabinets past their run's ends,
  * cabinets in each other (in corners too), base and tall cabinets in front of a door or walkway,
@@ -1515,11 +1522,12 @@ export function check(room, cabs, fmt, project = null, frames = []) {
         out.push({ tone: "info", text: `Run ${r.id}: ${fmt(b - a)} left over ${spaceAt(a, b, length, list, block)}${room2 ? `, up to ${fmt(room2.depth)} deep here, through to run ${room2.run}'s fronts` : ""} (select a cabinet of that row: its checks offer what fills the gap).`, ...fix });
       }
     }
-    for (const m of list) {
-      const deep = m.cab.max[1] - m.cab.min[1];
-      // A deep cabinet on a peninsula line is meant to pass the line: no warning.
-      if (deep > r.depth + TOL && !tallOn.has(m.cab.id) && !(lineOf(room, r.wall) && alongRun(room, r, m.cab).back < -TOL)) out.push({ tone: "warning", text: `${m.label} is ${fmt(deep)} deep, deeper than run ${r.id} (${fmt(r.depth)}).` });
-    }
+    /** @param {typeof list[number]} m */
+    const deepOf = (m) => m.cab.max[1] - m.cab.min[1];
+    // A deep cabinet on a peninsula line is meant to pass the line: no warning.
+    const tooDeep = list.filter((m) => deepOf(m) > r.depth + TOL && !tallOn.has(m.cab.id) && !(lineOf(room, r.wall) && alongRun(room, r, m.cab).back < -TOL));
+    const deepest = Math.max(...tooDeep.map(deepOf));
+    tooDeep.forEach((m, k) => out.push({ tone: "warning", text: `${m.label} is ${fmt(deepOf(m))} deep, deeper than run ${r.id} (${fmt(r.depth)}).`, ...(k === 0 ? { fix: { kind: /** @type {const} */ ("depth"), run: r.id, to: deepest } } : {}) }));
     if (r.kind !== "wall") {
       const doors = room.openings.filter((o) => o.wall === r.wall && o.kind !== "window" && o.from < r.to - TOL && o.to > r.from + TOL);
       for (const o of doors) out.push({ tone: "error", text: `Run ${r.id} crosses the ${o.kind} on wall ${wallName(r.wall)}.`, fix: { kind: "shorten", run: r.id, what: o.kind } });

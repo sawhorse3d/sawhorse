@@ -7,7 +7,7 @@
 // nothing for it), so a gap beside the cabinet is only a gap: the appliance goes against the cabinet, and a neighbour that
 // stands too near is refused with the gap said.
 import { bareName, defaults, KIND_WORD, membership, nextRunId, overLinked, TOL, wallLabel, wallName } from "./room.js";
-import { KIND_KEYS, KINDS } from "./appliancekinds.js";
+import { aKind, KIND_KEYS, KINDS } from "./appliancekinds.js";
 import { addAppliance, startSize } from "./appliances.js";
 import { axis, blocker, inOpening, shares } from "./besidegeo.js";
 export { besideSection } from "./besidepanel.js";
@@ -53,13 +53,13 @@ export function beside(room, cabs, cabId, side, kind, fmt, sizes = defaults(fals
   const on = runOfCab(room, cabs, cabId);
   if (!on) return { error: `Place ${name} first.` };
   const r = on.run;
-  if (!besideKinds(room, cabs, cabId).includes(kind)) return { error: `A ${k.label.toLowerCase()} does not go beside ${name}: run ${r.id} is ${KIND_WORD[r.kind]}.` };
+  if (!besideKinds(room, cabs, cabId).includes(kind)) return { error: `${aKind(kind, true)} does not go beside ${name}: run ${r.id} is ${KIND_WORD[r.kind]}.` };
   const ax = axis(room, r.wall);
   const right = side === "right";
   const s = startSize(kind);
   if (width != null) s.width = width;
   const need = s.clear.left + s.width + s.clear.right;
-  const what = `a ${k.label.toLowerCase()} with its sides needs ${fmt(need)}`;
+  const what = `${aKind(kind)} with its sides needs ${fmt(need)}`;
   // The cabinet's ends along the wall, and the space the appliance takes against one of them.
   const c0 = ax.span(r)[0] + on.t0;
   const c1 = ax.span(r)[0] + on.t1;
@@ -81,7 +81,7 @@ export function beside(room, cabs, cabId, side, kind, fmt, sizes = defaults(fals
   const open = typeof r.wall === "number" ? inOpening(room, ax, r.wall, x0 + s.clear.left, x1 - s.clear.right, z0, z0 + s.height) : null;
   if (open) {
     const word = open.kind === "window" ? "cover the window" : `stand in the ${open.kind}`;
-    return { error: `A ${k.label.toLowerCase()} ${side} of ${name} would ${word} on wall ${wallName(r.wall)}.`, more: `Move the ${open.kind} (Doors and windows), or add it on the other side.` };
+    return { error: `${aKind(kind, true)} ${side} of ${name} would ${word} on wall ${wallName(r.wall)}.`, more: `Move the ${open.kind} (Doors and windows), or add it on the other side.` };
   }
   // The appliances of the run, kept where they stand when its left end moves.
   const lift = target ? ax.span(target)[0] - from : 0;
@@ -94,7 +94,7 @@ export function beside(room, cabs, cabId, side, kind, fmt, sizes = defaults(fals
     return { error: `${where}; ${what}.`, more: `Move ${hit.name} away${hit.cab ? " (Place)" : ""}, or make the ${k.label.toLowerCase()} narrower (Appliances).`, gap: hit.gap };
   }
   const clash = room.runs.find((o) => o.id !== run.id && o.wall === r.wall && shares(run, o) && !overLinked(room, run, o) && Math.min(ax.span(o)[1], ax.span(run)[1]) - Math.max(ax.span(o)[0], ax.span(run)[0]) > TOL);
-  if (clash) return { error: `Run ${clash.id} is ${KIND_WORD[clash.kind]} and stands where a ${k.label.toLowerCase()} would go: shorten it (Change run).`, more: "Base and tall runs share the floor, so they cannot overlap." };
+  if (clash) return { error: `Run ${clash.id} is ${KIND_WORD[clash.kind]} and stands where ${aKind(kind)} would go: shorten it (Change run).`, more: "Base and tall runs share the floor, so they cannot overlap." };
   const added = addAppliance(next, cabs, kind, run.id, { at: x0 + s.clear.left - ax.span(run)[0], ...(width != null ? { width } : {}) });
   return "error" in added ? added : { ...added, run, made: !target };
 }
