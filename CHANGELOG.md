@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Cabinet generator: the wide-shelf Check row quotes the standards, 2026-12-05)
+
+- **"Shelf spans X" now says where the number comes from.** The row for a shelf wider than 36 in between the sides keeps its value and its test (past 36 in, advice only, no part changes), but its text drops "cabinetmakers put a shelf at 32 to 36 in" (a forum figure) for what the research read: AWS allows a sag of the length over 144 (1/4 in in 36 in) and JLC puts a 3/4 in plywood shelf at 26 in (22 in for canned goods) before it sags visibly (docs/research/design-tips-sources.md). The plan and the cuts are unchanged.
+
 ### Added (Room layout: design tips worked out from the room, 2026-12-05)
 
 - **Where a run ends at a wall, and an inside corner, get a tip with its quote.** `plugins/room-layout/tips.js` reads a room and its cabinets and returns one line for each place a quoted measure is short: a run that stops 2 in (50 mm) or less from a wall (scribe it or fill it; AWS-10 and Barker), 2 in to under 9 in from one (a filler of that size, or a wider end cabinet; Blum's hinge limit; no drawer width limit was found), and an inside corner where two runs meet with no corner cabinet in it (NKBA Guideline 29, AWS-10, JLC). Each carries its source key and its quote from [docs/research/design-tips-sources.md](docs/research/design-tips-sources.md). Nothing shows yet (the switch is a later commit); nothing in a room, its cabinets, its findings or its files changes.

@@ -556,7 +556,7 @@ export const MATERIALS = {
   drawerFronts: { name: "Drawer front plywood", color: rgba([170, 140, 100, 255]) },
 };
 
-/** The widest span a 3/4 in plywood shelf is advised to cross between the sides: 36 in (914.4 mm). */
+/** The span past which a 3/4 in plywood shelf is advised a support: 36 in (914.4 mm), where AWS's L/144 sag is 1/4 in (design-tips-sources.md). */
 const SHELF_SPAN = 36 * IN;
 
 /** The three carcass-class sheets, which a cabinet's `stock` names (a project sheet). */
@@ -2812,8 +2812,8 @@ function build(s, metric) {
     });
   }
   if (shelfFront) note(shelfZs.length === 1 ? "Shelf" : "Shelves", `Set back ${both(shelfFront)} from the cabinet's front: ${blind ? `behind the blind stile (${both(t)})` : `behind the inset door (${both(td)})`} and ${blind ? "clear of it" : "its bumpers"}`, "-", "-", "CNC (profile)");
-  // A wide shelf: advice only (a trade rule of thumb, docs/research/shelf-span-sources.md); no part changes.
-  if (shelfZs.length && innerW > SHELF_SPAN + 1e-9) note(shelfZs.length === 1 ? "Shelf" : "Shelves", `Shelf spans ${both(innerW)}: cabinetmakers put a 3/4 in plywood shelf at 32 to 36 in before it sags under load (trade opinion, not a standard: docs/research/shelf-span-sources.md). A centre support or a front edge strip is the usual answer`, "-", "-", "Check");
+  // A wide shelf: advice only (AWS L/144 and JLC's span table, docs/research/design-tips-sources.md); no part changes.
+  if (shelfZs.length && innerW > SHELF_SPAN + 1e-9) note(shelfZs.length === 1 ? "Shelf" : "Shelves", `Shelf spans ${both(innerW)}: AWS allows a sag of the length over 144 (1/4 in in 36 in) and JLC puts a 3/4 in plywood shelf at 26 in (22 in for canned goods) before it sags visibly; a centre support or a front edge strip is the usual answer (docs/research/design-tips-sources.md).`, "-", "-", "Check");
   if (throughDados) {
     note("Sides", `Through dados ${both(t + s.fit)} wide, run out of the front edge; rails are plain rectangles (no notches)`, "-", both(s.dadoDepth), "CNC (pocket)");
     note("Rails", `Tongues ${both(tongue)} long, into dados that run out of the front edge: no front corner notch`, "-", "-", "CNC (profile)");
