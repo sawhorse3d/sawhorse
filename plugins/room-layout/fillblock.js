@@ -10,18 +10,24 @@ import { membership } from "./room.js";
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").Run} Run */
 /** @typedef {import("./room.js").Cab} Cab */
-/** What was asked and came back: `offers` null when the Cabinet generator did not answer. @typedef {{ offers: import("./fillrun.js").Offer[] | null, why: string }} Answer */
+/** What was asked and came back: `offers` null when the Cabinet generator did not answer, and then `at`: when (the host's clock). @typedef {{ offers: import("./fillrun.js").Offer[] | null, why: string, at?: number }} Answer */
+
+/** How long a "did not answer" is kept before the next redraw asks again (the Cabinet generator may have been enabled or started since). Timing only: nothing is cut from it. */
+export const ASK_AGAIN_MS = 2000;
 
 /**
- * @param {{ ask: (plugin: string, request: string, data: unknown) => Promise<unknown>, notify: (text: string, kind?: "warning") => unknown, fmt: (m: number) => string, redraw: () => unknown }} host
+ * @param {{ ask: (plugin: string, request: string, data: unknown) => Promise<unknown>, notify: (text: string, kind?: "warning") => unknown, fmt: (m: number) => string, redraw: () => unknown, now?: () => number }} host
  */
 export function createFill(host) {
+  const now = host.now ?? Date.now;
   /** The run the Run tool drew last. @type {string | null} */
   let just = null;
   /** Runs the person left empty. @type {Set<string>} */
   const left = new Set();
-  /** What each run and length was asked and answered, and what is still being asked: by "B|1.447" (run, length in mm). @type {Map<string, Answer | "asking">} */
+  /** What each run and length was asked and answered: by "B|1447000|base" (run, length, kind). @type {Map<string, Answer>} */
   const asked = new Map();
+  /** The keys being asked now. @type {Set<string>} */
+  const asking = new Set();
 
   /** The run the block is for: the one picked in the Runs group, else the one just drawn; only an empty run not left. @param {Room} room @param {Cab[]} cabs @param {string} picked */
   function target(room, cabs, picked) {
@@ -44,20 +50,30 @@ export function createFill(host) {
     /** Ask for the offers the block needs now, once; the redraw comes when they land. Never waits: the Cabinet generator may be busy. @param {Room} room @param {Cab[]} cabs @param {string} picked */
     sync(room, cabs, picked) {
       const r = target(room, cabs, picked);
-      if (!r || asked.has(keyOf(r))) return;
+      if (!r) return;
       const key = keyOf(r);
-      asked.set(key, "asking");
+      const was = asked.get(key);
+      // An answer is kept; no answer (the Cabinet generator off, starting or refusing) is asked again, but not on every redraw.
+      if (asking.has(key) || (was && (was.offers !== null || now() - (was.at ?? 0) < ASK_AGAIN_MS))) return;
+      // While it is asked again the line that is up stays up.
+      asking.add(key);
       void host.ask(CABINETS, OFFERS, offersAsk(r)).then(
-        (a) => asked.set(key, readOffers(a, r.to - r.from)),
-        () => asked.set(key, { offers: null, why: "" }),
-      ).then(() => host.redraw());
+        (a) => {
+          const read = readOffers(a, r.to - r.from);
+          asked.set(key, read.offers === null ? { ...read, at: now() } : read);
+        },
+        () => asked.set(key, { offers: null, why: "", at: now() }),
+      ).then(() => {
+        asking.delete(key);
+        return host.redraw();
+      });
     },
 
     /** The fields for the top of the panel: a note and a button for each offer and for leaving it empty; none when there is nothing to say. @param {Room} room @param {Cab[]} cabs @param {string} picked */
     fields(room, cabs, picked) {
       const r = target(room, cabs, picked);
       const a = r ? asked.get(keyOf(r)) : null;
-      if (!r || !a || a === "asking") return [];
+      if (!r || !a) return [];
       const note = fillNote(r.id, host.fmt(r.to - r.from), a.offers, a.why);
       return [{ type: /** @type {const} */ ("note"), id: "fillRun", ...note, tone: /** @type {const} */ ("info") }, ...fillButtons(a.offers ?? [], host.fmt).map((b) => ({ type: /** @type {const} */ ("button"), ...b }))];
     },
@@ -70,7 +86,7 @@ export function createFill(host) {
         return host.redraw();
       }
       const a = r ? asked.get(keyOf(r)) : null;
-      const offer = a && a !== "asking" ? a.offers?.find((o) => `fillRun_${o.count}` === id) : null;
+      const offer = a ? a.offers?.find((o) => `fillRun_${o.count}` === id) : null;
       if (!r || !offer) return host.redraw();
       const plan = fillPlan(room, r, offer, cabs);
       if (plan.error !== undefined) return void host.notify(plan.error, "warning");

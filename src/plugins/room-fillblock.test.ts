@@ -1,7 +1,7 @@
 // The block at the top of the Room panel that asks what to fill an empty run with: which run it is for, asked once for each run and
 // length (and never waited for), the fields, and what a press does, against a stand-in for the Cabinet generator.
 import { describe, expect, it, vi } from "vitest";
-import { createFill } from "../../plugins/room-layout/fillblock.js";
+import { ASK_AGAIN_MS, createFill } from "../../plugins/room-layout/fillblock.js";
 import { emptyRoom, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
 
 const IN = 0.0254;
@@ -20,6 +20,7 @@ function stand(answer: (request: string, data: unknown) => unknown) {
   const asks: { request: string; data: unknown }[] = [];
   const notes: [string, string | undefined][] = [];
   const redraw = vi.fn();
+  const clock = { t: 1_000_000 };
   const fill = createFill({
     ask: async (plugin, request, data) => {
       expect(plugin).toBe("com.sawhorse3d.cabinet-generator");
@@ -29,8 +30,9 @@ function stand(answer: (request: string, data: unknown) => unknown) {
     notify: (t, k) => void notes.push([t, k]),
     fmt: say,
     redraw,
+    now: () => clock.t,
   });
-  return { fill, asks, notes, redraw };
+  return { fill, asks, notes, redraw, clock };
 }
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const ids = (f: { id?: string }[]) => f.map((x) => x.id);
@@ -95,6 +97,37 @@ describe("which run the block is for", () => {
       { type: "note", id: "fillRun", text: "Run B is empty · 57 in. Make a cabinet in the Cabinet panel, then Place it.", tone: "info" },
       { type: "button", id: "fillRun_0", label: "Leave it empty" },
     ]);
+  });
+
+  it("no answer is asked again once the Cabinet generator may be back, but not on every redraw; an answer is kept", async () => {
+    let on = false;
+    const { fill, asks, clock } = stand(() => {
+      if (!on) throw new Error("not running");
+      return offers(57);
+    });
+    const r = room(run("B", 10, 67));
+    fill.drawn("B");
+    fill.sync(r, [], "");
+    await settle();
+    expect(asks).toHaveLength(1);
+    // Redraws right after (the answer's own redraw among them) ask nothing.
+    fill.sync(r, [], "");
+    clock.t += ASK_AGAIN_MS - 1;
+    fill.sync(r, [], "");
+    expect(asks).toHaveLength(1);
+    // Later, the Cabinet generator is on: the next redraw asks, the old line stays up meanwhile, then the offers show.
+    on = true;
+    clock.t += 1;
+    fill.sync(r, [], "");
+    expect(asks).toHaveLength(2);
+    expect(fill.fields(r, [], "")[0]).toMatchObject({ text: "Run B is empty · 57 in. Make a cabinet in the Cabinet panel, then Place it." });
+    fill.sync(r, [], "");
+    expect(asks).toHaveLength(2);
+    await settle();
+    expect(fill.fields(r, [], "")[0]).toMatchObject({ text: "Run B is empty · 57 in. Fill with:" });
+    clock.t += 10 * ASK_AGAIN_MS;
+    fill.sync(r, [], "");
+    expect(asks).toHaveLength(2);
   });
 
   it("an answer that is not offers is treated as no answer", async () => {
