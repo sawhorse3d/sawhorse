@@ -63,7 +63,11 @@ describe("the Tips switch in the room panel", () => {
     // The check itself does not know about tips.
     expect(check(rm, [cab], fmt).map((f) => f.text)).toEqual(["Run A: 2 in left over at its left end (select a cabinet of that row: its checks offer what fills the gap)."]);
     // What the body was before the switch existed: these fields, in this order, the status line first.
-    expect(off.filter((f) => !SWITCH.has(f.id ?? "")).map((f) => f.id ?? f.type)).toEqual(["status", "f0", "fix0", "f1", "fix1", "snapOn", "snapNear", "room", "paint_wall", "paint_half", "paint_line", "paint_walkway", "paint_door", "paint_window", "pick", "wallHeight", "thickness", "paintNote", "unraise", "toggleWalls", "clearRoom", "wallTable", "editWall", "runs", "appliances", "openings", "cabinets", "tops", "lights"]);
+    expect(off.filter((f) => !SWITCH.has(f.id ?? "")).map((f) => f.id ?? f.type)).toEqual(["status", "f0", "fix0", "f1", "fix1", "snapOn", "snapNear", "walls", "room", "paint_wall", "paint_half", "paint_line", "paint_walkway", "paint_door", "paint_window", "pick", "wallHeight", "thickness", "paintNote", "unraise", "clearRoom", "wallTable", "editWall", "runs", "appliances", "openings", "cabinets", "tops", "lights"]);
+    // The Walls control sits right after Snap and its distance: Full to start, Low, Hidden; the old button is gone.
+    expect(off.find((f) => f.id === "walls")).toMatchObject({ type: "select", label: "Walls", value: "full", options: [{ value: "full", label: "Full" }, { value: "low", label: "Low" }, { value: "hidden", label: "Hidden" }] });
+    expect(off.map((f) => f.id).indexOf("walls")).toBe(off.map((f) => f.id).indexOf("snapNear") + 1);
+    expect(off.some((f) => f.id === "toggleWalls")).toBe(false);
     const offJson = JSON.stringify(off.filter((f) => !SWITCH.has(f.id ?? "")));
 
     await cfg.onChange("tips", { tips: true });

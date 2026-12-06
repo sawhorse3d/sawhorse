@@ -20,6 +20,8 @@
 import { events, model, storage, ui, units } from "sawhorse";
 import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runFor, runRect, runTakes, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, startOn, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, wrongKind, isPlain } from "./room.js";
 import { MOST, tips } from "./tips.js";
+import { aimHeight, faceLines, wallUnderRay } from "./aim.js";
+import { LOW_TAG, lowItems, lowWall } from "./lowwall.js";
 import { roomItems } from "./items.js";
 import { applianceAction, applianceChange, applianceFindings, applianceSection } from "./appliances.js";
 import { flipWalls, goesLine, removeRoomLine, removeWall } from "./walledit.js";
@@ -33,7 +35,7 @@ import { planPicture } from "./plan.js";
 import { drawPlan } from "./planimage.js";
 import { sayArea, topAreas, topCost, topFinish, topsStale } from "./countertops.js";
 import { planLights, STRIPS, TIED_WHY } from "./lights.js";
-import { NO_WALL, noRoomLine, onlyLeftLine, overlapLine, placeNo, roomStatus, spanStatus, topSetLine } from "./words.js";
+import { afterRun, NO_WALL, NO_WALL_TO_PLACE, noRoomLine, onlyLeftLine, overlapLine, placeLabel, placeMore, placeNo, roomStatus, spanStatus, topSetLine } from "./words.js";
 import { caughtLine, gridOf, nearOf, penTail, readSnap, sayAfter, snapDefaults } from "./snap.js";
 
 /** @typedef {import("./room.js").Room} Room */
@@ -205,10 +207,14 @@ async function missingMaterials() {
 }
 
 /** Replace the room in the model with `next`, one undo step named `title`. The old group goes
- * last (its ids are not free for the new one's), unlocked first: a locked group is not deleted.
+ * last (its ids are not free for the new one's), unlocked first: a locked group is not deleted. While the Walls control says
+ * Low (`mode`, the control's own state unless the caller changes it) the group also holds the walls' low stand-ins (lowwall.js),
+ * made here and nowhere else, so every rebuild of the room keeps them in step; with any other mode there are none, and the
+ * tag they were on is deleted with them.
  * @param {Room} next @param {string} title @param {(b: import("sawhorse").Batch) => void} [more] more ops in the same step
- * @param {Cab[]} [cabsNow] the cabinets as they will stand after `more` (their countertops follow them) */
-async function build(next, title, more, cabsNow) {
+ * @param {Cab[]} [cabsNow] the cabinets as they will stand after `more` (their countertops follow them)
+ * @param {WallsMode} [mode] the Walls mode the room is built in */
+async function build(next, title, more, cabsNow, mode = wallsMode) {
   const doc = await model.document();
   if (doc.context != null) {
     await ui.notify("Leave the cabinet you are inside first: click empty space with Select.", { kind: "warning" });
@@ -216,8 +222,10 @@ async function build(next, title, more, cabsNow) {
   }
   await syncFinish();
   const b = model.batch(title);
-  const tagOf = { walls: WALLS_TAG, runs: RUNS_TAG, tops: TOPS_TAG, appliances: APPLIANCES_TAG };
-  const items = roomItems(next, cabsNow ?? (await cabinets())).map(({ tag, mat, ...solid }) => ({ ...solid, group: ROOM, tag: tagOf[tag], material: MATERIALS[mat].name }));
+  const tagOf = { walls: WALLS_TAG, runs: RUNS_TAG, tops: TOPS_TAG, appliances: APPLIANCES_TAG, low: LOW_TAG };
+  const standIns = mode === "low" ? lowItems(next, lowWall(metric())) : [];
+  const staleLow = !standIns.length && groupId != null && (await model.solids()).some((x) => x.tag === LOW_TAG);
+  const items = [...roomItems(next, cabsNow ?? (await cabinets())), ...standIns].map(({ tag, mat, ...solid }) => ({ ...solid, group: ROOM, tag: tagOf[tag], material: MATERIALS[mat].name }));
   /** @type {import("sawhorse").Ref | null} */
   let made = null;
   if (items.length) {
@@ -237,12 +245,15 @@ async function build(next, title, more, cabsNow) {
   if (groupId != null) {
     b.op({ op: "set_locked", items: [{ node: groupId }], locked: false });
     b.op({ op: "delete_node", node: groupId });
+    // The stand-ins' tag goes with them: a room that is not in Low leaves no trace of it.
+    if (staleLow) b.op({ op: "delete_tag", tag: LOW_TAG });
   }
   try {
     const result = await b.commit();
     const id = made ? /** @type {number} */ (result.value(made.get("groups.0"))) : null;
     room = next;
     groupId = id;
+    wallsMode = mode;
     if (id != null) {
       const all = await kept();
       delete all[`g${id}`];
@@ -453,8 +464,11 @@ let painter = null;
 let picking = false;
 let open = /** @type {"room" | "runs" | "appliances" | "openings" | "cabinets" | "tops" | "lights" | null} */ ("room");
 let editRun = "";
-/** Whether the walls' tag is shown, as this panel last set it. */
-let wallsShown = true;
+/** What the Walls control says, as the model has it (refresh reads it back): Full is the walls' tag shown, Low the tag hidden
+ * with short stand-ins (lowwall.js) shown in their place, Hidden neither. @typedef {"full" | "low" | "hidden"} WallsMode
+ * @type {WallsMode} */
+let wallsMode = "full";
+const WALLS_WORD = { full: "Full", low: "Low", hidden: "Hidden" };
 let editOpening = "";
 let editHalf = "";
 let editWall = "";
@@ -524,6 +538,12 @@ function body() {
   const out = [];
   const errors = findings.filter((f) => f.tone === "error").length;
   out.push({ type: "note", id: "status", text: roomStatus({ planned: hasPlan(), errors, placed: lastCabs.length - loose.length, runs: room.runs.length }), tone: errors ? "error" : "info" });
+  // A cabinet on no run: a button to put it on one, here where the eye lands (the Cabinets group may be shut).
+  if (loose.length && !faces(room).length) out.push({ type: "note", id: "placeNoWall", text: NO_WALL_TO_PLACE, tone: "info" });
+  else if (loose.length) {
+    loose.slice(0, 3).forEach((c, k) => out.push({ type: "button", id: `placeIt_${c.id}`, label: placeLabel(bareName(c.name)), primary: k === 0 }));
+    if (loose.length > 3) out.push({ type: "note", id: "placeMore", text: placeMore(loose.length - 3), tone: "info" });
+  }
   out.push({ type: "checkbox", id: "tips", label: "Tips", value: settings.tipsOn }, help("Tips from kitchen guidelines, woodwork standards and makers; Why? says who. Off: nothing changes.", undefined, "tipsNote"));
   if (planNow) out.push({ type: "image", id: "plan", src: planNow, alt: "The room from above: walls solid, half walls dotted, invisible walls dashed, runs filled", width: 276 });
   findings.slice(0, 12).forEach((f, k) => {
@@ -536,6 +556,7 @@ function body() {
   }
 
   out.push({ type: "checkbox", id: "snapOn", label: "Snap", value: settings.snapOn }, length("snapNear", "Catch within", settings.snapNear));
+  if (hasPlan()) out.push({ type: "select", id: "walls", label: "Walls", value: wallsMode, options: Object.entries(WALLS_WORD).map(([value, label]) => ({ value, label })) });
   out.push(section("room", "1 · Room", roomSummary(), open === "room"));
   if (open === "room") {
     // The painter: one row of kinds, the one painting highlighted (Wall in a new room), its sizes under it.
@@ -560,7 +581,7 @@ function body() {
     if (room.sketch) out.push({ type: "button", id: "raise", label: "Raise the walls", primary: hasPlan() && !painter });
     else if (hasPlan()) out.push({ type: "button", id: "unraise", label: "Back to the sketch" });
     if (walled && !room.walls.closed && !room.walls.more) out.push({ type: "button", id: "flip", label: "Room on the other side of the walls" });
-    if (hasPlan()) out.push({ type: "button", id: "toggleWalls", label: wallsShown ? "Hide walls" : "Show walls" }, { type: "button", id: "clearRoom", label: "Remove the room" });
+    if (hasPlan()) out.push({ type: "button", id: "clearRoom", label: "Remove the room" });
     if (walled) {
       const walls = segs(room.walls);
       out.push({ type: "table", id: "wallTable", columns: ["Wall", "Length"], rows: walls.map((g) => [`${wallName(g.i)}`, fmt(g.len)]), align: ["left", "right"] });
@@ -726,7 +747,7 @@ function refresh() {
       // As the model has it (an undo or the Tags pane may have changed it).
       const solids = await model.solids();
       const walls = solids.filter((x) => x.tag === WALLS_TAG);
-      wallsShown = !walls.length || walls.some((x) => x.visible);
+      wallsMode = !walls.length || walls.some((x) => x.visible) ? "full" : solids.some((x) => x.tag === LOW_TAG && x.visible) ? "low" : "hidden";
       findings = [...sketchFindings(room, fmt), ...check(room, lastCabs, fmt, proj, lastFrames), ...applianceFindings(room, lastCabs, fmt)];
       // Tips are only a help: one that cannot be worked out must not stop the check from showing.
       tipList = [];
@@ -759,6 +780,25 @@ const rebuild = async (next, title) => {
   return ok;
 };
 
+/** The Walls control: Full shows the walls' tag, Hidden hides it, Low hides it and builds the stand-ins (in the room's own build, one
+ * undo step with the tag change). Full and Hidden of a room with no stand-ins change only the tag. @param {WallsMode} mode */
+async function setWalls(mode) {
+  if (mode === wallsMode) return;
+  const title = `Walls: ${WALLS_WORD[mode]}`;
+  const tag = (/** @type {import("sawhorse").Batch} */ b) => b.op({ op: "set_tag_visible", tag: WALLS_TAG, visible: mode === "full" });
+  if (groupId != null && (mode === "low" || wallsMode === "low")) await build(room, title, tag, undefined, mode);
+  else {
+    const b = model.batch(title);
+    tag(b);
+    try {
+      await b.commit();
+    } catch (e) {
+      await ui.notify(`Walls: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
+    }
+  }
+  await refresh();
+}
+
 /** A length the panel or the Pick tool asked for: rebuilt, or refused with why (one undo step each). @param {ReturnType<typeof lengthChange>} x */
 const applyLength = (x) => ("error" in x ? ui.notify(x.error, { kind: "error" }) : rebuild(x.room, x.title));
 
@@ -771,6 +811,7 @@ panel = await ui.registerPanel({
       open = v ? id : null;
       return panel?.setBody(body());
     }
+    if (id === "walls") return typeof v === "string" && v in WALLS_WORD ? setWalls(/** @type {WallsMode} */ (v)) : undefined;
     if (id === "tips") {
       settings.tipsOn = v === true;
       await saveSettings();
@@ -884,11 +925,8 @@ panel = await ui.registerPanel({
       if (f?.kind === "pack" && f.run) await packRun(f.run);
       else if (f?.kind === "shorten" && f.run) await shortenRun(f.run);
       else if (f?.kind === "relabel") await relabelAll();
-      else if (f?.kind === "place" && f.cab != null) {
-        // The Place tool picks up the one cabinet selected.
-        await model.select([{ kind: "instance", id: f.cab }]);
-        return ui.activateTool("place");
-      } else if (f?.kind === "change" && f.run) {
+      else if (f?.kind === "place" && f.cab != null) return placeCabinet(f.cab);
+      else if (f?.kind === "change" && f.run) {
         open = "runs";
         editRun = f.run;
       }
@@ -939,7 +977,7 @@ panel = await ui.registerPanel({
       const k = settings.runKind;
       const { runs, why } = runsAlong(room, g.i, k, settings[k]);
       if (!runs.length) return ui.notify(`${faceLabel(g)}: ${why}`, { kind: "error" });
-      if (await rebuild({ ...room, runs: [...room.runs, ...runs] }, `Run ${runs.map((r) => r.id).join(", ")}`)) await ui.notify(`Run ${runs.map((r) => `${r.id} ${fmt(r.to - r.from)}`).join(", ")} on ${faceLabel(g).split(" · ")[0].toLowerCase()}. Click Place a cabinet to put cabinets on it.`);
+      if (await rebuild({ ...room, runs: [...room.runs, ...runs] }, `Run ${runs.map((r) => r.id).join(", ")}`)) await ui.notify(`Run ${runs.map((r) => `${r.id} ${fmt(r.to - r.from)}`).join(", ")} on ${faceLabel(g).split(" · ")[0].toLowerCase()}. ${afterRun({ cabinets: lastCabs.length, loose: membership(room, lastCabs).loose.length })}`);
       return;
     }
     if (id === "drawOpening") return ui.activateTool("opening");
@@ -956,19 +994,11 @@ panel = await ui.registerPanel({
       return rebuild({ ...room, halves: room.halves.filter((x) => x.id !== h.id), runs: room.runs.filter((r) => halfOf(room, r.wall)?.half.id !== h.id) }, `Remove half wall H${h.id}`);
     }
     if (id === "place") return ui.activateTool("place");
+    const placeIt = /^placeIt_(\d+)$/.exec(id);
+    if (placeIt) return placeCabinet(Number(placeIt[1]));
     const add = /^add_(\d+)_([A-Z]{1,2})$/.exec(id);
     if (add) return addToRun(Number(add[1]), add[2]).then(refresh);
     if (id === "relabel") return relabelAll().then(refresh);
-    if (id === "toggleWalls") {
-      const b = model.batch(wallsShown ? "Hide the walls" : "Show the walls");
-      b.op({ op: "set_tag_visible", tag: WALLS_TAG, visible: !wallsShown });
-      try {
-        await b.commit();
-      } catch (e) {
-        await ui.notify(`Walls: ${e instanceof Error ? e.message : String(e)}`, { kind: "error" });
-      }
-      return refresh();
-    }
     if (id === "flip") {
       // With the walls in one piece there is nothing to pick: the piece turns. In several, the picked wall says which.
       const i = editWall === "" ? (room.walls.more ? -1 : 0) : Number(editWall);
@@ -1025,10 +1055,14 @@ function guarded(spec) {
 /** @type {import("sawhorse").Plane} */
 const FLOOR = { origin: [0, 0, 0], normal: [0, 0, 1] };
 
-/** Where the cursor is on the floor: the snap when it is on the floor, else the eye ray down to it.
- * @param {import("sawhorse").ToolEvent} e @returns {V2 | null} */
+/** Where the cursor is on the floor: the snap when it is on the floor, else (walls not shown) the foot of a wall the eye ray
+ * meets first, else the eye ray down to the floor. @param {import("sawhorse").ToolEvent} e @returns {V2 | null} */
 function floorPoint(e) {
   if (e.snap && Math.abs(e.snap.point[2]) < 1e-6) return [e.snap.point[0], e.snap.point[1]];
+  if (wallsMode !== "full") {
+    const w = wallUnderRay(room, e.ray, aimHeight(metric()));
+    if (w) return w;
+  }
   const { origin, dir } = e.ray;
   if (Math.abs(dir[2]) > 1e-9) {
     const t = -origin[2] / dir[2];
@@ -1041,10 +1075,21 @@ function floorPoint(e) {
 const v3 = (p, z = 0) => [p[0], p[1], z];
 const lift = 2 * MARK;
 
-/** The room's runs and openings, drawn and named, for a tool's picture. */
+/** A line on the floor along each wall face, worked out once per room: drawn while the walls are not, so there is a wall to aim at. @type {WeakMap<object, any[]>} */
+const wallLineCache = new WeakMap();
+function wallLines() {
+  let c = wallLineCache.get(room);
+  if (!c) {
+    c = faceLines(room).map(([a, b]) => ({ kind: "segments", points: [v3(a, lift), v3(b, lift)], color: "muted", width: 2 }));
+    wallLineCache.set(room, c);
+  }
+  return c;
+}
+
+/** The room's runs and openings, drawn and named, for a tool's picture; with the walls not shown, a line on the floor for each wall face. */
 function roomPicture() {
   /** @type {any[]} */
-  const overlay = [];
+  const overlay = wallsMode === "full" ? [] : [...wallLines()];
   /** @type {{ at: V3, text: string }[]} */
   const labels = [];
   for (const r of room.runs) {
@@ -1184,6 +1229,12 @@ async function showSpan(tool, which) {
   });
 }
 
+/** Select one cabinet and start the Place tool, which picks up the one selected. @param {number} id the cabinet's model id */
+async function placeCabinet(id) {
+  await model.select([{ kind: "instance", id }]);
+  return ui.activateTool("place");
+}
+
 /** Add the run or opening from `a` to `b` on `wall`. @param {"run" | "opening"} which @param {WallKey} wall @param {number} a @param {number} b @param {number} keep where it was started */
 async function addSpan(which, wall, a, b, keep) {
   if (b - a <= TOL) return;
@@ -1193,7 +1244,7 @@ async function addSpan(which, wall, a, b, keep) {
     const r = clearOfDoors(room, draftRun(wall, a, b), keep);
     if (!r) return ui.notify("Start the run past the door or walkway: base and tall runs stop at them.", { kind: "error" });
     const cut = r.to - r.from < b - a - TOL;
-    if (await rebuild({ ...room, runs: [...room.runs, r] }, `Run ${r.id}`)) await ui.notify(`Run ${r.id}: ${fmt(r.to - r.from)} on wall ${wallName(wall)}${cut ? ", stopped at the door" : ""}. Click Place a cabinet to put cabinets on it.`);
+    if (await rebuild({ ...room, runs: [...room.runs, r] }, `Run ${r.id}`)) await ui.notify(`Run ${r.id}: ${fmt(r.to - r.from)} on wall ${wallName(wall)}${cut ? ", stopped at the door" : ""}. ${afterRun({ cabinets: lastCabs.length, loose: membership(room, lastCabs).loose.length })}`);
     return;
   }
   const k = settings.openKind;
