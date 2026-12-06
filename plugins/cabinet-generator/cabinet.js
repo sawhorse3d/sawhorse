@@ -1020,8 +1020,9 @@ const atMost = (/** @type {number} */ m) => bound(m, false);
 /**
  * What Generate will say it is making.
  * @param {Sizes} s @param {(m: number) => string} format @param {boolean} metric
+ * @param {(text: string) => string} [unit] puts the document's unit after lengths written by `format` (none: as they are)
  */
-export function phrase(s, format, metric) {
+export function phrase(s, format, metric, unit = (t) => t) {
   void metric;
   const n = s.shelves;
   const shelves = n ? `${n} ${s.shelfType === "adjustable" ? "adjustable" : s.shelfType === "slots" ? "loose" : "fixed"} ${n === 1 ? "shelf" : "shelves"}${s.shelfType === "slots" ? " in slots" : ""}` : "no shelves";
@@ -1035,11 +1036,11 @@ export function phrase(s, format, metric) {
       : s.layout === "doors"
         ? `doors, ${shelves}`
         : s.layout === "drawers"
-          ? `${drawers}${s.drawerFronts === "graduated" ? `, ${format(s.drawerFront)} top drawer` : ""}`
+          ? `${drawers}${s.drawerFronts === "graduated" ? `, ${unit(format(s.drawerFront))} top drawer` : ""}`
           : s.layout === "trash"
             ? s.trashUnit === "built" ? `trash pull-out, ${bins}` : `trash pull-out, ${TRASH_KITS[s.trashUnit].label}`
             : `${drawers} over a door, ${shelves}`;
-  return `${format(s.width)} × ${format(s.height)} × ${format(s.depth)}, ${layout}${s.base === "toekick" ? "" : ", no toe kick"}`;
+  return `${unit(`${format(s.width)} × ${format(s.height)} × ${format(s.depth)}`)}, ${layout}${s.base === "toekick" ? "" : ", no toe kick"}`;
 }
 
 /** @param {Sizes} s @param {boolean} metric @returns {string | null} */

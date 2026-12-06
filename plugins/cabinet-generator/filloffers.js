@@ -23,8 +23,7 @@ const newLeast = (/** @type {boolean} */ metric) => (metric ? 229 * MM : 9 * IN)
  * @typedef {{ id: "filler" | "scribe" | "wider" | "panel" | "new", label: string, help?: string, sizes?: Sizes, used: number, shift: number, width?: number }} Offer */
 /** @typedef {{ side: "left" | "right", gap: number, stop: string, line: string, why?: string, offers: Offer[] }} End */
 
-/** A length as the document shows it (units.format has no unit: the fields carry it), with the document's unit after it, for a sentence that stands alone. Feet and inches carry their own marks. @param {string} shown units.format's text @param {string} system units.system() @param {string} short units.short() */
-export const withUnit = (shown, system, short) => (system === "ft-in" || !short ? shown : `${shown} ${short}`);
+export { withUnit } from "./unitsay.js";
 
 /** "Run A: 2 3/8 in left over at the right end" (", before Base 3" when a cabinet stops it). @param {string} run @param {"left" | "right"} side @param {number} gap @param {string} stop @param {(m: number) => string} fmt */
 export const lineOf = (run, side, gap, stop, fmt) => `${run}: ${fmt(gap)} left over at the ${side} end${stop === run ? "" : `, before ${stop}`}`;
@@ -62,7 +61,7 @@ export function fillOffers({ row, run, others, metric, fmt, draft, blockers = []
       const allowance = s.endScribe > 0 ? s.endScribe : scribeStart(m);
       add("scribe", "Scribe filler", { ...s, [slot]: "scribe", [wide]: gap, endScribe: allowance }, gap, s.endScribe > 0 ? `Cut ${fmt(allowance)} wider, scribed to the wall.` : `Your setting: the scribe allowance is 0, so it is set to ${fmt(allowance)}.`);
     }
-    if (!(blindOn(s) && s.blind === side)) add("wider", `Make ${c.name} wider`, { ...s, width: s.width + gap }, gap);
+    if (!(blindOn(s) && s.blind === side)) add("wider", `Make ${c.name} ${fmt(gap)} wider`, { ...s, width: s.width + gap }, gap);
     if (free && Math.abs(gap - s.thickness) <= 0.5 * MM) add("panel", "End panel", { ...s, [slot]: "panel" }, s.thickness);
     if (draft) {
       // What stands beside the draft's sides: nothing for a bare side or one laminated by hand (the
@@ -71,7 +70,7 @@ export function fillOffers({ row, run, others, metric, fmt, draft, blockers = []
       const pieces = beside(draft.endLeft, draft.fillerLeft) + beside(draft.endRight, draft.fillerRight);
       const open = (draft.openLeft === "none" ? 0 : draft.openLeftWidth) + (draft.openRight === "none" ? 0 : draft.openRightWidth);
       const width = gap - pieces - open;
-      if (gap >= newLeast(m) - TOUCH && width >= newLeast(m) - TOUCH && !planCabinet({ ...draft, width }, m).error) list.push({ id: "new", label: "New cabinet", used: gap, shift: 0, width });
+      if (gap >= newLeast(m) - TOUCH && width >= newLeast(m) - TOUCH && !planCabinet({ ...draft, width }, m).error) list.push({ id: "new", label: `New cabinet, ${fmt(width)} wide`, used: gap, shift: 0, width });
     }
     const line = lineOf(run.name, side, gap, stop, fmt);
     const why = list.length ? undefined : free ? `Nothing fits: the planner takes no change here.` : `${key} side already has an end panel or filler: clear it in 11 · Ends, fillers and openings for a filler.`;

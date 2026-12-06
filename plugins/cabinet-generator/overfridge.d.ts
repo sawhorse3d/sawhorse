@@ -13,6 +13,8 @@ export interface Beside {
 }
 
 export function overFridgeSpace(p: {
+  /** Writes a length with the document's unit (none: eighths of an inch). */
+  fmt?: (m: number) => string;
   left: number;
   right: number;
   top: number;
