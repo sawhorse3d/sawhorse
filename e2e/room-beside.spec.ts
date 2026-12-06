@@ -4,7 +4,7 @@ import { action, drawRoom, drawRunA, empty, fld, generate, openRoomSection, plac
 
 // An appliance beside a cabinet, from the top of the Room panel: with one placed cabinet selected, "Add refrigerator right of ..."
 // puts the box against its side, lengthens the run to hold it, and one Ctrl+Z takes it all back. A side that cannot take it is
-// disabled, and the note says why when neither can.
+// gone: a side that cannot take it has no button, and the note says why when no button can go.
 
 const panel = (page: Page) => page.locator(`[data-panel="${roomPanel}"]`);
 /** Run A's length as the run table shows it (a bare number in the document's unit). */
@@ -46,7 +46,7 @@ test("a refrigerator right of a placed pantry: its box against the cabinet, the 
   // The run was the cabinet's width; it is lengthened by the 37 in the refrigerator needs. The selection is still the cabinet.
   await expect(runLength(page)).toHaveText("62 in");
   await expect(action(page, roomPanel, "besideLeft")).toBeVisible();
-  await expect(action(page, roomPanel, "besideRight")).toBeDisabled();
+  await expect(action(page, roomPanel, "besideRight")).toHaveCount(0);
 
   await page.keyboard.press("Escape");
   await page.keyboard.press("Control+z");
@@ -55,7 +55,7 @@ test("a refrigerator right of a placed pantry: its box against the cabinet, the 
   expect((await cabinetX(page))[0]).toBeCloseTo(c0, 3);
 });
 
-test("with a cabinet in the way on one side and the wall's end on the other, both buttons are disabled and the note says why", async ({ page }) => {
+test("with a cabinet in the way on one side and the wall's end on the other, no kind fits and the block is gone", async ({ page }) => {
   await start(page, true);
   await drawRoom(page, 120, 60);
   // A tall run 60 in long from the wall's first end: both cabinets stand on it, side by side.
@@ -66,11 +66,11 @@ test("with a cabinet in the way on one side and the wall's end on the other, bot
   await empty(page);
   await tall(page, "Cabinet 2", 37);
   await selectCabinet(page, "Cabinet 1");
-  await expect(action(page, roomPanel, "besideLeft")).toBeDisabled();
-  await expect(action(page, roomPanel, "besideRight")).toBeDisabled();
-  const why = panel(page).locator('[data-note="besideWhy"]');
-  await expect(why).toContainText("Cabinet 2 stands against Cabinet 1");
-  await expect(why).toContainText(/Wall 1 ends 0\b.* right of Cabinet 1/);
+  // Nothing can stand beside Cabinet 1 (the wall's end is flush with it, Cabinet 2 stands against it): no button, no note, no select.
+  await expect(panel(page).locator('[data-field="besideKind"]')).toHaveCount(0);
+  await expect(action(page, roomPanel, "besideLeft")).toHaveCount(0);
+  await expect(action(page, roomPanel, "besideRight")).toHaveCount(0);
+  await expect(panel(page).locator('[data-note="besideWhy"]')).toHaveCount(0);
   expect(await fridge(page)).toHaveLength(0);
   // No cabinet selected, nothing shown.
   await empty(page);
@@ -93,10 +93,10 @@ test("two tall cabinets 36 in apart: the refrigerator does not fit with its side
   expect(b - a).toBeCloseTo(36, 2);
   // Facing the wall, Cabinet 2 is the left one and Cabinet 1 stands 36 in to its right.
   await selectCabinet(page, "Cabinet 2");
-  await expect(action(page, roomPanel, "besideRight")).toBeDisabled();
+  await expect(action(page, roomPanel, "besideRight")).toHaveCount(0);
   await expect(panel(page).locator('[data-note="besideWhy"]')).toContainText("Cabinet 1 stands 36 in right of Cabinet 2");
   const fit = action(page, roomPanel, "besideFit_right");
-  await expect(fit).toHaveText("Add a 35 in refrigerator instead");
+  await expect(fit).toHaveText("Add a 35 in refrigerator right of Cabinet 2");
   await fit.click();
   await expect.poll(async () => (await solids(page)).filter((s) => Math.abs(s.max[0] - s.min[0] - 35) < 0.01 && Math.abs(s.max[2] - 70) < 0.01).length).toBe(1);
   const box = (await solids(page)).find((s) => Math.abs(s.max[0] - s.min[0] - 35) < 0.01 && Math.abs(s.max[2] - 70) < 0.01)!;
