@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (docs: dados or dowels, and the sources behind the cabinet generator's constants, 2026-12-05)
+
+- **Where each Blum figure and starting value comes from.** [docs/research/dado-vs-dowel-sources.md](docs/research/dado-vs-dowel-sources.md) quotes Blum's 563H specification and Process 32 on what makes a drawer moveable and what dowels and Confirmat need off the CNC, and the cabinet generator's constants now carry those quotes, or say plainly that they are starting values. Comments only: no value, part, cut or file changes.
+
 ### Fixed (plugins: a base frame goes where another plugin moves its cabinet, 2026-12-05)
 
 - **A plugin's move is followed like the person's.** When the room's Place, Add to run, Pack or Put on the floor moves a cabinet, the plugins that follow transforms (the cabinet generator, for a base frame) are asked the same way the Move tool asks them: the frame goes with the cabinet, in the same undo step. Before, only the app's own tools asked, and the frame was left behind. A plugin never follows its own batch. A follower's refusal refuses the batch, in one line.
