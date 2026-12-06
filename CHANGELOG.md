@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: right-click a face to put the selected cabinet against it, 2026-12-06)
+
+- **Where Place puts a cabinet is worked out in its own module (nothing changes).** `plugins/room-layout/placespot.js` holds the spot for a cursor over a run or against a wall that `main.js` held, with the room, the base frames and the snap passed in; the Place tool calls it, and a test (`src/plugins/room-placespot.test.ts`) says what it gives. The right-click on a face uses the same functions.
+
 ### Changed (docs: what the owner found laying out a fridge wall, and the fixes, 2026-12-06)
 
 - **[docs/ONE-FLOW.md](docs/ONE-FLOW.md) has a new section**: eight findings from a real layout (a ladder that does not follow its row, a ladder offered for uppers, two cabinets with one label, Place hidden in a folded group, walls that cannot be lowered, a run that makes no cabinets, an appliance that needs a run, no right-click on a face), each with what the code does today and its fix, in the order they are built.

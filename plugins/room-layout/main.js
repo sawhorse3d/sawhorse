@@ -18,7 +18,7 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runFor, runRect, runTakes, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, startOn, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, wrongKind, isPlain } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, nearestWall, nextRunId, packPlan, readHeights, readRoom, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain } from "./room.js";
 import { MOST, tips } from "./tips.js";
 import { aimHeight, faceLines, wallUnderRay } from "./aim.js";
 import { LOW_TAG, lowItems, lowWall } from "./lowwall.js";
@@ -36,6 +36,7 @@ import { drawPlan } from "./planimage.js";
 import { sayArea, topAreas, topCost, topFinish, topsStale } from "./countertops.js";
 import { planLights, STRIPS, TIED_WHY } from "./lights.js";
 import { afterRun, NO_WALL, NO_WALL_TO_PLACE, noRoomLine, onlyLeftLine, overlapLine, placeLabel, placeMore, placeNo, roomStatus, spanStatus, topSetLine } from "./words.js";
+import { spotFor as placeSpotFor } from "./placespot.js";
 import { caughtLine, gridOf, nearOf, penTail, readSnap, sayAfter, snapDefaults } from "./snap.js";
 
 /** @typedef {import("./room.js").Room} Room */
@@ -1537,54 +1538,9 @@ async function cabinetOf(it, cabs) {
   return null;
 }
 
-/** Where the carried cabinet goes for the cursor at `p`: the run it is over (its own kind first),
- * snapped against a neighbour, a run's end or the grid. @param {V2} p @param {Cab} c @param {Cab[]} cabs */
-function spotFor(p, c, cabs) {
-  const kind = kindOf(c);
-  const w = c.max[0] - c.min[0];
-  const hits = room.runs.filter((r) => {
-    const g = face(room, r.wall);
-    const { s, d } = project(g, p);
-    return s > r.from - w / 2 && s < r.to + w / 2 && d > (halfOf(room, r.wall) ? -g.t / 2 : -g.t - 6 * IN) && d < r.depth + 12 * IN;
-  });
-  // Its own kind first, then the run whose face is nearest (either side of a half wall). A run of a kind that does not take
-  // the cabinet (a base cabinet over an uppers run) is never a target: it would stand at that run's height. Against a wall
-  // it starts a run of its own kind instead; otherwise the status says why nothing is offered.
-  const dist = (/** @type {Run} */ x) => Math.abs(project(face(room, x.wall), p).d - x.depth / 2);
-  hits.sort((x, y) => Number(y.kind === kind) - Number(x.kind === kind) || dist(x) - dist(y));
-  const r = hits.find((x) => runTakes(x, c));
-  if (!r) {
-    const start = startSpot(p, c, cabs);
-    if (start || !hits[0]) return start;
-    return { run: hits[0], t: 0, frame: c.world, ok: false, why: wrongKind(hits[0], c), made: false, refused: true };
-  }
-  const { left, g, length } = runEnds(room, r);
-  const want = (p[0] - left[0]) * g.u[0] + (p[1] - left[1]) * g.u[1] - w / 2;
-  const others = cabs.filter((x) => x.id !== c.id);
-  const taken = (membership(room, others).byRun.get(r.id) ?? []).map((m) => /** @type {[number, number, string]} */ ([m.t0, m.t1, bareName(m.cab.name)]));
-  const snap = snapAlong(want, w, length, taken, grid(), near(), r.id);
-  // On an invisible wall a cabinet deeper than the run has its front in line with the run's fronts and its back past the line.
-  const deep = lineOf(room, r.wall) && c.max[1] - c.min[1] > r.depth + TOL;
-  const back = deep ? frontLine(room, r, others) - (c.max[1] - c.min[1]) : 0;
-  // On the floor or a base frame (floorFor), never at whatever height it was left at; a wall run's bottom for uppers.
-  const z0 = r.kind === "wall" ? r.bottom : floorFor(c, lastFrames, frameOnRun(room, r, c, snap.t, 0, back));
-  const frame = frameOnRun(room, r, c, snap.t, z0, back);
-  // Fail closed: say why it would not fit before it is dropped.
-  const why = whyNot(room, r, { ...c, world: frame }, others);
-  return { run: r, t: snap.t, frame, ok: !why, why, made: false, caught: snap.caught };
-}
-/** Where the carried cabinet goes over no run: against a wall, half wall or invisible wall it starts a run there, or joins the
- * run of its kind it touches end to end (`startOn`). Null when no face is near. @param {V2} p @param {Cab} c @param {Cab[]} cabs */
-function startSpot(p, c, cabs) {
-  const hit = startOn(room, c, p, reach(), grid(), near());
-  if (!hit) return null;
-  const others = cabs.filter((x) => x.id !== c.id);
-  // The same floor as a run's own cabinet: the floor or its base frame, or the wall run's bottom.
-  const z0 = hit.run.kind === "wall" ? hit.run.bottom : floorFor(c, lastFrames, frameOnRun(room, hit.run, c, hit.t, 0, 0));
-  const frame = frameOnRun(room, hit.run, c, hit.t, z0, 0);
-  const why = hit.why || whyNot(room, hit.run, { ...c, world: frame }, others);
-  return { run: hit.run, t: hit.t, frame, ok: !why, why, made: true, caught: hit.caught };
-}
+/** Where the carried cabinet goes for the cursor at `p` (placespot.js: over a run, or against a wall it starts or joins a run).
+ * @param {V2} p @param {Cab} c @param {Cab[]} cabs */
+const spotFor = (p, c, cabs) => placeSpotFor({ room, frames: lastFrames, reach: reach(), grid: grid(), near: near() }, p, c, cabs);
 /** @param {import("sawhorse").Tool} tool */
 async function showPlace(tool) {
   const pic = roomPicture();
