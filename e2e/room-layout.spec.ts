@@ -208,7 +208,7 @@ test("a peninsula: a half wall, base runs back to back under one top, and uppers
   await page.keyboard.press("Escape");
   await action(page, panel, "addUppers").click();
   await expect(runs).toContainText("D");
-  await expect(runs).toContainText("Wall");
+  await expect(runs).toContainText("Uppers");
   await expect(action(page, panel, "addUppers")).toHaveCount(0);
 });
 

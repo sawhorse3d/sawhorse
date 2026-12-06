@@ -15,7 +15,9 @@ import { lookDiff, lookError, lookFor } from "./fridge.js";
 /** A change to an appliance: any of its numbers, a side's clearance on its own. @typedef {Partial<Omit<Appliance, "clear">> & { clear?: Partial<Appliance["clear"]> }} Patch */
 
 const IN = 0.0254;
-const RUN_WORD = { base: "base", tall: "tall", wall: "uppers (wall)" };
+const RUN_WORD = { base: "base", tall: "tall", wall: "uppers" };
+/** A kind of run with its article, as a sentence needs it. */
+const A_RUN = { base: "a base run", tall: "a tall run", wall: "an uppers run" };
 
 /** What the panel shows and acts on: the kind of the next appliance, its run, the one being changed (its id, 0 for none),
  * and the depth of a cabinet run made over one. Kept between panel redraws. */
@@ -53,7 +55,7 @@ export function addAppliance(room, cabs, kind, runId, opt = {}) {
   if (!k) return { error: "Pick a kind of appliance." };
   const r = room.runs.find((x) => x.id === runId);
   if (!r) return { error: "Draw a run first: an appliance goes on one." };
-  if (k.run !== r.kind) return { error: `${k.label} goes on a ${RUN_WORD[k.run]} run, and run ${r.id} is ${RUN_WORD[r.kind]}.` };
+  if (k.run !== r.kind) return { error: `${k.label} goes on ${A_RUN[k.run]}, and run ${r.id} is ${RUN_WORD[r.kind]}.` };
   if (k.run === "wall" && typeof r.wall !== "number") return { error: `Uppers go on the room's walls only: run ${r.id} is on a half wall.` };
   const s = startSize(kind);
   const need = s.clear.left + s.width + s.clear.right;
@@ -255,7 +257,7 @@ export function applianceSection(room, open, cabs = [], heights = null) {
   const picked = runFor(room, st.kind, st.run);
   out.push({ type: "select", id: "appRun", label: "On run", value: picked ?? "", options: [{ value: "", label: "—" }, ...onKind.map((r) => ({ value: r.id, label: `Run ${r.id}` }))] });
   out.push({ type: "button", id: "appAdd", label: `Add ${KINDS[st.kind].label.toLowerCase()}`, disabled: !picked });
-  if (!onKind.length) out.push({ type: "note", id: "appNoRun", text: `Draw a ${RUN_WORD[KINDS[st.kind].run]} run first: a ${KINDS[st.kind].label.toLowerCase()} goes on one.`, tone: "info" });
+  if (!onKind.length) out.push({ type: "note", id: "appNoRun", text: `Draw ${A_RUN[KINDS[st.kind].run]} first: a ${KINDS[st.kind].label.toLowerCase()} goes on one.`, tone: "info" });
   else if (!picked) out.push({ type: "note", id: "appPick", text: PICK_RUN, tone: "info" });
   out.push({ type: "note", id: "appStart", text: "Starting sizes, not a maker's: type the owner's.", tone: "info" });
   // The one being changed is not in its own way: the gap is the room it would have if it were not there.
@@ -360,7 +362,7 @@ export function applianceAction(room, cabs, id, heights) {
   const st = applianceState;
   if (id === "appAdd") {
     const runId = runFor(room, st.kind, st.run);
-    if (!runId) return { error: room.runs.some((r) => r.kind === KINDS[st.kind].run) ? PICK_RUN : `Draw a ${RUN_WORD[KINDS[st.kind].run]} run first: a ${KINDS[st.kind].label.toLowerCase()} goes on one.` };
+    if (!runId) return { error: room.runs.some((r) => r.kind === KINDS[st.kind].run) ? PICK_RUN : `Draw ${A_RUN[KINDS[st.kind].run]} first: a ${KINDS[st.kind].label.toLowerCase()} goes on one.` };
     const x = addAppliance(room, cabs, st.kind, runId);
     if ("error" in x) return x;
     st.edit = x.appliance.id;

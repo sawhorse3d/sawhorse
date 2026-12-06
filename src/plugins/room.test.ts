@@ -291,7 +291,7 @@ describe("check", () => {
     const r = run("A", 0, 0, 96);
     rm.runs = [r];
     const f = check(rm, [cabOn(rm, r, 1, "Base 1", 24, 0), cabOn(rm, r, 2, "A1 · Base 2", 24, 24)], fmt);
-    expect(f.find((x) => x.fix?.kind === "relabel")?.text).toBe("Labels out of date: A1, A2.");
+    expect(f.find((x) => x.fix?.kind === "relabel")?.text).toBe("Cabinet labels are out of date: A1, A2.");
     expect(labelled("A2", "A1 · Base 2")).toBe("A2 · Base 2");
     expect(bareName("B12 · Sink base")).toBe("Sink base");
   });

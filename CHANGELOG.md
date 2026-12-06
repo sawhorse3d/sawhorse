@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Room layout: one name for one thing, 2026-12-06)
+
+- **Uppers** is the one name for the kind of run: the New run choice (was "Uppers (wall cabinets)"), the run table's Kind column (was "Wall"), the Run tool's status ("Click on a wall where the uppers start.", was "...the wall run starts.") and the appliance lines ("Draw an uppers run first"). **Label cabinets** is the one name for the button (was "Label cabinets by run") and its undo step; the check says "Cabinet labels are out of date: A1, A2." above the same button. **Depth of new runs** and **Depth of run B** replace two fields both called "Depth". The first line of a new room says "Click Wall, then click the room's inside corners." Only words change: the fields' ids, the saved settings and every cabinet, run and file are as they were.
+
 ### Added (Room layout: Snap on or off, and a catch distance, 2026-12-06)
 
 - **Snap and Catch within**, above group 1 of the Room panel. **Snap** (on to start) turns off every catch of the Run, Opening, Place and wall tools: with it off the point is where the cursor is, not caught on a wall, an end or a neighbour and not rounded to the grid. **Catch within** is how near a catch reaches: 2 in, or 50 mm in a metric document, to start. Both are kept with the app's settings; an older saved set loads with Snap on and 2 in.

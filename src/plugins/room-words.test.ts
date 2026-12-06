@@ -17,6 +17,10 @@ describe("the Run and Opening tools' status", () => {
     expect(spanStatus({ ...base, first: true, missed: true, reach: "300 mm" })).toBe("Nothing near: click within 300 mm of a wall.");
     expect(nothingNear("12 in")).toBe("Nothing near: click within 12 in of a wall.");
   });
+  it("names uppers in the plural, as the person reads them", () => {
+    expect(spanStatus({ ...base, kindName: "uppers", plural: true })).toBe("Click on a wall where the uppers start.");
+    expect(spanStatus({ ...base, kindName: "uppers", plural: true, first: true })).toBe("Click where the uppers end, or Tab, type its length, Enter. Esc starts over.");
+  });
   it("sends a person with no wall to draw one", () => {
     expect(spanStatus({ ...base, walls: false })).toContain("Sketch a wall first");
   });

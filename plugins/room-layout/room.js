@@ -1458,7 +1458,7 @@ export function check(room, cabs, fmt, project = null) {
   const stale = [];
   for (const list of byRun.values()) for (const m of list) if (!m.cab.name.startsWith(`${m.label} · `)) stale.push(m.label);
   for (const c of loose) if (LABEL.test(c.name)) stale.push(bareName(c.name));
-  if (stale.length) out.push({ tone: "warning", text: `Labels out of date: ${stale.slice(0, 6).join(", ")}${stale.length > 6 ? ` and ${stale.length - 6} more` : ""}.`, fix: { kind: "relabel" } });
+  if (stale.length) out.push({ tone: "warning", text: `Cabinet labels are out of date: ${stale.slice(0, 6).join(", ")}${stale.length > 6 ? ` and ${stale.length - 6} more` : ""}.`, fix: { kind: "relabel" } });
   if (loose.length && room.runs.length) out.push({ tone: "info", text: `Not on a run: ${loose.slice(0, 6).map((c) => c.name).join(", ")}${loose.length > 6 ? ` and ${loose.length - 6} more` : ""}. Place puts one on a run.` });
   return out;
 }

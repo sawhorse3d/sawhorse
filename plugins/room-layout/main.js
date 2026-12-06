@@ -67,7 +67,7 @@ const MATERIALS = {
   appliance_door: { name: "Room appliance door", color: /** @type {[number, number, number, number]} */ ([208, 210, 214, 255]) },
   appliance_trim: { name: "Room appliance trim", color: /** @type {[number, number, number, number]} */ ([64, 66, 70, 255]) },
 };
-const KIND_LABEL = { base: "Base", wall: "Wall", tall: "Tall", door: "Door", window: "Window", walkway: "Walkway" };
+const KIND_LABEL = { base: "Base", wall: "Uppers", tall: "Tall", door: "Door", window: "Window", walkway: "Walkway" };
 
 const metric = () => ["mm", "cm", "m"].includes(units.system());
 /** A length as the document writes it, without the "~" of a rounded one. @param {number} m */
@@ -370,7 +370,7 @@ async function addToRun(id, runId) {
 }
 
 async function relabelAll() {
-  const b = model.batch("Label cabinets by run");
+  const b = model.batch("Label cabinets");
   const n = relabel(b, await cabinets(), room);
   if (!n) return ui.notify("Every cabinet's label is up to date.");
   try {
@@ -472,7 +472,7 @@ function body() {
   /** @type {any[]} */
   const out = [];
   const errors = findings.filter((f) => f.tone === "error").length;
-  out.push({ type: "note", id: "status", text: !hasPlan() ? "Start in 1 · Room: pick Wall, then click the room's inside corners on the floor." : errors ? `${errors} problem${errors === 1 ? "" : "s"} to fix before cutting.` : `Fits. ${lastCabs.length - loose.length} cabinet${lastCabs.length - loose.length === 1 ? "" : "s"} on ${room.runs.length} run${room.runs.length === 1 ? "" : "s"}.`, tone: errors ? "error" : "info" });
+  out.push({ type: "note", id: "status", text: !hasPlan() ? "Click Wall, then click the room's inside corners." : errors ? `${errors} problem${errors === 1 ? "" : "s"} to fix before cutting.` : `Fits. ${lastCabs.length - loose.length} cabinet${lastCabs.length - loose.length === 1 ? "" : "s"} on ${room.runs.length} run${room.runs.length === 1 ? "" : "s"}.`, tone: errors ? "error" : "info" });
   if (planNow) out.push({ type: "image", id: "plan", src: planNow, alt: "The room from above: walls solid, half walls dotted, invisible walls dashed, runs filled", width: 276 });
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
@@ -533,8 +533,8 @@ function body() {
   out.push(section("runs", "2 · Runs", room.runs.length ? room.runs.map((r) => `${r.id} ${fmt(r.to - r.from)}`).join(" · ") : "None yet", open === "runs"));
   if (open === "runs") {
     const k = settings.runKind;
-    out.push({ type: "select", id: "runKind", label: "New run", value: k, options: [{ value: "base", label: "Base" }, { value: "wall", label: "Uppers (wall cabinets)" }, { value: "tall", label: "Tall" }] });
-    out.push(length("runDepth", "Depth", settings[k].depth), length("runHeight", "Cabinet height", settings[k].height));
+    out.push({ type: "select", id: "runKind", label: "New run", value: k, options: [{ value: "base", label: "Base" }, { value: "wall", label: "Uppers" }, { value: "tall", label: "Tall" }] });
+    out.push(length("runDepth", "Depth of new runs", settings[k].depth), length("runHeight", "Cabinet height", settings[k].height));
     if (k === "wall") out.push(length("runBottom", "Bottom above floor", settings[k].bottom));
     const sides = faces(room);
     const along = sides.find((g) => `${g.i}` === alongKey) ?? sides[0];
@@ -547,7 +547,7 @@ function body() {
       out.push({ type: "select", id: "editRun", label: "Change run", value: editRun, options: [{ value: "", label: "—" }, ...room.runs.map((r) => ({ value: r.id, label: `Run ${r.id}` }))] });
       const r = room.runs.find((x) => x.id === editRun);
       if (r) {
-        out.push(length("runFrom", "Starts along the wall", r.from), length("runLength", "Length", r.to - r.from), length("runEditDepth", "Depth", r.depth));
+        out.push(length("runFrom", "Starts along the wall", r.from), length("runLength", "Length", r.to - r.from), length("runEditDepth", `Depth of run ${r.id}`, r.depth));
         if (uppersOver(room, [r], settings.wall).length) out.push({ type: "button", id: "addUppersOne", label: `Add uppers over run ${r.id}` });
         out.push({ type: "button", id: "deleteRun", label: `Remove run ${r.id} (its cabinets stay, off any run)` });
       }
@@ -589,7 +589,7 @@ function body() {
       });
     for (const o of adds.offers) out.push({ type: "button", id: `add_${o.cab.id}_${o.run.id}`, label: `Add ${bareName(o.cab.name)} to run ${o.run.id}` });
     for (const c of adds.none) if (room.runs.length) out.push({ type: "note", id: `addNone${c.id}`, text: `No run has ${fmt(c.max[0] - c.min[0])} free for ${bareName(c.name)}.`, tone: "info" });
-    if (placed.length) out.push({ type: "button", id: "relabel", label: "Label cabinets by run" });
+    if (placed.length) out.push({ type: "button", id: "relabel", label: "Label cabinets" });
     out.push({ type: "note", id: "nestNote", text: "The room is left out of the cut list: Nesting cuts every cabinet here at once.", tone: "info" });
   }
 
@@ -1082,7 +1082,7 @@ function draftRun(wall, from, to) {
 async function showSpan(tool, which) {
   const pic = roomPicture();
   const sp = span();
-  const kindName = which === "run" ? `${KIND_LABEL[settings.runKind].toLowerCase()} run` : settings.openKind;
+  const kindName = which === "run" ? (settings.runKind === "wall" ? "uppers" : `${KIND_LABEL[settings.runKind].toLowerCase()} run`) : settings.openKind;
   if (hover) {
     const g = face(room, hover.wall);
     pic.overlay.push({ kind: "segments", points: [v3(g.a, lift), v3(g.b, lift)], color: "preview", width: 2 });
@@ -1107,7 +1107,7 @@ async function showSpan(tool, which) {
   await tool.setView({
     ...pic,
     busy: !!first,
-    status: spanStatus({ walls: !(!faces(room).length || (which === "opening" && !wallCount(room.walls))), first: !!first, kindName, missed, reach: fmt(reach()) }),
+    status: spanStatus({ walls: !(!faces(room).length || (which === "opening" && !wallCount(room.walls))), first: !!first, kindName, plural: kindName === "uppers", missed, reach: fmt(reach()) }),
     value: sp ? fmt(sp[1] - sp[0]) : "",
     inference: { plane: FLOOR, grid: true },
   });
@@ -1454,7 +1454,7 @@ function startSpot(p, c, cabs) {
   const hit = startOn(room, c, p, reach(), grid(), near());
   if (!hit) return null;
   const others = cabs.filter((x) => x.id !== c.id);
-  // The same base as a run's own cabinet: on the floor, or the wall run's bottom.
+  // The same base as a run's own cabinet: on the floor, or the uppers' bottom.
   const stood = footprint(c).z0;
   const z0 = hit.run.kind === "wall" ? hit.run.bottom : stood > 12 * IN ? 0 : Math.max(stood, 0);
   const frame = frameOnRun(room, hit.run, c, hit.t, z0, 0);
