@@ -4,6 +4,14 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Cabinet generator: a base frame stays with its cabinet, 2026-12-06)
+
+- **A frame goes with a cabinet that sits a little off its seat.** A cabinet counted as standing on its frame only when its bottom was on the frame's top to half a millimetre and square to a millionth of a degree: one set down by hand, or carried off its seat by a tool that kept a click's height, was treated as standing elsewhere, so a move left the frame behind and made a new one (the owner's trash cabinet lost its ladder this way). Now a cabinet within 1/8 in of the frame's top and back line, turned within half a degree, stands on it (`follow.js` SEAT and SEAT_TURN, placement tolerances, not cut dimensions). Cut geometry keeps its own tolerance.
+- **A frame follows across a group boundary.** A cabinet inside a group whose group is moved, or moved inside its open group, carries the frame at the top of the model under it, by the same motion of the model worked out in the frame's own axes. A frame the kernel cannot move from where you are (inside a closed group, or locked) refuses the move in one line that says what to open or unlock, instead of carrying the cabinet off alone.
+- **A cabinet's own new frame goes under it, on the floor.** A cabinet moved off its frame (or one with no frame, in a document with frames) got a frame built at its bottom, so the frame stood inside the cabinet. Now the frame goes under it: a cabinet that stood on a frame keeps its height, one on the floor is lifted onto the frame as Make does, and a frame is never built below the floor.
+- **A frame off the floor is named in Rows and base frames, with "Put it on the floor".** Each base frame whose bottom is not on the floor (above or below) gets a line saying how far, and one button moves it and the cabinets standing on it straight down (or up) to the floor, one undo step.
+- **A document without base frames pays one storage read per committed move**, not a full read of the model and the document's stores, before the follower finds nothing to do.
+
 ### Added (Room layout: a cabinet off the floor is flagged, with one button, 2026-12-05)
 
 - **"Base 3 and its base frame are 0.95 in above the floor." with Put it on the floor.** The room check now says when a base or tall cabinet's bottom is not on the floor or on its base frame, however it got there (a move, a mate, a file from before). One button moves the cabinet, and the frame it stands on, straight down (or up onto the frame standing under it) in one undo step. Wall cabinets are not checked.

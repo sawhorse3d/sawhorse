@@ -121,6 +121,13 @@ test("a frame under two cabinets is refit when one is moved away, and the moved 
   await expect.poll(async () => frameLeft(page)).toBeCloseTo(24, 3);
   await page.waitForTimeout(800);
   expect(await frameLeft(page)).toBeCloseTo(24, 3);
+  // The moved cabinet's own frame stands on the floor under it (its solids under 4 in, from x = 54 in on),
+  // and the cabinet keeps its height: its bottom a frame high, not inside the frame.
+  const ss = await solids(page);
+  const own = frameSolids(ss).filter((s) => s.min[0] >= 54 - 1e-3);
+  expect(own.length).toBeGreaterThan(0);
+  expect(Math.min(...own.map((s) => s.min[2]))).toBeCloseTo(0, 3);
+  expect(Math.min(...cabSolids(ss).filter((s) => s.min[0] >= 54 - 1e-3).map((s) => s.min[2]))).toBeCloseTo(4, 3);
   // One undo puts the cabinet back on the frame, and the frame back to 48 in.
   await page.keyboard.press("Control+z");
   await expect.poll(async () => frameLeft(page)).toBeCloseTo(48, 3);

@@ -2,30 +2,45 @@
 // Which base frames a transform carries, which it refits, and where a cabinet that lands flush
 // with a frame joins it. Pure: the model, the storage and the batch are in main.js. The
 // transform is the one the person is committing (Move, Rotate ...): the app applies it to each
-// node in its parent's axes (node.transform = transform . node.transform), so a frame and the
-// cabinets on it, under the same parent, move by the same transform and keep their relation.
-import { compose, invert, rigid, rowOf, TOUCH, unturned } from "./row.js";
+// node in its parent's axes (node.transform = transform . node.transform). `axes` is that
+// parent's frame in the model, so the same motion can be worked out for a frame under another
+// parent (a frame at the top of the model under a cabinet in a group that moved).
+import { compose, IDENTITY, invert, rigid, rowOf, TOUCH } from "./row.js";
 
 /** @typedef {import("./row.js").Frame} Frame */
 /** A cabinet of ours where it stands (main.js placed()). @typedef {import("./main.js").Placed} PlacedCab */
 /** A base frame where it stands (main.js placedBases()). @typedef {import("./main.js").PlacedBase} PlacedBase */
 
+const IN = 0.0254;
+/** Placement tolerances, not cut dimensions. A cabinet stands on a frame when its bottom is within
+ * this of the frame's top (above or below) and its back within this of the frame's back line: 1/8 in.
+ * A cabinet set down by hand, or carried off its seat by a tool that kept a click's height, is
+ * within it; a cabinet on the floor beside a 3 1/2 in frame is not. */
+export const SEAT = 0.125 * IN;
+/** How far a cabinet may be turned from its frame and still stand on it: half a degree, as the
+ * sine of the angle (what the relative matrix's off-diagonal terms come to). */
+export const SEAT_TURN = Math.sin((0.5 * Math.PI) / 180);
+
+/** Whether a relative frame is unturned within `tol`: every term of its linear part within `tol` of the identity's.
+ * @param {Frame} r @param {number} tol */
+export const unturnedWithin = (r, tol) => [0, 1, 2].every((i) => [0, 1, 2].every((j) => Math.abs(r.linear[i][j] - (i === j ? 1 : 0)) < tol));
+
 /** The cabinet's box stands on the frame: turned its way, its bottom on the frame's top, its back on the frame's back line, and over the frame's length.
  * @param {PlacedBase} base @param {PlacedCab} c */
 export function standsOn(base, c) {
   const r = compose(invert(base.world), c.world);
-  if (!unturned(r)) return false;
+  if (!unturnedWithin(r, SEAT_TURN)) return false;
   const [x, y, z] = r.translation;
-  return Math.abs(z - base.sizes.height) < TOUCH && Math.abs(y + c.depth - base.kept.depth) < TOUCH && x < base.kept.length - TOUCH && x + c.width > TOUCH;
+  return Math.abs(z - base.sizes.height) < SEAT && Math.abs(y + c.depth - base.kept.depth) < SEAT && x < base.kept.length - SEAT && x + c.width > SEAT;
 }
 
 /** The cabinet lands flush with the frame's end (its right end at the frame's left end, or its left end at the frame's right end), on the frame's top and back line.
  * @param {PlacedBase} base @param {PlacedCab} c */
 export function landsFlush(base, c) {
   const r = compose(invert(base.world), c.world);
-  if (!unturned(r)) return false;
+  if (!unturnedWithin(r, SEAT_TURN)) return false;
   const [x, y, z] = r.translation;
-  return Math.abs(z - base.sizes.height) < TOUCH && Math.abs(y + c.depth - base.kept.depth) < TOUCH && (Math.abs(x - base.kept.length) < TOUCH || Math.abs(x + c.width) < TOUCH);
+  return Math.abs(z - base.sizes.height) < SEAT && Math.abs(y + c.depth - base.kept.depth) < SEAT && (Math.abs(x - base.kept.length) < SEAT || Math.abs(x + c.width) < SEAT);
 }
 
 /** Whether two places of a cabinet are the same on frame `f` (along it, across it and up).
@@ -36,8 +51,14 @@ function sameSpot(f, a, b) {
   return [0, 1, 2].every((i) => Math.abs(p[i] - q[i]) < TOUCH);
 }
 
-/** Where a node is after the transform, from its parent's world and its own frame. @param {{ parent: Frame, node: import("sawhorse").Node, frame: Frame }} x @param {Frame} xform */
-export const afterWorld = (x, xform) => compose(compose(x.parent, compose(xform, /** @type {Frame} */ (x.node.transform))), x.frame);
+/** The transform as a motion of the model (in the model's axes), given `axes`, the frame it is in: the moved nodes' parent's. @param {Frame} xform @param {Frame} axes */
+export const motionOf = (xform, axes) => compose(compose(axes, xform), invert(axes));
+/** Where a node is after the transform. `axes` is the frame the transform is in (the moved nodes' parent's world frame); left
+ * out, the node's own parent, the case of a transform of the node itself. @param {{ parent: Frame, world: Frame }} x @param {Frame} xform @param {Frame} [axes] */
+export const afterWorld = (x, xform, axes = x.parent) => compose(motionOf(xform, axes), x.world);
+/** The transform that moves node `x` (in its parent's axes, as the transform op takes it) the way `xform` in `axes` moves things.
+ * @param {{ parent: Frame }} x @param {Frame} xform @param {Frame} axes */
+export const followXform = (x, xform, axes) => compose(compose(invert(x.parent), motionOf(xform, axes)), x.parent);
 
 /**
  * What the transform does to the base frames, given the cabinets and frames where they stand.
@@ -47,15 +68,20 @@ export const afterWorld = (x, xform) => compose(compose(x.parent, compose(xform,
  *    it or joined it): each row of what is left (and joined) gets a frame, planned by the
  *    existing fitter (main.js). `old` is the frame it replaces (null: a cabinet's own new frame).
  *  - `refused`: one line why nothing may be done (a toe kick the rebuild would have to cut).
- * A frame the person moved itself is left alone, as before.
- * @param {{ cabs: PlacedCab[], bases: PlacedBase[], moved: Set<number>, xform: Frame }} q
+ * A frame the person moved itself is left alone, as before. `moved` holds the nodes the transform
+ * names and everything inside them; `axes` is the frame the transform is in (the moved nodes'
+ * parent's world frame): left out, the parent of the first moved cabinet or frame.
+ * @param {{ cabs: PlacedCab[], bases: PlacedBase[], moved: Set<number>, xform: Frame, axes?: Frame }} q
  * @returns {{ refused: string | null, translate: number[], rebuild: { cabs: PlacedCab[], old: { base: PlacedBase, world: Frame } | null }[] }}
  */
-export function planFollow({ cabs, bases, moved, xform }) {
+export function planFollow({ cabs, bases, moved, xform, axes }) {
+  const ref = cabs.find((c) => moved.has(c.id)) ?? bases.find((f) => moved.has(f.id));
+  const ax = axes ?? ref?.parent ?? IDENTITY;
   /** Cabinets after the transform (the moved ones; the rest as they are). @type {PlacedCab[]} */
-  const A = cabs.map((c) => (moved.has(c.id) ? { ...c, world: afterWorld(c, xform) } : c));
-  /** The cabinets a frame stands under, in the frame's world `world`, among `list`. @param {PlacedBase} f @param {Frame} world @param {PlacedCab[]} list */
-  const standing = (f, world, list) => list.filter((c) => c.node.parent === f.node.parent && standsOn({ ...f, world }, c));
+  const A = cabs.map((c) => (moved.has(c.id) ? { ...c, world: afterWorld(c, xform, ax) } : c));
+  /** The cabinets a frame stands under, in the frame's world `world`, among `list` (whatever group each is in: it is where
+   * they stand in the model that counts). @param {PlacedBase} f @param {Frame} world @param {PlacedCab[]} list */
+  const standing = (f, world, list) => list.filter((c) => standsOn({ ...f, world }, c));
   /** @param {PlacedCab[]} a @param {PlacedCab[]} b */
   const sameSet = (a, b) => a.length === b.length && a.every((x) => b.some((y) => y.id === x.id));
 
@@ -64,11 +90,11 @@ export function planFollow({ cabs, bases, moved, xform }) {
   for (const f of bases) {
     if (moved.has(f.id)) continue;
     const before = standing(f, f.world, cabs);
-    if (before.length && before.every((c) => moved.has(c.id)) && sameSet(standing(f, afterWorld(f, xform), A), before)) translate.add(f.id);
+    if (before.length && before.every((c) => moved.has(c.id)) && sameSet(standing(f, afterWorld(f, xform, ax), A), before)) translate.add(f.id);
   }
   /** Each frame where it is after the transform (moved ones, and translated ones, go with it). @type {Map<number, PlacedBase & { world: Frame }>} */
   const after = new Map();
-  for (const f of bases) after.set(f.id, { ...f, world: moved.has(f.id) || translate.has(f.id) ? afterWorld(f, xform) : f.world });
+  for (const f of bases) after.set(f.id, { ...f, world: moved.has(f.id) || translate.has(f.id) ? afterWorld(f, xform, ax) : f.world });
 
   // Moved cabinets that stand under no frame: each lands flush with a frame (it joins it) or gets a frame of its own.
   const orphans = A.filter((c) => moved.has(c.id) && ![...after.values()].some((f) => standing(f, f.world, [c]).length));
@@ -76,7 +102,7 @@ export function planFollow({ cabs, bases, moved, xform }) {
   const joins = new Map();
   const own = [];
   for (const c of orphans) {
-    const to = [...after.values()].find((f) => !moved.has(f.id) && c.node.parent === f.node.parent && landsFlush(f, c));
+    const to = [...after.values()].find((f) => !moved.has(f.id) && landsFlush(f, c));
     if (to) joins.set(to.id, [...(joins.get(to.id) ?? []), c]);
     else own.push(c);
   }
@@ -120,4 +146,18 @@ export function planFollow({ cabs, bases, moved, xform }) {
   // A scale, a mirror or a skew is not carried by a frame: refused where a frame would follow it.
   if (!rigid(xform) && (translate.size || rebuild.length)) refused = "A cabinet with a base frame cannot be scaled or mirrored: its frame would not follow. Undo it, or take the frame off first.";
   return { refused, translate: [...translate], rebuild };
+}
+
+/**
+ * Base frames whose bottom is off the floor (the model's z = 0, beyond TOUCH: a frame is made on the
+ * floor and stays there unless a tool carried it up or down), each with how far its bottom is from the
+ * floor (above positive) and the cabinets standing on it, which go down with it.
+ * @param {PlacedBase[]} bases @param {PlacedCab[]} cabs
+ * @returns {{ base: PlacedBase, drop: number, cabs: PlacedCab[] }[]}
+ */
+export function offFloor(bases, cabs) {
+  return bases.flatMap((f) => {
+    const z = f.world.translation[2];
+    return Math.abs(z) > TOUCH ? [{ base: f, drop: z, cabs: cabs.filter((c) => standsOn(f, c)) }] : [];
+  });
 }
