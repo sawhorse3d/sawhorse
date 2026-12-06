@@ -77,6 +77,8 @@ const KIND_LABEL = { base: "Base", wall: "Uppers", tall: "Tall", door: "Door", w
 const metric = () => ["mm", "cm", "m"].includes(units.system());
 /** A length as the document writes it, without the "~" of a rounded one. @param {number} m */
 const fmt = (m) => units.format(m).replace(/^~\s*/, "");
+/** A length with its unit ("37 in"), for the lines of the appliance beside a cabinet. @param {number} m */
+const fmtU = (m) => `${fmt(m)} ${units.short()}`;
 /** Whether anything is drawn to put runs on: walls, or half and invisible walls (a sketch may start with those). @param {Room} [r] */
 const hasPlan = (r = room) => wallCount(r.walls) > 0 || r.halves.length > 0;
 
@@ -547,7 +549,7 @@ async function readBeside() {
   if (!c) return null;
   besideSelect(c.id);
   const kinds = besideKinds(room, lastCabs, c.id);
-  return { id: c.id, name: c.name, tall: kindOf(c) === "tall", kinds, offers: besideOffers(room, lastCabs, c.id, kinds, fmt, settings) };
+  return { id: c.id, name: c.name, tall: kindOf(c) === "tall", kinds, offers: besideOffers(room, lastCabs, c.id, kinds, fmtU, settings) };
 }
 
 function body() {
@@ -801,9 +803,9 @@ const rebuild = async (next, title) => {
 };
 
 /** Add the appliance beside the selected cabinet as one undo step, then change it in Appliances; a refusal shows under the buttons.
- * @param {"left" | "right"} side */
-async function pressBeside(side) {
-  const x = besidePress(room, lastCabs, besideNow, side, (r, c, id, at, kind) => beside(r, c, id, at, kind, fmt, settings));
+ * @param {"left" | "right"} side @param {boolean} [fit] sized to the gap beside it */
+async function pressBeside(side, fit = false) {
+  const x = besidePress(room, lastCabs, besideNow, side, (r, c, id, at, kind, width) => beside(r, c, id, at, kind, fmtU, settings, width), fit);
   if ("error" in x) return refresh();
   applianceState.edit = x.edit;
   if (await rebuild(x.room, x.title)) await ui.notify(x.said);
@@ -998,6 +1000,7 @@ panel = await ui.registerPanel({
     if (id === "drawRun") return ui.activateTool("run");
     if (id === "pick") return ui.activateTool("pick");
     if (id === "besideLeft" || id === "besideRight") return pressBeside(id === "besideLeft" ? "left" : "right");
+    if (id === "besideFit_left" || id === "besideFit_right") return pressBeside(id === "besideFit_left" ? "left" : "right", true);
     if (/^app(Add|Over|Remove)$/.test(id)) {
       const x = applianceAction(room, lastCabs, id, readHeights(proj));
       if (x.room) return rebuild(x.room, x.title ?? "Appliance");

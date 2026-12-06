@@ -76,3 +76,36 @@ test("with a cabinet in the way on one side and the wall's end on the other, bot
   await empty(page);
   await expect(panel(page).locator('[data-field="besideKind"]')).toHaveCount(0);
 });
+
+test("two tall cabinets 36 in apart: the refrigerator does not fit with its sides, and one button adds it 35 in wide between them", async ({ page }) => {
+  await start(page, true);
+  await drawRoom(page, 120, 60);
+  await openRoomSection(page, "runs");
+  await fld(page, roomPanel, "runKind").selectOption("tall");
+  await drawRunA(page, "100");
+  // Cabinet 1 flush at the wall's first end (x 0 to 25), Cabinet 2 starting 36 in from it (x 61 to 86).
+  await tall(page, "Cabinet 1", 12);
+  await empty(page);
+  await tall(page, "Cabinet 2", 73.5);
+  const parts = (await solids(page)).filter((s) => Math.abs(s.max[2] - 84) < 0.01);
+  const a = Math.max(...parts.filter((s) => s.max[0] <= 40).map((s) => s.max[0]));
+  const b = Math.min(...parts.filter((s) => s.min[0] >= 40).map((s) => s.min[0]));
+  expect(b - a).toBeCloseTo(36, 2);
+  // Facing the wall, Cabinet 2 is the left one and Cabinet 1 stands 36 in to its right.
+  await selectCabinet(page, "Cabinet 2");
+  await expect(action(page, roomPanel, "besideRight")).toBeDisabled();
+  await expect(panel(page).locator('[data-note="besideWhy"]')).toContainText("Cabinet 1 stands 36 in right of Cabinet 2");
+  const fit = action(page, roomPanel, "besideFit_right");
+  await expect(fit).toHaveText("Add a 35 in refrigerator instead");
+  await fit.click();
+  await expect.poll(async () => (await solids(page)).filter((s) => Math.abs(s.max[0] - s.min[0] - 35) < 0.01 && Math.abs(s.max[2] - 70) < 0.01).length).toBe(1);
+  const box = (await solids(page)).find((s) => Math.abs(s.max[0] - s.min[0] - 35) < 0.01 && Math.abs(s.max[2] - 70) < 0.01)!;
+  expect(box.min[0]).toBeCloseTo(a + 0.5, 2);
+  expect(box.max[0]).toBeCloseTo(b - 0.5, 2);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await solids(page)).filter((s) => Math.abs(s.max[0] - s.min[0] - 35) < 0.01 && Math.abs(s.max[2] - 70) < 0.01).length).toBe(0);
+  // Escape let go of the cabinet: select it again, and the offer is back.
+  await selectCabinet(page, "Cabinet 2");
+  await expect(action(page, roomPanel, "besideFit_right")).toBeVisible();
+});

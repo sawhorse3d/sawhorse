@@ -7,4 +7,4 @@ export declare function besideSelect(id: number): void;
 export declare function besidePick(b: Beside | null, v: unknown): void;
 export declare function shownKind(b: Beside): ApplianceKind;
 export declare function besideSection(b: Beside | null): any[];
-export declare function besidePress(room: Room, cabs: Cab[], b: Beside | null, side: "left" | "right", make: (room: Room, cabs: Cab[], id: number, side: "left" | "right", kind: ApplianceKind) => ReturnType<typeof beside>): { room: Room; title: string; said: string; edit: number } | { error: string };
+export declare function besidePress(room: Room, cabs: Cab[], b: Beside | null, side: "left" | "right", make: (room: Room, cabs: Cab[], id: number, side: "left" | "right", kind: ApplianceKind, width?: number) => ReturnType<typeof beside>, fit?: boolean): { room: Room; title: string; said: string; edit: number } | { error: string };

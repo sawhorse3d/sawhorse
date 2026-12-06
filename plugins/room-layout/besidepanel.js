@@ -52,23 +52,35 @@ export function besideSection(b) {
   const said = besideState.why && bad.length ? [besideState.why] : bad.length === 2 ? [...new Set(bad.map((x) => x.error))] : [];
   const more = said.length === 1 ? bad.find((x) => x.error === said[0])?.more : undefined;
   if (said.length) out.push({ type: "note", id: "besideWhy", text: said.join(" "), ...(more ? { more } : {}), tone: "info" });
+  // A gap that holds the appliance but not its sides: one button for it sized to the gap.
+  for (const side of /** @type {const} */ (["left", "right"])) {
+    const x = o?.[side];
+    if (x && !x.ok && x.fit) out.push({ type: "button", id: `besideFit_${side}`, label: `Add a ${x.fit.label} ${word} instead` });
+  }
   return out;
 }
 
 /** A press: the room with the appliance added, its undo step's title and the line to say, or the refusal (kept to show under the
- * buttons). @param {Room} room @param {Cab[]} cabs @param {Beside | null} b @param {"left" | "right"} side
- * @param {(room: Room, cabs: Cab[], id: number, side: "left" | "right", kind: ApplianceKind) => ReturnType<typeof import("./beside.js").beside>} make
+ * buttons). `fit`: the appliance sized to the gap beside the cabinet (the offer's `fit`), not the kind's own width.
+ * @param {Room} room @param {Cab[]} cabs @param {Beside | null} b @param {"left" | "right"} side
+ * @param {(room: Room, cabs: Cab[], id: number, side: "left" | "right", kind: ApplianceKind, width?: number) => ReturnType<typeof import("./beside.js").beside>} make
+ * @param {boolean} [fit]
  * @returns {{ room: Room, title: string, said: string, edit: number } | { error: string }} */
-export function besidePress(room, cabs, b, side, make) {
+export function besidePress(room, cabs, b, side, make, fit = false) {
   if (!b) return { error: "Select a cabinet first." };
   const kind = shownKind(b);
-  const x = make(room, cabs, b.id, side, kind);
+  const offer = b.offers[kind]?.[side];
+  const f = fit && offer && !offer.ok ? offer.fit : undefined;
+  if (fit && !f) return { error: "That gap does not take it." };
+  const x = f ? make(room, cabs, b.id, side, kind, f.width) : make(room, cabs, b.id, side, kind);
   if ("error" in x) {
     besideState.why = x.error;
     return { error: x.error };
   }
   besideState.why = "";
   const label = KINDS[kind].label;
-  const title = `Add ${label.toLowerCase()} ${side} of ${bareName(b.name)}`;
-  return { room: x.room, title, said: `${label} added ${side} of ${bareName(b.name)}, on run ${x.run.id}.`, edit: x.appliance.id };
+  const name = bareName(b.name);
+  const title = `Add ${f ? `${f.label} ` : ""}${label.toLowerCase()} ${side} of ${name}`;
+  const said = f ? `${label} added ${side} of ${name}, ${f.label} wide: set its real width in Appliances.` : `${label} added ${side} of ${name}, on run ${x.run.id}.`;
+  return { room: x.room, title, said, edit: x.appliance.id };
 }

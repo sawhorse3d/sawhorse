@@ -113,3 +113,45 @@ describe("a room that nothing is pressed in", () => {
     expect(JSON.stringify(room)).toBe(JSON.stringify(saved));
   });
 });
+
+describe("a gap that holds the appliance but not its sides", () => {
+  /** Pantry 29 and Pantry 30 on one tall run, 36 in apart (as you face the wall, 30 to the right of 29). */
+  function gap(between: number) {
+    const { room, cab } = pantry(120, 20);
+    const A = room.runs[0];
+    const box = { min: [0, 0, 0] as [number, number, number], max: [25 * IN, 23 * IN, 94.5 * IN] as [number, number, number] };
+    const other: Cab = { id: 30, name: "A2 · Pantry 30", ...box, world: frameOnRun(room, A, box, (20 + 25 + between) * IN, 0) };
+    return { room, cabs: [cab, other] };
+  }
+  const makeIn = () => (r: Room, c: Cab[], id: number, side: "left" | "right", kind: Parameters<typeof beside>[4], width?: number) => beside(r, c, id, side, kind, fmt, undefined, width);
+  const blockIn = (room: Room, cabs: Cab[]): Beside => {
+    const kinds = besideKinds(room, cabs, 29);
+    return { id: 29, name: cabs[0].name, tall: true, kinds, offers: besideOffers(room, cabs, 29, kinds, fmt) };
+  };
+
+  it("shows one button for the side, under the note, labelled with the width", () => {
+    const { room, cabs } = gap(36);
+    const f = besideSection(blockIn(room, cabs));
+    expect(f.map((x) => x.id)).toEqual(["besideKind", "besideLeft", "besideRight", "besideWhy", "besideFit_right"]);
+    expect(f[4]).toMatchObject({ type: "button", label: "Add a 35 in refrigerator instead" });
+  });
+
+  it("shows none for a gap narrower than the body", () => {
+    const { room, cabs } = gap(35);
+    expect(besideSection(blockIn(room, cabs)).some((x) => String(x.id).startsWith("besideFit"))).toBe(false);
+  });
+
+  it("the press agrees with the offer: one room with the appliance 35 in wide, the step and the line named for it", () => {
+    const { room, cabs } = gap(36);
+    besideSelect(29);
+    const x = besidePress(room, cabs, blockIn(room, cabs), "right", makeIn(), true);
+    if ("error" in x) throw new Error(x.error);
+    expect(x.title).toBe("Add 35 in refrigerator right of Pantry 29");
+    expect(x.said).toBe("Refrigerator added right of Pantry 29, 35 in wide: set its real width in Appliances.");
+    expect(x.room.appliances).toHaveLength(1);
+    expect(Math.round(x.room.appliances![0].width / IN)).toBe(35);
+    expect(x.edit).toBe(x.room.appliances![0].id);
+    // The same press on a side with no fit is refused.
+    expect(besidePress(room, cabs, blockIn(room, cabs), "left", makeIn(), true)).toEqual({ error: "That gap does not take it." });
+  });
+});

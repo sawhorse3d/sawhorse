@@ -259,3 +259,73 @@ describe("which runs may overlap", () => {
       }
   });
 });
+
+describe.each([false, true])("a gap that holds the appliance but not its sides (corners drawn %s)", (flip) => {
+  const w = new Wall(flip);
+  /** Tall run A from 10 to 110; Pantry 29 at 20 to 45, Pantry 30 `gap` in right of it (the right is toward higher x as you face the wall). */
+  const gapped = (gap: number) => {
+    const room = w.room();
+    const A = w.run("A", 10, 110, "tall", 24, 94.5);
+    room.runs = [A];
+    const p29 = w.cab(room, A, 29, "A1 · Pantry 29", 25, 20, 94.5);
+    const p30 = w.cab(room, A, 30, "A2 · Pantry 30", 25, 45 + gap, 94.5);
+    return { room, A, cabs: [p29, p30] };
+  };
+  // The neighbour is to the right as you face the wall (higher x), in both rooms.
+  const side = "right";
+
+  it("offers the owner's case at the gap less the sides, and the press places it 1/2 in from each neighbour", () => {
+    const { room, cabs } = gapped(36);
+    const kinds = besideKinds(room, cabs, 29);
+    const o = besideOffers(room, cabs, 29, kinds, fmt).refrigerator!;
+    const refused = o[side];
+    if (refused.ok) throw new Error("it should be refused");
+    expect(refused.error).toBe("Pantry 30 stands 36 in " + side + " of Pantry 29; a refrigerator with its sides needs 37 in.");
+    expect(refused.fit!.label).toBe("35 in");
+    expect(refused.fit!.width).toBeCloseTo(35 * IN, 9);
+    const x = done(beside(room, cabs, 29, side, "refrigerator", fmt, undefined, refused.fit!.width));
+    expect(inch(x.appliance.width)).toBe(35);
+    expect(inch(x.appliance.clear.left)).toBe(0.5);
+    expect(inch(x.appliance.clear.right)).toBe(0.5);
+    expect(w.box(x.room, x.appliance.id)).toEqual([45.5, 80.5]);
+    expect(x.made).toBe(false);
+    expect(errors(x.room, cabs)).toEqual([]);
+  });
+
+  it("offers nothing for a gap narrower than the body, a gap at a wall's end, or another refusal", () => {
+    const narrow = gapped(35);
+    const o = besideOffers(narrow.room, narrow.cabs, 29, ["refrigerator"], fmt).refrigerator![side];
+    expect(o.ok).toBe(false);
+    expect("fit" in o).toBe(false);
+    const { room, cabs } = gapped(60);
+    // The wall's end (Pantry 29's other side is the wall at 0 in: 20 in away).
+    const wallEnd = besideOffers(room, cabs, 29, ["refrigerator"], fmt).refrigerator!.left;
+    expect(wallEnd.ok).toBe(false);
+    expect("fit" in wallEnd).toBe(false);
+    // Room for the kind with its sides: nothing to fit.
+    expect(besideOffers(room, cabs, 29, ["refrigerator"], fmt).refrigerator![side]).toEqual({ ok: true });
+    // A door in the way is refused without a fit.
+    const door = gapped(36);
+    w.hole(door.room, "door", 50, 70);
+    const d = besideOffers(door.room, door.cabs, 29, ["refrigerator"], fmt).refrigerator![side];
+    expect(d.ok).toBe(false);
+    expect("fit" in d).toBe(false);
+  });
+
+  it("takes an appliance standing in the way as the neighbour, and the press agrees with the offer", () => {
+    const room = w.room();
+    const A = w.run("A", 10, 120, "tall", 24, 94.5);
+    room.runs = [A];
+    const p29 = w.cab(room, A, 29, "A1 · Pantry 29", 25, 20, 94.5);
+    // The existing refrigerator's space (its sides too) starts 36 in from the pantry's side, at 81.
+    const first = addAppliance(room, [p29], "refrigerator", "A", { at: 71.5 * IN });
+    if ("error" in first) throw new Error(first.error);
+    const o = besideOffers(first.room, [p29], 29, ["refrigerator"], fmt).refrigerator![side];
+    if (o.ok || !o.fit) throw new Error("it should be offered");
+    expect(o.error).toBe(`Refrigerator stands 36 in ${side} of Pantry 29; a refrigerator with its sides needs 37 in.`);
+    const x = done(beside(first.room, [p29], 29, side, "refrigerator", fmt, undefined, o.fit.width));
+    expect(w.box(x.room, x.appliance.id)).toEqual([45.5, 80.5]);
+    expect(x.room.appliances).toHaveLength(2);
+    expect(errors(x.room, [p29])).toEqual([]);
+  });
+});
