@@ -1,0 +1,10 @@
+import type { Room, Cab } from "./room.js";
+import type { ApplianceKind } from "./appliancekinds.js";
+import type { beside, besideOffers } from "./beside.js";
+export type Beside = { id: number; name: string; tall: boolean; kinds: ApplianceKind[]; offers: ReturnType<typeof besideOffers> };
+export declare const besideState: { cab: number; picked: ApplianceKind | null; why: string };
+export declare function besideSelect(id: number): void;
+export declare function besidePick(b: Beside | null, v: unknown): void;
+export declare function shownKind(b: Beside): ApplianceKind;
+export declare function besideSection(b: Beside | null): any[];
+export declare function besidePress(room: Room, cabs: Cab[], b: Beside | null, side: "left" | "right", make: (room: Room, cabs: Cab[], id: number, side: "left" | "right", kind: ApplianceKind, width?: number) => ReturnType<typeof beside>, fit?: boolean): { room: Room; title: string; said: string; edit: number } | { error: string };

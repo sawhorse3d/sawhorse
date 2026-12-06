@@ -48,7 +48,7 @@ function spanFree(room, r, cabs, t0, t1) {
 
 /** Put an appliance of `kind` on run `runId`: at `opt.at` (its left side from the run's left end) or else the first space
  * that holds it with its clearances. Refused (with why) when the run does not take the kind, or there is no room.
- * @param {Room} room @param {Cab[]} cabs @param {ApplianceKind} kind @param {string} runId @param {{ at?: number, bottom?: number }} [opt]
+ * @param {Room} room @param {Cab[]} cabs @param {ApplianceKind} kind @param {string} runId @param {{ at?: number, bottom?: number, width?: number }} [opt] `width`: instead of the kind's starting width
  * @returns {{ room: Room, appliance: Appliance } | { error: string }} */
 export function addAppliance(room, cabs, kind, runId, opt = {}) {
   const k = KINDS[kind];
@@ -58,6 +58,7 @@ export function addAppliance(room, cabs, kind, runId, opt = {}) {
   if (k.run !== r.kind) return { error: `${k.label} goes on ${A_RUN[k.run]}, and run ${r.id} is ${RUN_WORD[r.kind]}.` };
   if (k.run === "wall" && typeof r.wall !== "number") return { error: `Uppers go on the room's walls only: run ${r.id} is on a half wall.` };
   const s = startSize(kind);
+  if (opt.width != null) s.width = opt.width;
   const need = s.clear.left + s.width + s.clear.right;
   const len = r.to - r.from;
   let at = opt.at;

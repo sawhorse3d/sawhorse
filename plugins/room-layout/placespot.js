@@ -1,0 +1,81 @@
+// @ts-check
+// Where a cabinet goes in the Place tool, for a point on the floor: over a run (snapped along it) or against a wall (it starts
+// a run there, or joins the one it touches). Pure: what main.js read (the room, the base frames, how near and how fine the
+// snap is) comes in as `ctx`. The Place tool and the right-click "Put the cabinet against this face" both use it.
+import { bareName, face, floorFor, frameOnRun, frontLine, halfOf, kindOf, lineOf, membership, project, runEnds, runTakes, snapAlong, startOn, TOL, whyNot, wrongKind } from "./room.js";
+
+const IN = 0.0254;
+
+/** @typedef {import("./room.js").Room} Room */
+/** @typedef {import("./room.js").Run} Run */
+/** @typedef {import("./room.js").Cab} Cab */
+/** @typedef {import("./room.js").V2} V2 */
+/** @typedef {import("./room.js").WallKey} WallKey */
+/** What Place needs besides the cabinets: the room, the base frames standing in the model, how far a wall is felt from, and the snap
+ * (`grid` and `near` are 0 with Snap off). @typedef {{ room: Room, frames: import("./room.js").FrameBox[], reach: number, grid: number, near: number }} Ctx */
+/** Where a cabinet would go. `made`: over no run, so it starts one on its wall (or joins the run it touches). `refused`: the run under the
+ * cursor does not take this kind of cabinet; `why` is the whole line.
+ * @typedef {{ run: Run, t: number, frame: import("./room.js").Frame, ok: boolean, why: string, made: boolean, refused?: boolean, caught?: import("./room.js").Caught }} Spot */
+
+/** The cabinet `c` on run `r` with its left side `t` from the run's left end: its floor (the floor, or a base frame's top; a wall run's
+ * bottom), its frame, and why it cannot stand there. @param {Ctx} ctx @param {Run} r @param {number} t @param {Cab} c @param {Cab[]} others
+ * @param {import("./room.js").Caught} [caught] @returns {Spot} */
+export function spotOnRun(ctx, r, t, c, others, caught) {
+  const { room, frames } = ctx;
+  // On an invisible wall a cabinet deeper than the run has its front in line with the run's fronts and its back past the line.
+  const deep = lineOf(room, r.wall) && c.max[1] - c.min[1] > r.depth + TOL;
+  const back = deep ? frontLine(room, r, others) - (c.max[1] - c.min[1]) : 0;
+  // On the floor or a base frame (floorFor), never at whatever height it was left at; a wall run's bottom for uppers.
+  const z0 = r.kind === "wall" ? r.bottom : floorFor(c, frames, frameOnRun(room, r, c, t, 0, back));
+  const frame = frameOnRun(room, r, c, t, z0, back);
+  // Fail closed: say why it would not fit before it is dropped.
+  const why = whyNot(room, r, { ...c, world: frame }, others);
+  return { run: r, t, frame, ok: !why, why, made: false, ...(caught ? { caught } : {}) };
+}
+
+/** Where the cabinet goes over no run: against a wall, half wall or invisible wall it starts a run there, or joins the run of its kind
+ * it touches end to end (`startOn`). Null when no face is near, or (with `only`) the face nearest is another wall's.
+ * @param {Ctx} ctx @param {V2} p @param {Cab} c @param {Cab[]} cabs @param {WallKey} [only] @returns {Spot | null} */
+export function startSpot(ctx, p, c, cabs, only) {
+  const { room, frames } = ctx;
+  const hit = startOn(room, c, p, ctx.reach, ctx.grid, ctx.near);
+  if (!hit || (only != null && hit.wall !== only)) return null;
+  const others = cabs.filter((x) => x.id !== c.id);
+  // The same floor as a run's own cabinet: the floor or its base frame, or the wall run's bottom.
+  const z0 = hit.run.kind === "wall" ? hit.run.bottom : floorFor(c, frames, frameOnRun(room, hit.run, c, hit.t, 0, 0));
+  const frame = frameOnRun(room, hit.run, c, hit.t, z0, 0);
+  const why = hit.why || whyNot(room, hit.run, { ...c, world: frame }, others);
+  return { run: hit.run, t: hit.t, frame, ok: !why, why, made: true, caught: hit.caught };
+}
+
+/** Where the cabinet goes for the cursor at `p`: the run it is over (its own kind first), snapped against a neighbour, a run's end
+ * or the grid. `only`: look at the runs and the face of that wall alone (a right-click on a face means that face).
+ * @param {Ctx} ctx @param {V2} p @param {Cab} c @param {Cab[]} cabs @param {WallKey} [only] @returns {Spot | null} */
+export function spotFor(ctx, p, c, cabs, only) {
+  const { room } = ctx;
+  const kind = kindOf(c);
+  const w = c.max[0] - c.min[0];
+  const hits = room.runs.filter((r) => {
+    if (only != null && r.wall !== only) return false;
+    const g = face(room, r.wall);
+    const { s, d } = project(g, p);
+    return s > r.from - w / 2 && s < r.to + w / 2 && d > (halfOf(room, r.wall) ? -g.t / 2 : -g.t - 6 * IN) && d < r.depth + 12 * IN;
+  });
+  // Its own kind first, then the run whose face is nearest (either side of a half wall). A run of a kind that does not take
+  // the cabinet (a base cabinet over an uppers run) is never a target: it would stand at that run's height. Against a wall
+  // it starts a run of its own kind instead; otherwise the status says why nothing is offered.
+  const dist = (/** @type {Run} */ x) => Math.abs(project(face(room, x.wall), p).d - x.depth / 2);
+  hits.sort((x, y) => Number(y.kind === kind) - Number(x.kind === kind) || dist(x) - dist(y));
+  const r = hits.find((x) => runTakes(x, c));
+  if (!r) {
+    const start = startSpot(ctx, p, c, cabs, only);
+    if (start || !hits[0]) return start;
+    return { run: hits[0], t: 0, frame: c.world, ok: false, why: wrongKind(hits[0], c), made: false, refused: true };
+  }
+  const { left, g, length } = runEnds(room, r);
+  const want = (p[0] - left[0]) * g.u[0] + (p[1] - left[1]) * g.u[1] - w / 2;
+  const others = cabs.filter((x) => x.id !== c.id);
+  const taken = (membership(room, others).byRun.get(r.id) ?? []).map((m) => /** @type {[number, number, string]} */ ([m.t0, m.t1, bareName(m.cab.name)]));
+  const snap = snapAlong(want, w, length, taken, ctx.grid, ctx.near, r.id);
+  return spotOnRun(ctx, r, snap.t, c, others, snap.caught);
+}

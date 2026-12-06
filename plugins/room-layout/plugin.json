@@ -14,6 +14,8 @@
   ],
   "contributes": {
     "panels": [{ "id": "room", "title": "Room layout" }],
+    "commands": [{ "id": "against-face", "title": "Put the cabinet against this face" }],
+    "menus": [{ "command": "against-face", "where": "view", "on": "face" }],
     "tools": [
       {
         "id": "walls",
