@@ -23,7 +23,9 @@ import { MOST, tips } from "./tips.js";
 import { aimHeight, faceLines, wallUnderRay } from "./aim.js";
 import { LOW_TAG, lowItems, lowWall } from "./lowwall.js";
 import { roomItems } from "./items.js";
-import { applianceAction, applianceChange, applianceFindings, applianceSection } from "./appliances.js";
+import { applianceAction, applianceChange, applianceFindings, applianceSection, applianceState } from "./appliances.js";
+import { beside, besideKinds, besideOffers, besideSection } from "./beside.js";
+import { besidePick, besidePress, besideSelect } from "./besidepanel.js";
 import { flipWalls, goesLine, removeRoomLine, removeWall } from "./walledit.js";
 import { CATCH_END_IN, penPoint, ring } from "./pen.js";
 import { isOpeningKind, isPaintKind, PAINT_KINDS, paintRoom } from "./paint.js";
@@ -532,6 +534,22 @@ async function planSrc() {
 /** @type {string | null} */
 let planNow = null;
 
+/** The one cabinet selected and what can go beside it, worked out once per redraw: null with none, two or a thing that is no cabinet
+ * selected, or a room with no wall. @type {import("./besidepanel.js").Beside | null} */
+let besideNow = null;
+async function readBeside() {
+  if (!faces(room).length) return null;
+  const sel = await model.selection();
+  if (!sel.length || sel.length > 8) return null;
+  const ids = new Set();
+  for (const it of sel) ids.add((await cabinetOf(it, lastCabs))?.id);
+  const c = ids.size === 1 ? lastCabs.find((x) => ids.has(x.id)) : null;
+  if (!c) return null;
+  besideSelect(c.id);
+  const kinds = besideKinds(room, lastCabs, c.id);
+  return { id: c.id, name: c.name, tall: kindOf(c) === "tall", kinds, offers: besideOffers(room, lastCabs, c.id, kinds, fmt, settings) };
+}
+
 function body() {
   const { byRun, loose } = membership(room, lastCabs);
   /** @type {any[]} */
@@ -544,6 +562,7 @@ function body() {
     loose.slice(0, 3).forEach((c, k) => out.push({ type: "button", id: `placeIt_${c.id}`, label: placeLabel(bareName(c.name)), primary: k === 0 }));
     if (loose.length > 3) out.push({ type: "note", id: "placeMore", text: placeMore(loose.length - 3), tone: "info" });
   }
+  out.push(...besideSection(besideNow));
   out.push({ type: "checkbox", id: "tips", label: "Tips", value: settings.tipsOn }, help("Tips from kitchen guidelines, woodwork standards and makers; Why? says who. Off: nothing changes.", undefined, "tipsNote"));
   if (planNow) out.push({ type: "image", id: "plan", src: planNow, alt: "The room from above: walls solid, half walls dotted, invisible walls dashed, runs filled", width: 276 });
   findings.slice(0, 12).forEach((f, k) => {
@@ -766,6 +785,7 @@ function refresh() {
         if (runs.length) adds.offers.push(...runs.map((run) => ({ cab: c, run })));
         else adds.none.push(c);
       }
+      besideNow = await readBeside();
       planNow = await planSrc();
       await panel?.setBody(body());
     })
@@ -779,6 +799,15 @@ const rebuild = async (next, title) => {
   await refresh();
   return ok;
 };
+
+/** Add the appliance beside the selected cabinet as one undo step, then change it in Appliances; a refusal shows under the buttons.
+ * @param {"left" | "right"} side */
+async function pressBeside(side) {
+  const x = besidePress(room, lastCabs, besideNow, side, (r, c, id, at, kind) => beside(r, c, id, at, kind, fmt, settings));
+  if ("error" in x) return refresh();
+  applianceState.edit = x.edit;
+  if (await rebuild(x.room, x.title)) await ui.notify(x.said);
+}
 
 /** The Walls control: Full shows the walls' tag, Hidden hides it, Low hides it and builds the stand-ins (in the room's own build, one
  * undo step with the tag change). Full and Hidden of a room with no stand-ins change only the tag. @param {WallsMode} mode */
@@ -818,6 +847,10 @@ panel = await ui.registerPanel({
       return refresh();
     }
     const num = typeof v === "number" && Number.isFinite(v) ? v : null;
+    if (id === "besideKind") {
+      besidePick(besideNow, v);
+      return panel?.setBody(body());
+    }
     if (/^app[A-Z]/.test(id)) {
       const x = applianceChange(room, lastCabs, id, v, num);
       if (x.room) return rebuild(x.room, x.title ?? "Change appliance");
@@ -964,6 +997,7 @@ panel = await ui.registerPanel({
     }
     if (id === "drawRun") return ui.activateTool("run");
     if (id === "pick") return ui.activateTool("pick");
+    if (id === "besideLeft" || id === "besideRight") return pressBeside(id === "besideLeft" ? "left" : "right");
     if (/^app(Add|Over|Remove)$/.test(id)) {
       const x = applianceAction(room, lastCabs, id, readHeights(proj));
       if (x.room) return rebuild(x.room, x.title ?? "Appliance");

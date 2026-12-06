@@ -10,6 +10,7 @@ import { bareName, defaults, KIND_WORD, membership, nextRunId, overLinked, TOL, 
 import { KIND_KEYS, KINDS } from "./appliancekinds.js";
 import { addAppliance, startSize } from "./appliances.js";
 import { axis, blocker, inOpening, shares } from "./besidegeo.js";
+export { besideSection } from "./besidepanel.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").Run} Run */

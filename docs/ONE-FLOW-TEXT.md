@@ -70,6 +70,7 @@ The rewrites are proposals. A builder changing a line checks the browser spec th
 | "Add uppers over fridge" | appliances.js | Makes an empty run; the Cabinet panel's "Cabinet over the fridge" makes a cabinet | Gone with F3 and F6; until then "Reserve an upper run over the fridge" |
 | "pack the run round it" with the button "Close gaps in run A" | appliances.js | Text and button disagree | "Close gaps in run A to clear it" |
 | "The door is more than a quarter of the depth (7 1/4 in) or none: type a thickness between 0 and that." | fridge.js | "or none" and "between 0 and that" contradict | "Door thickness: type between 0 and 7 1/4 in." |
+| "Add refrigerator right of Pantry 29", "Appliance" (a select), "Refrigerator added right of Pantry 29, on run C.", "Pantry 30 stands 12 in right of Pantry 29; a refrigerator with its sides needs 37 in." | beside.js, besidepanel.js | New, 2026-12-06: written to the rules above (the answer first, the length with its unit, what to change). One gap: the gap beside a cabinet is only a gap to the room, so a refusal cannot say "the opening beside Pantry 29 is 36 in"; the cabinet's own settings hold that | Done, as written; the opening's own words wait for a way for the room to read it |
 
 ## Cabinet
 
