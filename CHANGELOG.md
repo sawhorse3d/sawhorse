@@ -11,6 +11,9 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 - **Uppers never get a ladder base.** An upper (a wall cabinet) hangs on the wall. Select one and the Rows panel now says "Uppers hang on the wall: no ladder base." in place of the ladder fields and **Put the row on a ladder base**. A row of base cabinets with an upper at one end is put on a ladder under the base cabinets only, and **Fit to the row again** runs under them only. Moving an upper no longer gives it a frame, joins it to a frame or refits a frame around it; a frame made before this under uppers alone still goes with them when they move. A row with no upper is planned as it was.
 - **A new cabinet's name does not start with another cabinet's run label.** "A1 · Pantry 29" used to give "A1 · Pantry 30": a second cabinet labelled A1, on no run. The next name now leaves the label out ("Pantry 30"); the room labels the cabinet when it stands on a run.
 
+### Changed (docs: what the owner found laying out a fridge wall, and the fixes, 2026-12-06)
+
+- **[docs/ONE-FLOW.md](docs/ONE-FLOW.md) has a new section**: eight findings from a real layout (a ladder that does not follow its row, a ladder offered for uppers, two cabinets with one label, Place hidden in a folded group, walls that cannot be lowered, a run that makes no cabinets, an appliance that needs a run, no right-click on a face), each with what the code does today and its fix, in the order they are built.
 ### Added (fit: a report of every joint, measured from the parts, 2026-12-06)
 
 - **Where a part has wood along a line, to the face.** The first piece of the fit report (`docs/ASSEMBLY-GUIDE-PLAN.md`): `src/fit/runs.ts` reads a part's shape and gives the stretches of wood along any straight line through it, exactly, by every face the line crosses. Nothing in the app uses it yet; a test holds it against the older sampled measure.
