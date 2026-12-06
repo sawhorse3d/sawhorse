@@ -76,7 +76,7 @@ test("Shop menu: its six entries, Stock opening the sheets; Build plans gives th
   // Stock opens from here too (it was only under Cut list > Nesting).
   await menu.getByRole("menuitem", { name: "Stock…", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Stock" }).getByRole("table", { name: "Stock library" })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "Stock" }).getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("dialog", { name: "Stock" })).toHaveCount(0);
 
   const folder = `Untitled ${today()}`;

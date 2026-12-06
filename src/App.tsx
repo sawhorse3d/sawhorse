@@ -540,7 +540,9 @@ export function App() {
   // either section is open. Its prices are the shop's, kept on this device, not in the model.
   const [shopOpen, setShopOpen] = useState<boolean>(loadShopOpen);
   const shopShown = cutOpen && shopOpen;
-  const nestWanted = nestShown || shopShown;
+  const [stockOpen, setStockOpen] = useState(false);
+  // The Stock dialog (Shop > Stock…) reads the nesting's library, so it is worked out for it too.
+  const nestWanted = nestShown || shopShown || stockOpen;
   const [shopPrefs, setShopPrefsState] = useState<ShopPrefs>(() => loadShopPrefs(currencyForLocale(LOCALE)));
   const setShopPrefs = useCallback((p: ShopPrefs) => {
     setShopPrefsState(p);
@@ -569,7 +571,6 @@ export function App() {
     nestNow.current = { nesting: null, pending: false, failed: false };
   }, []);
   const [nestHover, setNestHover] = useState<Entity | null>(null);
-  const [stockOpen, setStockOpen] = useState(false);
   // CNC setup: shop data kept on this device (src/cam/store.ts), never the model's.
   const [cncSetupOpen, setCncSetupOpen] = useState(false);
   /** The tab CNC setup opens on: Bits when a nest problem sends you there for a bit, else its first tab. */

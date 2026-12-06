@@ -18,7 +18,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ### Fixed (app: Stock opens from the Shop menu, 2026-12-06)
 
-- **Shop > Stock… opens the Stock library.** It was reachable only through Cut list > Nesting > Stock…; the Shop menu, where Project setup and CNC setup are, now has it after Project setup. The Nesting button is unchanged.
+- **Shop > Stock… opens the Stock library.** It was reachable only through Cut list > Nesting > Stock…; the Shop menu, where Project setup and CNC setup are, now has it after Project setup. It opens whichever tab is showing: the nesting it reads the library from is now worked out for it, not only while Nesting is open. The Nesting button is unchanged.
 
 ### Fixed (app: the last side tab has a name, 2026-12-06)
 
