@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (docs: the guides name the Kitchen tab and Shop > Stock…, 2026-12-06)
+
+- **The User guide and the cabinet guide use the new names.** The last side tab is the Kitchen tab, Stock opens from Shop > Stock…, and `docs/ONE-FLOW-TEXT.md` has a "Main app screens" table with the four changes.
+
 ### Fixed (cutlist: the long note under the cut list folds, 2026-12-06)
 
 - **The note under the cut list shows one sentence.** It was 65 to 75 words, the first thing under the table. Now its first sentence ("Finished sizes, rounded to the nearest 1/16 in.") shows with the unit line, and the rest (grain, board feet, edge banding, the rough sheet count) is under **Why?**, word for word. The text is unchanged, so saved documents and printed reports read as before.
