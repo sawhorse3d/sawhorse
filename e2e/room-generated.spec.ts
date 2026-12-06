@@ -53,7 +53,8 @@ test("a cabinet made Right of one on a wall is read by its parts: on its run, la
   const before = await shape(page);
   await placeAt(page, 18, 12);
   await expect.poll(async () => await topNames(page)).toEqual(["A1 · Base 1", "A2 · Base 2"]);
-  expect(await shape(page)).toEqual(before);
+  // Polled: the names match before Place's step as well as after it, so one read at once can be of the model before it has settled.
+  await expect.poll(() => shape(page)).toEqual(before);
   // Its parts stretch from the wall (y = 0) out to its doors, 23/32 in past the carcass front (y = 23 1/4): not the other way round.
   const mine = (await solidsNow(page)).filter((x) => x.min[0] >= 11.99 && x.max[0] <= 24.01 && x.max[2] > 1);
   expect(Math.min(...mine.map((x) => x.min[1]))).toBeCloseTo(0, 3);
