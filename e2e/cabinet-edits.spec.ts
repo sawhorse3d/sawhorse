@@ -144,7 +144,7 @@ test("#2 an edit made inside an open cabinet, undone: the panel shows what the m
   // The panel follows the Undo: 24 wide, everywhere it says so.
   await expect(fld(page, panel, "width")).toHaveValue("24");
   await expect(page.locator(`[data-panel="${panel}"] [data-section="secSize"]`)).toContainText("24 ×");
-  await expect(rowNote(page)).toContainText("24 long");
+  await expect(rowNote(page)).toContainText("24 in long");
   // The next cabinet goes against the 24 in cabinet, with no gap (it went 6 in off, at 30).
   await page.keyboard.press("Escape");
   await empty(page);
@@ -440,7 +440,7 @@ test("#14 #15 units switched: the summaries follow, and an inch cabinet keeps it
   const before = await shape();
   await setUnits(page, "mm");
   await expect(page.locator(`[data-panel="${panel}"] [data-section="secSize"]`)).not.toContainText("1/2");
-  await expect(rowNote(page)).toContainText("457.2 long");
+  await expect(rowNote(page)).toContainText("457.2 mm long");
   // A change that moves nothing (its name): rebuilt, and every part where it was, drawer boxes too.
   await fld(page, panel, "name").fill("Drawer base A");
   await fld(page, panel, "name").press("Enter");

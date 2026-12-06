@@ -634,7 +634,7 @@ test("cabinet generator: a wider cabinet moves its row along; Line up butts cabi
   await page.waitForTimeout(800);
   expect((await extent())[1]).toBe(23.25);
   await field(page, panel, "depth", "23 1/4");
-  await expect(page.locator(`[data-panel="${CABINET}/rows"] [data-note="row"]`)).toContainText("23 1/4 deep");
+  await expect(page.locator(`[data-panel="${CABINET}/rows"] [data-note="row"]`)).toContainText("23 1/4 in deep");
   await page.waitForTimeout(800);
   // One apart, 2 in off the end; then lined up against the row.
   await empty();
@@ -881,5 +881,5 @@ test("cabinet generator: 45 changes in a row keep the cabinet editable; a row on
   await expect(page.locator(`[data-panel="${rows}"] [data-note="baseStatus"]`)).toContainText("The row has changed");
   await page.locator(`[data-panel="${rows}"] [data-action="refit"]`).click();
   await expect(page.locator(`[data-panel="${rows}"] [data-note="baseStatus"]`)).toContainText("Changes apply as you make them");
-  await expect(page.locator(`[data-panel="${rows}"] [data-note="row"]`)).toContainText(/ 54 long/);
+  await expect(page.locator(`[data-panel="${rows}"] [data-note="row"]`)).toContainText(/ 54 in long/);
 });

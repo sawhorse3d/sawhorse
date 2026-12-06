@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Cabinet generator: browser specs follow the panel's new words, 2026-12-06)
+
+- **The browser specs read what the panel now says.** Lengths on the row line and the test-cut line carry the unit ("24 in long", "457.2 mm long"), and a new cabinet starts without the last one's end panel, so the dead-corner spec sets it again. No saved cabinet or cut file changes. `docs/PROJECT-DEFAULTS.md` now says a new cabinet starts from the project.
+
 ### Added (Cabinet generator: a New cabinet button, 2026-12-06)
 
 - **New cabinet, one button.** While a cabinet is selected, the Cabinet panel edits it and starts with a "New cabinet" button: press it and the panel leaves that cabinet (a change still waiting is built on it first), clears the selection and shows the next cabinet, numbered on, with the status "New cabinet: Base 2. Generate adds it." Picking a Start from then changes nothing in the model. Clicking empty space still does the same. The status while editing now reads "Base 1 is selected: this panel edits it. New cabinet starts the next one." (it said "Editing Base 1: changes apply as you make them"; every change still applies as you make it, with one undo step each).
