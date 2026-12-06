@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: a refrigerator's details, 2026-12-05)
+
+- **The refrigerator's details in the panel.** Door thickness, gap between doors, toe grille height, handle length, how far the handles stand out, the freezer's share of the height (French door, top or bottom freezer) and, on a side by side, the freezer door's share of the width (35% to start, a labelled starting value). Each shows for the styles it applies to, and a "Why?" says they are starting values. A value that cannot be (a handle longer than its door, a gap of half a front or more, a door over a quarter of the depth) is refused in one line. A fridge saved before this draws as it did, its side-by-side at half the width.
+
 ### Added (Room layout: the space above a refrigerator, 2026-12-05)
 
 - **The panel shows the space above the appliance**, as "Above it: 37 in wide, 23.5 in high": the width of the appliance and its sides, and the height from its top with its clearance up to the project's upper top. With no project heights it says to set them. The button beside it still makes the run over it, at the depth typed (24 in).
