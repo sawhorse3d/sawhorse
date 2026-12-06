@@ -103,6 +103,9 @@ The rewrites are proposals. A builder changing a line checks the browser spec th
 | "Rows build themselves: Cabinet › Place puts each new cabinet against the last one, its back in line." | main.js, Rows | False as a sentence | "Build a row with Where it goes: each new cabinet goes against the last, backs in line." |
 | "Put the row on a base frame", "Base frame", "Sleeper centres from its left end" | main.js, Rows | Base frame, ladder, frame, sleeper | "Put the row on a ladder base"; sleeper and rail stay as part names |
 | "Show it in the model" | main.js, Rows | A click in the model then builds it | "Preview the ladder base (a click in the model makes it)" |
+| (new line) Rows panel for an upper, where the ladder block was | main.js, Rows | An upper hangs on the wall; the ladder fields and "Put the row on a ladder base" would only mislead | Done: "Uppers hang on the wall: no ladder base." |
+| (new lines) Rows panel for a row on a ladder base that does not reach every cabinet | main.js, Rows | The only fix was in another selection (the frame, then Fit to the row again), and nothing said it was needed | Done: "Pantry 30 is not on Base frame 1." or "The row has changed since Base frame 1 was made." with **Fit the ladder to the row**; "This row stands on Base frame 1 and Base frame 2." with "Delete one, then fit the other to the row." under Why? |
+| (new line) After Generate beside a row on one ladder base | main.js, hint line | The ladder was left under the old cabinets only, and the new one hung in the air at its height | Done: "Base frame 1 now runs under Pantry 30." |
 | "Not the project's" | main.js, Rows | A noun phrase; unclear what it lists | "Differs from Project setup" |
 | "And 3 more cabinets." | main.js, Rows | No way to fix | "3 more differ: Project setup › Check." |
 | "edges are not the laminate facing" | differ.js | No number | "edges are not the 0.9 mm laminate facing" |

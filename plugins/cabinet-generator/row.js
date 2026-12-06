@@ -8,6 +8,7 @@
 // way, each against the last one's right side, backs in line (on the wall), on one floor.
 import { MATERIALS } from "./cabinet.js";
 import { partMesh } from "./mesh.js";
+import { heightKind } from "./project.js";
 
 const IN = 0.0254;
 const MM = 0.001;
@@ -87,18 +88,29 @@ export function rigid(m) {
   return det > 0;
 }
 
+/** The run label the room plugin writes in front of a cabinet's name ("A1 · Pantry 29": run A, first cabinet). The same pattern as LABEL in plugins/room-layout/room.js. */
+export const RUN_LABEL = /^[A-Z]{1,2}\d{1,3} · /;
+/** A cabinet's name without its run label. @param {string} name */
+export const bareName = (name) => name.replace(RUN_LABEL, "");
+
 /** The name after this one that is not in use: "Base 1" -> "Base 2" (or "Base 3" when there is a
  * Base 2); a name without a number at its end stays, unless it is in use ("Sink base" ->
- * "Sink base 2"). @param {string} name @param {Set<string>} [taken] */
+ * "Sink base 2"). Run labels are left out: "A1 · Pantry 29" -> "Pantry 30". @param {string} name @param {Set<string>} [taken] */
 export function nextName(name, taken = new Set()) {
   const up = (/** @type {string} */ t) => t.replace(/(\d+)$/, (d) => String(BigInt(d) + 1n));
-  let n = up(name);
-  if (n === name && taken.has(n)) n = `${name} 2`;
-  while (taken.has(n)) n = up(n);
+  const base = bareName(name);
+  const used = new Set([...taken].map(bareName));
+  let n = up(base);
+  if (n === base && used.has(n)) n = `${base} 2`;
+  while (used.has(n)) n = up(n);
   return n;
 }
-/** This name, or the next one not in use. @param {string} name @param {Set<string>} taken */
-export const freeName = (name, taken) => (taken.has(name) ? nextName(name, taken) : name);
+/** This name without its run label, or the next one not in use (a cabinet of another run may have the same bare name).
+ * @param {string} name @param {Set<string>} taken */
+export function freeName(name, taken) {
+  const base = bareName(name);
+  return [...taken].some((t) => bareName(t) === base) ? nextName(name, taken) : base;
+}
 
 /** How far a cabinet's row reaches past its side: the end panel, filler and opening beside it.
  * @param {{ ends?: Cab["ends"] }} c @param {"left" | "right"} side */
@@ -136,6 +148,23 @@ export function rowOf(cabs, id) {
     c = n;
   }
   return row;
+}
+
+/**
+ * The cabinets of a row that a ladder base can run under: the cabinet `id` and its neighbours in the
+ * row, left and right, as far as the first upper (a wall cabinet: it hangs on the wall and never gets
+ * a base). Empty when `id` is itself an upper, or is not in the row. The order is the row's.
+ * @template {{ id: number, sizes: { top: string, nailers: string, height: number } }} T
+ * @param {T[]} row as rowOf gives it, left to right @param {number} id @returns {T[]}
+ */
+export function floorRow(row, id) {
+  const at = row.findIndex((c) => c.id === id);
+  if (at < 0 || heightKind(row[at].sizes) === "wall") return [];
+  let from = at;
+  while (from > 0 && heightKind(row[from - 1].sizes) !== "wall") from -= 1;
+  let to = at;
+  while (to < row.length - 1 && heightKind(row[to + 1].sizes) !== "wall") to += 1;
+  return row.slice(from, to + 1);
 }
 
 /** The cabinets right of this one in its row, nearest first (they move when it grows).
