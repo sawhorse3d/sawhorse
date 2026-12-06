@@ -122,3 +122,43 @@ test("a cabinet of the row that is on no frame is named, and one button fits the
   await page.keyboard.press("Control+z");
   await expect.poll(() => frameSpan(page)).toEqual([0, 24]);
 });
+
+test("a cabinet generated beside a row on a ladder base gets the ladder fitted at once", async ({ page }) => {
+  test.setTimeout(240_000);
+  await start(page);
+  await fld(page, panel, "preset").selectOption("base");
+  await type(page, "width", "24");
+  await generate(page, "Base 1");
+  await action(page, rows, "makeBase").click();
+  await expect(hint(page)).toContainText("Made Base frame 1 under 1 cabinet");
+  await expect.poll(() => frameSpan(page)).toEqual([0, 24]);
+
+  // A second cabinet right of it: the frame runs under both, and the line says so.
+  await empty(page);
+  await pick(page, "place", "right");
+  await action(page, panel, "generate").click();
+  await expect(hint(page)).toContainText("Base frame 1 now runs under Base 2.");
+  await expect.poll(() => frameSpan(page)).toEqual([0, 48]);
+  const ss = await solids(page);
+  // The second cabinet's bottom is the frame's top, the frame is on the floor, and the first is where it was.
+  expect(Math.min(...cabSolids(ss).filter((s) => s.min[0] > 23.9).map((s) => s.min[2]))).toBeCloseTo(4, 3);
+  expect(Math.min(...cabSolids(ss).filter((s) => s.max[0] < 24.1).map((s) => s.min[2]))).toBeCloseTo(4, 3);
+  expect(Math.min(...frameSolids(ss).map((s) => s.min[2]))).toBeCloseTo(0, 3);
+  // Nothing is left to fit: no line, no button.
+  await selectCabinet(page, "Base 2");
+  await expect(note(page, rows, "row")).toContainText("Row of 2: Base 1, Base 2");
+  await expect(note(page, rows, "baseOff")).toHaveCount(0);
+  await expect(action(page, rows, "fitBase")).toHaveCount(0);
+  await expect(action(page, rows, "selectBase")).toBeVisible();
+
+  // Two undo steps: the ladder goes back to 24 in first (the cabinet stays, off the frame), then the cabinet goes.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => frameSpan(page)).toEqual([0, 24]);
+  expect((await solids(page)).some((s) => s.min[0] > 23.9 && s.max[2] > 30)).toBe(true);
+  await selectCabinet(page, "Base 1");
+  await expect(note(page, rows, "baseOff")).toHaveText("Base 2 is not on Base frame 1.");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await solids(page)).filter((s) => s.min[0] > 23.9).length).toBe(0);
+});

@@ -42,6 +42,13 @@ describe("which frames a row stands on and which cabinets are on none", () => {
     expect(ladderNote(s)).toEqual({ text: "Pantry 30 is not on Base frame 1.", fit: true });
   });
 
+  it("a new cabinet generated beside a framed row (at the frame's height, flush with its end) is the one cabinet off one frame", () => {
+    const made = [cab(2, 0, "Pantry 29"), cab(3, W, "Pantry 30", H)];
+    const s = ladderState(made, [frame(1, W, fingerprint([made[0]]))]);
+    expect(s.frames.map((b) => b.id)).toEqual([1]);
+    expect(s.off.map((c) => c.id)).toEqual([3]);
+  });
+
   it("several cabinets off the frame: 'are', their names joined with commas", () => {
     const three = [cab(2, 0, "Base 1"), cab(3, W, "Base 2"), cab(4, 2 * W, "Base 3")];
     const s = ladderState(three, [frame(1, W, fingerprint([three[0]]))]);

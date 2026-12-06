@@ -1966,6 +1966,8 @@ async function generateNow(mode, s, target = null, force = false, extra = null, 
   if (!own) {
     const parts = planned.parts.map((p) => (p.copies.length > 1 ? `${p.name} x ${p.copies.length}` : p.name)).join(", ");
     await ui.notify(`Made ${name}: ${parts}.${rebuild && deadAt ? ` ${rebuild.sizes.name} now has its ${deadAt} filler.` : ""} It is selected, so changes now apply to it; New cabinet starts the next one.`);
+    // Beside a row on a ladder base, the base is fitted to it at once (a second step: Ctrl+Z takes the ladder back first).
+    if (!over) await fitLadderToNew(id);
   }
 }
 
@@ -3029,6 +3031,27 @@ function buildBase(job) {
 async function fitLadder(base) {
   const made = await buildBase({ kind: "refit", id: base.id, sizes: base.sizes });
   if (made) await ui.notify(`${made.name} now runs under ${made.count} ${made.count === 1 ? "cabinet" : "cabinets"}.`);
+}
+
+/**
+ * A cabinet just generated, not an upper, whose floor part of the row stands on exactly one base frame that does not run
+ * under it: that frame is fitted to the row now (the refit job, the frame's own settings). Nothing with no frame or with
+ * two (Fit the ladder to the row is offered, or the row says to delete one), and never for an edit of a cabinet. A refusal is
+ * the refit's own line; the cabinet stays. Called inside the exclusive section Generate runs in.
+ * @param {number} id the new cabinet
+ */
+async function fitLadderToNew(id) {
+  // No base frame kept in the document: nothing to fit, and nothing else is read (as followMove).
+  if (!Object.keys(await bases()).length) return;
+  const snap = await snapshot();
+  const { list } = await placed(snap);
+  const floor = floorRow(rowOf(list, id), id);
+  const state = ladderState(floor, await placedBases(snap.byId, snap));
+  const c = floor.find((x) => x.id === id);
+  if (!c || state.frames.length !== 1 || !state.off.some((x) => x.id === id)) return;
+  const base = state.frames[0];
+  const made = await buildBaseNow({ kind: "refit", id: base.id, sizes: base.sizes });
+  if (made) await ui.notify(`${made.name} now runs under ${c.name}.`);
 }
 
 /** @param {BaseJob} job @returns {Promise<{ name: string, count: number } | void>} the frame as it was made; nothing when it was not */
