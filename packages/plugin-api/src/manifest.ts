@@ -17,9 +17,9 @@ export const PERMISSIONS: readonly Permission[] = ["model.read", "model.write", 
 export const PERMISSION_TEXT: Record<Permission, { title: string; detail: string }> = {
   // Lane 17: model.select is under model.read (METHODS), and the selection steers the
   // person's next Delete or Move, so the dialog says so.
-  "model.read": { title: "Read the model", detail: "solids, groups and components, faces, materials, the cut list and the selection, and change the selection; also what is under the pointer while its tools are in use" },
+  "model.read": { title: "Read the model", detail: "solids, groups and components, faces, materials, the cut list and the selection, and change the selection; also what is under the pointer while its tools are in use, and what you right-click when you choose one of its lines in the view's menu" },
   "model.write": { title: "Change the model", detail: "every change is one named undo step, checked by the kernel like your own edits" },
-  ui: { title: "Add to the window", detail: "panels in the side panel, commands in the Plugins menu, tools on the rail (they follow the pointer, but see nothing of the model without \"Read the model\"), messages and questions" },
+  ui: { title: "Add to the window", detail: "panels in the side panel, commands in the Plugins menu and the 3D view's right-click menu, tools on the rail (they follow the pointer, but see nothing of the model without \"Read the model\"), messages and questions" },
   storage: { title: "Keep settings", detail: "a small store of its own, for this app and inside the documents you save" },
   file: { title: "Save and open files", detail: "only through the save and open dialogs, where you pick the file (a browser without a save dialog asks you before each download); never programs or scripts" },
   net: { title: "Use the network", detail: "only the sites listed here" },
