@@ -11,6 +11,7 @@
 import { context } from "./tipsctx.js";
 import { aisles } from "./tipsaisle.js";
 import { cornerTips, wallEnds } from "./tipsends.js";
+import { cooktopTips, sinkTips } from "./tipsland.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").Cab} Cab */
@@ -25,5 +26,5 @@ export const MOST = 6;
 export function tips(room, cabs, fmt, project = null) {
   if (!room.runs.length) return [];
   const x = context(room, cabs, fmt);
-  return [...wallEnds(x), ...cornerTips(x), ...aisles(x)];
+  return [...wallEnds(x), ...cornerTips(x), ...aisles(x), ...sinkTips(x), ...cooktopTips(x)];
 }

@@ -206,3 +206,79 @@ describe.each(KITS)("aisle and walkway (%s)", (_n, metric) => {
     expect(named(tips(near.rm, near.cabs, k.fmt), "Walkway")).toEqual([]);
   });
 });
+
+describe.each(KITS)("countertop beside a sink, a range, a refrigerator (%s)", (_n, metric) => {
+  const k = kit(metric);
+  const W = k.len(36);
+  const off = k.len(6);
+  const end = k.len(30);
+  const wall = () => {
+    const rm = k.room(k.inch(144, 3600), k.inch(120, 3000));
+    const a = k.run("A", 0, 0, k.inch(144, 3600));
+    rm.runs = [a];
+    return { rm, a };
+  };
+  /** Countertop `l` to the sink's left bowl edge and `r` to its right one, along run A. */
+  const sink = (l: number, r: number) => {
+    const { rm, a } = wall();
+    const x = l - off;
+    const pad = r - (W - end);
+    return { rm, cabs: [...(x > 0 ? [k.cab(rm, a, "Base", x, 0)] : []), k.cab(rm, a, "Sink base", W, Math.max(x, 0), [off, end]), ...(pad > 0 ? [k.cab(rm, a, "Base", pad, Math.max(x, 0) + W)] : [])] };
+  };
+  const sinks = (l: number, r: number) => {
+    const { rm, cabs } = sink(l, r);
+    return named(tips(rm, cabs, k.fmt), "Sink");
+  };
+  it("tip 6: 24 in (610 mm) on one side and 18 in (457 mm) on the other is enough, either way round", () => {
+    expect(sinks(k.inch(24, 610), k.inch(18, 457))).toEqual([]);
+    expect(sinks(k.inch(18, 457), k.inch(24, 610))).toEqual([]);
+    expect(sinks(k.len(40), k.len(60))).toEqual([]);
+  });
+  it("tip 6 fires with 24 or 18 just short, or none at all on one side", () => {
+    const short = sinks(k.inch(23.9, 609), k.inch(18, 457));
+    expect(short).toHaveLength(1);
+    expect(short[0].text).toBe(`Sink in A2: ${k.fmt(k.inch(23.9, 609) * k.u)} of countertop on one side, ${k.fmt(k.inch(18, 457) * k.u)} on the other. NKBA-KPG 11 asks 24 in (610 mm) on one and 18 in (457 mm) on the other.`);
+    expect(short[0].more).toBe(WHY.sink);
+    expect(sinks(k.inch(24, 610), k.inch(17.9, 456))).toHaveLength(1);
+    expect(sinks(k.inch(17.9, 456), k.inch(24, 610))).toHaveLength(1);
+    expect(sinks(k.len(40), 0)).toHaveLength(1);
+  });
+  /** Run A from the corner at the origin with a sink; run B up wall 4, `ret` of countertop on the return; `left` of countertop from the bowl to the inside corner. */
+  const atCorner = (left: number, ret: number) => {
+    const { rm, a } = wall();
+    const b = k.run("B", 3, k.inch(120, 3000) - k.depth - ret, k.inch(120, 3000) - k.depth);
+    rm.runs = [a, b];
+    const c1 = left + k.depth - off;
+    const cabs = [k.cab(rm, a, "Base", c1, 0), k.cab(rm, a, "Sink base", W, c1, [off, end]), k.cab(rm, a, "Base", k.len(12), c1 + W), k.cab(rm, b, "Base", ret, b.from / k.u)];
+    return named(tips(rm, cabs, k.fmt), "Sink");
+  };
+  it("tip 6: 3 in (76 mm) to the inside corner counts as the 24 when the return has 21 in (533 mm) or less", () => {
+    expect(atCorner(k.inch(3, 76), k.inch(21, 533))).toEqual([]);
+  });
+  it("tip 6 fires with the corner side 2.9 in, or the return 22 in", () => {
+    expect(atCorner(k.inch(2.9, 75), k.inch(21, 533))).toHaveLength(1);
+    expect(atCorner(k.inch(3, 76), k.inch(22, 534))).toHaveLength(1);
+  });
+
+  /** A range 30 in wide with `l` of countertop on one side and `r` on the other. */
+  const range = (l: number, r: number) => {
+    const { rm, a } = wall();
+    const w = k.len(30);
+    rm.appliances = [k.app(rm, a, "range", l, w)];
+    const cabs = [...(l > 0 ? [k.cab(rm, a, "Base", l, 0)] : []), ...(r > 0 ? [k.cab(rm, a, "Base", r, l + w)] : [])];
+    return named(tips(rm, cabs, k.fmt), "Range");
+  };
+  it("tip 7: 12 in (305 mm) on one side and 15 in (381 mm) on the other, either way round, is enough", () => {
+    expect(range(k.inch(12, 305), k.inch(15, 381))).toEqual([]);
+    expect(range(k.inch(15, 381), k.inch(12, 305))).toEqual([]);
+    expect(range(k.len(30), k.len(30))).toEqual([]);
+  });
+  it("tip 7 fires with either side just short", () => {
+    const list = range(k.inch(11.9, 304), k.inch(15, 381));
+    expect(list).toHaveLength(1);
+    expect(list[0].text).toBe(`Range: ${k.fmt(k.inch(11.9, 304) * k.u)} of countertop on one side, ${k.fmt(k.inch(15, 381) * k.u)} on the other. NKBA-KPG 17 asks 12 in (305 mm) on one and 15 in (381 mm) on the other.`);
+    expect(list[0].more).toBe(WHY.cooktop);
+    expect(range(k.inch(12, 305), k.inch(14.9, 380))).toHaveLength(1);
+    expect(range(0, k.len(40))).toHaveLength(1);
+  });
+});
