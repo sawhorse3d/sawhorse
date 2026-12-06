@@ -282,13 +282,14 @@ export interface Row {
   text: string;
 }
 export interface Report { cabinet: string; error: string | null; pieces: number; joints: number; rows: Row[]; order: Order; ms: number }
-export function fitReport(name: string, planned: { error: string | null; parts: Part[] }, sizes: Sizes): Report;
+export function fitReport(name: string, planned: { error?: string | null; parts: Part[] }, sizes: Sizes, pieces?: Piece[]): Report;
 export function reportText(r: Report, say: (metres: number) => string): string;
 export function reportCsv(reports: Report[]): string;
 ```
 
+- `pieces` may be given in place of the pieces made from the parts: the tests of step 8 move a piece and ask for the row.
 - A cabinet the planner refuses: `error` is the planner's line, no rows.
-- Rows, in this order: every facing with `gap < -1e-6` as `in-each-other` (error: "Bottom is in Left side by" and the depth); each joint's cheeks, floor, depth and ends (`ok` when within 1e-5 m of expected, `error` when not, `note` when there is no expected); the three gap kinds the same way; every other largest facing of a pair as `gap` (note); `locked` (error) for each locked unit; `leaves-by-front` (error) for a drawer or tray group that, as one unit, cannot leave out the front.
+- Rows, in this order: every facing with `gap < -1e-6` as `in-each-other` (error: "Bottom is in Left side by" and the depth); each joint's cheeks, floor, depth and ends (`ok` when within 1e-5 m of expected, `error` when not, `note` when there is no expected); the three gap kinds the same way (a shelf or a drawer with no face toward its side is an error; two fronts with none are not neighbours, and give no row); every other largest facing of a pair as `gap` (note); `locked` (error) for each locked unit; `leaves-by-front` (error) for a drawer or tray group that, as one unit, cannot leave out the front.
 - A row's group is the group both pieces are in, else `whole`.
 - `reportText`: the cabinet's name, a count line ("13 joints, 0 to look at"), then the errors first, then by group. Numbers through `say`.
 - `reportCsv`: one line per row, the lengths in mm to three places.
