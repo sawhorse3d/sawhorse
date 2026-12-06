@@ -12,6 +12,7 @@ export function createFill(host: {
 }): {
   drawn(id: string): void;
   gap(run: string, a: number, b: number, where: string): void;
+  shown(room: Room, cabs: Cab[], picked: string): string | null;
   sync(room: Room, cabs: Cab[], picked: string): void;
   fields(room: Room, cabs: Cab[], picked: string): ({ type: "note"; id: string; text: string; more?: string; tone: "info" } | { type: "button"; id: string; label: string })[];
   press(id: string, room: Room, cabs: Cab[], picked: string, floor?: { frames: FrameBox[]; ladder: boolean }): Promise<unknown>;

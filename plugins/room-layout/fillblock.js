@@ -6,7 +6,7 @@
 // (the check's "left over" line has the button), `sync` as it redraws, `fields` for the body and `press` for a button; the
 // words and the place of each cabinet are fillrun.js. Unit-tested in src/plugins/room-fillblock.test.ts.
 import { CABINETS, doneLine, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, MAKE, offersAsk, OFFERS, readOffers, spanFree } from "./fillrun.js";
-import { membership } from "./room.js";
+import { applianceRunSpans, membership } from "./room.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").Run} Run */
@@ -46,7 +46,8 @@ export function createFill(host) {
     const { byRun } = membership(room, cabs);
     for (const id of [picked, just]) {
       const r = room.runs.find((x) => x.id === id);
-      if (r && !left.has(r.id) && !(byRun.get(r.id) ?? []).length) return { r, a: 0, b: r.to - r.from, where: "" };
+      // With an appliance on it the whole run is not what is free: its spaces are asked for one by one (the room's lines have the button).
+      if (r && !left.has(r.id) && !(byRun.get(r.id) ?? []).length && !applianceRunSpans(room, r).length) return { r, a: 0, b: r.to - r.from, where: "" };
     }
     return null;
   }
@@ -63,6 +64,11 @@ export function createFill(host) {
     /** The person asked to fill free space on a run (the "left over" line's button). @param {string} run @param {number} a @param {number} b from the run's left end @param {string} where in words, "at its right end" */
     gap(run, a, b, where) {
       gap = { run, a, b, where };
+    },
+
+    /** The run the block asks about now, or null: the room does not say that run is empty a second time. @param {Room} room @param {Cab[]} cabs @param {string} picked */
+    shown(room, cabs, picked) {
+      return target(room, cabs, picked)?.r.id ?? null;
     },
 
     /** Ask for the offers the block needs now, once; the redraw comes when they land. Never waits: the Cabinet generator may be busy. @param {Room} room @param {Cab[]} cabs @param {string} picked */

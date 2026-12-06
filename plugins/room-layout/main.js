@@ -39,7 +39,7 @@ import { sayArea, topAreas, topCost, topFinish, topsStale } from "./countertops.
 import { planLights, STRIPS, TIED_WHY } from "./lights.js";
 import { afterRun, NO_WALL, NO_WALL_TO_PLACE, noRoomLine, onlyLeftLine, overlapLine, placeLabel, placeMore, placeNo, roomStatus, spanStatus, topSetLine, uppersMadeLine } from "./words.js";
 import { createFill } from "./fillblock.js";
-import { runNeeds, withUnit } from "./fillrun.js";
+import { emptyLine, emptySpans, runNeeds, withUnit } from "./fillrun.js";
 import { against } from "./against.js";
 import { tallButton, toTallRun } from "./tallrun.js";
 import { spotFor as placeSpotFor } from "./placespot.js";
@@ -833,6 +833,9 @@ function refresh() {
       const walls = solids.filter((x) => x.tag === WALLS_TAG);
       wallsMode = !walls.length || walls.some((x) => x.visible) ? "full" : solids.some((x) => x.tag === LOW_TAG && x.visible) ? "low" : "hidden";
       findings = [...sketchFindings(room, fmtU), ...check(room, lastCabs, fmtU, proj, lastFrames), ...applianceFindings(room, lastCabs, fmtU)];
+      // A run with no cabinet on it says so, with the fill's button (not the run the block at the top is asking about already).
+      const asking = fill.shown(room, lastCabs, editRun);
+      for (const s of emptySpans(room, lastCabs)) if (s.run !== asking) findings.push({ tone: "info", text: emptyLine(s, fmtU), fill: s });
       // Tips are only a help: one that cannot be worked out must not stop the check from showing.
       tipList = [];
       if (settings.tipsOn)
@@ -1111,7 +1114,9 @@ panel = await ui.registerPanel({
     if (gapOf) {
       // The same question as for an empty run, for this free space: it is asked at the top of the panel.
       const g = findings[Number(gapOf[1])]?.fill;
-      if (g) fill.gap(g.run, g.a, g.b, g.where);
+      // The whole of an empty run is asked for as a run just drawn is; free space on a run by where it is.
+      if (g?.where) fill.gap(g.run, g.a, g.b, g.where);
+      else if (g) fill.drawn(g.run);
       return refresh();
     }
     const placeIt = /^placeIt_(\d+)$/.exec(id);

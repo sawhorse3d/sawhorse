@@ -312,3 +312,31 @@ describe("free space on a run with cabinets on it", () => {
     expect(s.fill.fields(r, cabs, "")[0]).toMatchObject({ text: "Run C is empty · 40 in. Fill with:" });
   });
 });
+
+describe("which run the block is asking about, for the room's own lines", () => {
+  const answer = (request: string, data: unknown) => (request === "run-offers" ? offers((data as { length: number }).length / IN) : { ids: [], names: [], ladder: null });
+  it("none until a run is drawn or picked; then that run; none again once it is left empty", async () => {
+    const s = stand(answer);
+    const r = room(run("B", 10, 67), run("C", 80, 120));
+    expect(s.fill.shown(r, [], "")).toBeNull();
+    s.fill.drawn("C");
+    expect(s.fill.shown(r, [], "")).toBe("C");
+    expect(s.fill.shown(r, [], "B")).toBe("B");
+    s.fill.sync(r, [], "");
+    await settle();
+    await s.fill.press("fillRun_0", r, [], "");
+    expect(s.fill.shown(r, [], "")).toBeNull();
+    // The room's line for the run has the button: it asks again.
+    s.fill.drawn("C");
+    expect(s.fill.shown(r, [], "")).toBe("C");
+  });
+  it("an empty run with an appliance on it is not asked about whole", () => {
+    const s = stand(answer);
+    const r = { ...room(run("B", 10, 67)), appliances: [{ run: "B", at: 20 * IN, width: 30 * IN, clear: { left: 0, right: 0 } }] } as unknown as Room;
+    s.fill.drawn("B");
+    expect(s.fill.shown(r, [], "")).toBeNull();
+    expect(s.fill.fields(r, [], "")).toEqual([]);
+    s.fill.gap("B", 0, 20 * IN, "at its left end");
+    expect(s.fill.shown(r, [], "")).toBe("B");
+  });
+});

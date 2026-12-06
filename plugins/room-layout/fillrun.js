@@ -4,7 +4,7 @@
 // is called, whether the room lets it stand there, and the words the block and the status say. main.js asks, shows the block and
 // presses the buttons. Nothing here is saved in the room: a fill is the cabinet plugin's undo steps. Unit-tested in
 // src/plugins/room-fillrun.test.ts.
-import { alongRun, applianceRunSpans, floorFor, footprint, frameOnRun, frameUnder, membership, runEnds, TOL, wallName, whyNot } from "./room.js";
+import { alongRun, applianceRunSpans, floorFor, footprint, frameOnRun, frameUnder, halfPieces, membership, MIN_RUN, overlaps, packPlan, runEnds, spansLeft, TOL, wallName, whyNot } from "./room.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").Run} Run */
@@ -93,6 +93,32 @@ export function fillButtons(offers, fmt) {
 export const doneLine = (id, count, width, ladder) => `Run ${id}: ${count} ${count === 1 ? "cabinet" : "cabinets"}, ${width}${count === 1 ? "" : " each"}${ladder ? `, on ${ladder}` : ""}.`;
 
 /**
+ * The space to fill on each run with no cabinet on it, 9 in or more (the smallest run): the whole run (`where` ""), or, with an
+ * appliance or another run's corner cabinet on it, each space beside them and where it is. The room says each as a line with the
+ * fill's button, so a run emptied by a fix, or in a file opened again, is filled where it is said and not from a menu.
+ * @param {Room} room @param {Cab[]} cabs every cabinet in the model @returns {{ run: string, a: number, b: number, where: string }[]}
+ */
+export function emptySpans(room, cabs) {
+  const { byRun } = membership(room, cabs);
+  /** @type {{ run: string, a: number, b: number, where: string }[]} */
+  const out = [];
+  for (const r of room.runs) {
+    if ((byRun.get(r.id) ?? []).length) continue;
+    const length = r.to - r.from;
+    for (const [a, b] of spansLeft(length, packPlan(room, r, cabs, byRun).block)) {
+      if (b - a < MIN_RUN - TOL) continue;
+      const left = a <= TOL;
+      const right = b >= length - TOL;
+      out.push({ run: r.id, a, b, where: left && right ? "" : right ? "at its right end" : left ? "at its left end" : "in its middle" });
+    }
+  }
+  return out;
+}
+
+/** The line for one of `emptySpans`. @param {{ run: string, a: number, b: number, where: string }} s @param {(m: number) => string} fmt */
+export const emptyLine = (s, fmt) => (s.where ? `Run ${s.run}: ${fmt(s.b - s.a)} free ${s.where}.` : `Run ${s.run} is empty: ${fmt(s.b - s.a)}.`);
+
+/**
  * How deep run `r` must be to take the cabinets standing on it, each measured front to back as it was made (a wall cabinet is its
  * box and its door), or null when the run is as deep as the deepest already.
  * @param {Room} room @param {Run} r @param {Cab[]} cabs every cabinet in the model @returns {number | null}
@@ -112,7 +138,8 @@ const refusal = (label, why) => (why.startsWith("past ") ? `${label} would stick
  * in a door or walkway, nor over a window. The cabinet plugin checks again whatever it is sent.
  * With `span` the cabinets go in that free space of a run that has cabinets: side by side from its left end, the space still free,
  * each labelled by its place among the run's cabinets (the room then labels the ones after it again).
- * No cabinet may stand where an appliance of the run does.
+ * No cabinet may stand where an appliance of the run does, nor in a half wall, and nothing is made beside a cabinet of the run
+ * that sticks out past the run's end.
  * `floor`: the base frames (ladders) standing in the model, and whether the project stands cabinets on one. A base or tall fill
  * stands on a frame that is on the floor where it goes (never inside it); else, on a ladder project, at the top of the one frame
  * the cabinets touching the space stand on, so the Cabinet generator runs that frame under the new ones and makes no second
@@ -125,6 +152,9 @@ export function fillPlan(room, r, offer, cabs, span, floor = { frames: [], ladde
   const on = membership(room, cabs).byRun.get(r.id) ?? [];
   if (!span && on.length) return { error: `Run ${r.id} has a cabinet on it now: the fill was for an empty run.` };
   if (span && !spanFree(room, r, cabs, span.a, span.b)) return { error: `Run ${r.id}: that space is not free any more.` };
+  // A cabinet of the run past its end takes more than it shows on the run: the space beside it is not what it seems.
+  const past = on.find((m) => m.t0 < -TOL || m.t1 > r.to - r.from + TOL);
+  if (past) return { error: `${past.cab.name} sticks out past run ${r.id}'s end: put that right first.` };
   const { count, width, depth, height } = offer;
   const from = span ? span.a : 0;
   /** @type {{ min: [number, number, number], max: [number, number, number] }} */
@@ -146,6 +176,9 @@ export function fillPlan(room, r, offer, cabs, span, floor = { frames: [], ladde
   for (const c of made) {
     const why = whyNot(room, r, c, [...cabs, ...made.filter((x) => x !== c && x.id > c.id)]);
     if (why) return { error: refusal(c.name, why) };
+    const fp = footprint(c);
+    const half = halfPieces(room).find((h) => fp.z0 < h.z1 - TOL && overlaps(fp.corners, h.poly));
+    if (half) return { error: `${c.name} would stand in half wall H${half.half}: pick a narrower fill, or shorten run ${r.id}.` };
     const a = alongRun(room, r, c);
     const [s0, s1] = forward ? [r.from + a.t0, r.from + a.t1] : [r.to - a.t1, r.to - a.t0];
     for (const o of room.openings) {

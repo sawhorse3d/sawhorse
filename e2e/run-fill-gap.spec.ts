@@ -104,3 +104,24 @@ test("on a ladder project the new cabinets stand on the ladder that is there: no
   for (const [lo, hi] of [[14.25, 28.5], [0, 14.25]]) near((await standing(page, lo, hi, true)).z[0], floor, 0.01);
   await expect(note(page, roomPanel, "status")).toHaveText("No problems. 3 cabinets on 1 run.");
 });
+
+test("an empty run says so with the same button, once the question at the top is put away", async ({ page }) => {
+  test.setTimeout(240_000);
+  await start(page, true);
+  await drawRoom(page, 96, 30);
+  await drawRunA(page, "57");
+  // Just drawn: the question is at the top, and the room does not say it a second time.
+  await expect(line(page)).toHaveText("Run A is empty · 57 in. Fill with:");
+  await expect(gap(page)).toHaveCount(0);
+  await fill(page, 0).click();
+  await expect(line(page)).toHaveCount(0);
+  await expect(room(page)).toContainText("Run A is empty: 57 in.");
+  await expect(gap(page)).toHaveText("Fill the 57 in");
+  // The button asks again, and the fill is the one an empty run always had.
+  await gap(page).click();
+  await expect(line(page)).toHaveText("Run A is empty · 57 in. Fill with:");
+  await fill(page, 2).click();
+  await expect.poll(() => names(page)).toEqual(["A1 · Base 1", "A2 · Base 2"]);
+  await expect(room(page)).not.toContainText("is empty");
+  await expect(gap(page)).toHaveCount(0);
+});

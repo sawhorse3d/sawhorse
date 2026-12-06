@@ -3,7 +3,7 @@
 // is the bottom, wall 2 the right, wall 3 the top, wall 4 the left) and checked again by reading each cabinet back with
 // alongRun, the way the room finds a cabinet on a run.
 import { describe, expect, it } from "vitest";
-import { COUNTS, doneLine, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, offersAsk, readOffers, runNeeds, spanFree, withUnit, type Offer } from "../../plugins/room-layout/fillrun.js";
+import { COUNTS, doneLine, emptyLine, emptySpans, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, offersAsk, readOffers, runNeeds, spanFree, withUnit, type Offer } from "../../plugins/room-layout/fillrun.js";
 import { alongRun, apply, emptyRoom, frameOnRun, membership, runEnds, type Cab, type FrameBox, type Room, type Run } from "../../plugins/room-layout/room.js";
 
 const IN = 0.0254;
@@ -248,6 +248,20 @@ describe("free space on a run that has cabinets", () => {
     const p = fillPlan(rm, x, offer(2, 33), [b1, loose], span);
     expect(p.error === undefined ? "" : p.error).toBe("B2 would be in Base 9: move it off the run first.");
   });
+  it("refused: a half wall stands where a cabinet would go (an empty run too)", () => {
+    // A half wall out from wall 1 at x = 20 to 24: the second cabinet (x 10 to 26.5) would stand in it.
+    const half = { id: 2, a: P(22, 0), b: P(22, 30), thickness: 4 * IN, height: 42 * IN };
+    const withHalf = { ...rm, halves: [half] };
+    expect(fillPlan(withHalf, x, offer(2, 33), [b1], span)).toEqual({ error: "B3 would stand in half wall H2: pick a narrower fill, or shorten run B." });
+    expect(fillPlan(withHalf, x, offer(1, 57), [])).toEqual({ error: "B1 would stand in half wall H2: pick a narrower fill, or shorten run B." });
+  });
+  it("refused: a cabinet of the run sticks out past its end, so what it leaves on the run is not what is free", () => {
+    // B1 moved 22 in past the run's left end: 2 in of it is on the run and 55 in looks free, but it is a 24 in cabinet.
+    const out = { ...b1, world: { ...b1.world, translation: [b1.world.translation[0] + 22 * IN, b1.world.translation[1], b1.world.translation[2]] as [number, number, number] } };
+    expect(alongRun(rm, x, out).t1).toBeCloseTo(2 * IN, 9);
+    expect(membership(rm, [out]).byRun.get("B")?.length).toBe(1);
+    expect(fillPlan(rm, x, offer(2, 55), [out], { a: 2 * IN, b: 57 * IN })).toEqual({ error: "B1 · Base 1 sticks out past run B's end: put that right first." });
+  });
   it("an empty run with an appliance on it is not filled through the appliance", () => {
     expect(fillPlan({ ...rm, appliances: [range] }, x, offer(2, 57), [])).toEqual({ error: "Run B has an appliance in that space: fill the space beside it." });
   });
@@ -255,6 +269,28 @@ describe("free space on a run that has cabinets", () => {
     expect(fillNote("B", "33 in", [offer(1, 33)], "", "at its right end")).toEqual({ text: "Run B: 33 in free at its right end. Fill with:" });
     expect(fillNote("B", "33 in", null, "", "at its right end")).toEqual({ text: "Run B: 33 in free at its right end. Make a cabinet in the Cabinet panel, then Place it." });
     expect(fillNote("B", "10 in", [], "Too narrow for a door.", "between B1 and B2")).toEqual({ text: "Run B: no cabinet fits the 10 in between B1 and B2.", more: "Too narrow for a door." });
+  });
+});
+
+describe("runs with no cabinet on them", () => {
+  const x = run(0, 10, 67);
+  const other = { ...run(2, 10, 50), id: "C" };
+  const rm = room({ runs: [x, other] });
+  const b1 = { ...planned(room(), x, offer(1, 24)).cabs[0], id: 5, name: "B1 · Base 1" };
+  const range = (at: number, width: number) => ({ run: "B", at: at * IN, width: width * IN, clear: { left: 0, right: 0 } }) as unknown as NonNullable<Room["appliances"]>[number];
+  const spans = (r: Room, cabs: Cab[]) => emptySpans(r, cabs).map((s) => [s.run, inch(s.a), inch(s.b), s.where]);
+  it("each empty run, whole; a run with a cabinet is the check's to speak of", () => {
+    expect(spans(rm, [])).toEqual([["B", 0, 57, ""], ["C", 0, 40, ""]]);
+    expect(spans(rm, [b1])).toEqual([["C", 0, 40, ""]]);
+  });
+  it("with an appliance on it: the space each side, 9 in or more, and where it is", () => {
+    expect(spans({ ...rm, appliances: [range(20, 30)] }, [])).toEqual([["B", 0, 20, "at its left end"], ["C", 0, 40, ""]]);
+    expect(spans({ ...rm, runs: [x], appliances: [range(0, 30)] }, [])).toEqual([["B", 30, 57, "at its right end"]]);
+    expect(spans({ ...rm, runs: [x], appliances: [range(0, 12), range(40, 17)] }, [])).toEqual([["B", 12, 40, "in its middle"]]);
+  });
+  it("the lines", () => {
+    expect(emptyLine({ run: "B", a: 0, b: 57 * IN, where: "" }, say)).toBe("Run B is empty: 57 in.");
+    expect(emptyLine({ run: "B", a: 0, b: 20 * IN, where: "at its left end" }, say)).toBe("Run B: 20 in free at its left end.");
   });
 });
 

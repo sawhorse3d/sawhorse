@@ -234,6 +234,17 @@ describe("cabinets on a run", () => {
 });
 
 describe("check", () => {
+  it("space under 9 in, and space beside a cabinet that sticks out past the run's end, is not offered to be filled", () => {
+    const rm = room();
+    const r = run("A", 0, 0, 57);
+    rm.runs = [r];
+    const small = check(rm, [cabOn(rm, r, 1, "A1 · Base 1", 50, 0)], fmt);
+    expect(small).toEqual([{ tone: "info", text: "Run A: 7 left over at its right end (select a cabinet of that row: its checks offer what fills the gap)." }]);
+    // A tall cabinet 24 in wide with 2 in of it on the run: 55 in looks free, 33 in is.
+    const tall = { min: [0, 0, 0] as [number, number, number], max: [24 * IN, 24 * IN, 84 * IN] as [number, number, number] };
+    const out = check(rm, [cabOn(rm, r, 1, "A1 · Pantry 1", 24, -22, tall)], fmt).filter((f) => f.text.includes("left over"));
+    expect(out).toEqual([{ tone: "info", text: "Run A: 55 left over at its right end (select a cabinet of that row: its checks offer what fills the gap)." }]);
+  });
   it("says what is left on a run, and offers to close gaps", () => {
     const rm = room();
     const r = run("A", 0, 0, 96);

@@ -1528,7 +1528,8 @@ export function check(room, cabs, fmt, project = null, frames = []) {
         const room2 = lineDepth(room, r, [a, b], byRun);
         const where = spaceAt(a, b, length, list, block);
         // Space a cabinet could stand in is offered to be filled where it is said (fillrun.js); less is a filler's or a wider neighbour's, which the row's checks offer.
-        const fill = b - a >= MIN_RUN - TOL ? { fill: { run: r.id, a, b, where } } : {};
+        // Never beside a cabinet that sticks out past the run's end (a tall one is not said to): what it takes of the run is not what is free.
+        const fill = b - a >= MIN_RUN - TOL && !list.some((m) => m.t0 < -TOL || m.t1 > length + TOL) ? { fill: { run: r.id, a, b, where } } : {};
         out.push({ tone: "info", text: `Run ${r.id}: ${fmt(b - a)} left over ${where}${room2 ? `, up to ${fmt(room2.depth)} deep here, through to run ${room2.run}'s fronts` : ""}${fill.fill ? "" : " (select a cabinet of that row: its checks offer what fills the gap)"}.`, ...fix, ...fill });
       }
     }

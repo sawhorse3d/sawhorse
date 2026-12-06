@@ -23,6 +23,8 @@ export function ladderOf(answer: unknown): string | null;
 export function fillNote(id: string, length: string, offers: Offer[] | null, why?: string, where?: string): { text: string; more?: string };
 export function fillButtons(offers: Offer[], fmt: (m: number) => string): { id: string; label: string }[];
 export function doneLine(id: string, count: number, width: string, ladder: string | null): string;
+export function emptySpans(room: Room, cabs: Cab[]): { run: string; a: number; b: number; where: string }[];
+export function emptyLine(s: { run: string; a: number; b: number; where: string }, fmt: (m: number) => string): string;
 export function runNeeds(room: Room, r: Run, cabs: Cab[]): number | null;
 export function fillPlan(
   room: Room,
