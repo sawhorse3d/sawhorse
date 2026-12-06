@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (CI only: the end-to-end run in shards, 2026-12-06)
+
+- **The Playwright run is split over five runners.** One job builds the kernel and the test copy (dist-e2e/) once; four shards run a quarter of the specs each against it, and the timed specs run alone on a fifth. The required check `Web (...)` now waits for all of them. Before, the whole run took 19.4 minutes on one runner's two workers. `scripts/e2e-serve.mjs` gains `--build-only` and `SAWHORSE_E2E_PREBUILT=1`; run without them it builds and serves as before.
+
 ### Added (Cabinet generator: a base frame goes with its cabinet, 2026-12-05)
 
 - **A base frame follows the cabinet it stands under.** Move, Rotate or any transform that moves the cabinet moves its frame in the same undo step: one Ctrl+Z puts both back. A frame under cabinets that did not all move is refit to what is left (shorter, or split at a gap), by the same fitter. A cabinet that lands flush with a frame's end joins it; anywhere else it gets its own frame. A frame moved by itself moves alone, as before. Projects without base frames and cabinets not moved are unchanged.
