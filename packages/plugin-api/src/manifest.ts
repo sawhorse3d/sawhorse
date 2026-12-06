@@ -17,9 +17,9 @@ export const PERMISSIONS: readonly Permission[] = ["model.read", "model.write", 
 export const PERMISSION_TEXT: Record<Permission, { title: string; detail: string }> = {
   // Lane 17: model.select is under model.read (METHODS), and the selection steers the
   // person's next Delete or Move, so the dialog says so.
-  "model.read": { title: "Read the model", detail: "solids, groups and components, faces, materials, the cut list and the selection, and change the selection; also what is under the pointer while its tools are in use" },
+  "model.read": { title: "Read the model", detail: "solids, groups and components, faces, materials, the cut list and the selection, and change the selection; also what is under the pointer while its tools are in use, and what you right-click when you choose one of its lines in the view's menu" },
   "model.write": { title: "Change the model", detail: "every change is one named undo step, checked by the kernel like your own edits" },
-  ui: { title: "Add to the window", detail: "panels in the side panel, commands in the Plugins menu, tools on the rail (they follow the pointer, but see nothing of the model without \"Read the model\"), messages and questions" },
+  ui: { title: "Add to the window", detail: "panels in the side panel, commands in the Plugins menu and the 3D view's right-click menu, tools on the rail (they follow the pointer, but see nothing of the model without \"Read the model\"), messages and questions" },
   storage: { title: "Keep settings", detail: "a small store of its own, for this app and inside the documents you save" },
   file: { title: "Save and open files", detail: "only through the save and open dialogs, where you pick the file (a browser without a save dialog asks you before each download); never programs or scripts" },
   net: { title: "Use the network", detail: "only the sites listed here" },
@@ -62,9 +62,16 @@ export interface AskEntry {
 export interface MenuContribution {
   /** A command declared under `commands`. */
   command: string;
-  /** Group in the plugin's submenu of the Plugins menu (items of one group sit together). */
+  /** Group in the plugin's submenu of the Plugins menu (items of one group sit together). Not with `where: "view"`. */
   group?: string;
+  /** Where the line goes: the Plugins menu (the default) or the 3D view's right-click menu. A view line needs `model.read`. */
+  where?: "plugins" | "view";
+  /** Only with `where: "view"`: `face` (the right-click landed on a face of a solid) or `any` (the default). */
+  on?: "face" | "any";
 }
+
+/** The most lines a plugin may add to the 3D view's right-click menu. */
+export const MAX_VIEW_LINES = 8;
 
 export interface ShortcutContribution {
   /** A command (or `tool`) declared by this plugin. */
@@ -352,9 +359,19 @@ export function validateManifest(raw: unknown): ManifestResult {
     }, 10);
     contributes.menus = list(errors, "contributes.menus", c.menus, (x, at) => {
       if (!isObject(x)) return errors.push(`${at} must be an object`), null;
-      unknownKeys(errors, at, x, ["command", "group"]);
+      unknownKeys(errors, at, x, ["command", "group", "where", "on"]);
       const m: MenuContribution = { command: contributionId(errors, `${at}.command`, x.command) };
       if (x.group !== undefined) m.group = text(errors, `${at}.group`, x.group, 1, 32);
+      if (x.where !== undefined) {
+        if (x.where === "plugins" || x.where === "view") m.where = x.where;
+        else errors.push(`${at}.where must be "plugins" (the Plugins menu) or "view" (the 3D view's right-click menu)`);
+      }
+      if (x.on !== undefined) {
+        if (x.on === "face" || x.on === "any") m.on = x.on;
+        else errors.push(`${at}.on must be "face" or "any"`);
+        if (x.where !== "view") errors.push(`${at}.on only goes with "where": "view"`);
+      }
+      if (x.where === "view" && x.group !== undefined) errors.push(`${at}.group does not go with "where": "view" (the view menu has one group for each plugin)`);
       return m;
     });
     contributes.shortcuts = list(errors, "contributes.shortcuts", c.shortcuts, (x, at) => {
@@ -384,6 +401,9 @@ export function validateManifest(raw: unknown): ManifestResult {
       if (s.command && !commands.has(s.command)) errors.push(`contributes.shortcuts names a command "${s.command}" that contributes.commands does not declare`);
       if (s.tool && !tools.has(s.tool)) errors.push(`contributes.shortcuts names a tool "${s.tool}" that contributes.tools does not declare`);
     }
+    const viewLines = contributes.menus.filter((m) => m.where === "view").length;
+    if (viewLines > MAX_VIEW_LINES) errors.push(`contributes.menus may hold at most ${MAX_VIEW_LINES} lines for the 3D view's menu (it holds ${viewLines})`);
+    if (viewLines > 0 && !permissions.includes("model.read")) errors.push('contributes.menus has a line for the 3D view\'s menu, which is told what was clicked: "permissions" must include "model.read"');
     const keys = contributes.shortcuts.map((s) => s.key);
     if (new Set(keys).size !== keys.length) errors.push("contributes.shortcuts binds one key twice");
     const any = contributes.commands.length + contributes.panels.length + contributes.tools.length + contributes.menus.length + contributes.shortcuts.length;

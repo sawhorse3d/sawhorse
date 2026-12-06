@@ -9,7 +9,7 @@
 import type { Data } from "../../packages/plugin-api/src/rpc.ts";
 import type { PluginToolId } from "../lib/tools";
 import type { PluginManager } from "../plugins/manager";
-import { snapOfEvent } from "../plugins/model";
+import { pointOfEvent } from "../plugins/model";
 import { ownMarkerSnap } from "../plugins/toolEvent";
 import { checkToolView, type PluginToolView } from "../plugins/toolView";
 import { EMPTY_VIEW, Tool, markerOf, type InferContext, type Snap, type ToolEvent, type ToolHost, type ToolView } from "./tool";
@@ -130,8 +130,7 @@ export class PluginTool extends Tool {
     // Lane 17: the manager takes the model out for a plugin without model.read (toolEvent.ts);
     // the pointer is all it builds here then.
     if (!this.manager.toolSeesModel(this.id)) return { type: e.type, x: e.x, y: e.y, shift: e.shift, ctrl: e.ctrl, alt: e.alt, ray: { origin: e.ray.origin, dir: e.ray.dir }, snap: null, picked: null } as unknown as Data;
-    const pick = snapOfEvent(e.snap, e.picked, this.host.state());
-    return { type: e.type, x: e.x, y: e.y, shift: e.shift, ctrl: e.ctrl, alt: e.alt, ray: { origin: e.ray.origin, dir: e.ray.dir }, snap: pick.snap, picked: pick.picked } as unknown as Data;
+    return { type: e.type, x: e.x, y: e.y, shift: e.shift, ctrl: e.ctrl, alt: e.alt, ...pointOfEvent(e, this.host.state()) } as unknown as Data;
   }
 
   onEvent(e: ToolEvent): void {

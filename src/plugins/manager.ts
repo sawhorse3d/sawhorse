@@ -22,6 +22,7 @@ import { checkBody, isInput, patchFields, valuesOf, type FieldValue, type PanelF
 import type { PluginPlatform } from "./platform";
 import { AppStore, DocStore, grantCovers, grantMatches, loadGrants, saveGrants, trimGrant, type Grant } from "./store";
 import { redactToolEvent } from "./toolEvent";
+import { viewLinesOf, type ViewLine } from "./viewLines";
 import { checkToolView, type PluginToolView } from "./toolView";
 import { readPluginZip } from "./zip";
 
@@ -679,6 +680,28 @@ export class PluginManager {
     }
   }
 
+  /** The lines running plugins add to the 3D view's right-click menu for a right-click (worked out from the manifests; no plugin is called). */
+  viewLines(onFace: boolean): ViewLine[] {
+    const running = [...this.hosts.values()].filter((h) => h.alive && h.has("model.read")).map((h) => h.pkg.manifest);
+    return viewLinesOf(running, this.commands, onFace);
+  }
+
+  /** Run a plugin's command from its line in the view's menu, told what was clicked (`at`, from `viewClick`). */
+  async runViewLine(line: ViewLine, at: Data): Promise<void> {
+    const c = this.commands.get(line.key);
+    const host = c ? this.hosts.get(c.plugin) : undefined;
+    // The plugin stopped since the menu opened (its commands went with it), or is not allowed what `at` tells.
+    if (!c || !host || !host.alive || !host.has("model.read")) {
+      this.bridge.status(`${line.plugin} is not running.`, "warning");
+      return;
+    }
+    try {
+      await host.call("command", [c.id, at], c.title);
+    } catch (e) {
+      this.bridge.status(`${c.pluginName}: "${c.title}" failed: ${e instanceof Error ? e.message : String(e)}`, "error");
+    }
+  }
+
   /** A panel field changed (by the person) or a button was pressed. */
   async panelEvent(key: string, kind: "change" | "action", fieldId: string, value?: FieldValue): Promise<void> {
     const p = this.panels.get(key);
@@ -928,7 +951,7 @@ export class PluginManager {
         const key = `${m.id}/${c.id}`;
         // Registering the same command again changes nothing (and redraws nothing).
         if (this.commands.has(key)) return null;
-        this.commands.set(key, { key, plugin: m.id, pluginName: m.name, id: c.id, title: c.title, group: m.contributes.menus.find((x) => x.command === c.id)?.group, shortcut: shortcutFor("command", c.id) });
+        this.commands.set(key, { key, plugin: m.id, pluginName: m.name, id: c.id, title: c.title, group: m.contributes.menus.find((x) => x.command === c.id && x.where !== "view")?.group, shortcut: shortcutFor("command", c.id) });
         this.changed();
         return null;
       }

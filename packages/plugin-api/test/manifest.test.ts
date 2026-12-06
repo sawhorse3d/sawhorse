@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import schemaJson from "../manifest.schema.json";
-import { describeNetEntry, isPublicSuffix, originAllowed, parseManifest, PERMISSIONS, PERMISSION_TEXT, reservedName, validateManifest } from "../src/manifest.ts";
+import { describeNetEntry, isPublicSuffix, MAX_VIEW_LINES, originAllowed, parseManifest, PERMISSIONS, PERMISSION_TEXT, reservedName, validateManifest } from "../src/manifest.ts";
 
 const good = {
   id: "org.example.cabinet-generator",
@@ -167,6 +167,68 @@ describe("originAllowed (lane 17, F3: the whole origin, not the host)", () => {
   });
 });
 
+describe("menu lines for the 3D view", () => {
+  const withMenus = (menus: unknown[], permissions = ["model.read", "ui"]) => ({
+    ...good,
+    permissions,
+    contributes: { commands: [{ id: "against-face", title: "Against face" }, { id: "generate", title: "Generate" }], menus },
+  });
+  const view = { command: "against-face", where: "view", on: "face" };
+
+  it("accepts a view line, with `on` face or any, or with neither", () => {
+    for (const line of [view, { command: "against-face", where: "view", on: "any" }, { command: "against-face", where: "view" }]) {
+      const r = validateManifest(withMenus([{ command: "generate", group: "Make" }, line]));
+      expect(r.ok, JSON.stringify(line)).toBe(true);
+      // Read back as written: no field is filled in for the person who left it out.
+      expect(r.ok && r.manifest.contributes.menus).toEqual([{ command: "generate", group: "Make" }, line]);
+    }
+    expect(errorsOf(withMenus([{ command: "generate", where: "plugins", group: "Make" }]))).toEqual([]);
+  });
+
+  it("refuses what the view menu cannot hold", () => {
+    const e = (line: unknown, permissions?: string[]) => errorsOf(withMenus([line], permissions)).join("\n");
+    expect(e({ command: "against-face", where: "everywhere" })).toContain('where must be "plugins"');
+    expect(e({ command: "against-face", where: "view", on: "edge" })).toContain('on must be "face" or "any"');
+    expect(e({ command: "against-face", on: "face" })).toContain('on only goes with "where": "view"');
+    expect(e({ command: "against-face", where: "plugins", on: "any" })).toContain('on only goes with "where": "view"');
+    expect(e({ command: "against-face", where: "view", group: "Make" })).toContain("group does not go with");
+    expect(e({ command: "against-face", where: "view", extra: 1 })).toContain('unknown field "extra"');
+    expect(e({ command: "nope", where: "view" })).toContain('names a command "nope"');
+  });
+
+  it("needs model.read, and ui", () => {
+    expect(errorsOf(withMenus([view], ["ui"])).join("\n")).toContain('"permissions" must include "model.read"');
+    expect(errorsOf(withMenus([view], ["model.read"])).join("\n")).toContain('"permissions" must include "ui"');
+    // A line in the Plugins menu needs neither more nor less than before.
+    expect(errorsOf(withMenus([{ command: "generate" }], ["ui"]))).toEqual([]);
+  });
+
+  it("allows at most 8 view lines for a plugin", () => {
+    const ids = Array.from({ length: MAX_VIEW_LINES + 1 }, (_, i) => `c${i}`);
+    const m = (n: number) => ({ ...good, permissions: ["model.read", "ui"], contributes: { commands: ids.map((id) => ({ id, title: id })), menus: ids.slice(0, n).map((command) => ({ command, where: "view" })) } });
+    expect(MAX_VIEW_LINES).toBe(8);
+    expect(errorsOf(m(8))).toEqual([]);
+    expect(errorsOf(m(9)).join("\n")).toContain("at most 8 lines for the 3D view's menu");
+    // Lines in the Plugins menu are not counted against it.
+    expect(errorsOf({ ...m(8), contributes: { ...m(8).contributes, menus: [...m(8).contributes.menus, { command: "c8" }] } })).toEqual([]);
+  });
+
+  it("reads every bundled plugin's manifest as it is written", () => {
+    const dir = "plugins";
+    const found = readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory());
+    expect(found.length).toBeGreaterThan(0);
+    for (const d of found) {
+      const raw = JSON.parse(readFileSync(`${dir}/${d.name}/plugin.json`, "utf8"));
+      const r = validateManifest(raw);
+      expect(r.ok, d.name).toBe(true);
+      if (!r.ok) continue;
+      for (const k of ["commands", "panels", "tools", "menus", "shortcuts"] as const) expect(r.manifest.contributes[k], `${d.name} ${k}`).toEqual(raw.contributes?.[k] ?? []);
+      expect(r.manifest.permissions).toEqual(raw.permissions);
+      expect(r.manifest.net).toEqual(raw.net ?? []);
+    }
+  });
+});
+
 describe("manifest.schema.json", () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const schema = schemaJson as any;
@@ -179,6 +241,13 @@ describe("manifest.schema.json", () => {
     expect(new RegExp(schema.properties.version.pattern).test("1.2.0-beta.1")).toBe(true);
     expect(new RegExp(schema.properties.entry.pattern).test("lib/main.mjs")).toBe(true);
     expect(new RegExp(schema.properties.entry.pattern).test("../x.js")).toBe(false);
+    // The menu line's fields (the 3D view's menu): the same names and values as the validator.
+    const line = schema.properties.contributes.properties.menus.items;
+    expect(Object.keys(line.properties).sort()).toEqual(["command", "group", "on", "where"]);
+    expect(line.properties.where.enum).toEqual(["plugins", "view"]);
+    expect(line.properties.on.enum).toEqual(["face", "any"]);
+    expect(line.dependentSchemas.on).toEqual({ required: ["where"], properties: { where: { const: "view" } } });
+    expect(line.dependentSchemas.group).toEqual({ not: { required: ["where"], properties: { where: { const: "view" } } } });
     // The net entries the validator takes, the schema takes; what the pattern alone can
     // refuse, it refuses.
     const net = new RegExp(schema.properties.net.items.pattern);

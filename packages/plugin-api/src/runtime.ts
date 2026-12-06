@@ -578,7 +578,8 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
       case "command": {
         const h = commands.get(String(args[0]));
         if (!h) throw new Error(`no command "${String(args[0])}" is registered`);
-        return (h as () => unknown)();
+        // From the view's right-click menu the host adds what was clicked; every other path calls it with nothing.
+        return args.length > 1 ? (h as (at: unknown) => unknown)(args[1]) : (h as () => unknown)();
       }
       case "panel.action":
       case "panel.change": {

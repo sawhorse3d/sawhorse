@@ -102,7 +102,7 @@ Everything is in metres, Z up, like the kernel. Show and read lengths with [`uni
   "commands": [{ "id": "generate", "title": "Generate Cabinet" }],
   "panels": [{ "id": "cabinet", "title": "Cabinet" }],
   "tools": [{ "id": "drill", "title": "Pins", "hint": "Hover a face, click to drill.", "vcb": "Count, pitch, dia", "icon": "M6 3h12v18H6z" }],
-  "menus": [{ "command": "generate", "group": "Make" }],
+  "menus": [{ "command": "generate", "group": "Make" }, { "command": "against-face", "where": "view", "on": "face" }],
   "shortcuts": [{ "command": "generate", "key": "Alt+Shift+C" }, { "tool": "drill", "key": "Alt+Shift+P" }]
 }
 ```
@@ -111,6 +111,7 @@ Everything is in metres, Z up, like the kernel. Show and read lengths with [`uni
 - `requests`, `[{ "id": "make-on-run", "title": "Make cabinets on a run" }]`, is what this plugin answers for other plugins (at most 16, ids unique, a title of 1 to 64 characters). It needs `plugins`, not `ui`: a plugin that only answers has no window. Both lists, `asks` and `requests`, are empty when left out, and a manifest without them reads exactly as it did.
 - A tool's `vcb` is the Value Control Box label while it is active (without one the box is read-only); `icon` is SVG path data in a 24 x 24 box, drawn with the app's stroke (no other markup is accepted).
 - Commands appear in the Plugins menu under the plugin's name (with their shortcut); tools appear there too, and in the rail's plugin group.
+- A `menus` entry goes in the Plugins menu (`"where": "plugins"`, the default; `group` sorts it there) or in the 3D view's right-click menu (`"where": "view"`). A view line shows only for a running plugin, after the app's own items; `"on": "face"` shows it only when the right-click landed on a face of a solid, `"on": "any"` (the default) for any right-click that opens the menu. `on` needs `"where": "view"`, `group` does not go with it (the view menu has one group for each plugin), and a plugin may add at most 8 view lines. A view line is told what was clicked, so the manifest needs `model.read` as well as `ui`, and is refused without it. The command is told what was clicked and what was selected before ([From the view's right-click menu](#from-the-views-right-click-menu)).
 - A shortcut needs Ctrl, Alt or Meta and one letter, digit or F1 to F12. Single keys belong to the built-in tools. The app's own Ctrl shortcuts (Z, Y, S, O, I, A, G) win.
 
 ## Permissions
@@ -119,9 +120,9 @@ Declared in `permissions`, listed in the dialog the person sees before enabling,
 
 | Permission | Lets the plugin | API |
 |---|---|---|
-| `model.read` | read solids, groups and components, faces, the tree, the selection, materials, the cut list, and change the selection (`model.select`: what the person's next Delete or Move acts on); hear `selectionChanged`, `documentChanged`, `documentOpened`; see the model under the pointer in its tools' events (`snap`, `picked`) | `model.*` reads, `model.select`, those events, tool events in full |
+| `model.read` | read solids, groups and components, faces, the tree, the selection, materials, the cut list, and change the selection (`model.select`: what the person's next Delete or Move acts on); hear `selectionChanged`, `documentChanged`, `documentOpened`; see the model under the pointer in its tools' events (`snap`, `picked`) and at a right-click that chose one of its lines in the view's menu (`at`) | `model.*` reads, `model.select`, those events, tool events in full, `at` |
 | `model.write` | change the model, one named undo step per batch, validated by the kernel | `batch.commit()`, `model.followTransforms` |
-| `ui` | panels, commands, tools, menus, shortcuts, messages, prompts and confirms; hear `toolChanged`. A tool follows the pointer, but without `model.read` its events carry nothing of the model ([Tools](#tools)) | `ui.*` |
+| `ui` | panels, commands, tools, menus (the Plugins menu, and with `model.read` lines in the 3D view's right-click menu), shortcuts, messages, prompts and confirms; hear `toolChanged`. A tool follows the pointer, but without `model.read` its events carry nothing of the model ([Tools](#tools)) | `ui.*` |
 | `storage` | a small store of its own: per app (256 KB) and inside the document (64 KB, saved in the `.shz`) | `storage.app`, `storage.document` |
 | `file` | save and open files, only through the app's save and open dialogs, where the person picks the file | `file.save`, `file.open` |
 | `net` | requests to the hosts in `net`, over https, without cookies or credentials, through the app | `net.fetch`, and a global `fetch` |
@@ -337,6 +338,22 @@ const name = await ui.prompt({ title: "Name it", label: "Name", value: "Shelf" }
 const ok = await ui.confirm({ title: "Replace it?", text: "The selected cabinet is replaced.", ok: "Replace" }); // boolean
 await ui.activateTool("drill"); // one of this plugin's tools
 ```
+
+**From the view's right-click menu.** A command that a `menus` entry puts in the 3D view's right-click menu (`"where": "view"`) is called with one argument, `at`. From the Plugins menu or a shortcut it is called with none.
+
+```js
+await ui.registerCommand({
+  id: "against-face", // contributes.menus: { "command": "against-face", "where": "view", "on": "face" }
+  run: (at) => {
+    // at is undefined from the Plugins menu or a shortcut.
+    const face = at?.snap?.surface;
+    if (face?.at.kind === "face") use(face.at.solid, face.at.face, face.frame);
+    const before = at?.selection; // [{ kind: "solid", id: 7 }, ...]
+  },
+});
+```
+
+`at.ray`, `at.snap` and `at.picked` are what a tool's click event carries for that point, in the same shapes (`ToolEvent` in [`index.d.ts`](../packages/plugin-api/index.d.ts)), made by the same code. `at.selection` is the selection as it was before the right-click, in the shape `model.selection()` returns: a right-click on something outside the selection selects it first, as Select does, so `model.selection()` then gives that, not what the person had. The line's text is the command's `title` followed by the plugin's name in brackets ("Snap to face (Room layout)"), so it cannot pass for the app's own. The lines are worked out when the menu opens, from the manifests; no plugin is called until one is chosen, and a plugin that stopped by then gets "<name> is not running." in the status line. A plugin's tools get no right-button events.
 
 Dialogs are the app's, titled with the plugin's name ("from Cabinet generator"), and a plugin's lines in the status bar start with its name (`ui.notify`, a tool's `status`, a tool's hint), so a plugin cannot pass itself off as the app; for the same reason a plugin may not be named Sawhorse.
 
