@@ -10,7 +10,7 @@ import { WHY } from "./tipswhy.js";
 /** @typedef {{ text: string, more: string }} Tip */
 
 const IN = 0.0254;
-/** A scribe stays at or under this (AWS-10 p. 290); a gap over it, up to MIN_RUN, is dead space. */
+/** A gap up to a 2 in filler (BK-BF) is scribed or filled; AWS-10 p. 290 keeps the scribe itself at or under 1-1/2 in. Over this, up to MIN, is dead space. */
 const SCRIBE = 2 * IN;
 /** The narrowest run worth making (room.js MIN_RUN): a gap at or over it is a cabinet's width. */
 const MIN = 9 * IN;
