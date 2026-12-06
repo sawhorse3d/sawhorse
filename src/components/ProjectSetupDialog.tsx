@@ -37,6 +37,16 @@ const HEIGHT_FIELDS: { key: Exclude<keyof ProjectHeights, "ladderStock">; label:
   { key: "upperBottom", label: "Uppers start at", field: "h-uppers" },
 ];
 
+/** The No grain box beside a carcass sheet (its parts may turn on it). */
+function NoGrain({ checked, onChange, field }: { checked: boolean; onChange: (v: boolean) => void; field: string }) {
+  return (
+    <label className="check">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.currentTarget.checked)} data-field={field} />
+      <span>No grain</span>
+    </label>
+  );
+}
+
 /** The three kinds of door, each with the words for its nearer hole's end (src/cam/project.ts DoorPull). */
 const DOOR_KINDS: { key: "base" | "wall" | "tall"; label: string; end: string }[] = [
   { key: "base", label: "Base doors", end: "top" },
@@ -266,6 +276,7 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
               <Fragment key={r.id}>
                 <LenInput label={r.label} value={s.thickness[r.id]} units={p.units} onCommit={(v) => setThickness(r.id, v)} placeholder={r.id === "carcass" ? (metric ? "e.g. 19.1 mm" : "e.g. 0.752") : "not used"} field={`t-${r.id}`} />
                 {r.id === "carcass" ? nameField("Carcass name", s.carcassName, (v) => set({ carcassName: v }), "optional", "carcass-name") : null}
+                {r.id === "carcass" ? <NoGrain checked={s.carcassNoGrain} onChange={(v) => set({ carcassNoGrain: v })} field="carcass-no-grain" /> : null}
               </Fragment>
             ))}
           </div>
@@ -273,6 +284,7 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
             <div className="cam-form" key={i} data-row={`carcass-${i + 2}`}>
               <LenInput label={`Carcass ${i + 2}`} value={m.thickness} units={p.units} onCommit={(v) => setMore(i, { thickness: v })} placeholder={metric ? "e.g. 18 mm" : "e.g. 0.709"} field={`t-carcass-${i + 2}`} />
               {nameField(`Carcass ${i + 2} name`, m.name, (v) => setMore(i, { name: v }), "required", `carcass-name-${i + 2}`)}
+              <NoGrain checked={m.noGrain === true} onChange={(v) => setMore(i, { noGrain: v })} field={`carcass-no-grain-${i + 2}`} />
               <button type="button" className="btn" aria-label={`Remove carcass ${i + 2}`} onClick={() => set({ moreCarcass: s.moreCarcass.filter((_, j) => j !== i) })} data-action={`carcass-remove-${i + 2}`}>
                 Remove
               </button>
@@ -286,6 +298,10 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
             </div>
           ) : null}
           <p className="note">Dados, grooves and cabinet parts are cut to these numbers. Leave a sheet empty if this project doesn't use it.</p>
+          <details>
+            <summary>Why?</summary>
+            <p className="note">A laminate has no grain, so a part cut from a sheet with no grain may turn 90 degrees on it, and fewer sheets are needed. Plain birch plywood has grain: leave its box off.</p>
+          </details>
         </div>
       ) : null}
 
@@ -361,6 +377,7 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
                     {l.name}
                     {l.was ? <small> (was {l.was})</small> : null}: {l.from === null ? "added at " : l.from === l.to ? "" : `${caliper(l.from, metric)} → `}
                     <b>{caliper(l.to, metric)}</b>
+                    {l.grain ? ", no grain" : null}
                   </li>
                 ))}
                 {unchanged.map((m) => (

@@ -167,3 +167,36 @@ describe("Project setup", () => {
     expect(a.pulls.saved).toEqual([{ name: "Amerock 128", spacing: 0.128 }]);
   });
 });
+
+describe("No grain on a carcass sheet", () => {
+  const measured = { ...defaultSetup(), thickness: { carcass: 0.752 * IN, box: null, back: null } };
+  const render1 = (initial = measured, onApply = vi.fn()) => {
+    render(<ProjectSetupDialog units="frac-in" rounding="sixteenth" nesting={smallNesting()} tools={withProjectBits([])} initial={initial} onApply={onApply} onClose={vi.fn()} />);
+    return onApply;
+  };
+  const tab = (name: string) => fireEvent.click(screen.getByRole("tab", { name }));
+  const box = (field: string) => document.querySelector<HTMLInputElement>(`input[data-field="${field}"]`)!;
+
+  it("is off to start; ticking it on the main sheet is applied, and the summary line says no grain", () => {
+    const onApply = render1();
+    tab("3 · Stock");
+    expect(box("carcass-no-grain").checked).toBe(false);
+    fireEvent.click(box("carcass-no-grain"));
+    tab("5 · Check");
+    expect(screen.getByRole("list", { name: "Sheet changes" }).textContent).toContain("no grain");
+    tab("6 · Bits");
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(onApply.mock.calls[0][0].carcassNoGrain).toBe(true);
+  });
+
+  it("each extra carcass sheet has its own box, and its reason is under Why?", () => {
+    const onApply = render1({ ...measured, moreCarcass: [{ name: "Baltic birch", thickness: 0.709 * IN }] });
+    tab("3 · Stock");
+    fireEvent.click(box("carcass-no-grain-2"));
+    expect(document.querySelector("details summary")?.textContent).toBe("Why?");
+    tab("6 · Bits");
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(onApply.mock.calls[0][0].moreCarcass[0].noGrain).toBe(true);
+    expect(onApply.mock.calls[0][0].carcassNoGrain).toBe(false);
+  });
+});
