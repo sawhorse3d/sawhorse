@@ -6,6 +6,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ### Added (Room layout: right-click a face to put the selected cabinet against it, 2026-12-06)
 
+- **Where the selected cabinet goes against a clicked face is worked out (nothing uses it yet).** `plugins/room-layout/against.js`: for a face of a wall, half wall or invisible wall, the cabinet's back goes on it at the clicked place, as Place puts it for the floor point under the click (a run started or joined, the floor or a ladder's top, never the clicked height); for the side of a cabinet on a run, beside it, side to side, backs in line, past its end panel or filler, lengthening the run at its end. Anything else is refused in one line: "Select one cabinet first, then right-click the face it goes against.", "That is not a face a cabinet's back goes on.", "Right-click a wall, or the side of a cabinet.", "Place Pantry 29 first: Pantry 30 goes beside it on its run.", or what Place says for the same spot.
 - **Where Place puts a cabinet is worked out in its own module (nothing changes).** `plugins/room-layout/placespot.js` holds the spot for a cursor over a run or against a wall that `main.js` held, with the room, the base frames and the snap passed in; the Place tool calls it, and a test (`src/plugins/room-placespot.test.ts`) says what it gives. The right-click on a face uses the same functions.
 
 ### Changed (docs: what the owner found laying out a fridge wall, and the fixes, 2026-12-06)
