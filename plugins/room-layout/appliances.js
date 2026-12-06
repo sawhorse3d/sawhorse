@@ -2,7 +2,7 @@
 // Appliances in a room: placing one on a run, changing its sizes and clearances, removing it, making a cabinet run over
 // it (from above it and its clearance up to the project's upper top), and what the check says about them. Pure: main.js
 // reads the model and makes the change as one undo step. The kinds and their starting sizes are appliancekinds.js.
-import { applianceBox, footprint, freeAt, membership, nextRunId, obstacles, overlaps, readHeights, runEnds, TOL, wallCount } from "./room.js";
+import { applianceBox, footprint, freeAt, membership, nextRunId, obstacles, overlaps, readHeights, runEnds, spansLeft, TOL, wallCount } from "./room.js";
 import { FRIDGE_LABEL, FRIDGE_STYLES, KIND_KEYS, KINDS, OPENS } from "./appliancekinds.js";
 
 /** @typedef {import("./room.js").Room} Room */
@@ -61,7 +61,10 @@ export function addAppliance(room, cabs, kind, runId, opt = {}) {
   if (at == null) {
     const list = membership(room, cabs).byRun.get(r.id) ?? [];
     const free = freeAt(len, list.map((m) => /** @type {[number, number]} */ ([m.t0, m.t1])), obstacles(room, r, cabs, list.map((m) => m.cab)), need);
-    if (free == null) return { error: `No room on run ${r.id} for a ${k.label.toLowerCase()} with its ${fmtIn(s.clear.left)} and ${fmtIn(s.clear.right)} sides.` };
+    if (free == null) {
+      const gap = widestGap(room, cabs, r.id) ?? 0;
+      return { error: `Run ${r.id} has a ${fmtIn(gap)} gap; a ${k.label.toLowerCase()} with its sides needs ${fmtIn(need)}: type a narrower width, or move a cabinet.` };
+    }
     at = free + s.clear.left;
   }
   if (!spanFree(room, r, cabs, at - s.clear.left, at + s.width + s.clear.right)) return { error: `A ${k.label.toLowerCase()} at that place on run ${r.id} would stand in a cabinet or another appliance.` };
@@ -73,6 +76,26 @@ export function addAppliance(room, cabs, kind, runId, opt = {}) {
 
 /** @param {number} m */
 const fmtIn = (m) => `${Math.round((m / IN) * 8) / 8} in`;
+
+/** The widest stretch of a run free of its cabinets and what stands in its way (metres), or null when the run is gone.
+ * @param {Room} room @param {Cab[]} cabs @param {string} runId */
+export function widestGap(room, cabs, runId) {
+  const r = room.runs.find((x) => x.id === runId);
+  if (!r) return null;
+  const list = membership(room, cabs).byRun.get(r.id) ?? [];
+  const taken = [...list.map((m) => /** @type {[number, number]} */ ([m.t0, m.t1])), ...obstacles(room, r, cabs, list.map((m) => m.cab))];
+  return Math.max(0, ...spansLeft(r.to - r.from, taken).map(([a, b]) => b - a));
+}
+
+/** The gap a kind would go in on a run, and whether it fits with its sides: the panel's note under the run choice.
+ * @param {Room} room @param {Cab[]} cabs @param {ApplianceKind} kind @param {string} runId @returns {{ text: string, tone: "info" | "warning" } | null} */
+function gapNote(room, cabs, kind, runId) {
+  const gap = widestGap(room, cabs, runId);
+  if (gap == null) return null;
+  const s = startSize(kind);
+  const need = s.clear.left + s.width + s.clear.right;
+  return gap >= need - TOL ? { text: `Gap ${fmtIn(gap)}: fits a ${KINDS[kind].label.toLowerCase()} (${fmtIn(need)} with its sides).`, tone: "info" } : { text: `Gap ${fmtIn(gap)}: too narrow, needs ${fmtIn(need)}.`, tone: "warning" };
+}
 
 /** Change an appliance's numbers: `patch` takes any of at, width, height, depth, bottom, clear (any of its three sides), counter,
  * opens. Refused (with why) when it would stick out past its run or stand in a cabinet or another appliance on the run.
@@ -174,8 +197,8 @@ export function applianceFindings(room, cabs, fmt) {
 
 /** The panel's appliance group: the list, the next one's kind and run, the one being changed (its sizes, clearances,
  * counter and doors), and the cabinet run over it. The section's own items, for main.js to add to its panel.
- * @param {Room} room @param {boolean} open @returns {any[]} */
-export function applianceSection(room, open) {
+ * @param {Room} room @param {boolean} open @param {Cab[]} [cabs] the cabinets on the runs (for the gap note) @returns {any[]} */
+export function applianceSection(room, open, cabs = []) {
   const list = room.appliances ?? [];
   /** @type {any[]} */
   const out = [{ type: "section", id: "appliances", label: "2b · Appliances", summary: list.length ? list.map((a) => `${a.name} · run ${a.run}`).join(" · ") : "None yet", value: open }];
@@ -186,6 +209,8 @@ export function applianceSection(room, open) {
   out.push({ type: "select", id: "appRun", label: "On run", value: st.run, options: [{ value: "", label: "—" }, ...onKind.map((r) => ({ value: r.id, label: `Run ${r.id}` }))] });
   out.push({ type: "button", id: "appAdd", label: `Add ${KINDS[st.kind].label.toLowerCase()}`, disabled: !onKind.length });
   out.push({ type: "note", id: "appStart", text: "Starting sizes, not a maker's: type the owner's.", tone: "info" });
+  const gap = st.run ? gapNote(room, cabs, st.kind, st.run) : null;
+  if (gap) out.push({ type: "note", id: "appGap", text: gap.text, tone: gap.tone });
   if (!list.length) return out;
   out.push({ type: "select", id: "appEdit", label: "Change", value: st.edit ? `${st.edit}` : "", options: [{ value: "", label: "—" }, ...list.map((a) => ({ value: `${a.id}`, label: a.name }))] });
   const a = list.find((x) => x.id === st.edit);

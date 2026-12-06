@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addAppliance, applianceChange, applianceSection, applianceState } from "../../plugins/room-layout/appliances.js";
-import { emptyRoom, readRoom, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
+import { emptyRoom, frameOnRun, readRoom, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
 import { fridgeParts } from "../../plugins/room-layout/fridge.js";
 import { FRIDGE_STYLES } from "../../plugins/room-layout/appliancekinds.js";
 import { roomItems, type Item } from "../../plugins/room-layout/items.js";
@@ -110,5 +110,43 @@ describe("the fridge's style in the panel", () => {
     applianceState.edit = 7;
     expect(applianceSection(range, true).some((c: { id: string }) => c.id === "appStyle")).toBe(false);
     applianceState.edit = 0;
+  });
+});
+
+describe("a refrigerator between two pantries", () => {
+  // The owner's run: a 25 in pantry at the left end, a 25 in pantry from `p2` in, 24 in deep, on a 87 in tall run.
+  function pantries(p2: number) {
+    const room = wall(87);
+    const A: Run = { id: "A", wall: 0, from: 0, to: 87 * IN, kind: "tall", depth: 24 * IN, height: 94.5 * IN, bottom: 0 };
+    room.runs = [A];
+    const cab = (id: number, name: string, t: number): Cab => {
+      const box = { min: [0, 0, 0] as [number, number, number], max: [25 * IN, 23 * IN, 94.5 * IN] as [number, number, number] };
+      return { id, name, ...box, world: frameOnRun(room, A, box, t * IN, 0) };
+    };
+    return { room, cabs: [cab(1, "Pantry 1", 0), cab(2, "Pantry 2", p2)] };
+  }
+
+  it("puts the fridge in a gap that fits it with its sides, and the panel says the gap fits", () => {
+    const { room, cabs } = pantries(62); // a 37 in gap: 36 in fridge and 1/2 in either side
+    const x = addAppliance(room, cabs, "refrigerator", "A");
+    expect("room" in x).toBe(true);
+    applianceState.kind = "refrigerator";
+    applianceState.run = "A";
+    const note = applianceSection(room, true, cabs).find((c: { id: string }) => c.id === "appGap");
+    expect(note.text).toBe("Gap 37 in: fits a refrigerator (37 in with its sides).");
+    expect(note.tone).toBe("info");
+    applianceState.run = "";
+  });
+
+  it("refuses a gap that is too narrow in one line, with what to change", () => {
+    const { room, cabs } = pantries(60); // a 35 in gap
+    const x = addAppliance(room, cabs, "refrigerator", "A");
+    expect("error" in x && x.error).toBe("Run A has a 35 in gap; a refrigerator with its sides needs 37 in: type a narrower width, or move a cabinet.");
+    applianceState.kind = "refrigerator";
+    applianceState.run = "A";
+    const note = applianceSection(room, true, cabs).find((c: { id: string }) => c.id === "appGap");
+    expect(note.tone).toBe("warning");
+    expect(note.text).toBe("Gap 35 in: too narrow, needs 37 in.");
+    applianceState.run = "";
   });
 });

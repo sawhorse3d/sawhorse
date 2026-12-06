@@ -4,6 +4,11 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: a refrigerator between two pantries, 2026-12-05)
+
+- **The panel says whether the gap fits.** Under the run choice it shows the widest gap on the run and whether a refrigerator fits with its sides (for example "Gap 37 in: fits a refrigerator (37 in with its sides)"). A gap too narrow says so in the warning tone.
+- **Add says why it did not fit, in one line.** "Run A has a 35 in gap; a refrigerator with its sides needs 37 in: type a narrower width, or move a cabinet."
+
 ### Added (Room layout: a refrigerator's style, 2026-12-05)
 
 - **Style, in the appliance panel.** A refrigerator has a Style: French door (the start), side by side, top freezer, bottom freezer or single door. It changes the doors drawn, not the size, and it is one undo step.
