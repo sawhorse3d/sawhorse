@@ -40,3 +40,19 @@ export const placeNo = (name, why) => `${name} would ${why.startsWith("past ") ?
 
 /** No run has the room for a cabinet. @param {string} width @param {string} name */
 export const noRoomLine = (width, name) => `No run has ${width} free for ${name}: make it narrower, or add a run that long.`;
+
+/** The button for one cabinet on no run, at the top of the Room panel. @param {string} name the cabinet's name without its label */
+export const placeLabel = (name) => `Place ${name}`;
+
+/** A cabinet is on no run, and there is no wall to put it against. */
+export const NO_WALL_TO_PLACE = "Draw a wall first: a cabinet is placed against one.";
+
+/** The note after the buttons for the cabinets on no run, when there are more than the buttons show. @param {number} n how many more */
+export const placeMore = (n) => `${n} more in Cabinets, below.`;
+
+/** The last words of the status after a run is drawn: what to do next. @param {{ cabinets: number, loose: number }} o `cabinets`: how many the model has; `loose`: how many are on no run */
+export function afterRun({ cabinets, loose }) {
+  if (!cabinets) return "It is empty: make a cabinet in the Cabinet panel, then press Place at the top of this panel.";
+  if (loose > 0) return "Press Place at the top of this panel to put a cabinet on it.";
+  return "Every cabinet is on another run: make one in the Cabinet panel, then press Place at the top of this panel.";
+}

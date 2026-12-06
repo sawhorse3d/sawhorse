@@ -19,6 +19,7 @@ The rewrites are proposals. A builder changing a line checks the browser spec th
 |---|---|---|---|
 | "Start in 1 · Room: pick Wall, then click the room's inside corners on the floor." | main.js, status | "pick Wall" reads like the Pick button, which does something else | "Click Wall, then click the room's inside corners." |
 | "Fits. 3 cabinets on 2 runs." | main.js, status | Says "Fits" with no cabinets and while warnings show | "No problems. 3 cabinets on 2 runs." and, with none, "No cabinets placed yet." |
+| "Hide walls" / "Show walls" (a button in 1 · Room) | main.js | One button for two states, no low view, and not where Snap and Tips are | "Walls: Full, Low, Hidden", one select beside Snap (done) |
 | "Pick" | main.js, painter row | A different tool from Wall, one word, no object | "Change a wall's length" |
 | "Raise the walls" / "Back to the sketch" | main.js | Nothing says what a sketch is | After closing the walls: "Flat lines for now. Raise the walls to make them solid." |
 | "Walls on the other side" and "Room on the other side of wall 2" | main.js | Two labels for one action; it also removes the runs and doors on those walls, unsaid | "Turn the room over (the runs and doors on these walls go)" with a confirm |
@@ -47,7 +48,9 @@ The rewrites are proposals. A builder changing a line checks the browser spec th
 | "That overlaps another opening on this wall." | main.js | No next step | "That overlaps the door on wall 1: start past it, or make it narrower." |
 | "The top must be above the sill." | main.js | No next step | "Raise the top, or lower the sill." |
 | "Only 30 in of wall 1 is left that way." (then a 30 in run is made) | main.js | Warns, then acts | "Only 30 in of wall 1 is left: the run stops at the wall's end." |
-| "Run B: 36 in on wall 1, stopped at the door. Place puts cabinets on it." | main.js | "Place" is a tool's name; the button is "Place a cabinet" | "... Click Place a cabinet to put cabinets on it." |
+| "Run B: 36 in on wall 1, stopped at the door. Click Place a cabinet to put cabinets on it." | main.js | "Place" is a tool's name; the button is "Place a cabinet" (it is in a group that starts shut) | "... Press Place at the top of this panel to put a cabinet on it." (or "It is empty: make a cabinet in the Cabinet panel, then press Place at the top of this panel." with none, or "Every cabinet is on another run: make one in the Cabinet panel, then press Place at the top of this panel." when all are placed) |
+| "Place a cabinet" (in 4 · Cabinets, folded shut when the panel opens) | main.js | A new user never sees it | A button at the top of the panel for each cabinet on no run: "Place Pantry 30" (the first primary), and "3 more in Cabinets, below." past three |
+| "Draw a wall first" is not said when a cabinet is on no run and there is no wall | main.js | Nothing says why Place is off | "Draw a wall first: a cabinet is placed against one." (a note at the top of the panel) |
 | "Move Base 1 over a run or against a wall. Esc lets go." | main.js, Place | "lets go" | "Esc leaves it where it is." |
 | "That is not a cabinet: click one of the cabinets (a component at the top of the model)." | main.js, Place | "component" | "Click a cabinet, not the room or a wall." |
 | "Base 3 would be past run A's end." | main.js, Place | No next step | "Base 3 would stick past run A's end: move it along the run." |

@@ -7,3 +7,7 @@ export function overlapLine(kind: string, wall: string): string;
 export function onlyLeftLine(left: string, wall: string, what: string): string;
 export function placeNo(name: string, why: string): string;
 export function noRoomLine(width: string, name: string): string;
+export function placeLabel(name: string): string;
+export const NO_WALL_TO_PLACE: string;
+export function placeMore(n: number): string;
+export function afterRun(o: { cabinets: number; loose: number }): string;

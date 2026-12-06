@@ -81,9 +81,8 @@ test("an invisible wall, back to back runs, and a deep cabinet that passes the l
     }, { timeout: 4000 }).toEqual([1, 1]);
   }).toPass({ timeout: 90_000 });
   // The walls are 96 in high and hide the floor from the camera, and the cursor snaps to them: hide them, as a person would to work inside.
-  await openRoomSection(page, "room");
-  await roomAction(page, "toggleWalls").click();
-  await expect(roomAction(page, "toggleWalls")).toHaveText("Show walls");
+  await fld(page, roomPanel, "walls").selectOption("hidden");
+  await expect(fld(page, roomPanel, "walls")).toHaveValue("hidden");
 
   // Two 24 in wide, 11 1/4 in deep Bases on B, then the deep one at the wall end: 27 wide, 34 1/2 in all (33 25/32 and its door).
   // These first: the 24 in cabinets on the other face would stand between the camera and these spots and hide them from the cursor.
