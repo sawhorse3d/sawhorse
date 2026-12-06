@@ -123,23 +123,23 @@ describe("Project setup", () => {
     expect((screen.getByLabelText("Ladder height") as HTMLInputElement).value).toBe("89 mm");
     expect(Array.from((screen.getByLabelText("Ladder stock") as HTMLSelectElement).options).map((o) => o.text)).toEqual(["2x4 lumber", "Plywood strips"]);
     const readout = () => document.querySelector('[data-readout="cabinets"]')?.textContent;
-    expect(readout()).toBe("Base boxes 796, uppers 995, pantries 2276");
+    expect(readout()).toBe("Base boxes 796 mm, uppers 995 mm, pantries 2276 mm");
     commit("Ceiling", "2500");
-    expect(readout()).toBe("Base boxes 796, uppers 1055, pantries 2336");
+    expect(readout()).toBe("Base boxes 796 mm, uppers 1055 mm, pantries 2336 mm");
     tab("5 · Check");
-    expect(document.querySelector('[data-readout="check"]')?.textContent).toBe("Base boxes 796, uppers 1055, pantries 2336");
+    expect(document.querySelector('[data-readout="check"]')?.textContent).toBe("Base boxes 796 mm, uppers 1055 mm, pantries 2336 mm");
     tab("6 · Bits");
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(onApply.mock.calls[0][0].heights).toMatchObject({ ceiling: 2.5, ladderStock: "lumber", ladder: 0.089 });
   });
 
-  it("the read-out in fractions: Base boxes 31 5/16, uppers 39, pantries 89 1/2; with toe kicks it says with the kick", () => {
+  it("the read-out in fractions: Base boxes 31 5/16 in, uppers 39 in, pantries 89 1/2 in; with toe kicks it says with the kick", () => {
     const initial = { ...defaultSetup(), thickness: { carcass: 0.752 * IN, box: null, back: null }, base: "frame" as const, heights: startHeights(false) };
     render(<ProjectSetupDialog units="frac-in" rounding="sixteenth" nesting={null} tools={withProjectBits([])} initial={initial} onApply={vi.fn()} onClose={vi.fn()} />);
     tab("4 · Cabinets");
-    expect(document.querySelector('[data-readout="cabinets"]')?.textContent).toBe("Base boxes 31 5/16, uppers 39, pantries 89 1/2");
+    expect(document.querySelector('[data-readout="cabinets"]')?.textContent).toBe("Base boxes 31 5/16 in, uppers 39 in, pantries 89 1/2 in");
     fireEvent.click(screen.getByLabelText("Toe kick in each cabinet"));
-    expect(document.querySelector('[data-readout="cabinets"]')?.textContent).toMatch(/^Base cabinets 34 13\/16 with the kick, uppers 39, pantries 93$/);
+    expect(document.querySelector('[data-readout="cabinets"]')?.textContent).toMatch(/^Base cabinets 34 13\/16 in with the kick, uppers 39 in, pantries 93 in$/);
     expect(screen.queryByLabelText("Ladder height")).toBeNull();
   });
 

@@ -5,7 +5,7 @@ import { Fragment, useMemo, useState } from "react";
 import type { Nesting } from "../kernel/types";
 import { FACING_NAME, MORE_CARCASS, NAME_MAX, ROLES, SAVED_PULLS_MAX, defaultBits, drawnCheck, heightsOf, setupProblem, startHeights, startPulls, stockPlan, type DoorPull, type DrawerPull, type Head, type ProjectHeights, type ProjectPulls, type ProjectSetup, PROJECT_BITS } from "../cam/project";
 import type { Tool } from "../cam/tools";
-import { exactU, len, type Units } from "../nesting/format";
+import { exactU, lenU, type Units } from "../nesting/format";
 import type { UnitSystem } from "../lib/units";
 import { LenInput, NumInput, fieldText } from "./CncSetupDialog";
 
@@ -171,8 +171,8 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
   const plan = useMemo(() => (p.nesting && s.thickness.carcass !== null ? stockPlan(p.nesting.library, s, metric, toolOf(s.profile)?.diameter ?? null) : null), [p.nesting, s, metric]); // eslint-disable-line react-hooks/exhaustive-deps
   // With more than one carcass sheet, the ones already right are listed too.
   const unchanged = plan && s.moreCarcass.length ? plan.measured.filter((m) => !plan.lines.some((l) => l.name === m.stock)) : [];
-  // "Base boxes 31 5/16, uppers 39, pantries 89 1/2", from the one place the arithmetic lives.
-  const readout = s.heights ? (() => { const r = heightsOf(s.heights, s.base); return `${s.base === "frame" ? "Base boxes" : "Base cabinets"} ${len(r.baseBox, p.rounding)}${s.base === "frame" ? "" : " with the kick"}, uppers ${len(r.upperHeight, p.rounding)}, pantries ${len(r.tallBox, p.rounding)}`; })() : null;
+  // "Base boxes 31 5/16 in, uppers 39 in, pantries 89 1/2 in", from the one place the arithmetic lives.
+  const readout = s.heights ? (() => { const r = heightsOf(s.heights, s.base); return `${s.base === "frame" ? "Base boxes" : "Base cabinets"} ${lenU(r.baseBox, p.rounding)}${s.base === "frame" ? "" : " with the kick"}, uppers ${lenU(r.upperHeight, p.rounding)}, pantries ${lenU(r.tallBox, p.rounding)}`; })() : null;
   const setHeight = (patch: Partial<ProjectHeights>) => s.heights && set({ heights: { ...s.heights, ...patch } });
   const drawn = useMemo(() => drawnCheck(p.nesting, s), [p.nesting, s]);
 

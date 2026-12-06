@@ -4,7 +4,7 @@
 import { useState } from "react";
 import type { StockDef, StockGrain, StockKind, StockLibrary } from "../kernel/types";
 import { parseLength, type UnitSystem } from "../lib/units";
-import { builtInStockText, fineU, len, lenU, standardActual, stockSize, type Units } from "../nesting/format";
+import { builtInStockText, dimsU, fineU, len, lenU, standardActual, stockSize, type Units } from "../nesting/format";
 
 export interface StockDialogProps {
   library: StockLibrary;
@@ -179,7 +179,7 @@ export function StockDialog(p: StockDialogProps) {
           <option value="">Automatic (the first sheet that fits)</option>
           {sheets.map((f, i) => (
             <option key={`${f.width},${f.length}`} value={String(i)}>
-              {len(Math.min(f.width, f.length), p.rounding)} × {len(Math.max(f.width, f.length), p.rounding)}
+              {dimsU(Math.min(f.width, f.length), Math.max(f.width, f.length), p.rounding)}
             </option>
           ))}
         </select>

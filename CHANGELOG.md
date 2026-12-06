@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (app: every length says its unit, 2026-12-05)
+
+- **A length in a sentence or a readout carries its unit.** Project setup's heights line reads "Base boxes 31 5/16 in, uppers 39 in, pantries 89 1/2 in" (millimetres as before), the Start card's heights line says "in", the stock list's sheet sizes read "48 x 48 in" or "1220 x 1220 mm", a part's hover and the nesting's parts list put the unit once after the pair ("11 1/4 x 34 1/2 in"), and the machine chip reads "4 x 4 ft" or "1220 x 1220 mm". Fields with their unit beside them, saved files and exports are unchanged.
+
 ### Fixed (plugins: a base frame goes where another plugin moves its cabinet, 2026-12-05)
 
 - **A plugin's move is followed like the person's.** When the room's Place, Add to run, Pack or Put on the floor moves a cabinet, the plugins that follow transforms (the cabinet generator, for a base frame) are asked the same way the Move tool asks them: the frame goes with the cabinet, in the same undo step. Before, only the app's own tools asked, and the frame was left behind. A plugin never follows its own batch. A follower's refusal refuses the batch, in one line.
