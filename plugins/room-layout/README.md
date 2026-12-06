@@ -69,7 +69,7 @@ It runs after every change. Errors (red) are things that would not fit or would 
 | Two openings overlapping on one wall | error | change one |
 | A half wall higher than the base cabinets under its shared top | warning | **Make H1 34 1/2" high** |
 | A countertop over a base cabinet above a window's sill (the panel's top thickness) | warning | |
-| A cabinet deeper than its run | warning | |
+| A cabinet deeper than its run | warning | **Make run A 25 in deep** (on the first such note; the deepest cabinet) |
 | Runs or countertop not at the project's heights (with project heights only) | info | **Set runs and top to the project's heights** |
 | A wall or tall cabinet above the project's upper top | warning | |
 | A wall cabinet whose bottom is not where the project's uppers start | warning | |

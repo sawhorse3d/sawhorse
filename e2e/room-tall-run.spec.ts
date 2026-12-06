@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { drawRoom, drawRunA, generate, hint, openRoomSection, pick, placeAt, roomPanel, start, topNames } from "./kitchen";
+import { drawRoom, drawRunA, generate, hint, openRoomSection, pick, placeAt, roomPanel, start, topNames, type } from "./kitchen";
 
 // A tall cabinet placed on a base run (base and tall runs share the floor, so Place takes it there). The room says it once, in
 // place of the base run's lines about it, and one button puts it on a tall run: the base run stops at the pantry's side, a tall run
@@ -43,4 +43,29 @@ test("a pantry at the end of a base run: one line, one button, and it stands on 
   await expect(runTable(page)).toContainText(/A\s*Base\s*1\s*57/);
   await expect(runTable(page)).not.toContainText("Tall");
   await expect(finding(page, "Pantry 1 is tall and stands on base run A.")).toHaveCount(1);
+});
+
+test("a base cabinet deeper than its run: one note, one button makes the run that deep, and undo brings the note back", async ({ page }) => {
+  test.setTimeout(180_000);
+  await start(page, true);
+  await drawRoom(page, 96, 30);
+  await drawRunA(page, "57");
+  // A base cabinet 24 in wide and 25 in deep with its doors, on run A (24 in deep): deeper than its run, so the room says so once.
+  await pick(page, "preset", "base");
+  await type(page, "width", "24");
+  // Typed depth is the box: the finished depth with the doors is 23/32 in more (25 in typed reads 25 23/32), so 24 9/32 reads 25 in.
+  await type(page, "depth", "24.28125");
+  await generate(page, "Base 1");
+  await placeAt(page, 45, 3);
+  await expect.poll(() => names(page)).toEqual(["A1 · Base 1"]);
+
+  await expect(finding(page, /is 25 in deep, deeper than run A \(24 in\)\./)).toHaveCount(1);
+  await fixButton(page, "Make run A 25 in deep").click();
+  await expect(hint(page)).toContainText("Run A is 25 in deep now.");
+  await expect(finding(page, /deeper than run A/)).toHaveCount(0);
+
+  // One undo step puts the run's depth and the note back.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+z");
+  await expect(finding(page, /is 25 in deep, deeper than run A \(24 in\)\./)).toHaveCount(1);
 });

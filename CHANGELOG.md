@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Room layout: small things seen on the owner's file, 2026-12-06)
+
+- **A cabinet deeper than its run has a button that makes the run that deep.** Before, the note "A1 is 25 3/4 in deep, deeper than run A (24 in)." offered nothing. Now the first such note has **Make run A 25 3/4 in deep**, and one undo step takes it back.
+
 ### Fixed (Room layout and Cabinet generator: every length is written with its unit, 2026-12-06)
 
 - **Every length the Room panel writes carries its unit.** Before, a status line or a note said "The walls do not close: the last corner is 128 from the first." and "B1's top is at 93". Now it says "128 in from the first" and "B1's top is at 93 in". A metric document gets "mm", a feet-and-inches one keeps its own marks, and the measurement boxes and length fields stay bare.
