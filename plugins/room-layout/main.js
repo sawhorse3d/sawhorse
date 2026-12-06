@@ -39,7 +39,7 @@ import { sayArea, topAreas, topCost, topFinish, topsStale } from "./countertops.
 import { planLights, STRIPS, TIED_WHY } from "./lights.js";
 import { afterRun, NO_WALL, NO_WALL_TO_PLACE, noRoomLine, onlyLeftLine, overlapLine, placeLabel, placeMore, placeNo, roomStatus, spanStatus, topSetLine, uppersMadeLine } from "./words.js";
 import { createFill } from "./fillblock.js";
-import { withUnit } from "./fillrun.js";
+import { runNeeds, withUnit } from "./fillrun.js";
 import { against } from "./against.js";
 import { tallButton, toTallRun } from "./tallrun.js";
 import { spotFor as placeSpotFor } from "./placespot.js";
@@ -447,6 +447,18 @@ async function putOnFloor(id) {
   await ui.notify(on ? `${bareName(c.name)} stands on ${on.name} now.` : `${bareName(c.name)} is on the floor now.`);
 }
 
+/**
+ * After a fill: a run shallower than the cabinets just made on it (a wall cabinet is its box and its door, and a laminated door is
+ * thicker than a bare one) is made as deep as they are, as the room's own step, so the room does not warn about what it asked for.
+ * @param {string} id the run @returns {Promise<string>} the sentence that says so, or ""
+ */
+async function deepenRun(id) {
+  const r = room.runs.find((x) => x.id === id);
+  const to = r ? runNeeds(room, r, await cabinets()) : null;
+  if (to == null) return "";
+  return (await build({ ...room, runs: room.runs.map((x) => (x.id === id ? { ...x, depth: to } : x)) }, `Run ${id} depth`)) ? `Run ${id} is ${fmtU(to)} deep now, as they are.` : "";
+}
+
 async function relabelAll() {
   const b = model.batch("Label cabinets");
   const n = relabel(b, await cabinets(), room);
@@ -508,7 +520,7 @@ let picking = false;
 let open = /** @type {"room" | "runs" | "appliances" | "openings" | "cabinets" | "tops" | "lights" | null} */ ("room");
 let editRun = "";
 /** The block at the top of the panel that asks what to fill an empty run with (fillblock.js). */
-const fill = createFill({ ask: (id, request, data) => plugin.ask(id, request, data), notify: (text, kind) => ui.notify(text, kind ? { kind } : undefined), fmt: fmtU, redraw: () => refresh() });
+const fill = createFill({ ask: (id, request, data) => plugin.ask(id, request, data), notify: (text, kind) => ui.notify(text, kind ? { kind } : undefined), fmt: fmtU, redraw: () => refresh(), after: (id) => deepenRun(id) });
 /** What the Walls control says, as the model has it (refresh reads it back): Full is the walls' tag shown, Low the tag hidden
  * with short stand-ins (lowwall.js) shown in their place, Hidden neither. @typedef {"full" | "low" | "hidden"} WallsMode
  * @type {WallsMode} */
@@ -598,7 +610,8 @@ function body() {
   /** @type {any[]} */
   const out = [];
   const errors = findings.filter((f) => f.tone === "error").length;
-  out.push({ type: "note", id: "status", text: roomStatus({ planned: hasPlan(), errors, placed: lastCabs.length - loose.length, runs: room.runs.length }), tone: errors ? "error" : "info" });
+  const warnings = findings.filter((f) => f.tone === "warning").length;
+  out.push({ type: "note", id: "status", text: roomStatus({ planned: hasPlan(), errors, warnings, placed: lastCabs.length - loose.length, runs: room.runs.length }), tone: errors ? "error" : "info" });
   // A cabinet on no run: a button to put it on one, here where the eye lands (the Cabinets group may be shut).
   if (loose.length && !faces(room).length) out.push({ type: "note", id: "placeNoWall", text: NO_WALL_TO_PLACE, tone: "info" });
   else if (loose.length) {

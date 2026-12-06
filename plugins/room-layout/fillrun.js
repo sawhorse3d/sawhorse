@@ -76,6 +76,16 @@ export function fillButtons(offers, fmt) {
 /** The status after a fill: "Run B: 2 cabinets, 28 1/2 in each, on Base frame 1." @param {string} id @param {number} count @param {string} width @param {string | null} ladder */
 export const doneLine = (id, count, width, ladder) => `Run ${id}: ${count} ${count === 1 ? "cabinet" : "cabinets"}, ${width}${count === 1 ? "" : " each"}${ladder ? `, on ${ladder}` : ""}.`;
 
+/**
+ * How deep run `r` must be to take the cabinets standing on it, each measured front to back as it was made (a wall cabinet is its
+ * box and its door), or null when the run is as deep as the deepest already.
+ * @param {Room} room @param {Run} r @param {Cab[]} cabs every cabinet in the model @returns {number | null}
+ */
+export function runNeeds(room, r, cabs) {
+  const deepest = Math.max(0, ...(membership(room, cabs).byRun.get(r.id) ?? []).map((m) => m.cab.max[1] - m.cab.min[1]));
+  return deepest > r.depth + TOL ? deepest : null;
+}
+
 /** Why the room refuses a cabinet where it would stand, as one line. @param {string} label @param {string} why as `whyNot` says it */
 const refusal = (label, why) => (why.startsWith("past ") ? `${label} would stick ${why}: pick a narrower fill.` : `${label} would be ${why}: move it off the run first.`);
 

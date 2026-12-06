@@ -18,6 +18,7 @@ export function ladderOf(answer: unknown): string | null;
 export function fillNote(id: string, length: string, offers: Offer[] | null, why?: string): { text: string; more?: string };
 export function fillButtons(offers: Offer[], fmt: (m: number) => string): { id: string; label: string }[];
 export function doneLine(id: string, count: number, width: string, ladder: string | null): string;
+export function runNeeds(room: Room, r: Run, cabs: Cab[]): number | null;
 export function fillPlan(
   room: Room,
   r: Run,

@@ -3,7 +3,7 @@
 // is the bottom, wall 2 the right, wall 3 the top, wall 4 the left) and checked again by reading each cabinet back with
 // alongRun, the way the room finds a cabinet on a run.
 import { describe, expect, it } from "vitest";
-import { COUNTS, doneLine, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, offersAsk, readOffers, withUnit, type Offer } from "../../plugins/room-layout/fillrun.js";
+import { COUNTS, doneLine, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, offersAsk, readOffers, runNeeds, withUnit, type Offer } from "../../plugins/room-layout/fillrun.js";
 import { alongRun, apply, emptyRoom, membership, runEnds, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
 
 const IN = 0.0254;
@@ -197,6 +197,30 @@ describe("what the Cabinet generator answers is checked before it is used", () =
     expect(ladderOf({ ids: [1], names: ["B1"], ladder: "Base frame 1" })).toBe("Base frame 1");
     for (const a of [null, 5, {}, { ladder: null }, { ladder: "  " }, { ladder: 4 }, { ladder: {} }]) expect(ladderOf(a)).toBeNull();
     expect(ladderOf({ ladder: "a\nb" })).toBe("a b");
+  });
+});
+
+describe("how deep a run must be for the cabinets made on it", () => {
+  const uppers = run(0, 10, 67, "wall", { depth: 12 * IN });
+  const made = (depth: number, x = uppers) => planned(room(), x, offer(2, 57, depth, 30)).cabs;
+  it("wall cabinets with their doors on a run of the box's depth: the cabinets' depth", () => {
+    expect(inch(runNeeds(room({}, uppers), uppers, made(12.75))!)).toBe(12.75);
+  });
+  it("a run as deep as its cabinets, or deeper, or shallower by less than half a millimetre: nothing to change", () => {
+    expect(runNeeds(room({}, uppers), uppers, made(12))).toBeNull();
+    expect(runNeeds(room({}, uppers), uppers, made(11))).toBeNull();
+    expect(runNeeds(room({}, uppers), uppers, made(12.01))).toBeNull();
+    expect(runNeeds(room({}, uppers), uppers, [])).toBeNull();
+  });
+  it("the deepest cabinet on the run counts, and a cabinet on another run does not", () => {
+    const base = { ...run(2, 10, 67), id: "C" };
+    const r = room({ runs: [uppers, base] });
+    const onBase = planned(room(), base, offer(2, 57, 30)).cabs.map((c) => ({ ...c, id: c.id - 10 }));
+    const [a, b] = made(12.75);
+    const deeper = { ...planned(room(), uppers, offer(2, 57, 13.5, 30)).cabs[1], id: b.id };
+    expect(runNeeds(r, uppers, [...onBase, a, b])).toBeCloseTo(12.75 * IN, 9);
+    expect(runNeeds(r, uppers, [...onBase, a, deeper])).toBeCloseTo(13.5 * IN, 9);
+    expect(runNeeds(r, base, [...onBase, a, b])).toBeCloseTo(30 * IN, 9);
   });
 });
 
