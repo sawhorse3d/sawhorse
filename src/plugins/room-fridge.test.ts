@@ -138,6 +138,19 @@ describe("a refrigerator between two pantries", () => {
     applianceState.run = "";
   });
 
+  it("the note does not count the fridge being changed as in its own way", () => {
+    const { room, cabs } = pantries(62);
+    const x = addAppliance(room, cabs, "refrigerator", "A");
+    const placed = "room" in x ? x.room : room;
+    applianceState.kind = "refrigerator";
+    applianceState.run = "A";
+    applianceState.edit = placed.appliances![0].id;
+    const note = applianceSection(placed, true, cabs).find((c: { id: string }) => c.id === "appGap");
+    expect(note.text).toBe("Gap 37 in: fits a refrigerator (37 in with its sides).");
+    applianceState.run = "";
+    applianceState.edit = 0;
+  });
+
   it("refuses a gap that is too narrow in one line, with what to change", () => {
     const { room, cabs } = pantries(60); // a 35 in gap
     const x = addAppliance(room, cabs, "refrigerator", "A");

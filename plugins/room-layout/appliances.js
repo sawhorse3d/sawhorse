@@ -219,7 +219,9 @@ export function applianceSection(room, open, cabs = [], heights = null) {
   out.push({ type: "select", id: "appRun", label: "On run", value: st.run, options: [{ value: "", label: "—" }, ...onKind.map((r) => ({ value: r.id, label: `Run ${r.id}` }))] });
   out.push({ type: "button", id: "appAdd", label: `Add ${KINDS[st.kind].label.toLowerCase()}`, disabled: !onKind.length });
   out.push({ type: "note", id: "appStart", text: "Starting sizes, not a maker's: type the owner's.", tone: "info" });
-  const gap = st.run ? gapNote(room, cabs, st.kind, st.run) : null;
+  // The one being changed is not in its own way: the gap is the room it would have if it were not there.
+  const others = { ...room, appliances: list.filter((x) => x.id !== st.edit) };
+  const gap = st.run ? gapNote(others, cabs, st.kind, st.run) : null;
   if (gap) out.push({ type: "note", id: "appGap", text: gap.text, tone: gap.tone });
   if (!list.length) return out;
   out.push({ type: "select", id: "appEdit", label: "Change", value: st.edit ? `${st.edit}` : "", options: [{ value: "", label: "—" }, ...list.map((a) => ({ value: `${a.id}`, label: a.name }))] });
