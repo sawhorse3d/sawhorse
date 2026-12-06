@@ -194,7 +194,7 @@ The plan, step by step, is [ASSEMBLY-GUIDE-PLAN.md](ASSEMBLY-GUIDE-PLAN.md). Not
 
 | Step | What you get | Status |
 |---|---|---|
-| Joints measured | Every joint of a cabinet measured from its parts: the dado's width and depth, how far the tongue goes in, the gap each side and at the bottom, against the cabinet's settings. Two parts in each other, or a part that cannot be put in, is an error. | Next |
+| Joints measured | Every joint of a cabinet measured from its parts: the dado's width and depth, how far the tongue goes in, the gap each side and at the bottom, against the cabinet's settings. Two parts in each other, or a part that cannot be put in, is an error. See [FIT-REPORT.md](FIT-REPORT.md). | Built |
 | The report in the job | **Build plans** saves the fit report for the whole kitchen as text and as a table; the review file holds it. | Next |
 | Holes against their mates | Hinge cups against plates, runner screws against drawers, pins under shelves, and the left side against the right. | Next |
 | A clearance for each kind of joint | Dados, back grooves and drawer bottoms each get their own, set from the joint ladders and kept for the shop; the report notes a joint outside the shop's own range. Starting values and their sources: `docs/research/dado-clearance-sources.md`. | Next |
