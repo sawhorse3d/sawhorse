@@ -53,21 +53,20 @@ describe("the Cabinet panel's words", () => {
     expect(field("preset")!.options![0]).toEqual({ value: "", label: "Choose a cabinet..." });
   });
 
-  it("through dados: the refusal is the line, the reason is under Why?", async () => {
+  it("through dados: what it does is the line, where it is refused is under Why?", async () => {
     await open("secBuild");
     await set("dadoEnd", "through");
-    const n = notes().find((x) => /^Refused with inset fronts/.test(x.text ?? ""))!;
-    expect(n.text).toBe("Refused with inset fronts, fixed shelves or carcass edge banding.");
-    expect(n.more).toBe("Dados run out of the front, so the rails are plain rectangles (no notches).");
+    const n = notes().find((x) => /^Dados run out of the front/.test(x.text ?? ""))!;
+    expect(n.text).toBe("Dados run out of the front, so the rails are plain rectangles (no notches).");
+    expect(n.more).toBe("Not with inset fronts, fixed shelves or edge banding on the carcass: those are refused.");
   });
 
   it("dowel stretchers: the width and the three dowels, in the document's unit", async () => {
     await set("joinery", "dowels");
     await set("top", "stretchers");
     const text = JSON.stringify(notes());
-    expect(text).toContain("for the three dowels in each end.");
-    expect(text).not.toContain("Häfele's three");
-    expect(text).toContain("at least ~ 4 5/8 in wide, for the three dowels");
+    expect(text).toContain("Häfele's pattern of three dowels in each end.");
+    expect(text).toContain("at least ~ 4 5/8 in wide: Häfele's pattern");
   });
 
   it("pull holes: the checkbox's own words and its group", async () => {

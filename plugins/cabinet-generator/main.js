@@ -641,7 +641,7 @@ function details() {
       out.push(len("dadoDepth", "Dado depth", s.dadoDepth));
       // A through dado has no stop: the field is left out.
       if (s.dadoEnd === "stopped") out.push(len("dadoStop", "Dado stop", s.dadoStop));
-      out.push(s.dadoEnd === "through" ? help("Refused with inset fronts, fixed shelves or carcass edge banding.", "Dados run out of the front, so the rails are plain rectangles (no notches).") : help("Dados stop short of the front so they don't show; the rails are notched to match."));
+      out.push(s.dadoEnd === "through" ? help("Dados run out of the front, so the rails are plain rectangles (no notches).", "Not with inset fronts, fixed shelves or edge banding on the carcass: those are refused.") : help("Dados stop short of the front so they don't show; the rails are notched to match."));
     } else if (s.fastener === "dowels") {
       out.push(help("8 mm dowels where the top, bottom and fixed shelves meet the sides.", `Häfele's layout: 37 mm from the front and back edges, at least 3 up to 18 in deep, 4 up to 24 in, those between on the 32 mm grid. The router drills the sides' holes, 11 mm deep; the rails' end holes, 25 mm deep, are listed for a doweling jig (Cuts and holes). The depths are Häfele's for its 8 mm assembly dowel.`));
     } else if (s.fastener === "confirmat") {
@@ -649,7 +649,7 @@ function details() {
       out.push(help("Self-countersinking Confirmat screws: no countersink cut.", `The router drills a 7 mm through hole in the sides; the rails' 5 mm end pilots are listed for a jig, as deep as the screw maker's instructions give. Placed by ${CONFIRMAT_LAYOUT}.`));
     }
     out.push(pick("top", "Top", s.top, [["full", "Full panel"], ["stretchers", "Two stretchers"]]));
-    if (s.top === "stretchers") out.push(len("stretcher", "Stretcher width", s.stretcher), help("Front and rear, under the countertop: open for a sink.", !s.dados && s.fastener !== "none" ? `With dowels or Confirmat they are made at least ${said(117 * MM)} wide, for the three dowels in each end.` : undefined));
+    if (s.top === "stretchers") out.push(len("stretcher", "Stretcher width", s.stretcher), help("Front and rear, under the countertop: open for a sink.", !s.dados && s.fastener !== "none" ? `With dowels or Confirmat they are made at least ${said(117 * MM)} wide: Häfele's pattern of three dowels in each end.` : undefined));
     out.push(pick("backType", "Back", !s.back ? "none" : s.backMount, [["groove", "In a groove"], ["butt", "Between the sides"], ["none", "None"]]));
     if (s.back && s.backMount === "groove") {
       out.push(len("backGrooveDepth", "Groove depth", s.backGrooveDepth), len("backInset", "Back inset", s.backInset));
