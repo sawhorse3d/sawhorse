@@ -5,7 +5,7 @@ import { Fragment, useMemo, useState } from "react";
 import type { Nesting } from "../kernel/types";
 import { FACING_NAME, MORE_CARCASS, NAME_MAX, ROLES, SAVED_PULLS_MAX, defaultBits, drawnCheck, heightsOf, setupProblem, startHeights, startPulls, stockPlan, type DoorPull, type DrawerPull, type Head, type ProjectHeights, type ProjectPulls, type ProjectSetup, PROJECT_BITS } from "../cam/project";
 import type { Tool } from "../cam/tools";
-import { exactU, len, type Units } from "../nesting/format";
+import { exactU, lenU, type Units } from "../nesting/format";
 import type { UnitSystem } from "../lib/units";
 import { LenInput, NumInput, fieldText } from "./CncSetupDialog";
 
@@ -20,7 +20,7 @@ export interface ProjectSetupDialogProps {
   onClose: () => void;
 }
 
-type Step = "hardware" | "head" | "stock" | "cabinets" | "check" | "bits";
+type Step = "hardware" | "head" | "stock" | "bits" | "cabinets" | "check";
 
 const IN = 0.0254;
 const isMetric = (u: UnitSystem) => u === "mm" || u === "cm" || u === "m";
@@ -156,14 +156,16 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
   const [step, setStep] = useState<Step>("hardware");
   const metric = isMetric(p.units);
   const set = (patch: Partial<ProjectSetup>) => setS((x) => ({ ...x, ...patch }));
-  const steps: [Step, string][] = [
-    ["hardware", "1 · Hardware"],
-    ...(s.cnc ? ([["head", "2 · Router"]] as [Step, string][]) : []),
-    ["stock", `${s.cnc ? 3 : 2} · Stock`],
-    ["cabinets", `${s.cnc ? 4 : 3} · Cabinets`],
-    ["check", `${s.cnc ? 5 : 4} · Check`],
-    ...(s.cnc ? ([["bits", "6 · Bits"]] as [Step, string][]) : []),
+  // The numbers run in order, with the CNC steps (Router, Bits) or without.
+  const order: [Step, string][] = [
+    ["hardware", "Hardware"],
+    ...(s.cnc ? ([["head", "Router"]] as [Step, string][]) : []),
+    ["stock", "Stock"],
+    ...(s.cnc ? ([["bits", "Bits"]] as [Step, string][]) : []),
+    ["cabinets", "Cabinets"],
+    ["check", "Check"],
   ];
+  const steps: [Step, string][] = order.map(([id, name], i) => [id, `${i + 1} · ${name}`]);
   const at = Math.max(0, steps.findIndex(([id]) => id === step));
   const last = at === steps.length - 1;
   const problem = setupProblem(s, p.tools);
@@ -171,8 +173,8 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
   const plan = useMemo(() => (p.nesting && s.thickness.carcass !== null ? stockPlan(p.nesting.library, s, metric, toolOf(s.profile)?.diameter ?? null) : null), [p.nesting, s, metric]); // eslint-disable-line react-hooks/exhaustive-deps
   // With more than one carcass sheet, the ones already right are listed too.
   const unchanged = plan && s.moreCarcass.length ? plan.measured.filter((m) => !plan.lines.some((l) => l.name === m.stock)) : [];
-  // "Base boxes 31 5/16, uppers 39, pantries 89 1/2", from the one place the arithmetic lives.
-  const readout = s.heights ? (() => { const r = heightsOf(s.heights, s.base); return `${s.base === "frame" ? "Base boxes" : "Base cabinets"} ${len(r.baseBox, p.rounding)}${s.base === "frame" ? "" : " with the kick"}, uppers ${len(r.upperHeight, p.rounding)}, pantries ${len(r.tallBox, p.rounding)}`; })() : null;
+  // "Base boxes 31 5/16 in, uppers 39 in, pantries 89 1/2 in", from the one place the arithmetic lives.
+  const readout = s.heights ? (() => { const r = heightsOf(s.heights, s.base); return `${s.base === "frame" ? "Base boxes" : "Base cabinets"} ${lenU(r.baseBox, p.rounding)}${s.base === "frame" ? "" : " with the kick"}, uppers ${lenU(r.upperHeight, p.rounding)}, pantries ${lenU(r.tallBox, p.rounding)}`; })() : null;
   const setHeight = (patch: Partial<ProjectHeights>) => s.heights && set({ heights: { ...s.heights, ...patch } });
   const drawn = useMemo(() => drawnCheck(p.nesting, s), [p.nesting, s]);
 
