@@ -41,6 +41,7 @@ import { afterRun, NO_WALL, NO_WALL_TO_PLACE, noRoomLine, onlyLeftLine, overlapL
 import { createFill } from "./fillblock.js";
 import { withUnit } from "./fillrun.js";
 import { against } from "./against.js";
+import { tallButton, toTallRun } from "./tallrun.js";
 import { spotFor as placeSpotFor } from "./placespot.js";
 import { caughtLine, gridOf, nearOf, penTail, readSnap, sayAfter, snapDefaults } from "./snap.js";
 
@@ -447,6 +448,16 @@ async function makeRunFor(wall, ids) {
   if (ok) await ui.notify(`Run ${made.run.id}: ${fmt(made.run.to - made.run.from)} on wall ${wallName(wall)}, with ${mine.length} ${mine.length === 1 ? "cabinet" : "cabinets"}.`);
 }
 
+/** A tall cabinet on a base run goes on a tall run (tallrun.js): the base run stops at it, a tall run is lengthened or made under
+ * it, and the labels follow, in one undo step. @param {number} id */
+async function putOnTallRun(id) {
+  const cabs = await cabinets();
+  const x = toTallRun(room, cabs, id, fmtU, settings);
+  if ("error" in x) return void (await ui.notify(x.error, { kind: "warning" }));
+  const ok = await build(x.room, x.title, (b) => void relabel(b, cabs, x.room), cabs);
+  if (ok) await ui.notify(x.said);
+}
+
 /** Split a base or tall run around the doors and walkways it crosses: the first piece keeps its letter. @param {string} id */
 async function shortenRun(id) {
   const r = room.runs.find((x) => x.id === id);
@@ -576,7 +587,7 @@ function body() {
   if (planNow) out.push({ type: "image", id: "plan", src: planNow, alt: "The room from above: walls solid, half walls dotted, invisible walls dashed, runs filled", width: 276 });
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
-    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs and top to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : f.fix.kind === "run" ? `Make run ${f.fix.run} for them` : f.fix.kind === "floor" ? (f.fix.what === "frame" ? "Put it on its base frame" : "Put it on the floor") : "Label cabinets", primary: f.tone === "error" });
+    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs and top to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : f.fix.kind === "run" ? `Make run ${f.fix.run} for them` : f.fix.kind === "floor" ? (f.fix.what === "frame" ? "Put it on its base frame" : "Put it on the floor") : f.fix.kind === "tall" ? tallButton(f.fix.what ?? "it") : "Label cabinets", primary: f.tone === "error" });
   });
   if (settings.tipsOn && hasPlan()) {
     out.push({ type: "note", id: "tipsHead", text: !tipList.length ? "Tips: none for this room." : tipList.length > MOST ? `Tips (first ${MOST} of ${tipList.length})` : "Tips", tone: "info" });
@@ -976,6 +987,7 @@ panel = await ui.registerPanel({
       else if (f?.kind === "run" && f.wall != null && f.cabs) await makeRunFor(f.wall, f.cabs);
       else if (f?.kind === "tops") await build(room, "Fit the countertops to the cabinets");
       else if (f?.kind === "floor" && f.cab != null) await putOnFloor(f.cab);
+      else if (f?.kind === "tall" && f.cab != null) await putOnTallRun(f.cab);
       else if (f?.kind === "close") {
         const c = closeGap(room);
         if ("error" in c) await ui.notify(c.error, { kind: "error" });
