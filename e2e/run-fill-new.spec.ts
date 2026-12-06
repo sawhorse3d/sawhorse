@@ -182,3 +182,32 @@ test("No uppers puts the question away; the Runs group still has the button", as
   await openRoomSection(page, "runs");
   await expect(action(page, roomPanel, "addUppers")).toBeVisible();
 });
+
+test("the shop's standard widths are offered first: 36 in + 21 in makes a 36 at the run's left end and a 21 beside it", async ({ page }) => {
+  test.setTimeout(240_000);
+  await start(page, true);
+  await drawRoom(page, 96, 30);
+  await drawRunA(page, "57");
+  await expect(line(page)).toHaveText("Run A is empty · 57 in. Fill with:");
+  const pack = (k: number) => action(page, roomPanel, `fillRun_p${k}`);
+  await expect(pack(0)).toHaveText("36 in + 21 in");
+  await expect(pack(1)).toHaveText("30 in + 27 in");
+  // The equal widths are still there, after them.
+  await expect(fill(page, 2)).toHaveText("2 × 28 1/2 in");
+  await pack(0).click();
+  await expect.poll(() => names(page)).toEqual(["A1 · Base 1", "A2 · Base 2"]);
+  await expect(hint(page)).toContainText("Run A: 2 cabinets, 36 in + 21 in.");
+  // Facing wall 1 the run's left end is x = 57: the 36 in cabinet is x 21 to 57, the 21 in one x 0 to 21.
+  for (const [lo, hi] of [[21, 57], [0, 21]]) {
+    const c = await standing(page, lo, hi);
+    near(c.x[0], lo, 0.01);
+    near(c.x[1], hi, 0.01);
+    near(c.y[0], 0, 0.01);
+    near(c.z[0], 0, 0.01);
+  }
+  await expect(note(page, roomPanel, "status")).toHaveText("No problems. 2 cabinets on 1 run.");
+  // One undo takes both (no ladder here), and the run asks again.
+  await undo(page);
+  await expect.poll(() => names(page)).toEqual([]);
+  await expect(pack(0)).toHaveText("36 in + 21 in");
+});

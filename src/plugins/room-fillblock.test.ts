@@ -408,3 +408,43 @@ describe("after a base run is filled: uppers over it?", () => {
     expect(s.fill.fields(r, [], "").map((f) => f.id)).toEqual(["fillRun", "fillRun_1", "fillRun_2", "fillRun_3", "fillRun_0"]);
   });
 });
+
+describe("the shop's standard widths in the block", () => {
+  const packs = [{ widths: [36 * IN, 21 * IN], depth: 23.25 * IN, height: 34.8189 * IN }, { widths: [30 * IN, 27 * IN], depth: 23.25 * IN, height: 34.8189 * IN }];
+  const answer = (request: string) => (request === "run-offers" ? { ...offers(57), packs } : { ids: [7, 8], names: [], ladder: "Base frame 1" });
+  async function ready(a: (request: string) => unknown = answer) {
+    const s = stand(a);
+    const r = room(run("B", 10, 67));
+    s.fill.drawn("B");
+    s.fill.sync(r, [], "");
+    await settle();
+    return { ...s, r };
+  }
+  it("the packs' buttons come first, then the equal widths", async () => {
+    const { fill, r } = await ready();
+    const f = fill.fields(r, [], "");
+    expect(ids(f)).toEqual(["fillRun", "fillRun_p0", "fillRun_p1", "fillRun_1", "fillRun_2", "fillRun_3", "fillRun_0"]);
+    expect(f.slice(1, 3).map((x) => ("label" in x ? x.label : ""))).toEqual(["36 in + 21 in", "30 in + 27 in"]);
+  });
+  it("36 in + 21 in asks for a 36 and a 21, the 36 at the run's left end, and says what was made", async () => {
+    const { fill, r, asks, notes } = await ready();
+    await fill.press("fillRun_p0", r, [], "");
+    const d = asks.at(-1)!.data as { count: number; width: number; widths: number[]; labels: string[]; frames: { translation: number[] }[] };
+    expect(asks.at(-1)!.request).toBe("make-on-run");
+    expect([d.count, d.labels, d.widths.map((w) => Math.round((w / IN) * 1e4) / 1e4)]).toEqual([2, ["B1", "B2"], [36, 21]]);
+    // The run's left end is x = 67: the 36 in cabinet's left front corner is at x = 67, the 21 in one's at x = 31.
+    expect(d.frames.map((f) => Math.round((f.translation[0] / IN) * 1e4) / 1e4)).toEqual([67, 31]);
+    expect(notes).toEqual([["Run B: 2 cabinets, 36 in + 21 in, on Base frame 1.", undefined]]);
+  });
+  it("only packs fit (no equal width does): the block still offers them, and does not say no cabinet fits", async () => {
+    const { fill, r } = await ready((request) => (request === "run-offers" ? { offers: [], packs, why: "A 57 in door sags." } : {}));
+    const f = fill.fields(r, [], "");
+    expect(f[0]).toMatchObject({ text: "Run B is empty · 57 in. Fill with:" });
+    expect(ids(f)).toEqual(["fillRun", "fillRun_p0", "fillRun_p1", "fillRun_0"]);
+  });
+  it("a pack that was not offered does nothing", async () => {
+    const { fill, r, asks } = await ready();
+    await fill.press("fillRun_p5", r, [], "");
+    expect(asks.map((a) => a.request)).toEqual(["run-offers"]);
+  });
+});

@@ -14,8 +14,39 @@ import { planCabinet } from "./trim.js";
 /** @typedef {import("./cabinet.js").Sizes} Sizes */
 /** @typedef {import("./row.js").Frame} Frame */
 /** @typedef {"base" | "wall" | "tall"} Kind */
-/** The most cabinets a run is filled with in one go. */
+/** The most equal widths a run is offered to be filled with. */
 export const MOST = 3;
+/** The most cabinets one request makes: a pack of standard widths on a long wall. A limit on one step, not a size. */
+export const MOST_MADE = 8;
+const IN = 0.0254;
+/**
+ * The shop's standard widths for a fill, widest first, in an inch document: bases 36 and 30 in and pantries 25 in, the owner's
+ * own (docs/ONE-FLOW.md, F2 "Fill with"); uppers the bases' widths, so their joints line up with the cabinets under them.
+ * Starting values until Project setup holds them. A metric document has none and is offered equal widths only.
+ * @type {Record<Kind, number[]>}
+ */
+export const STANDARD = { base: [36 * IN, 30 * IN], wall: [36 * IN, 30 * IN], tall: [25 * IN] };
+/** The narrowest cabinet a pack ends on: 9 in, the Room layout's smallest run (room.js MIN_RUN). Less is added to the last cabinet. */
+export const NARROWEST = 9 * IN;
+
+/**
+ * A run's length in standard widths, one pack for each: as many of the width as fit from the run's left end, then what is left as
+ * a last cabinet when it is 9 in or more, else added to the last one (never a sliver). None for a width longer than the run.
+ * @param {number} length @param {number[]} widths @returns {number[][]} each pack's widths, left to right, summing to `length`
+ */
+export function standardPacks(length, widths) {
+  const EPS = 1e-6;
+  /** @type {number[][]} */
+  const out = [];
+  for (const w of widths) {
+    const n = Math.floor((length + EPS) / w);
+    if (n < 1) continue;
+    const rest = length - n * w;
+    const pack = rest <= EPS ? Array(n).fill(w) : rest >= NARROWEST - EPS ? [...Array(n).fill(w), rest] : [...Array(n - 1).fill(w), w + rest];
+    if (!out.some((p) => p.length === pack.length && p.every((x, i) => Math.abs(x - pack[i]) <= EPS))) out.push(pack);
+  }
+  return out;
+}
 /** The room's label for a cabinet on a run: the run's letters and its place ("B1"; room.js LABEL, without the dot). */
 const LABEL = /^[A-Z]{1,2}\d{1,3}$/;
 /** The longest title kept for the undo step. */
@@ -56,9 +87,11 @@ export function planned(kind, draft, project, metric, name, width) {
 /**
  * "run-offers": for each count, the cabinet of that kind `length / count` wide, when the planner accepts it (its width, depth
  * and height as it would be made). A count it refuses is left out; with none left, `offers` is empty and `why` is the planner's
- * line for the first count. Nothing is changed. Throws the one line when the data is not a question.
+ * line for the first count. `packs`, in an inch document: the run in the shop's standard widths (`standardPacks`), each pack
+ * only when the planner accepts every width in it, it is no more than `MOST_MADE` cabinets, and it is not one of the equal
+ * widths already offered; the key is absent when there is none. Nothing is changed. Throws the one line when the data is not a question.
  * @param {unknown} data @param {{ draft: Sizes, project: import("./project.js").Project | null, metric: boolean }} at
- * @returns {{ offers: { count: number, width: number, depth: number, height: number }[], why?: string }}
+ * @returns {{ offers: { count: number, width: number, depth: number, height: number }[], packs?: { widths: number[], depth: number, height: number }[], why?: string }}
  */
 export function runOffers(data, at) {
   const { kind, length, counts } = readOffers(data);
@@ -70,18 +103,32 @@ export function runOffers(data, at) {
     if (p.planned.error) why ||= p.planned.error;
     else offers.push({ count, width: p.sizes.width, depth: p.sizes.depth, height: p.sizes.height });
   }
-  return offers.length ? { offers } : { offers, why };
+  /** @type {{ widths: number[], depth: number, height: number }[]} */
+  const packs = [];
+  if (!at.metric)
+    for (const widths of standardPacks(length, STANDARD[kind])) {
+      if (widths.length > MOST_MADE) continue;
+      if (widths.every((w) => Math.abs(w - widths[0]) <= 1e-6) && offers.some((o) => o.count === widths.length)) continue;
+      const each = [...new Set(widths)].map((w) => planned(kind, at.draft, at.project, at.metric, FIRST[kind], w));
+      if (each.some((p) => p.planned.error)) continue;
+      packs.push({ widths, depth: each[0].sizes.depth, height: each[0].sizes.height });
+    }
+  return { offers, ...(packs.length ? { packs } : {}), ...(offers.length ? {} : { why }) };
 }
 
-/** "make-on-run": what the room asked, checked, each frame as a frame of ours. @param {unknown} data
- * @returns {{ kind: Kind, count: number, width: number, frames: Frame[], labels: string[], title: string }} */
+/** "make-on-run": what the room asked, checked, each frame as a frame of ours. `widths` is each cabinet's width: the request's
+ * own list when it has one (a pack of standard widths), else `width` for every cabinet. @param {unknown} data
+ * @returns {{ kind: Kind, count: number, width: number, widths: number[], frames: Frame[], labels: string[], title: string }} */
 export function readMake(data) {
   if (!plain(data)) return refuse("Say which kind, how many, how wide, where and what each is called.");
   const { kind, count, width, frames, labels, title } = data;
   if (!kindOk(kind)) return refuse("The kind of run is base, wall or tall.");
-  if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > MOST) return refuse(`Make 1 to ${MOST} cabinets.`);
+  if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > MOST_MADE) return refuse(`Make 1 to ${MOST_MADE} cabinets.`);
   if (!Array.isArray(frames) || frames.length !== count || !Array.isArray(labels) || labels.length !== count) return refuse("Give each cabinet a place and a label.");
   if (!finite(width) || !(width > 0)) return refuse("The width must be more than 0.");
+  const each = data.widths;
+  if (each !== undefined && !(Array.isArray(each) && each.length === count && each.every((w) => finite(w) && w > 0))) return refuse("Give each cabinet a width more than 0.");
+  const widths = /** @type {number[]} */ (each ?? Array(count).fill(width));
   const seen = new Set();
   for (const l of labels) {
     if (typeof l !== "string" || !LABEL.test(l) || seen.has(l)) return refuse("Each label is the run's letters and a number, such as B1, none twice.");
@@ -90,7 +137,7 @@ export function readMake(data) {
   const own = frames.map((f) => validFrame(f));
   if (!own.every((f) => f && upright(f))) return refuse("Each cabinet's place must stand upright and square, with finite numbers.");
   const said = typeof title === "string" ? title.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").trim().slice(0, TITLE_MAX) : "";
-  return { kind, count, width, frames: /** @type {Frame[]} */ (own), labels: /** @type {string[]} */ (labels), title: said || `Fill run with ${count} ${count === 1 ? "cabinet" : "cabinets"}` };
+  return { kind, count, width, widths, frames: /** @type {Frame[]} */ (own), labels: /** @type {string[]} */ (labels), title: said || `Fill run with ${count} ${count === 1 ? "cabinet" : "cabinets"}` };
 }
 
 /**
@@ -101,14 +148,14 @@ export function readMake(data) {
  * @returns {{ title: string, kind: Kind, ladder: boolean, made: { sizes: Sizes, planned: ReturnType<typeof planCabinet>, frame: Frame, name: string }[] }}
  */
 export function planMake(data, at) {
-  const { kind, count, width, frames, labels, title } = readMake(data);
+  const { kind, count, widths, frames, labels, title } = readMake(data);
   const names = new Set(at.taken);
   /** @type {{ sizes: Sizes, planned: ReturnType<typeof planCabinet>, frame: Frame, name: string }[]} */
   const made = [];
   for (let i = 0; i < count; i++) {
     const bare = freeName(FIRST[kind], names);
     names.add(bare);
-    const p = planned(kind, at.draft, at.project, at.metric, bare, width);
+    const p = planned(kind, at.draft, at.project, at.metric, bare, widths[i]);
     if (p.planned.error) return refuse(`${labels[i]} · ${bare}: ${p.planned.error}`);
     made.push({ ...p, frame: frames[i], name: `${labels[i]} · ${bare}` });
   }

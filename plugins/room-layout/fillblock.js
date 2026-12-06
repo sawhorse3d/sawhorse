@@ -5,13 +5,13 @@
 // panel calls `drawn` when the Run tool has drawn a run, `gap` when the person asks to fill free space on a run that has cabinets
 // (the check's "left over" line has the button), `sync` as it redraws, `fields` for the body and `press` for a button; the
 // words and the place of each cabinet are fillrun.js. Unit-tested in src/plugins/room-fillblock.test.ts.
-import { CABINETS, doneLine, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, MAKE, offersAsk, OFFERS, readOffers, spanFree } from "./fillrun.js";
+import { CABINETS, doneLine, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, MAKE, offersAsk, OFFERS, packDoneLine, packId, packLabel, readOffers, spanFree } from "./fillrun.js";
 import { applianceRunSpans, membership } from "./room.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").Run} Run */
 /** @typedef {import("./room.js").Cab} Cab */
-/** What was asked and came back: `offers` null when the Cabinet generator did not answer, and then `at`: when (the host's clock). @typedef {{ offers: import("./fillrun.js").Offer[] | null, why: string, at?: number }} Answer */
+/** What was asked and came back: `offers` null when the Cabinet generator did not answer, and then `at`: when (the host's clock). `packs`: the run in the shop's standard widths, when it has any. @typedef {{ offers: import("./fillrun.js").Offer[] | null, packs?: import("./fillrun.js").Offer[], why: string, at?: number }} Answer */
 
 /** The buttons of the question after a base run is filled (handled by `press`, as the fill's are). */
 export const UPPERS_ID = "fillRun_uppers";
@@ -96,7 +96,7 @@ export function createFill(host) {
           const read = readOffers(a, t.b - t.a);
           asked.set(key, read.offers === null ? { ...read, at: now() } : read);
         },
-        () => asked.set(key, { offers: null, why: "", at: now() }),
+        () => asked.set(key, { offers: null, packs: [], why: "", at: now() }),
       ).then(() => {
         asking.delete(key);
         return host.redraw();
@@ -115,8 +115,10 @@ export function createFill(host) {
         ];
       const a = t ? asked.get(keyOf(t)) : null;
       if (!t || !a) return [];
-      const note = fillNote(t.r.id, host.fmt(t.b - t.a), a.offers, a.why, t.where);
-      return [{ type: /** @type {const} */ ("note"), id: "fillRun", ...note, tone: /** @type {const} */ ("info") }, ...fillButtons(a.offers ?? [], host.fmt).map((b) => ({ type: /** @type {const} */ ("button"), ...b }))];
+      const packs = a.packs ?? [];
+      // A pack is something that fits, so "no cabinet fits" is said only with neither.
+      const note = fillNote(t.r.id, host.fmt(t.b - t.a), a.offers && [...packs, ...a.offers], a.why, t.where);
+      return [{ type: /** @type {const} */ ("note"), id: "fillRun", ...note, tone: /** @type {const} */ ("info") }, ...fillButtons(a.offers ?? [], host.fmt, packs).map((b) => ({ type: /** @type {const} */ ("button"), ...b }))];
     },
 
     /** A button of the block: leave it empty, or make the fill of that count (the room's checks, then the Cabinet generator). @param {string} id @param {Room} room @param {Cab[]} cabs @param {string} picked
@@ -136,7 +138,7 @@ export function createFill(host) {
         return host.redraw();
       }
       const a = t ? asked.get(keyOf(t)) : null;
-      const offer = a ? a.offers?.find((o) => `fillRun_${o.count}` === id) : null;
+      const offer = a ? (a.packs?.find((_, k) => packId(k) === id) ?? a.offers?.find((o) => `fillRun_${o.count}` === id)) : null;
       if (!t || !offer) return host.redraw();
       const r = t.r;
       const plan = fillPlan(room, r, offer, cabs, t.where ? { a: t.a, b: t.b } : undefined, floor);
@@ -146,7 +148,8 @@ export function createFill(host) {
         // The cabinets stand: what the room does next cannot undo that, so its failing is not the fill's.
         const more = host.after ? await host.after(r.id).catch(() => "") : "";
         next = r.kind === "base" ? r.id : null;
-        host.notify(`${doneLine(r.id, offer.count, host.fmt(offer.width), ladderOf(made))}${more ? ` ${more}` : ""}`);
+        const done = offer.widths ? packDoneLine(r.id, offer.count, packLabel(offer.widths, host.fmt), ladderOf(made)) : doneLine(r.id, offer.count, host.fmt(offer.width), ladderOf(made));
+        host.notify(`${done}${more ? ` ${more}` : ""}`);
       } catch (e) {
         host.notify(`Run ${r.id}: ${e instanceof Error ? e.message : "the cabinets could not be made."}`, "warning");
       }
