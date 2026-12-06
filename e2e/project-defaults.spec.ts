@@ -203,7 +203,7 @@ test("saved with the document: the .shz carries the project (the app's own copy 
   }, CABINET);
   await page.goto("/?autosave=0&io=basic");
   await expect(page.locator("main.vp")).toHaveAttribute("data-kernel", "ready", { timeout: 15_000 });
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   // The plugin comes back as it was left (it may still be starting): enable it only if the row offers Enable.
   const row = page.locator(`.plugin-row[data-plugin="${CABINET}"]`);
   await expect(row.locator('[data-do="enable"], [data-do="disable"]').first()).toBeVisible();
@@ -216,7 +216,7 @@ test("saved with the document: the .shz carries the project (the app's own copy 
   // Open the saved file: the project comes with it.
   await page.getByTestId("file-input").setInputFiles({ name: "Untitled.shz", mimeType: "application/vnd.sawhorse.shz", buffer: saved });
   await expect(page.locator("main.vp")).toHaveAttribute("data-objects", /[1-9]/, { timeout: 15_000 });
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   await empty(page);
   await openSection(page, "secMaterials");
   await expect(fld(page, panel, "sheet")).toHaveCount(1, { timeout: 10_000 });

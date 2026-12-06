@@ -19,7 +19,7 @@ const SECTION_OF: Record<string, string> = {
 };
 
 export async function enable(page: Page, id: string, name: string) {
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   const row = page.locator(`.plugin-row[data-plugin="${id}"]`);
   await row.locator('[data-do="enable"]').click();
   await page.getByRole("dialog", { name: `Enable ${name}` }).getByRole("button", { name: "Enable" }).click();
@@ -71,11 +71,11 @@ export async function empty(page: Page) {
   await page.mouse.click(vp.x + 40, vp.y + vp.height - 60);
   await expect(note(page, panel, "status")).toContainText("Adds");
 }
-/** Select a top-level cabinet by its Outliner row, and come back to the Plugins tab. */
+/** Select a top-level cabinet by its Outliner row, and come back to the Kitchen tab. */
 export async function selectCabinet(page: Page, name: string) {
   await page.getByRole("tab", { name: "Outliner" }).click();
   await page.locator('.outline li[data-kind="instance"]', { hasText: name }).first().locator(".label").first().click();
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
 }
 
 export type Xform = { linear: V3[]; translation: V3 };

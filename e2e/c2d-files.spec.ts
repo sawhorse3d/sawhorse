@@ -49,7 +49,7 @@ function toolpaths(bytes: Buffer): { ok: string; paths: { name: string; type: st
 test("Carbide Create files: a .c2d for each router sheet with its toolpaths set up, then the run sheet", async ({ page }) => {
   test.setTimeout(120_000);
   await start(page);
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   const plugin = page.locator(`.plugin-row[data-plugin="${CABINET}"]`);
   await plugin.locator('[data-do="enable"]').click();
   await page.getByRole("dialog", { name: "Enable Cabinet generator" }).getByRole("button", { name: "Enable" }).click();

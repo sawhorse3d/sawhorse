@@ -562,7 +562,7 @@ test("a plugin that hangs or floods the app is stopped; another plugin and the d
   void call("run", `${badId}/hang`);
   await call("run", `${steadyId}/tick`);
   await expect.poll(async () => (await entry(steadyId)).logs.some((l) => l.includes("tick 1"))).toBe(true);
-  await page.getByRole("tab", { name: "Plugins" }).click();
+  await page.getByRole("tab", { name: "Kitchen" }).click();
   await page.locator(`.plugin-row[data-plugin="${badId}"] [data-do="stop"]`).click();
   await expect.poll(async () => (await entry(badId)).status).toBe("stopped");
   await call("run", `${steadyId}/tick`);

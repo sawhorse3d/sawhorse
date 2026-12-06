@@ -22,6 +22,44 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 - **Nine design tips, each with its quote.** `plugins/room-layout/tips.js` reads a room and its cabinets and returns one line for each place a quoted measure is short: a run that ends 2 in or less (then under 9 in) from a wall, an inside corner with no corner cabinet, an aisle under 42 in or a walkway under 36 in, a sink without 24 in and 18 in of countertop, a range without 12 in and 15 in, a refrigerator without 15 in, a dishwasher more than 36 in from a sink or with less than 21 in of standing room. Each carries the source key and its quote from [docs/research/design-tips-sources.md](docs/research/design-tips-sources.md). Nothing shows yet (the switch is the next commit); nothing in the room, its cabinets, its findings or its files changes.
 - `sSpan` (a run's span on its wall) is exported from `room.js`, unchanged.
 
+### Changed (docs: the guides name the Kitchen tab and Shop > Stock…, 2026-12-06)
+
+- **The User guide and the cabinet guide use the new names.** The last side tab is the Kitchen tab, Stock opens from Shop > Stock…, and `docs/ONE-FLOW-TEXT.md` has a "Main app screens" table with the four changes.
+
+### Fixed (cutlist: the long note under the cut list folds, 2026-12-06)
+
+- **The note under the cut list shows one sentence.** It was 65 to 75 words, the first thing under the table. Now its first sentence ("Finished sizes, rounded to the nearest 1/16 in.") shows with the unit line, and the rest (grain, board feet, edge banding, the rough sheet count) is under **Why?**, word for word. The text is unchanged, so saved documents and printed reports read as before.
+
+### Fixed (app: one set of words for finishing on the saw, 2026-12-06)
+
+- **Project setup and Nesting say the same thing.** Project setup's box, shown with the CNC and the table saw, reads "Finish on the saw" (it read "CNC does dados and holes, the saw cuts the outlines"), with "The CNC cuts the dados and holes and scores each outline; the saw cuts the parts out along the scores." under it. The Nesting toggle's hint starts with that sentence. The settings and the files they make are unchanged.
+
+### Fixed (app: Stock opens from the Shop menu, 2026-12-06)
+
+- **Shop > Stock… opens the Stock library.** It was reachable only through Cut list > Nesting > Stock…; the Shop menu, where Project setup and CNC setup are, now has it after Project setup. It opens whichever tab is showing: the nesting it reads the library from is now worked out for it, not only while Nesting is open. The Nesting button is unchanged.
+
+### Fixed (app: the last side tab has a name, 2026-12-06)
+
+- **The side panel's last tab reads "Kitchen".** It was a puzzle-piece icon named Plugins; it holds the Room layout and Cabinets panels (and the plugin list), so it is named for what a person goes there for. Its tab pad is a pixel narrower so seven tabs still fit at the narrowest panel. The Plugins menu and the pane's own title stay "Plugins". Nothing saved changes.
+### Fixed (Nesting: a metric CNC sheet's margin is 13 mm, 2026-12-06)
+
+- **The least margin at a metric CNC sheet's edge is 13 mm, not 12.** 12 mm is 0.472 in, under the 1/2 in (12.7 mm) a sheet that sits out of square on the bed needs. CNC spacing, Re-nest for my bit, Finish on the saw, the check before the CNC files are saved, and Project setup's stock plan all use 13 mm in a metric document. An inch document is unchanged: 1/2 in. A metric document with a margin under 13 mm now gets the "Sheet margin" line with Re-nest for my bit, as an inch one under 1/2 in always did; a wider margin stays. The cabinet generator's longest base rail on a 4 x 4 bed stays 1190 mm (it fits inside 1220 less 2 x 13 mm = 1194).
+
+### Fixed (Cabinet generator: one starting width for a filler, 2026-12-06)
+
+- **The corner filler starts at 50 mm in a metric document, like every other filler.** It started at 75 mm while the row's fillers started at 50 mm (both 3 in in an inch document); both now read one value (`fillerStart` in `trimsizes.js`). A width already stored on the device is read first and kept, and an inch document is unchanged.
+
+### Fixed (Project setup: the shop starts on a ladder base, 2026-12-06)
+
+- **A new Project setup starts with no toe kicks.** When nothing is kept on the device, the dialog opens on the ladder base (every row on a frame of 2x4s on edge) with the track saw on, as the shop builds. A setup already kept, a toe-kick one included, is read back exactly as it was saved; the plain `defaultSetup()` is unchanged.
+### Added (Cabinet generator / Room layout: uppers over a row, 2026-12-06)
+
+- **The uppers over a row of base cabinets, and the base cabinets under a row of uppers, are worked out.** One cabinet per cabinet of the row, the same width, over (or under) the same place, its back on the row's back line; a cabinet narrower than 9 in shares one with its neighbour; a tall cabinet, a filler or an opening gets nothing over it and is named. Only the arithmetic for now: no button yet. Nothing changes for any cabinet.
+- **What "Uppers over it" would make is worked out, or refused in one line.** Each new cabinet is started as the panel starts one (the wall or base starting point, the project's height for its kind, no toe kick under a ladder base, the project's pulls), at its span's width, the typed depth, from the project's upper bottom (or the floor). Refused before anything is made: no project heights, a row turned off the room's axes, a mixed row, a cabinet the planner will not take, a cabinet already standing there. Still no button.
+- **"Uppers over it" and "Base under it" in Rows and base frames.** Select a cabinet of a row of base cabinets: one note says what the uppers would be ("Uppers over this row: 72 in, 12 in deep, 39 in high, from 54 in."), with a depth field (a starting value, 12 in / 300 mm, kept for next time) and the button. It makes one wall cabinet per base cabinet, the same width over the same place, at the project's upper bottom and height, its back on the row's back line, kept as cabinets of the plugin and named "Wall 1", "Wall 2", in one undo step. A row of uppers gets **Base under it** the same way (the project's base height; a ladder base is made from the Rows panel as for any row). A tall cabinet in the row is named and left out; a cabinet narrower than 9 in shares an upper with its neighbour; a filler or opening stays open. Nothing changes for a cabinet made any other way.
+- **The room offers to make the run for cabinets that have none.** Cabinets with their backs on a wall and on no run (the uppers just made, say) get one line in the Room panel: "3 uppers on wall 2 have no run." (or "2 cabinets on wall 2 have no run.") with the button **Make run C for them**: one run spanning exactly those cabinets, their depth and height, labelled in the same undo step. Refused in one line, with no button: uppers on a half wall ("Uppers hang on a full wall."), cabinets past the wall's end, over a run already there, or base cabinets in a door or walkway. Cabinets on a run, or not against a wall, are checked as before.
+- **How to use it, in the docs.** [Build a row of cabinets](docs/CNC-CABINETS.md#build-a-row-of-cabinets) has "Uppers over a row" (what it makes, what it leaves out, what stops it, and that the cabinet side cannot see windows: the room check flags an upper in one afterwards); the shop workflow's step 4 and the roadmap's layout helpers say it in a line.
+
 ### Added (Project setup: Known pulls, starting with the Goldenwarm 128 mm edge pull, 2026-12-05)
 
 - **"Use a saved pull" also offers pulls the app knows.** In Project setup > Cabinets > pulls, a "Known pulls" group follows the saved ones, starting with the Goldenwarm aluminum edge pull, 128 mm (5 in) centres, champagne bronze (LS7030). Picking it sets that rule's hole spacing to 128 mm and the project's pull hole to 4.5 mm (the ISO 273 medium clearance hole for its M4 screws), and shows one line about mounting. The maker's page gives the pull's size and screws but not where the screw holes sit: that is labelled in the note and in [docs/research/pulls-sources.md](docs/research/pulls-sources.md). A project that does not pick one is unchanged: same setup, same parts, same files.
@@ -29,6 +67,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Changed (docs: dados or dowels, and the sources behind the cabinet generator's constants, 2026-12-05)
 
 - **Where each Blum figure and starting value comes from.** [docs/research/dado-vs-dowel-sources.md](docs/research/dado-vs-dowel-sources.md) quotes Blum's 563H specification and Process 32 on what makes a drawer moveable and what dowels and Confirmat need off the CNC, and the cabinet generator's constants now carry those quotes, or say plainly that they are starting values. Comments only: no value, part, cut or file changes.
+
 
 ### Fixed (app: Project setup's steps in order, 2026-12-05)
 
@@ -41,6 +80,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Fixed (app: every length says its unit, 2026-12-05)
 
 - **A length in a sentence or a readout carries its unit.** Project setup's heights line reads "Base boxes 31 5/16 in, uppers 39 in, pantries 89 1/2 in" (millimetres as before), the Start card's heights line says "in", the stock list's sheet sizes read "48 x 48 in" or "1220 x 1220 mm", a part's hover and the nesting's parts list put the unit once after the pair ("11 1/4 x 34 1/2 in"), and the machine chip reads "4 x 4 ft" or "1220 x 1220 mm". Fields with their unit beside them, saved files and exports are unchanged.
+
 ### Fixed (Cabinet generator: browser specs follow the panel's new words, 2026-12-06)
 
 - **The browser specs read what the panel now says.** Lengths on the row line and the test-cut line carry the unit ("24 in long", "457.2 mm long"), and a new cabinet starts without the last one's end panel, so the dead-corner spec sets it again. No saved cabinet or cut file changes. `docs/PROJECT-DEFAULTS.md` now says a new cabinet starts from the project.
@@ -110,6 +150,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 ### Fixed (Mate keeps a part's height, 2026-12-05)
 
 - **Mate (G) no longer moves a part up or down.** Two upright faces meet in plan: the point you clicked lands on the point you clicked on the wall, but at the part's own height. Before, the height difference of the two clicks moved the cabinet with it, so a cabinet mated to a wall could float an inch off its base frame or sink below the floor, and every cabinet then placed beside it inherited that height. Level faces (a bottom onto a frame's top) move as before.
+
 ### Changed (docs: the kitchen in one flow, 2026-12-05)
 
 - **The layout plan.** [docs/ONE-FLOW.md](docs/ONE-FLOW.md) says how the room and cabinet tools become one flow: click a wall for a run with its cabinets, ladders and top; click a cabinet's side to add a cabinet, an appliance or a filler; a snap switch and catch distance; one list of checks. With what else to streamline after it. The roadmap's "Next" table points to it.

@@ -93,7 +93,7 @@ export interface FrameBox {
 export interface Finding {
   tone: "error" | "warning" | "info";
   text: string;
-  fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor"; run?: string; half?: number; to?: number; cab?: number; what?: string };
+  fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor" | "run"; run?: string; half?: number; to?: number; cab?: number; what?: string; wall?: WallKey; cabs?: number[] };
 }
 type Sizes = { depth: number; height: number; bottom: number };
 type Hole = { width: number; sill: number; head: number };
@@ -182,6 +182,8 @@ export function nextRunId(runs: Run[]): string;
 export function clearOfDoors(room: Room, r: Run, keep: number): Run | null;
 export function uppersOver(room: Room, under: Run[], sz: Sizes): Run[];
 export function tops(room: Room, cabs?: Cab[]): { name: string; poly: V2[]; z0: number; z1: number; shape?: V2[]; solid?: string }[];
+export function noRun(room: Room, loose: Cab[]): { wall: WallKey; up: boolean; cabs: Cab[] }[];
+export function runFor(room: Room, wall: WallKey, cabs: Cab[]): { run: Run } | { error: string };
 export function check(room: Room, cabs: Cab[], fmt: (m: number) => string, project?: unknown, frames?: FrameBox[]): Finding[];
 export interface Heights {
   ceiling: number;

@@ -82,6 +82,12 @@ describe("Cut list pane", () => {
     expect(screen.getByTestId("tile-sheets").textContent).toBe("1sheet 4×8 1/4 birch ply, 1/4");
     expect((screen.getByRole("button", { name: /Nesting/ }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId("cutlist-note").textContent).toMatch(/Edge banding is not included; the sheet count here is a rough area estimate \(Nesting lays/);
+    // The first sentence is what shows; the rest is under Why?, word for word.
+    const note = screen.getByTestId("cutlist-note");
+    expect(note.querySelector(":scope > p")?.textContent).toMatch(/^Finished sizes, rounded to the nearest .+\. Sizes in .+\.$/);
+    expect(note.querySelector("details")?.open).toBe(false);
+    expect(note.querySelector("details summary")?.textContent).toBe("Why?");
+    expect(note.querySelector("details p")?.textContent).toMatch(/^Grain runs along L unless noted\. Board feet are counted/);
   });
 
   it("clicks select a row's pieces; right-click sets the grain, the stock, sheet or lumber", () => {
