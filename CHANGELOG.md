@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (app: CNC setup opens on Machine, 2026-12-05)
+
+- **CNC setup opens on its first tab.** The dialog opened on Bits, the second tab; it opens on Machine, as the tabs read left to right. A caller that asks for a tab still gets it.
+
 ### Fixed (app: every length says its unit, 2026-12-05)
 
 - **A length in a sentence or a readout carries its unit.** Project setup's heights line reads "Base boxes 31 5/16 in, uppers 39 in, pantries 89 1/2 in" (millimetres as before), the Start card's heights line says "in", the stock list's sheet sizes read "48 x 48 in" or "1220 x 1220 mm", a part's hover and the nesting's parts list put the unit once after the pair ("11 1/4 x 34 1/2 in"), and the machine chip reads "4 x 4 ft" or "1220 x 1220 mm". Fields with their unit beside them, saved files and exports are unchanged.
