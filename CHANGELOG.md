@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Project setup: Known pulls, starting with the Goldenwarm 128 mm edge pull, 2026-12-05)
+
+- **"Use a saved pull" also offers pulls the app knows.** In Project setup > Cabinets > pulls, a "Known pulls" group follows the saved ones, starting with the Goldenwarm aluminum edge pull, 128 mm (5 in) centres, champagne bronze (LS7030). Picking it sets that rule's hole spacing to 128 mm and the project's pull hole to 4.5 mm (the ISO 273 medium clearance hole for its M4 screws), and shows one line about mounting. The maker's page gives the pull's size and screws but not where the screw holes sit: that is labelled in the note and in [docs/research/pulls-sources.md](docs/research/pulls-sources.md). A project that does not pick one is unchanged: same setup, same parts, same files.
+
 ### Fixed (plugins: a base frame goes where another plugin moves its cabinet, 2026-12-05)
 
 - **A plugin's move is followed like the person's.** When the room's Place, Add to run, Pack or Put on the floor moves a cabinet, the plugins that follow transforms (the cabinet generator, for a base frame) are asked the same way the Move tool asks them: the frame goes with the cabinet, in the same undo step. Before, only the app's own tools asked, and the frame was left behind. A plugin never follows its own batch. A follower's refusal refuses the batch, in one line.
