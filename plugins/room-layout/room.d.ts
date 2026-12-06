@@ -130,7 +130,7 @@ export function nearestWall(room: Room, p: V2, reach: number, roomOnly?: boolean
 export function outsidePts(w: Walls): V2[];
 export function spansLeft(len: number, cut: [number, number][]): [number, number][];
 export function prism(poly: V2[], z0: number, z1: number): { positions: V3[]; faces: number[][][] };
-export function wallPieces(room: Room): { wall: number; poly: V2[]; z0: number; z1: number }[];
+export function wallPieces(room: Room, height?: number): { wall: number; poly: V2[]; z0: number; z1: number }[];
 export function isLine(h: Half): boolean;
 export function lineOf(room: Room, key: WallKey): Half | null;
 export function halfLines(room: Room): { half: number; poly: V2[]; z0: number; z1: number }[];
@@ -145,7 +145,7 @@ export const ON_FRAME: number;
 export function floorFor(c: Cab, frames: FrameBox[], target?: Frame | null): number;
 export function floorMoves(c: Cab, frames: FrameBox[]): { id: number; dz: number }[];
 export function frontLine(room: Room, r: Run, cabs: Cab[]): number;
-export function halfPieces(room: Room): { half: number; poly: V2[]; z0: number; z1: number }[];
+export function halfPieces(room: Room, height?: number): { half: number; poly: V2[]; z0: number; z1: number }[];
 export function runRect(room: Room, r: Run): V2[];
 export function runMark(room: Room, r: Run): { poly: V2[]; z0: number; z1: number };
 export function sSpan(room: Room, r: Run, t0: number, t1: number): [number, number];

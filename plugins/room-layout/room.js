@@ -382,8 +382,10 @@ export function prism(poly, z0, z1) {
 
 /** The wall's pieces: each wall split around its openings, full height between them, and the
  * wall over a door or walkway and under and over a window. Each a floor polygon and a height
- * range. @param {Room} room @returns {{ wall: number, poly: V2[], z0: number, z1: number }[]} */
-export function wallPieces(room) {
+ * range. `height`: cut off there (a low view, lowwall.js): a window or opening that starts at or above it is no hole, and
+ * no piece stands higher. Without it, the wall's own height. @param {Room} room @param {number} [height]
+ * @returns {{ wall: number, poly: V2[], z0: number, z1: number }[]} */
+export function wallPieces(room, height = room.walls.height) {
   const w = room.walls;
   const out = [];
   const outside = outsideEnds(w);
@@ -393,14 +395,14 @@ export function wallPieces(room) {
     const t = w.thickness;
     /** A piece of this wall from a to b along it: mitred at the wall's own ends. @param {number} a @param {number} b @returns {V2[]} */
     const piece = (a, b) => [at(g, a), at(g, b), b >= g.len - TOL ? o1 : at(g, b, -t), a <= TOL ? o0 : at(g, a, -t)];
-    const holes = room.openings.filter((o) => o.wall === i);
-    for (const [a, b] of spansLeft(g.len, holes.map((o) => [o.from, o.to]))) out.push({ wall: i, poly: piece(a, b), z0: 0, z1: w.height });
+    const holes = room.openings.filter((o) => o.wall === i && (height >= w.height || o.sill < height - TOL));
+    for (const [a, b] of spansLeft(g.len, holes.map((o) => [o.from, o.to]))) out.push({ wall: i, poly: piece(a, b), z0: 0, z1: height });
     for (const o of holes) {
       const a = Math.max(0, o.from);
       const b = Math.min(g.len, o.to);
       if (b - a <= TOL) continue;
-      if (o.sill > TOL) out.push({ wall: i, poly: piece(a, b), z0: 0, z1: Math.min(o.sill, w.height) });
-      if (o.head < w.height - TOL) out.push({ wall: i, poly: piece(a, b), z0: o.head, z1: w.height });
+      if (o.sill > TOL) out.push({ wall: i, poly: piece(a, b), z0: 0, z1: Math.min(o.sill, height) });
+      if (o.head < height - TOL) out.push({ wall: i, poly: piece(a, b), z0: o.head, z1: height });
     }
   }
   return out;
@@ -415,12 +417,13 @@ export function lineOf(room, key) {
   return h && isLine(h.half) ? h.half : null;
 }
 
-/** Each half wall's floor polygon and height (a peninsula line has none to stand in). @param {Room} room */
-export function halfPieces(room) {
+/** Each half wall's floor polygon and height (a peninsula line has none to stand in), cut off at `height` when given.
+ * @param {Room} room @param {number} [height] */
+export function halfPieces(room, height = Infinity) {
   return room.halves.filter((h) => !isLine(h)).map((h) => {
     const fa = halfFace(h, "a");
     const fb = halfFace(h, "b");
-    return { half: h.id, poly: [fa.a, fa.b, fb.b, fb.a], z0: 0, z1: h.height };
+    return { half: h.id, poly: [fa.a, fa.b, fb.b, fb.a], z0: 0, z1: Math.min(h.height, height) };
   });
 }
 
