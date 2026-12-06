@@ -165,9 +165,10 @@ export function packHeld(length: number, items: { w: number; t0: number; held: b
 export function packPlan(room: Room, r: Run, cabs: Cab[], byRun: Map<string, { cab: Cab; t0: number; t1: number; label: string }[]>, held?: Set<number>): { list: { cab: Cab; t0: number; t1: number; label: string }[]; block: [number, number][]; held: Set<number>; t: number[]; fits: boolean; short: number; moves: boolean; anyHeld: boolean; left: number };
 export function packAround(length: number, widths: number[], blocked: [number, number][]): { t: number[]; end: number; left: number; fits: boolean };
 export function onStep(p: V2, from: V2 | null, step: number): V2;
-export function snapAlong(want: number, w: number, length: number, taken: [number, number][], grid: number, near: number): { t: number; kind: "end" | "neighbour" | "grid" };
-export function snapOnWall(room: Room, wall: WallKey, s: number, grid: number, near: number, kind?: string, halfEnds?: boolean): { s: number; snapped: boolean };
-export function startOn(room: Room, c: Cab, p: V2, reach: number, grid: number, near: number): { wall: WallKey; run: Run; t: number; joins: boolean; why: string } | null;
+export type Caught = { kind: "wall" | "cabinet" | "runEnd" | "grid" | "free"; name?: string };
+export function snapAlong(want: number, w: number, length: number, taken: [number, number, string?][], grid: number, near: number, runId?: string): { t: number; kind: "end" | "neighbour" | "grid"; caught: Caught };
+export function snapOnWall(room: Room, wall: WallKey, s: number, grid: number, near: number, kind?: string, halfEnds?: boolean): { s: number; snapped: boolean; caught: Caught };
+export function startOn(room: Room, c: Cab, p: V2, reach: number, grid: number, near: number): { wall: WallKey; run: Run; t: number; joins: boolean; why: string; caught: Caught } | null;
 export function nextRunId(runs: Run[]): string;
 export function clearOfDoors(room: Room, r: Run, keep: number): Run | null;
 export function uppersOver(room: Room, under: Run[], sz: Sizes): Run[];

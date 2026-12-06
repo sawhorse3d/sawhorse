@@ -4,6 +4,11 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: Snap on or off, and a catch distance, 2026-12-06)
+
+- **Snap and Catch within**, above group 1 of the Room panel. **Snap** (on to start) turns off every catch of the Run, Opening, Place and wall tools: with it off the point is where the cursor is, not caught on a wall, an end or a neighbour and not rounded to the grid. **Catch within** is how near a catch reaches: 2 in, or 50 mm in a metric document, to start. Both are kept with the app's settings; an older saved set loads with Snap on and 2 in.
+- **The status says what was caught.** Place and the wall painter add "Flush on wall 2.", "Against Pantry 17.", "At run A's end.", "On the grid." or, with Snap off, "Free." Nothing is cut, moved or drawn differently with Snap on: a cabinet, run or file made before comes out the same.
+
 ### Fixed (Room layout: three statuses say what happened or what to do, 2026-12-06)
 
 - **A door or window top cut down to the wall says so.** A top typed higher than the wall is set to the wall's height, as before, and now the line says "Top set to the wall's 96 in." (in the document's unit), from the Opening tool and from the Door and Window painter.

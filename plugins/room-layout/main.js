@@ -33,6 +33,7 @@ import { drawPlan } from "./planimage.js";
 import { sayArea, topAreas, topCost, topFinish, topsStale } from "./countertops.js";
 import { planLights, STRIPS } from "./lights.js";
 import { spanStatus, topSetLine } from "./words.js";
+import { caughtLine, gridOf, nearOf, penTail, readSnap, sayAfter, snapDefaults } from "./snap.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").Run} Run */
@@ -91,12 +92,14 @@ let settings = {
   thickness: d0.thickness,
   half: { ...d0.half },
   grid: d0.grid,
+  /** Snap: whether the tools catch on walls, ends and neighbours, and how near (a length). */
+  ...snapDefaults(metric()),
   /** @type {string | null} The project's heights these sizes were last set from. */
   heightsSig: /** @type {string | null} */ (null),
 };
 {
   const saved = await storage.app.get(SETTINGS_KEY);
-  if (saved && typeof saved === "object") settings = { ...settings, ...saved };
+  if (saved && typeof saved === "object") settings = { ...settings, ...saved, ...readSnap(saved, settings) };
 }
 const saveSettings = () => storage.app.set(SETTINGS_KEY, settings).catch(() => {});
 
@@ -476,6 +479,7 @@ function body() {
     if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmt(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs and top to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : "Label cabinets", primary: f.tone === "error" });
   });
 
+  out.push({ type: "checkbox", id: "snapOn", label: "Snap", value: settings.snapOn }, length("snapNear", "Catch within", settings.snapNear));
   out.push(section("room", "1 · Room", roomSummary(), open === "room"));
   if (open === "room") {
     // The painter: one row of kinds, the one painting highlighted (Wall in a new room), its sizes under it.
@@ -737,6 +741,12 @@ panel = await ui.registerPanel({
     } else if ((id === "halfHeight" || id === "halfThickness") && num && num > 0) {
       settings.half[id === "halfHeight" ? "height" : "thickness"] = num;
       await saveSettings();
+    } else if (id === "snapOn" && typeof v === "boolean") {
+      settings.snapOn = v;
+      await saveSettings();
+    } else if (id === "snapNear" && num != null && num > 0) {
+      settings.snapNear = num;
+      await saveSettings();
     } else if (id === "alongKey" && typeof v === "string") alongKey = v;
     else if (id === "editWall" && typeof v === "string") editWall = v;
     else if (id === "wallLength" && num && num > 0) {
@@ -977,7 +987,12 @@ function roomPicture() {
 }
 
 const reach = () => 12 * IN;
-const near = () => (metric() ? 50 * 0.001 : 2 * IN);
+/** How near a wall, an end or a neighbour catches: the panel's Catch within, 0 with Snap off. */
+const near = () => nearOf(settings);
+/** The grid a point rounds to: the room's step, none with Snap off. */
+const grid = () => gridOf(settings);
+/** How near a wall a click on it is: not a snap, so Snap off leaves it alone. */
+const touch = () => (metric() ? 50 * 0.001 : 2 * IN);
 
 // --- The pen: where a wall's corner goes ---------------------------------------------------
 
@@ -1006,7 +1021,7 @@ function penAt(e, from, prev, drawing) {
   const p = rayFloor(e);
   if (!p) return null;
   const t = penTargets();
-  return penPoint(p, { from, ends: drawing.length ? [...t.ends, ...drawing] : t.ends, faces: t.faces, prev, step: settings.grid, free: e.alt, catchEnd: metric() ? 0.1 : CATCH_END_IN * IN, catchLine: near() });
+  return penPoint(p, { from, ends: drawing.length ? [...t.ends, ...drawing] : t.ends, faces: t.faces, prev, step: grid(), free: e.alt, catchEnd: metric() ? 0.1 : CATCH_END_IN * IN, catchLine: near() });
 }
 /** The overlay for the pen: a ring on every end it can catch, a larger one on the end it caught, a dashed line to the end a
  * corner lines up with. @param {import("./pen.js").Pen | null} pen @param {V2[]} drawing */
@@ -1052,9 +1067,9 @@ function onWall(e, kind) {
     // Past the wall's end: keep to the first click's wall.
     const g = face(room, wall);
     const s = Math.min(Math.max((p[0] - g.a[0]) * g.dir[0] + (p[1] - g.a[1]) * g.dir[1], 0), g.len);
-    return { wall, s: snapOnWall(room, wall, s, settings.grid, near(), kind).s };
+    return { wall, s: snapOnWall(room, wall, s, grid(), near(), kind).s };
   }
-  return { wall, s: snapOnWall(room, wall, hit.s, settings.grid, near(), kind).s };
+  return { wall, s: snapOnWall(room, wall, hit.s, grid(), near(), kind).s };
 }
 
 /** A run being drawn, with the panel's sizes for its kind. @param {WallKey} wall @param {number} from @param {number} to @returns {Run} */
@@ -1233,7 +1248,8 @@ async function showWalls(tool) {
             : "Click the room's first inside corner on the floor."
         : closing
           ? "Click to close the room."
-          : `${what}: next corner, or type a length. Esc ends. Alt: any angle.`),
+          : `${what}: next corner, or type a length. Esc ends. Alt: any angle.`) +
+      (cursor && wallPen ? sayAfter(penTail(wallPen.how, grid())) : ""),
     value: last && cursor ? fmt(Math.hypot(cursor[0] - last[0], cursor[1] - last[1])) : "",
     inference: { plane: FLOOR, grid: false },
     inView: wallsInView(),
@@ -1282,7 +1298,7 @@ function onWallMiddle(e) {
   if (chain.length || !isOpeningKind(paintKind)) return false;
   if (first) return true;
   const p = rayFloor(e);
-  const hit = p && nearestWall(room, p, near(), true);
+  const hit = p && nearestWall(room, p, touch(), true);
   if (!hit || typeof hit.wall !== "number") return false;
   const keep = metric() ? 0.1 : CATCH_END_IN * IN;
   return hit.s > keep && hit.s < seg(room.walls, hit.wall).len - keep;
@@ -1377,7 +1393,7 @@ await ui.registerTool(guarded(wallsTool("line")));
 /** The cabinet being placed. @type {Cab | null} */
 let carry = null;
 /** Where it would go. `made`: over no run, so it starts one on its wall (or joins the run it touches). `refused`: the run under the
- * cursor does not take this kind of cabinet; `why` is the whole line. @type {{ run: Run, t: number, frame: import("./room.js").Frame, ok: boolean, why: string, made: boolean, refused?: boolean } | null} */
+ * cursor does not take this kind of cabinet; `why` is the whole line. @type {{ run: Run, t: number, frame: import("./room.js").Frame, ok: boolean, why: string, made: boolean, refused?: boolean, caught?: import("./room.js").Caught } | null} */
 let spot = null;
 
 /** The top-level cabinet a picked thing is in. @param {import("sawhorse").SelectionItem | null | undefined} it @param {Cab[]} cabs */
@@ -1420,8 +1436,8 @@ function spotFor(p, c, cabs) {
   const { left, g, length } = runEnds(room, r);
   const want = (p[0] - left[0]) * g.u[0] + (p[1] - left[1]) * g.u[1] - w / 2;
   const others = cabs.filter((x) => x.id !== c.id);
-  const taken = (membership(room, others).byRun.get(r.id) ?? []).map((m) => /** @type {[number, number]} */ ([m.t0, m.t1]));
-  const snap = snapAlong(want, w, length, taken, settings.grid, near());
+  const taken = (membership(room, others).byRun.get(r.id) ?? []).map((m) => /** @type {[number, number, string]} */ ([m.t0, m.t1, bareName(m.cab.name)]));
+  const snap = snapAlong(want, w, length, taken, grid(), near(), r.id);
   // On the floor, or the base frame it stood on (under 12 in); one that hung on a wall comes down.
   const stood = footprint(c).z0;
   const z0 = r.kind === "wall" ? r.bottom : stood > 12 * IN ? 0 : Math.max(stood, 0);
@@ -1430,12 +1446,12 @@ function spotFor(p, c, cabs) {
   const frame = frameOnRun(room, r, c, snap.t, z0, deep ? frontLine(room, r, others) - (c.max[1] - c.min[1]) : 0);
   // Fail closed: say why it would not fit before it is dropped.
   const why = whyNot(room, r, { ...c, world: frame }, others);
-  return { run: r, t: snap.t, frame, ok: !why, why, made: false };
+  return { run: r, t: snap.t, frame, ok: !why, why, made: false, caught: snap.caught };
 }
 /** Where the carried cabinet goes over no run: against a wall, half wall or invisible wall it starts a run there, or joins the
  * run of its kind it touches end to end (`startOn`). Null when no face is near. @param {V2} p @param {Cab} c @param {Cab[]} cabs */
 function startSpot(p, c, cabs) {
-  const hit = startOn(room, c, p, reach(), settings.grid, near());
+  const hit = startOn(room, c, p, reach(), grid(), near());
   if (!hit) return null;
   const others = cabs.filter((x) => x.id !== c.id);
   // The same base as a run's own cabinet: on the floor, or the wall run's bottom.
@@ -1443,7 +1459,7 @@ function startSpot(p, c, cabs) {
   const z0 = hit.run.kind === "wall" ? hit.run.bottom : stood > 12 * IN ? 0 : Math.max(stood, 0);
   const frame = frameOnRun(room, hit.run, c, hit.t, z0, 0);
   const why = hit.why || whyNot(room, hit.run, { ...c, world: frame }, others);
-  return { run: hit.run, t: hit.t, frame, ok: !why, why, made: true };
+  return { run: hit.run, t: hit.t, frame, ok: !why, why, made: true, caught: hit.caught };
 }
 /** @param {import("sawhorse").Tool} tool */
 async function showPlace(tool) {
@@ -1459,7 +1475,7 @@ async function showPlace(tool) {
   await tool.setView({
     ...pic,
     busy: !!carry,
-    status: !faces(room).length ? "Sketch a wall first (Room layout › Sketch the room)." : !carry ? "Click a cabinet to place it (make one with the Cabinet generator)." : spot ? (spot.ok ? `Click to put ${bareName(carry.name)} on run ${spot.run.id}.` : spot.refused ? `${spot.why} Move it over a ${KIND_WORD[kindOf(carry)]} run or against a wall.` : `${bareName(carry.name)} would be ${spot.why}: move along the run.`) : `Move ${bareName(carry.name)} over a run or against a wall. Esc lets go.`,
+    status: !faces(room).length ? "Sketch a wall first (Room layout › Sketch the room)." : !carry ? "Click a cabinet to place it (make one with the Cabinet generator)." : spot ? (spot.ok ? `Click to put ${bareName(carry.name)} on run ${spot.run.id}.${sayAfter(caughtLine(spot.caught))}` : spot.refused ? `${spot.why} Move it over a ${KIND_WORD[kindOf(carry)]} run or against a wall.` : `${bareName(carry.name)} would be ${spot.why}: move along the run.${sayAfter(caughtLine(spot.caught))}`) : `Move ${bareName(carry.name)} over a run or against a wall. Esc lets go.`,
     inference: { plane: FLOOR, grid: false },
   });
 }
