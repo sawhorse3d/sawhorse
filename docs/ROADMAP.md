@@ -170,6 +170,7 @@ Ordered in December 2026: 70 Blum 71B3550 hinges and 70 173L8100 plates, 18 pair
 | Runs along a wall | **Run along it** puts a run along a whole wall, half wall or invisible wall, stopping at doors, windows (uppers) and other runs at corners. | Built |
 | Countertops on the cabinets, and their area | A top follows the cabinets placed under it (a run with none keeps its drawn size); **5 · Countertops** gives a rough area in sq ft or m² (a corner counted once, cut-outs not deducted). | Built |
 | Add a cabinet to a run | A cabinet built anywhere gets **Add … to run A**: the first free space that fits, back on the wall, labelled. | Built |
+| Design tips | A **Tips** switch in the Room panel (off to start) adds up to six one-line notes after the findings: a gap at a wall, an empty corner, an aisle or walkway, the countertop beside a sink, range or refrigerator, a dishwasher's place. Each has its quote and source under **Why?**. See [DESIGN-TIPS.md](DESIGN-TIPS.md). | Built |
 
 ## 4. What a job saves
 

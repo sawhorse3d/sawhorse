@@ -67,6 +67,8 @@ It runs after every change. Errors (red) are things that would not fit or would 
 | What is left over on a run, with where: at its left or right end, or between two cabinets or a cabinet and the corner (space another run's cabinet takes is not left over) | info | **Close gaps in run A** when it would move a cabinet; else fill it from the Cabinet panel's Rows and base frames |
 | Cabinets on no run | info | Place |
 
+**Tips.** The **Tips** switch under the status line (off to start) adds a group of notes after the findings, up to six, each with its source under **Why?**: a gap at a wall, an empty corner, an aisle or walkway, the countertop beside a sink, range or refrigerator, a dishwasher's place. Off, nothing changes. The measures and sources are in [docs/DESIGN-TIPS.md](../../docs/DESIGN-TIPS.md).
+
 Where two runs meet in a corner, they overlap by the depth of the first, and a cabinet of the first run (a blind corner base, with its doors and fillers, as its box) stands in the second run's strip. That cabinet is an **obstacle** to the second run: any cabinet not on it that overlaps the band its cabinets occupy (the run's length, from the wall to their furthest front, doors included) and shares their heights (a wall cabinet does not block a base run; touching is not overlapping). Space an obstacle takes is not left over, **Pack** starts a cabinet at an obstacle's far edge instead of inside it, and a run whose cabinets no longer fit around it says by how much it is short. A cabinet that is an obstacle to another run is held: **Pack** never moves it, and packs the others toward it.
 
 ## What it makes
