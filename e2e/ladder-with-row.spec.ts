@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { at, solids, type Solid, type V3 } from "./helpers";
-import { action, empty, fld, generate, hint, note, panel, pick, rows, selectCabinet, start, type } from "./kitchen";
+import { action, empty, fld, generate, hint, note, panel, pick, rows, selectCabinet, start, topNames, type } from "./kitchen";
 
 // A ladder base follows its row, and an upper never gets one (plugins/cabinet-generator: row.js floorRow,
 // ladderfit.js, main.js). Cabinets stand backs in line from x = 0 on a floor at z = 0; a ladder base is 4 in tall
@@ -71,7 +71,7 @@ test("an upper has no ladder base: its row's ladder runs under the floor cabinet
   await expect(action(page, rows, "selectBase")).toHaveCount(0);
 });
 
-test("a cabinet of the row that is on no frame is named, and one button fits the ladder to the row; two frames are named, not guessed at", async ({ page }) => {
+test("a cabinet of the row that is on no frame is named, and one button fits the ladder to the row; two frames are named, and one button makes them one", async ({ page }) => {
   test.setTimeout(300_000);
   await start(page);
   await fld(page, panel, "preset").selectOption("base");
@@ -99,6 +99,26 @@ test("a cabinet of the row that is on no frame is named, and one button fits the
   await expect(note(page, rows, "baseOff")).toHaveText("This row stands on Base frame 1 and Base frame 2.");
   await expect(action(page, rows, "fitBase")).toHaveCount(0);
   await expect(action(page, rows, "selectBase")).toBeVisible();
+
+  // They have the same settings, so one button makes them one ladder under both: the other frame is gone, in one undo step.
+  await expect(action(page, rows, "joinBase_0")).toHaveText("Make it one ladder");
+  await expect(action(page, rows, "joinBase_1")).toHaveCount(0);
+  await action(page, rows, "joinBase_0").click();
+  await expect(hint(page)).toContainText("Base frame 1 now runs under 2 cabinets. Removed Base frame 2.");
+  await expect.poll(() => topNames(page)).toEqual(["Base 1", "Base 2", "Base frame 1"]);
+  await expect.poll(() => frameSpan(page)).toEqual([0, 48]);
+  {
+    const ss = await solids(page);
+    expect(Math.min(...cabSolids(ss).map((s) => s.min[2]))).toBeCloseTo(4, 3);
+    expect(Math.min(...frameSolids(ss).map((s) => s.min[2]))).toBeCloseTo(0, 3);
+  }
+  await expect(note(page, rows, "baseOff")).toHaveCount(0);
+  await expect(action(page, rows, "joinBase_0")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => topNames(page)).toEqual(["Base 1", "Base 2", "Base frame 1", "Base frame 2"]);
+  await selectCabinet(page, "Base 1");
+  await expect(note(page, rows, "baseOff")).toHaveText("This row stands on Base frame 1 and Base frame 2.");
 
   // Frame 2 taken away: Base 2 is in the row and on no frame. One line, one button.
   await selectCabinet(page, "Base frame 2");

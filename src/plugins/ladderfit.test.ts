@@ -1,7 +1,7 @@
 // Whether a row's ladder base reaches every cabinet of it, and what the Rows panel says when it does not
 // (plugins/cabinet-generator/ladderfit.js). Worked by hand: cabinets 0.6 m wide, 0.6 m deep, side by side.
 import { describe, expect, it } from "vitest";
-import { fingerprint, ladderNote, ladderState } from "../../plugins/cabinet-generator/ladderfit.js";
+import { fingerprint, JOIN_MOST, ladderNote, ladderState } from "../../plugins/cabinet-generator/ladderfit.js";
 
 type V = [number, number, number];
 type M = { linear: number[][]; translation: V };
@@ -68,24 +68,55 @@ describe("which frames a row stands on and which cabinets are on none", () => {
     expect(ladderNote(s)?.text).toBe("Pantry 30 is not on Base frame 1.");
   });
 
-  it("two frames under the row: both named, no fit button (the app does not guess which to keep)", () => {
+  it("two frames with the same settings under the row: both named, no fit button, one button that makes them one", () => {
     const s = ladderState(two, [frame(1, W, "a"), frame(2, W, "b", "Base frame 2", [W, 0, 0])]);
     expect(s.frames.map((b) => b.id)).toEqual([1, 2]);
     expect(s.off).toEqual([]);
     expect(s.changed).toBe(false);
-    expect(ladderNote(s)).toEqual({ text: "This row stands on Base frame 1 and Base frame 2.", more: "Delete one, then fit the other to the row.", fit: false });
+    expect(ladderNote(s)).toEqual({
+      text: "This row stands on Base frame 1 and Base frame 2.",
+      more: "They have the same settings: one ladder is made under the whole row, and the other is removed. One undo step.",
+      fit: false,
+      join: [{ keep: 0, label: "Make it one ladder" }],
+    });
+  });
+
+  it("two frames whose settings differ: a button for each, naming the frame the ladder is made like (the app does not guess which)", () => {
+    // The same height (both are under the row), another toe setback.
+    const other = { ...frame(2, W, "b", "Base frame 2", [W, 0, 0]), sizes: { height: H, toe: 0.05 } } as unknown as Base;
+    const note = ladderNote(ladderState(two, [frame(1, W, "a"), other]));
+    expect(note).toEqual({
+      text: "This row stands on Base frame 1 and Base frame 2.",
+      more: "Their settings differ: pick the one the row's ladder is made like. The other is removed. One undo step.",
+      fit: false,
+      join: [
+        { keep: 0, label: "One ladder, like Base frame 1" },
+        { keep: 1, label: "One ladder, like Base frame 2" },
+      ],
+    });
+  });
+
+  it("the same settings in another key order are the same settings", () => {
+    const a = { ...frame(1, W, "a"), sizes: { height: H, toe: 0.075 } } as unknown as Base;
+    const b = { ...frame(2, W, "b", "Base frame 2", [W, 0, 0]), sizes: { toe: 0.075, height: H } } as unknown as Base;
+    expect(ladderNote(ladderState(two, [a, b]))?.join).toEqual([{ keep: 0, label: "Make it one ladder" }]);
+  });
+
+  it("three frames: 'the others are'; four: named, and left to delete some first (no button)", () => {
+    const four = [cab(2, 0, "A"), cab(3, W, "B"), cab(4, 2 * W, "C"), cab(5, 3 * W, "D")];
+    const f = (k: number) => frame(k, W, `${k}`, `Base frame ${k}`, [(k - 1) * W, 0, 0]);
+    const three = ladderNote(ladderState(four.slice(0, 3), [f(1), f(2), f(3)]));
+    expect(three?.text).toBe("This row stands on Base frame 1, Base frame 2 and Base frame 3.");
+    expect(three?.more).toBe("They have the same settings: one ladder is made under the whole row, and the others are removed. One undo step.");
+    expect(three?.join).toEqual([{ keep: 0, label: "Make it one ladder" }]);
+    expect(JOIN_MOST).toBe(3);
+    expect(ladderNote(ladderState(four, [f(1), f(2), f(3), f(4)]))).toEqual({ text: "This row stands on Base frame 1, Base frame 2, Base frame 3 and Base frame 4.", more: "Delete all but one, then fit it to the row.", fit: false });
   });
 
   it("frames are named in the order of their names, not the order they are stored in", () => {
     const three = [cab(2, 0, "A"), cab(3, W, "B"), cab(4, 2 * W, "C")];
     const s = ladderState(three, [frame(10, W, "c", "Base frame 10", [2 * W, 0, 0]), frame(2, W, "b", "Base frame 2", [W, 0, 0]), frame(1, W, "a")]);
     expect(s.frames.map((b) => b.id)).toEqual([1, 2, 10]);
-  });
-
-  it("three frames: all named, 'all but one'", () => {
-    const three = [cab(2, 0, "A"), cab(3, W, "B"), cab(4, 2 * W, "C")];
-    const s = ladderState(three, [frame(1, W, "a"), frame(2, W, "b", "Base frame 2", [W, 0, 0]), frame(3, W, "c", "Base frame 3", [2 * W, 0, 0])]);
-    expect(ladderNote(s)).toEqual({ text: "This row stands on Base frame 1, Base frame 2 and Base frame 3.", more: "Delete all but one, then fit it to the row.", fit: false });
   });
 
   it("a frame under nothing in the row, or no frame at all: no frames, no note", () => {

@@ -13,5 +13,7 @@ export interface LadderState {
 export function fingerprint(row: Placed[]): string;
 /** The frames the floor part of a row stands on, the cabinets standing on none, and whether the one frame is out of date. */
 export function ladderState(floor: Placed[], bases: PlacedBase[]): LadderState;
-/** The Rows panel's line for a row on a base frame that does not reach every cabinet (null: as it should be), and whether the fit button goes with it. */
-export function ladderNote(s: LadderState): { text: string; more?: string; fit: boolean } | null;
+/** The most frames a row is offered a choice between. */
+export const JOIN_MOST: number;
+/** The Rows panel's line for a row on a base frame that does not reach every cabinet (null: as it should be), whether the fit button goes with it, and, for a row on several frames, the buttons that make them one (`keep`: which of `s.frames` the ladder is made like). */
+export function ladderNote(s: LadderState): { text: string; more?: string; fit: boolean; join?: { keep: number; label: string }[] } | null;

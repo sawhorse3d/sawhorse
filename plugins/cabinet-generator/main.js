@@ -1967,8 +1967,9 @@ async function generateNow(mode, s, target = null, force = false, extra = null, 
   if (!own) {
     const parts = planned.parts.map((p) => (p.copies.length > 1 ? `${p.name} x ${p.copies.length}` : p.name)).join(", ");
     await ui.notify(`Made ${name}: ${parts}.${rebuild && deadAt ? ` ${rebuild.sizes.name} now has its ${deadAt} filler.` : ""} It is selected, so changes now apply to it; New cabinet starts the next one.`);
-    // Beside a row on a ladder base, the base is fitted to it at once (a second step: Ctrl+Z takes the ladder back first).
-    if (!over) await fitLadderToNew(id);
+    // Beside a row on a ladder base, the base is fitted to it at once; on a project whose cabinets stand on a ladder base, a row
+    // with none gets one (a second step: Ctrl+Z takes the ladder back first).
+    if (!over) await ladderForNew(id, name);
   }
 }
 
@@ -2554,6 +2555,7 @@ function rowsBody() {
     if (note) {
       out.push({ type: "note", id: "baseOff", text: note.text, ...(note.more ? { more: note.more } : {}), tone: "warning" });
       if (note.fit) out.push({ type: "button", id: "fitBase", label: "Fit the ladder to the row", primary: true });
+      for (const j of note.join ?? []) out.push({ type: "button", id: `joinBase_${j.keep}`, label: j.label, primary: (note.join ?? []).length === 1 });
     }
     out.push({ type: "button", id: "selectBase", label: `Select ${v.base.node.name ?? "its base frame"}` });
     return out;
@@ -2907,6 +2909,12 @@ const rowsPanel = await ui.registerPanel({
       if (id === "selectBase" && v.kind === "row" && v.base) return model.select([{ kind: "instance", id: v.base.id }]);
       if (id === "makeBase" && v.kind === "row") return buildBase({ kind: "make", sizes: baseSizes });
       if (id === "fitBase" && v.kind === "row" && v.base && ladderNote(v.ladder)?.fit) return fitLadder(v.base);
+      const join = /^joinBase_(\d+)$/.exec(id);
+      if (join && v.kind === "row") {
+        // The button as it would be drawn now: the frames may have changed since it was.
+        const j = ladderNote(v.ladder)?.join?.find((x) => x.keep === Number(join[1]));
+        return j ? joinLadders(v.ladder.frames, j.keep) : undefined;
+      }
       if (id === "refit" && v.kind === "base") {
         // A change waiting for this frame is made by the refit itself.
         if (pendingBase?.id === v.base.id) {
@@ -3075,7 +3083,8 @@ async function lineUpNow(ids) {
  * Put a row on a base frame (or make its frame again): one batch, one undo step. Each cabinet
  * with a toe kick is rebuilt without it, its box the kick shorter; every cabinet is lifted onto
  * the frame's top; the frame's parts go under them, wrapped into its component.
- * @typedef {{ kind: "make", sizes: BaseSizes } | { kind: "refit" | "update", id: number, sizes: BaseSizes }} BaseJob
+ * A refit may `drop` other frames of the row: they are deleted in the same batch (a row's ladders made one).
+ * @typedef {{ kind: "make", sizes: BaseSizes } | { kind: "refit" | "update", id: number, sizes: BaseSizes, drop?: number[] }} BaseJob
  * @param {BaseJob} job
  */
 function buildBase(job) {
@@ -3088,6 +3097,17 @@ function buildBase(job) {
 async function fitLadder(base) {
   const made = await buildBase({ kind: "refit", id: base.id, sizes: base.sizes });
   if (made) await ui.notify(`${made.name} now runs under ${made.count} ${made.count === 1 ? "cabinet" : "cabinets"}.`);
+}
+
+/** A row on several frames gets one: frame `keep` of them is made again under the whole floor part of the row with its own
+ * settings (the refit job), and the others are deleted in the same batch, so one undo step brings them all back.
+ * @param {PlacedBase[]} frames the row's frames, as the line names them @param {number} keep */
+async function joinLadders(frames, keep) {
+  const base = frames[keep];
+  const rest = frames.filter((_, k) => k !== keep);
+  const made = await buildBase({ kind: "refit", id: base.id, sizes: base.sizes, drop: rest.map((b) => b.id) });
+  const gone = rest.map((b) => b.node.name ?? "a base frame");
+  if (made) await ui.notify(`${made.name} now runs under ${made.count} ${made.count === 1 ? "cabinet" : "cabinets"}. Removed ${gone.join(", ")}.`);
 }
 
 /**
@@ -3109,6 +3129,25 @@ async function fitLadderToNew(id) {
   const base = state.frames[0];
   const made = await buildBaseNow({ kind: "refit", id: base.id, sizes: base.sizes });
   if (made) await ui.notify(`${made.name} now runs under ${c.name}.`);
+}
+
+/** After Generate made cabinet `id`. A row already on a ladder base has it fitted (`fitLadderToNew`). On a project whose cabinets
+ * stand on a ladder base (Project setup), a floor cabinet whose row has none gets one at once, as **Put the row on a ladder base**
+ * makes it (docs/ONE-FLOW.md, F4), and the cabinet is selected again so the panel still edits it. An upper never gets one; a project
+ * with toe kicks, and a row with a toe kick in it, are left as they were. Inside the exclusive section. @param {number} id @param {string} name */
+async function ladderForNew(id, name) {
+  const snap = await snapshot();
+  if (snap.project?.base !== "frame") return fitLadderToNew(id);
+  const v = await rowFocus(snap);
+  if (v.kind !== "row" || !v.floor.some((c) => c.id === id)) return;
+  // A toe kick in the row was chosen for it: making the ladder would rebuild that cabinet without it, which is the button's to do.
+  if (v.base || v.floor.some((c) => c.sizes.base === "toekick")) return fitLadderToNew(id);
+  const made = await buildBaseNow({ kind: "make", sizes: baseDraft });
+  if (!made) return;
+  // The frame was selected as it was made: back to the cabinet (rebuilt without a kick, it has a new id, which `lastId` follows).
+  if (lastId != null) await model.select([{ kind: "instance", id: lastId }]);
+  await syncOnce();
+  await ui.notify(`Made ${name} on ${made.name}. ${name} is selected, so changes now apply to it; New cabinet starts the next one.`);
 }
 
 /** @param {BaseJob} job @returns {Promise<{ name: string, count: number } | void>} the frame as it was made; nothing when it was not */
@@ -3146,6 +3185,19 @@ async function buildBaseNow(job) {
   // Made in the open context, a frame inside one of ours would go with it at its next rebuild.
   const holder = openPath(snap).find((n) => focusOf(snap, n) || baseOf(snap, n));
   if (holder) return refuse(`Leave ${holder.name ?? holder.label} first (Esc): a base frame cannot be made or changed inside a cabinet or a base frame.`);
+  // The row's other frames, to go in the same batch: each still under a cabinet of this row, and holding nothing made by hand.
+  /** @type {PlacedBase[]} */
+  const dropped = [];
+  if (job.kind === "refit" && job.drop?.length) {
+    const all = await placedBases(byId, snap);
+    for (const d of job.drop) {
+      const x = all.find((y) => y.id === d);
+      if (!x || x.id === old?.id || !row.some((c) => standsOn(x, c))) return refuse("The row's ladders have changed: select a cabinet of the row again.");
+      const extra = await strangersIn(snap, x.kept, x.id, true);
+      if (extra.length) return refuse(holdsText(x.node.name ?? "A base frame", extra, "delete that frame yourself"));
+      dropped.push(x);
+    }
+  }
   const p = planBase(row, b, rowCarcass(row), skinOf(row, b), facingOf(b));
   if (p.error) return refuse(p.error);
   const ctxId = snap.context;
@@ -3204,6 +3256,7 @@ async function buildBaseNow(job) {
   if (old) carryOver(batch, ref, old.node);
   // The old frame and the old cabinets go last (as in generate).
   if (old) batch.delete({ node: old.id });
+  for (const d of dropped) batch.delete({ node: d.id });
   for (const r of rebuilt) batch.delete({ node: r.c.id });
   // A cabinet rebuilt without its kick gets a component of its own: its copies not in this
   // row keep the old one, and go on as cabinets with the settings it had.
@@ -3247,6 +3300,10 @@ async function buildBaseNow(job) {
     await rememberBase(id, { sizes: b, frame, length: p.length, depth: p.depth, fit: fingerprint(row), ...stampOf(kids.get(id) ?? []) });
   } catch (e) {
     await ui.notify(`${name} is made, but its settings could not be kept in the document (${e instanceof Error ? e.message : String(e)}): it will not be edited as a base frame.`, { kind: "warning" });
+  }
+  for (const d of dropped) {
+    baseHeld.delete(d.id);
+    if (editingBase === d.id) editingBase = null;
   }
   if (old) {
     baseHeld.delete(old.id);
