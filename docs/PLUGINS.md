@@ -118,7 +118,7 @@ Declared in `permissions`, listed in the dialog the person sees before enabling,
 | Permission | Lets the plugin | API |
 |---|---|---|
 | `model.read` | read solids, groups and components, faces, the tree, the selection, materials, the cut list, and change the selection (`model.select`: what the person's next Delete or Move acts on); hear `selectionChanged`, `documentChanged`, `documentOpened`; see the model under the pointer in its tools' events (`snap`, `picked`) | `model.*` reads, `model.select`, those events, tool events in full |
-| `model.write` | change the model, one named undo step per batch, validated by the kernel | `batch.commit()` |
+| `model.write` | change the model, one named undo step per batch, validated by the kernel | `batch.commit()`, `model.followTransforms` |
 | `ui` | panels, commands, tools, menus, shortcuts, messages, prompts and confirms; hear `toolChanged`. A tool follows the pointer, but without `model.read` its events carry nothing of the model ([Tools](#tools)) | `ui.*` |
 | `storage` | a small store of its own: per app (256 KB) and inside the document (64 KB, saved in the `.shz`) | `storage.app`, `storage.document` |
 | `file` | save and open files, only through the app's save and open dialogs, where the person picks the file | `file.save`, `file.open` |
@@ -246,6 +246,12 @@ b.defineMaterial("Walnut", [92, 64, 51, 255]);
 b.setMaterial(7, "Walnut");
 b.setTag([{ object: 7 }], "Shelves");
 ```
+
+### Following a transform
+
+A plugin whose parts must move with others (a base frame that goes with its cabinet) listens before a transform is committed, not after: `model.followTransforms(handler)` (`model.write`). When the person moves, turns or otherwise transforms instances (the Move, Rotate and other tools that commit a transform of nodes), the app asks each follower, with `(move, batch)`: `move.nodes` are the instances, `move.transform` is the transform (in each node's parent's axes, as the `transform` op takes it). The handler adds ops to `batch` (`batch.op(...)`, the same kinds as above, placeholders included) and may return a function that hears the outcome, `(result) => ...`, with `result.value(p)` for its own placeholders. Its ops are applied in the same batch as the transform, after it: **one undo step** undoes the move and the follower's change together, the file's log is ordinary ops, and a refusal anywhere changes nothing. A follower that adds nothing leaves the transform as it was. A follower that throws refuses the transform (the status line says why).
+
+The handler runs as the transform is about to be committed, so it should answer quickly: it reads the model (`model.nodes()` and so on) and returns; it may not commit anything itself (`batch.commit` is not there). Copies (Copy, Array) and sketch geometry do not ask followers. A plugin with no follower costs nothing: the app checks for followers before it asks.
 
 ### Ops a batch can hold
 

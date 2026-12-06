@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Cabinet generator: a base frame goes with its cabinet, 2026-12-05)
+
+- **A base frame follows the cabinet it stands under.** Move, Rotate or any transform that moves the cabinet moves its frame in the same undo step: one Ctrl+Z puts both back. A frame under cabinets that did not all move is refit to what is left (shorter, or split at a gap), by the same fitter. A cabinet that lands flush with a frame's end joins it; anywhere else it gets its own frame. A frame moved by itself moves alone, as before. Projects without base frames and cabinets not moved are unchanged.
+
+### Added (Plugins: a transform a plugin follows is one undo step, 2026-12-05)
+
+- **A plugin can follow a move, turn or other transform (`model.followTransforms`).** Its ops go in the same undo step, so one Ctrl+Z undoes the move and the part that goes with it. The API is documented in `docs/PLUGINS.md` (Following a transform) and decided in ADR-0014. A plugin that does not use it, and a project with none, behave as before.
 ### Added (Room layout: the space above a refrigerator, 2026-12-05)
 
 - **The panel shows the space above the appliance**, as "Above it: 37 in wide, 23.5 in high": the width of the appliance and its sides, and the height from its top with its clearance up to the project's upper top. With no project heights it says to set them. The button beside it still makes the run over it, at the depth typed (24 in).

@@ -26,6 +26,7 @@ import { clearanceText, areaText, fitFromPicks, ladderRecord, liveLadders, partA
 import { apply, applyVector, BASE_LUMBER, boxesOf, cncLength, edgesOf, freeName, ladderPicture, nextName, rigid, sawStripDefaults, compose, cutRows, IDENTITY, invert, lineUp, lumberDefaults, normalizeBase, placeNext, planBase, reach, rightOf, rowLayout, rowOf, TOUCH, translation, unturned } from "./row.js";
 import { APPLIANCES, finishedLine, KCMA, openingStart, OTR, planCabinet, trimChecks, trimEnds } from "./trim.js";
 import { blindOn } from "./blind.js";
+import { planFollow, standsOn } from "./follow.js";
 import { blindFixes, checksAround, cornerPlace, stripDefault } from "./blindrow.js";
 import { deadCorner, deadSide } from "./deadcorner.js";
 import { fillOffers, withUnit } from "./filloffers.js";
@@ -1451,7 +1452,7 @@ const sheetsOf = (s) => [...materialsFor(s.stock, s.doorStock), ...(sinkShown(s)
  * list) set through its first copy; returns the copies, to wrap into a component. Set on the
  * part's component, the hardware is counted once per copy: a copied cabinet doubles it, a
  * deleted one takes it away. A grain-matched front (match.js) is kept together with the
- * cabinet's other fronts (`set_together`); each is a part of one copy. @param {import("sawhorse").Batch} batch
+ * cabinet's other fronts (`set_together`); each is a part of one copy. @param {import("sawhorse").FollowBatch} batch
  * @param {import("./cabinet.js").Part[]} parts @param {Frame} frame
  * @param {{ name: string, color: [number, number, number, number] }[]} materials */
 function addParts(batch, parts, frame, materials) {
@@ -1472,7 +1473,7 @@ function addParts(batch, parts, frame, materials) {
 }
 
 /** A rebuilt cabinet or frame keeps what was set on it by hand: its tag, and hidden.
- * @param {import("sawhorse").Batch} batch @param {import("sawhorse").Ref} ref @param {import("sawhorse").Node} was */
+ * @param {import("sawhorse").FollowBatch} batch @param {import("sawhorse").Ref} ref @param {import("sawhorse").Node} was */
 function carryOver(batch, ref, was) {
   if (was.tag) batch.setTag([{ node: ref.node }], was.tag);
   if (was.hidden) batch.op({ op: "set_hidden", items: [{ node: ref.node }], hidden: true });
@@ -1894,7 +1895,7 @@ function baseOf(snap, node) {
   return kept && typeof kept === "object" && describes(kept, snap.kids.get(node.id) ?? []) ? kept : null;
 }
 
-/** A base frame of ours where it stands. @typedef {{ id: number, node: import("sawhorse").Node, sizes: BaseSizes, world: Frame, kept: KeptBase }} PlacedBase */
+/** A base frame of ours where it stands. @typedef {{ id: number, node: import("sawhorse").Node, sizes: BaseSizes, world: Frame, parent: Frame, frame: Frame, kept: KeptBase }} PlacedBase */
 /** @param {Map<number, import("sawhorse").Node>} byId @param {Snapshot} snap */
 async function placedBases(byId, snap) {
   /** @type {PlacedBase[]} */
@@ -1907,19 +1908,11 @@ async function placedBases(byId, snap) {
     const frame = validFrame(kept.frame);
     if (!frame || !(kept.length > 0 && Number.isFinite(kept.length)) || !(kept.depth > 0 && Number.isFinite(kept.depth))) continue;
     const world = compose(compose(worldOf(byId, node.parent), /** @type {Frame} */ (node.transform)), frame);
-    out.push({ id: node.id, node, sizes: normalizeBase(kept.sizes, metric()), world, kept: { ...kept, frame, fit: typeof kept.fit === "string" ? kept.fit : "" } });
+    out.push({ id: node.id, node, sizes: normalizeBase(kept.sizes, metric()), world, parent: worldOf(byId, node.parent), frame, kept: { ...kept, frame, fit: typeof kept.fit === "string" ? kept.fit : "" } });
   }
   return out;
 }
 
-/** A cabinet stands on a base frame: turned its way, its bottom on the frame's top, its back
- * on the frame's back line, and over the frame's length. @param {PlacedBase} base @param {Placed} c */
-function standsOn(base, c) {
-  const r = compose(invert(base.world), c.world);
-  if (!unturned(r)) return false;
-  const [x, y, z] = r.translation;
-  return Math.abs(z - base.sizes.height) < TOUCH && Math.abs(y + c.depth - base.kept.depth) < TOUCH && x < base.kept.length - TOUCH && x + c.width > TOUCH;
-}
 
 /** Where a row's joints are, its length and depth: to tell when it changed under its frame. @param {Placed[]} row */
 const fingerprint = (row) => {
@@ -2850,4 +2843,68 @@ events.on("unitsChanged", () => {
   lastSent.clear();
   return sync();
 });
+// A transform the person commits (Move, Rotate ...) carries the base frames under the cabinets it
+// moves: they go with them, in the same undo step (the app asks followers before it applies one,
+// see docs/PLUGINS.md "Following a transform"). A frame under cabinets that did not move is refit
+// to what is left; a cabinet that lands flush with a frame joins it, else it gets a frame of its own.
+/** @param {import("sawhorse").TransformMove} move @param {import("sawhorse").FollowBatch} batch the follower adds to it; the app commits it with the transform */
+async function followMove(move, batch) {
+  const snap = await snapshot();
+  const bases = await placedBases(snap.byId, snap);
+  // No base frame in the document: nothing to follow, nothing to read.
+  if (!bases.length) return null;
+  const { list: cabs } = await placed(snap);
+  const plan = planFollow({ cabs, bases, moved: new Set(move.nodes), xform: /** @type {Frame} */ (move.transform) });
+  if (plan.refused) throw new Error(plan.refused);
+  if (!plan.translate.length && !plan.rebuild.length) return null;
+  for (const id of plan.translate) batch.transform([{ node: id }], move.transform);
+  const add = await materialsToAdd();
+  const ctx = await contextFrame();
+  /** @type {{ ref: import("sawhorse").Ref, name: string, frame: Frame, b: BaseSizes, p: ReturnType<typeof planBase>, row: Placed[], was: PlacedBase | null }[]} */
+  const made = [];
+  const taken = new Set(bases.map((x) => x.node.name ?? ""));
+  for (const r of plan.rebuild) {
+    const row = /** @type {Placed[]} */ (r.cabs);
+    const old = r.old;
+    const b = old ? old.base.sizes : baseDraft;
+    const p = planBase(row, b, rowCarcass(row), skinOf(row, b), facingOf(b));
+    if (p.error) throw new Error(p.error);
+    // The frame keeps its height above the floor, as an update does.
+    const inv0 = invert(row[0].world);
+    const bottom = (/** @type {Placed} */ c) => apply(inv0, c.world.translation)[2];
+    const floor = old ? apply(inv0, old.world.translation)[2] : Math.min(...row.map(bottom));
+    const baseWorld = compose(row[0].world, translation([p.at[0], p.at[1], floor]));
+    const frame = compose(invert(ctx), baseWorld);
+    const skin = skinOf(row, b);
+    const items = addParts(batch, p.parts, frame, add([...(b.stock === "lumber" ? [BASE_LUMBER] : [stockMaterial("carcass", row[0]?.sizes.stock)]), ...(skin ? [skin.of] : [])]));
+    // The first frame a frame is refit to keeps its name; the rest (a split) are numbered after the frames.
+    /** @type {string} */
+    let name;
+    if (old && !made.some((m) => m.was?.id === old.base.id)) name = old.base.node.name ?? freeName(`Base frame ${bases.length + 1}`, taken);
+    else name = freeName(`Base frame ${bases.length + made.length + 1}`, taken);
+    taken.add(name);
+    const ref = batch.makeComponent(items, `${name} ${f(p.length)}`);
+    batch.rename({ node: ref.node }, name);
+    if (old) {
+      carryOver(batch, ref, old.base.node);
+      if (!made.some((m) => m.was?.id === old.base.id)) batch.delete({ node: old.base.id });
+    }
+    made.push({ ref, name, frame, b, p, row, was: old?.base ?? null });
+  }
+  if (!made.length) return null;
+  // What the document keeps once the step is applied: each new frame's settings, by its new id.
+  return async (/** @type {import("sawhorse").BatchResult} */ result) => {
+    const kids = childrenOf(await model.nodes());
+    for (const m of made) {
+      const id = /** @type {number} */ (result.value(m.ref.node));
+      try {
+        await rememberBase(id, { sizes: m.b, frame: m.frame, length: m.p.length, depth: m.p.depth, fit: fingerprint(m.row), ...stampOf(kids.get(id) ?? []) });
+      } catch (e) {
+        await ui.notify(`${m.name} is made, but its settings could not be kept in the document (${e instanceof Error ? e.message : String(e)}): it will not be edited as a base frame.`, { kind: "warning" });
+      }
+    }
+    await syncOnce();
+  };
+}
+await model.followTransforms(followMove);
 await sync();
