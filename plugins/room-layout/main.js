@@ -448,15 +448,23 @@ async function putOnFloor(id) {
 }
 
 /**
- * After a fill: a run shallower than the cabinets just made on it (a wall cabinet is its box and its door, and a laminated door is
- * thicker than a bare one) is made as deep as they are, as the room's own step, so the room does not warn about what it asked for.
- * @param {string} id the run @returns {Promise<string>} the sentence that says so, or ""
+ * After a fill, what the room puts right itself, as one step of its own, so it does not warn about what it asked for: a run
+ * shallower than the cabinets just made on it (a wall cabinet is its box and its door, and a laminated door is thicker than a bare
+ * one) is made as deep as they are; the countertops are fitted to the cabinets as they stand now; and the run's cabinets are
+ * labelled by their place again (cabinets made in free space stand before others). Nothing is done when all three are right.
+ * @param {string} id the run @returns {Promise<string>} the sentence about the depth, or ""
  */
-async function deepenRun(id) {
+async function settleRun(id) {
   const r = room.runs.find((x) => x.id === id);
-  const to = r ? runNeeds(room, r, await cabinets()) : null;
-  if (to == null) return "";
-  return (await build({ ...room, runs: room.runs.map((x) => (x.id === id ? { ...x, depth: to } : x)) }, `Run ${id} depth`)) ? `Run ${id} is ${fmtU(to)} deep now, as they are.` : "";
+  if (!r) return "";
+  const cabs = await cabinets();
+  const to = runNeeds(room, r, cabs);
+  const next = to == null ? room : { ...room, runs: room.runs.map((x) => (x.id === id ? { ...x, depth: to } : x)) };
+  const stale = groupId != null && topsStale(tops(next, cabs), (await model.solids()).filter((x) => x.tag === TOPS_TAG));
+  const named = (membership(next, cabs).byRun.get(id) ?? []).every((m) => labelled(m.label, m.cab.name) === m.cab.name);
+  if (to == null && !stale && named) return "";
+  const ok = await build(next, to != null ? `Run ${id} depth` : `Fit the room to run ${id}'s new cabinets`, (b) => void relabel(b, cabs, next), cabs);
+  return ok && to != null ? `Run ${id} is ${fmtU(to)} deep now, as they are.` : "";
 }
 
 async function relabelAll() {
@@ -520,7 +528,7 @@ let picking = false;
 let open = /** @type {"room" | "runs" | "appliances" | "openings" | "cabinets" | "tops" | "lights" | null} */ ("room");
 let editRun = "";
 /** The block at the top of the panel that asks what to fill an empty run with (fillblock.js). */
-const fill = createFill({ ask: (id, request, data) => plugin.ask(id, request, data), notify: (text, kind) => ui.notify(text, kind ? { kind } : undefined), fmt: fmtU, redraw: () => refresh(), after: (id) => deepenRun(id) });
+const fill = createFill({ ask: (id, request, data) => plugin.ask(id, request, data), notify: (text, kind) => ui.notify(text, kind ? { kind } : undefined), fmt: fmtU, redraw: () => refresh(), after: (id) => settleRun(id) });
 /** What the Walls control says, as the model has it (refresh reads it back): Full is the walls' tag shown, Low the tag hidden
  * with short stand-ins (lowwall.js) shown in their place, Hidden neither. @typedef {"full" | "low" | "hidden"} WallsMode
  * @type {WallsMode} */
@@ -624,6 +632,7 @@ function body() {
   if (planNow) out.push({ type: "image", id: "plan", src: planNow, alt: "The room from above: walls solid, half walls dotted, invisible walls dashed, runs filled", width: 276 });
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
+    if (f.fill) out.push({ type: "button", id: `gap${k}`, label: `Fill the ${fmtU(f.fill.b - f.fill.a)}` });
     if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}` : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmtU(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs and top to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : f.fix.kind === "run" ? `Make run ${f.fix.run} for them` : f.fix.kind === "floor" ? (f.fix.what === "frame" ? "Put it on its base frame" : "Put it on the floor") : f.fix.kind === "depth" ? `Make run ${f.fix.run} ${fmtU(f.fix.to ?? 0)} deep` : f.fix.kind === "tall" ? tallButton(f.fix.what ?? "it") : "Label cabinets", primary: f.tone === "error" });
   });
   if (settings.tipsOn && hasPlan()) {
@@ -1097,7 +1106,14 @@ panel = await ui.registerPanel({
       return rebuild({ ...room, halves: room.halves.filter((x) => x.id !== h.id), runs: room.runs.filter((r) => halfOf(room, r.wall)?.half.id !== h.id) }, `Remove half wall H${h.id}`);
     }
     if (id === "place") return ui.activateTool("place");
-    if (id.startsWith("fillRun_")) return fill.press(id, room, lastCabs, editRun);
+    if (id.startsWith("fillRun_")) return fill.press(id, room, lastCabs, editRun, { frames: lastFrames, ladder: !!proj && typeof proj === "object" && /** @type {{ base?: unknown }} */ (proj).base === "frame" });
+    const gapOf = /^gap(\d+)$/.exec(id);
+    if (gapOf) {
+      // The same question as for an empty run, for this free space: it is asked at the top of the panel.
+      const g = findings[Number(gapOf[1])]?.fill;
+      if (g) fill.gap(g.run, g.a, g.b, g.where);
+      return refresh();
+    }
     const placeIt = /^placeIt_(\d+)$/.exec(id);
     if (placeIt) return placeCabinet(Number(placeIt[1]));
     const add = /^add_(\d+)_([A-Z]{1,2})$/.exec(id);

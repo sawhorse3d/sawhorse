@@ -4,6 +4,14 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: space left on a run is filled from the line that says so, 2026-12-06)
+
+- **Fill the 28 1/2 in.** "Run A: 28 1/2 in left over at its right end (select a cabinet of that row: its checks offer what fills the gap)." sent you to another panel. For space of 9 in or more (the smallest run) the line now has a button; pressing it asks, at the top of the Room panel, what an empty run asks: "Run A: 28 1/2 in free at its right end. Fill with:" **1 × 28 1/2 in**, **2 × 14 1/4 in**, **3 × 9 1/2 in**, **Leave it empty**. A press makes the cabinets in the space, labelled by their place on the run. Space under 9 in keeps the old line: a filler or a wider neighbour is the row's to offer.
+- **The room puts itself right in the same press.** After any fill the cabinets after the new ones are labelled again and the countertops fitted to the cabinets as they stand, as one step of the room's own, so the fill does not end on "Cabinet labels are out of date" and "The countertops do not match the cabinets".
+- **No second ladder.** With base frames in the model a fill stands on the frame that is on the floor where it goes, never inside it; on a ladder project, at the top of the one frame the cabinets touching the space stand on, so that frame is run under the new cabinets ("on Base frame 1"). Before, a fill over a frame left by a deleted cabinet would have made a second frame in the same place.
+- **A fill never goes through an appliance.** An empty run with an appliance on it refused nothing and would have made cabinets where the range stands; it now says "Run B has an appliance in that space: fill the space beside it."
+- Nothing changes for a run that is filled when empty with no frame and no appliance on it: the same places, labels and undo steps, and a test says so.
+
 ### Fixed (Room layout: uppers filled by the room no longer warn about their own depth, 2026-12-06)
 
 - **A run is made as deep as the cabinets the room fills it with.** **Add uppers over the base runs**, then **2 × 28 1/2 in**: the run was drawn 12 in deep and a wall cabinet is 12 in and its door, so the room warned at once "B1 is 12 3/4 in deep, deeper than run B (12 in)." about cabinets it had just asked for, and left a button to press. Now the fill measures what was made and, when the run is shallower, makes it that deep in the same press: "Run B: 2 cabinets, 28 1/2 in each. Run B is 12 3/4 in deep now, as they are." The same holds for a base run under doors thicker than 3/4 in (laminated both sides). It is the room's own undo step: one undo puts the depth back, the next takes the cabinets. A run already as deep as its cabinets is not touched, and nothing changes for cabinets placed any other way.

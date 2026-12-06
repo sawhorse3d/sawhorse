@@ -1469,7 +1469,7 @@ export function runFor(room, wall, cabs) {
 
 /** One thing the check found. `fix` names a one-click fix the panel offers: `lower` a half wall
  * to `to` high; `floor` puts cabinet `cab` on the floor (`what` "frame": on its base frame).
- * @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor" | "run" | "tall" | "depth", run?: string, half?: number, to?: number, cab?: number, what?: string, wall?: WallKey, cabs?: number[] } }} Finding */
+ * @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor" | "run" | "tall" | "depth", run?: string, half?: number, to?: number, cab?: number, what?: string, wall?: WallKey, cabs?: number[] }, fill?: { run: string, a: number, b: number, where: string } }} Finding */
 
 /** Everything that would not fit, or would not be cut as meant: cabinets past their run's ends,
  * cabinets in each other (in corners too), base and tall cabinets in front of a door or walkway,
@@ -1526,7 +1526,10 @@ export function check(room, cabs, fmt, project = null, frames = []) {
         const fix = p.moves && !atEnd && !offered ? { fix: { kind: /** @type {const} */ ("pack"), run: r.id } } : {};
         if (fix.fix) offered = true;
         const room2 = lineDepth(room, r, [a, b], byRun);
-        out.push({ tone: "info", text: `Run ${r.id}: ${fmt(b - a)} left over ${spaceAt(a, b, length, list, block)}${room2 ? `, up to ${fmt(room2.depth)} deep here, through to run ${room2.run}'s fronts` : ""} (select a cabinet of that row: its checks offer what fills the gap).`, ...fix });
+        const where = spaceAt(a, b, length, list, block);
+        // Space a cabinet could stand in is offered to be filled where it is said (fillrun.js); less is a filler's or a wider neighbour's, which the row's checks offer.
+        const fill = b - a >= MIN_RUN - TOL ? { fill: { run: r.id, a, b, where } } : {};
+        out.push({ tone: "info", text: `Run ${r.id}: ${fmt(b - a)} left over ${where}${room2 ? `, up to ${fmt(room2.depth)} deep here, through to run ${room2.run}'s fronts` : ""}${fill.fill ? "" : " (select a cabinet of that row: its checks offer what fills the gap)"}.`, ...fix, ...fill });
       }
     }
     /** @param {typeof list[number]} m */

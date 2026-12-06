@@ -119,7 +119,7 @@ describe("check: runs that meet in a corner", () => {
     const f = onB(check(rm, cabs, fmt));
     expect(f).toEqual([
       { tone: "info", text: "Run B: 4 left over between the corner and B1 (select a cabinet of that row: its checks offer what fills the gap).", fix: { kind: "pack", run: "B" } },
-      { tone: "info", text: "Run B: 32 left over at its right end (select a cabinet of that row: its checks offer what fills the gap)." },
+      { tone: "info", text: "Run B: 32 left over at its right end.", fill: { run: "B", a: expect.any(Number), b: expect.any(Number), where: "at its right end" } },
     ]);
     // What Pack does: its start is the obstacle's far edge, not the run's start.
     const list = membership(rm, cabs).byRun.get("B")!;
@@ -162,12 +162,12 @@ describe("check: runs that meet in a corner", () => {
     const r = run("A", 0, 0, 96);
     rm.runs = [r];
     const packed = [cabOn(rm, r, 1, "A1 · Base 1", 24, 0), cabOn(rm, r, 2, "A2 · Base 2", 36, 24)];
-    expect(check(rm, packed, fmt)).toEqual([{ tone: "info", text: "Run A: 36 left over at its right end (select a cabinet of that row: its checks offer what fills the gap)." }]);
+    expect(check(rm, packed, fmt)).toEqual([{ tone: "info", text: "Run A: 36 left over at its right end.", fill: { run: "A", a: expect.closeTo(60 * IN, 9), b: expect.closeTo(96 * IN, 9), where: "at its right end" } }]);
     expect(obstacles(rm, r, packed, packed)).toEqual([]);
     const apart = [packed[0], cabOn(rm, r, 2, "A2 · Base 2", 36, 30)];
     expect(check(rm, apart, fmt).map((x) => [x.text, x.fix?.kind])).toEqual([
       ["Run A: 6 left over between A1 and A2 (select a cabinet of that row: its checks offer what fills the gap).", "pack"],
-      ["Run A: 30 left over at its right end (select a cabinet of that row: its checks offer what fills the gap).", undefined],
+      ["Run A: 30 left over at its right end.", undefined],
     ]);
     // Leading space: at the left end.
     expect(check(rm, [cabOn(rm, r, 1, "A1 · Base 1", 24, 10)], fmt)[0]).toMatchObject({ text: expect.stringContaining("10 left over at its left end"), fix: { kind: "pack", run: "A" } });
@@ -254,7 +254,7 @@ describe("Pack never moves a corner cabinet", () => {
     expect(plan.held.has(a1.id)).toBe(true);
     expect(plan.t.map((v) => r6(v / IN))).toEqual([0, 36, 56]);
     const f = check(rm, cabs, fmt).filter((x) => x.text.startsWith("Run A"));
-    expect(f.map((x) => [x.text.replace(/ \(select a cabinet.*/, ""), x.fix?.kind])).toEqual([
+    expect(f.map((x) => [x.text.replace(/ \(select a cabinet.*|\.$/, ""), x.fix?.kind])).toEqual([
       ["Run A: 4 left over between A1 and A2", "pack"],
       ["Run A: 4 left over between A2 and A3", undefined],
       ["Run A: 12 left over at its right end", undefined],

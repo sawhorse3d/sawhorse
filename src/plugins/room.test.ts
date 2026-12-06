@@ -242,7 +242,8 @@ describe("check", () => {
     // Where the 36 is: 6 in between the cabinets (Pack closes it) and 30 in at the right end.
     expect(f).toEqual([
       { tone: "info", text: "Run A: 6 left over between A1 and A2 (select a cabinet of that row: its checks offer what fills the gap).", fix: { kind: "pack", run: "A" } },
-      { tone: "info", text: "Run A: 30 left over at its right end (select a cabinet of that row: its checks offer what fills the gap)." },
+      // 9 in or more takes a cabinet: the line carries the space for the room's Fill button, and less is left to the row's checks.
+      { tone: "info", text: "Run A: 30 left over at its right end.", fill: { run: "A", a: expect.closeTo(66 * IN, 9), b: expect.closeTo(96 * IN, 9), where: "at its right end" } },
     ]);
   });
 

@@ -1,4 +1,4 @@
-import type { Cab, Room } from "./room.js";
+import type { Cab, FrameBox, Room } from "./room.js";
 
 export const ASK_AGAIN_MS: number;
 
@@ -11,7 +11,8 @@ export function createFill(host: {
   after?: (run: string) => Promise<string>;
 }): {
   drawn(id: string): void;
+  gap(run: string, a: number, b: number, where: string): void;
   sync(room: Room, cabs: Cab[], picked: string): void;
   fields(room: Room, cabs: Cab[], picked: string): ({ type: "note"; id: string; text: string; more?: string; tone: "info" } | { type: "button"; id: string; label: string })[];
-  press(id: string, room: Room, cabs: Cab[], picked: string): Promise<unknown>;
+  press(id: string, room: Room, cabs: Cab[], picked: string, floor?: { frames: FrameBox[]; ladder: boolean }): Promise<unknown>;
 };

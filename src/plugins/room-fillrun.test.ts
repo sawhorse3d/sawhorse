@@ -3,8 +3,8 @@
 // is the bottom, wall 2 the right, wall 3 the top, wall 4 the left) and checked again by reading each cabinet back with
 // alongRun, the way the room finds a cabinet on a run.
 import { describe, expect, it } from "vitest";
-import { COUNTS, doneLine, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, offersAsk, readOffers, runNeeds, withUnit, type Offer } from "../../plugins/room-layout/fillrun.js";
-import { alongRun, apply, emptyRoom, membership, runEnds, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
+import { COUNTS, doneLine, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, offersAsk, readOffers, runNeeds, spanFree, withUnit, type Offer } from "../../plugins/room-layout/fillrun.js";
+import { alongRun, apply, emptyRoom, frameOnRun, membership, runEnds, type Cab, type FrameBox, type Room, type Run } from "../../plugins/room-layout/room.js";
 
 const IN = 0.0254;
 const P = (x: number, y: number): [number, number] => [x * IN, y * IN];
@@ -197,6 +197,108 @@ describe("what the Cabinet generator answers is checked before it is used", () =
     expect(ladderOf({ ids: [1], names: ["B1"], ladder: "Base frame 1" })).toBe("Base frame 1");
     for (const a of [null, 5, {}, { ladder: null }, { ladder: "  " }, { ladder: 4 }, { ladder: {} }]) expect(ladderOf(a)).toBeNull();
     expect(ladderOf({ ladder: "a\nb" })).toBe("a b");
+  });
+});
+
+describe("free space on a run that has cabinets", () => {
+  // Run B on wall 1, x 10 to 67 in: 57 in, its left end at x = 67. B1 (24 in) stands at its left end; 33 in is left at its right end.
+  const x = run(0, 10, 67);
+  const rm = room({}, x);
+  const b1 = { ...planned(room(), x, offer(1, 24)).cabs[0], id: 5, name: "B1 · Base 1" };
+  const span = { a: 24 * IN, b: 57 * IN };
+  const range = { run: "B", at: 30 * IN, width: 20 * IN, clear: { left: 0, right: 0 } } as unknown as NonNullable<Room["appliances"]>[number];
+  it("the question is for the space, not the run", () => {
+    expect(offersAsk(x, 33 * IN)).toEqual({ kind: "base", length: 33 * IN, counts: COUNTS });
+    expect(offersAsk(x).length).toBeCloseTo(57 * IN, 12);
+  });
+  it("free: on the run with nothing of the run's in it; a cabinet or an appliance in it, or past the run's end, is not", () => {
+    expect(spanFree(rm, x, [b1], span.a, span.b)).toBe(true);
+    expect(spanFree(rm, x, [b1], 20 * IN, span.b)).toBe(false);
+    expect(spanFree(rm, x, [b1], span.a, 58 * IN)).toBe(false);
+    expect(spanFree(rm, x, [b1], span.a, span.a)).toBe(false);
+    expect(spanFree({ ...rm, appliances: [range] }, x, [b1], span.a, span.b)).toBe(false);
+    expect(spanFree({ ...rm, appliances: [range] }, x, [b1], 50 * IN, span.b)).toBe(true);
+  });
+  it("two of 16 1/2 in stand beside B1, backs on the wall, and are B2 and B3", () => {
+    const p = fillPlan(rm, x, offer(2, 33), [b1], span);
+    if (p.error !== undefined) throw new Error(p.error);
+    expect(p.cabs.map(boxOf)).toEqual([
+      [[26.5, 43], [0, 23.25], [0, 34.8189]],
+      [[10, 26.5], [0, 23.25], [0, 34.8189]],
+    ]);
+    expect(p.data.labels).toEqual(["B2", "B3"]);
+    expect(p.data.title).toBe("Fill run B with 2 cabinets");
+  });
+  it("space at the left end, before the cabinet: the new ones are B1 and B2 (the room labels the old one B3 after)", () => {
+    const right = { ...planned(room(), x, offer(1, 24)).cabs[0], id: 5, name: "B1 · Base 1" };
+    // Stand it at the right end: 33 to 57 in from the left end.
+    const moved = { ...right, world: { ...right.world, translation: [right.world.translation[0] - 33 * IN, right.world.translation[1], right.world.translation[2]] as [number, number, number] } };
+    expect(alongRun(rm, x, moved).t0).toBeCloseTo(33 * IN, 9);
+    const p = fillPlan(rm, x, offer(2, 33), [moved], { a: 0, b: 33 * IN });
+    if (p.error !== undefined) throw new Error(p.error);
+    expect(p.data.labels).toEqual(["B1", "B2"]);
+    expect(p.cabs.map((c) => inch(alongRun(rm, x, c).t0))).toEqual([0, 16.5]);
+  });
+  it("refused: the space taken since, a cabinet of another run in the way, an appliance in it", () => {
+    const b2 = { ...planned(room(), x, offer(2, 57)).cabs[1], id: 6, name: "B2 · Base 2" };
+    expect(fillPlan(rm, x, offer(2, 33), [b1, b2], span)).toEqual({ error: "Run B: that space is not free any more." });
+    expect(fillPlan({ ...rm, appliances: [range] }, x, offer(2, 33), [b1], span)).toEqual({ error: "Run B: that space is not free any more." });
+    // A loose cabinet standing in the space (on no run: tilted off the wall's line) is the room's own refusal.
+    const loose = { ...b2, name: "Base 9", world: { ...b2.world, translation: [b2.world.translation[0], b2.world.translation[1] + 6 * IN, b2.world.translation[2]] as [number, number, number] } };
+    const p = fillPlan(rm, x, offer(2, 33), [b1, loose], span);
+    expect(p.error === undefined ? "" : p.error).toBe("B2 would be in Base 9: move it off the run first.");
+  });
+  it("an empty run with an appliance on it is not filled through the appliance", () => {
+    expect(fillPlan({ ...rm, appliances: [range] }, x, offer(2, 57), [])).toEqual({ error: "Run B has an appliance in that space: fill the space beside it." });
+  });
+  it("the words: the space and where it is", () => {
+    expect(fillNote("B", "33 in", [offer(1, 33)], "", "at its right end")).toEqual({ text: "Run B: 33 in free at its right end. Fill with:" });
+    expect(fillNote("B", "33 in", null, "", "at its right end")).toEqual({ text: "Run B: 33 in free at its right end. Make a cabinet in the Cabinet panel, then Place it." });
+    expect(fillNote("B", "10 in", [], "Too narrow for a door.", "between B1 and B2")).toEqual({ text: "Run B: no cabinet fits the 10 in between B1 and B2.", more: "Too narrow for a door." });
+  });
+});
+
+describe("the floor a fill stands on, with base frames in the model", () => {
+  // Run B, 57 in. A base frame 3 1/2 in high stands on the floor from `t0` to `t1` from the run's left end.
+  const x = run(0, 10, 67);
+  const rm = room({}, x);
+  const ladder = (id: number, t0: number, t1: number): FrameBox => {
+    const box = { min: [0, 0, 0] as [number, number, number], max: [(t1 - t0) * IN, 21 * IN, 3.5 * IN] as [number, number, number] };
+    return { id, name: `Base frame ${id}`, ...box, world: frameOnRun(rm, x, box, t0 * IN, 0) };
+  };
+  /** B1, 24 in wide at `t` from the left end, its bottom `z` up. */
+  const cabAt = (id: number, t: number, z: number): Cab => {
+    const c = planned(room(), x, offer(1, 24)).cabs[0];
+    const box = { min: c.min, max: c.max };
+    return { ...c, id, name: `B${id} · Base ${id}`, world: frameOnRun(rm, x, box, t * IN, z * IN) };
+  };
+  const bottoms = (p: ReturnType<typeof fillPlan>) => {
+    if (p.error !== undefined) throw new Error(p.error);
+    return p.cabs.map((c) => boxOf(c)[2][0]);
+  };
+  const span = { a: 24 * IN, b: 57 * IN };
+  it("no frames: on the floor, as before", () => {
+    expect(bottoms(fillPlan(rm, x, offer(2, 33), [cabAt(1, 0, 0)], span, { frames: [], ladder: true }))).toEqual([0, 0]);
+  });
+  it("a frame on the floor under the space (its cabinet was deleted): on its top, never inside it, on any project", () => {
+    for (const on of [true, false]) expect(bottoms(fillPlan(rm, x, offer(2, 33), [cabAt(1, 0, 3.5)], span, { frames: [ladder(1, 0, 57)], ladder: on }))).toEqual([3.5, 3.5]);
+    // An empty run its frame was left on.
+    expect(bottoms(fillPlan(rm, x, offer(2, 57), [], undefined, { frames: [ladder(1, 0, 57)], ladder: false }))).toEqual([3.5, 3.5]);
+  });
+  it("a ladder project, the cabinet touching the space on a frame that stops there: at that frame's top, for the frame to be run under them", () => {
+    expect(bottoms(fillPlan(rm, x, offer(2, 33), [cabAt(1, 0, 3.5)], span, { frames: [ladder(1, 0, 24)], ladder: true }))).toEqual([3.5, 3.5]);
+  });
+  it("on the floor when the project has toe kicks, when the cabinet on a frame does not touch the space, and between cabinets on two frames", () => {
+    expect(bottoms(fillPlan(rm, x, offer(2, 33), [cabAt(1, 0, 3.5)], span, { frames: [ladder(1, 0, 24)], ladder: false }))).toEqual([0, 0]);
+    expect(bottoms(fillPlan(rm, x, offer(1, 23), [cabAt(1, 0, 3.5)], { a: 34 * IN, b: 57 * IN }, { frames: [ladder(1, 0, 24)], ladder: true }))).toEqual([0]);
+    const two = [cabAt(1, 0, 3.5), cabAt(2, 33, 3.5)];
+    expect(bottoms(fillPlan(rm, x, offer(1, 9), two, { a: 24 * IN, b: 33 * IN }, { frames: [ladder(1, 0, 24), ladder(2, 33, 57)], ladder: true }))).toEqual([0]);
+    // Between two cabinets that stand on one long frame: its top.
+    expect(bottoms(fillPlan(rm, x, offer(1, 9), two, { a: 24 * IN, b: 33 * IN }, { frames: [ladder(1, 0, 57)], ladder: true }))).toEqual([3.5]);
+  });
+  it("uppers hang at the run's bottom whatever stands under them", () => {
+    const up = run(0, 10, 67, "wall", { depth: 12 * IN });
+    expect(bottoms(fillPlan(room({}, up), up, offer(2, 57, 12, 30), [], undefined, { frames: [ladder(1, 0, 57)], ladder: true }))).toEqual([54, 54]);
   });
 });
 

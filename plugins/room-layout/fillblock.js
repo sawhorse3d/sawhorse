@@ -2,9 +2,10 @@
 // The block at the top of the Room panel that asks what to fill an empty run with (docs/ONE-FLOW.md, F2): which run it is for, the
 // offers asked of the Cabinet generator once for each run and length (never again on a redraw, and never waited for), the fields,
 // and what a press does. Nothing is saved: the run stays as drawn, and a fill is the Cabinet generator's own undo steps. The room's
-// panel calls `drawn` when the Run tool has drawn a run, `sync` as it redraws, `fields` for the body and `press` for a button; the
+// panel calls `drawn` when the Run tool has drawn a run, `gap` when the person asks to fill free space on a run that has cabinets
+// (the check's "left over" line has the button), `sync` as it redraws, `fields` for the body and `press` for a button; the
 // words and the place of each cabinet are fillrun.js. Unit-tested in src/plugins/room-fillblock.test.ts.
-import { CABINETS, doneLine, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, MAKE, offersAsk, OFFERS, readOffers } from "./fillrun.js";
+import { CABINETS, doneLine, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, MAKE, offersAsk, OFFERS, readOffers, spanFree } from "./fillrun.js";
 import { membership } from "./room.js";
 
 /** @typedef {import("./room.js").Room} Room */
@@ -30,37 +31,53 @@ export function createFill(host) {
   /** The keys being asked now. @type {Set<string>} */
   const asking = new Set();
 
-  /** The run the block is for: the one picked in the Runs group, else the one just drawn; only an empty run not left. @param {Room} room @param {Cab[]} cabs @param {string} picked */
+  /** The free space the person asked to fill, on a run with cabinets on it: `a` to `b` from the run's left end, and where that is in words. @type {{ run: string, a: number, b: number, where: string } | null} */
+  let gap = null;
+
+  /**
+   * What the block is for: the free space asked for last, while it is still free; else the run picked in the Runs group, else the
+   * one just drawn, only an empty run not left (`where` is then ""). `a` to `b` is the space, from the run's left end.
+   * @param {Room} room @param {Cab[]} cabs @param {string} picked @returns {{ r: Run, a: number, b: number, where: string } | null}
+   */
   function target(room, cabs, picked) {
+    const g = gap;
+    const on = g ? room.runs.find((x) => x.id === g.run) : null;
+    if (g && on && spanFree(room, on, cabs, g.a, g.b)) return { r: on, a: g.a, b: g.b, where: g.where };
     const { byRun } = membership(room, cabs);
     for (const id of [picked, just]) {
       const r = room.runs.find((x) => x.id === id);
-      if (r && !left.has(r.id) && !(byRun.get(r.id) ?? []).length) return r;
+      if (r && !left.has(r.id) && !(byRun.get(r.id) ?? []).length) return { r, a: 0, b: r.to - r.from, where: "" };
     }
     return null;
   }
-  const keyOf = (/** @type {Run} */ r) => `${r.id}|${Math.round((r.to - r.from) * 1e6)}|${r.kind}`;
+  const keyOf = (/** @type {{ r: Run, a: number, b: number }} */ t) => `${t.r.id}|${Math.round((t.b - t.a) * 1e6)}|${t.r.kind}`;
 
   return {
     /** The Run tool drew this run. @param {string} id */
     drawn(id) {
       just = id;
+      gap = null;
       left.delete(id);
+    },
+
+    /** The person asked to fill free space on a run (the "left over" line's button). @param {string} run @param {number} a @param {number} b from the run's left end @param {string} where in words, "at its right end" */
+    gap(run, a, b, where) {
+      gap = { run, a, b, where };
     },
 
     /** Ask for the offers the block needs now, once; the redraw comes when they land. Never waits: the Cabinet generator may be busy. @param {Room} room @param {Cab[]} cabs @param {string} picked */
     sync(room, cabs, picked) {
-      const r = target(room, cabs, picked);
-      if (!r) return;
-      const key = keyOf(r);
+      const t = target(room, cabs, picked);
+      if (!t) return;
+      const key = keyOf(t);
       const was = asked.get(key);
       // An answer is kept; no answer (the Cabinet generator off, starting or refusing) is asked again, but not on every redraw.
       if (asking.has(key) || (was && (was.offers !== null || now() - (was.at ?? 0) < ASK_AGAIN_MS))) return;
       // While it is asked again the line that is up stays up.
       asking.add(key);
-      void host.ask(CABINETS, OFFERS, offersAsk(r)).then(
+      void host.ask(CABINETS, OFFERS, offersAsk(t.r, t.b - t.a)).then(
         (a) => {
-          const read = readOffers(a, r.to - r.from);
+          const read = readOffers(a, t.b - t.a);
           asked.set(key, read.offers === null ? { ...read, at: now() } : read);
         },
         () => asked.set(key, { offers: null, why: "", at: now() }),
@@ -72,24 +89,28 @@ export function createFill(host) {
 
     /** The fields for the top of the panel: a note and a button for each offer and for leaving it empty; none when there is nothing to say. @param {Room} room @param {Cab[]} cabs @param {string} picked */
     fields(room, cabs, picked) {
-      const r = target(room, cabs, picked);
-      const a = r ? asked.get(keyOf(r)) : null;
-      if (!r || !a) return [];
-      const note = fillNote(r.id, host.fmt(r.to - r.from), a.offers, a.why);
+      const t = target(room, cabs, picked);
+      const a = t ? asked.get(keyOf(t)) : null;
+      if (!t || !a) return [];
+      const note = fillNote(t.r.id, host.fmt(t.b - t.a), a.offers, a.why, t.where);
       return [{ type: /** @type {const} */ ("note"), id: "fillRun", ...note, tone: /** @type {const} */ ("info") }, ...fillButtons(a.offers ?? [], host.fmt).map((b) => ({ type: /** @type {const} */ ("button"), ...b }))];
     },
 
-    /** A button of the block: leave it empty, or make the fill of that count (the room's checks, then the Cabinet generator). @param {string} id @param {Room} room @param {Cab[]} cabs @param {string} picked */
-    async press(id, room, cabs, picked) {
-      const r = target(room, cabs, picked);
+    /** A button of the block: leave it empty, or make the fill of that count (the room's checks, then the Cabinet generator). @param {string} id @param {Room} room @param {Cab[]} cabs @param {string} picked
+     * @param {{ frames: import("./room.js").FrameBox[], ladder: boolean }} [floor] the base frames standing in the model, and whether the project stands cabinets on one */
+    async press(id, room, cabs, picked, floor) {
+      const t = target(room, cabs, picked);
       if (id === LEAVE_ID) {
-        if (r) left.add(r.id);
+        // Free space is left by putting the question away; an empty run is remembered as left.
+        if (t?.where) gap = null;
+        else if (t) left.add(t.r.id);
         return host.redraw();
       }
-      const a = r ? asked.get(keyOf(r)) : null;
+      const a = t ? asked.get(keyOf(t)) : null;
       const offer = a ? a.offers?.find((o) => `fillRun_${o.count}` === id) : null;
-      if (!r || !offer) return host.redraw();
-      const plan = fillPlan(room, r, offer, cabs);
+      if (!t || !offer) return host.redraw();
+      const r = t.r;
+      const plan = fillPlan(room, r, offer, cabs, t.where ? { a: t.a, b: t.b } : undefined, floor);
       if (plan.error !== undefined) return void host.notify(plan.error, "warning");
       try {
         const made = await host.ask(CABINETS, MAKE, plan.data);

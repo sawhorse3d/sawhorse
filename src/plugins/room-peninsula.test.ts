@@ -264,7 +264,7 @@ describe("how deep the space is", () => {
     const a1 = cab(rm, A, 3, "Base 3", B24, 75 - 24);
     // Base 3 stands where run B's wall-end space is (s from 0 to 24): that leftover has no depth added.
     const f = check(rm, [b2, a1], fmt).map((x) => x.text);
-    expect(f.some((t) => /^Run B: 27 left over at its left end \(/.test(t))).toBe(true);
+    expect(f.some((t) => /^Run B: 27 left over at its left end\.$/.test(t))).toBe(true);
     const noOther = room();
     noOther.runs = [run("B", "h1b", 0, 75, 12)];
     expect(check(noOther, [cab(noOther, noOther.runs[0], 2, "Base 2", B12, 27)], fmt).some((t) => /deep here/.test(t.text))).toBe(false);

@@ -2,6 +2,7 @@
 // length (and never waited for), the fields, and what a press does, against a stand-in for the Cabinet generator.
 import { describe, expect, it, vi } from "vitest";
 import { ASK_AGAIN_MS, createFill } from "../../plugins/room-layout/fillblock.js";
+import { fillPlan } from "../../plugins/room-layout/fillrun.js";
 import { emptyRoom, type Cab, type Room, type Run } from "../../plugins/room-layout/room.js";
 
 const IN = 0.0254;
@@ -242,5 +243,72 @@ describe("pressing a button", () => {
     await fill.press("nonsense", r, [], "");
     expect(asks.map((a) => a.request)).toEqual(["run-offers"]);
     expect(notes).toEqual([]);
+  });
+});
+
+describe("free space on a run with cabinets on it", () => {
+  // Run B, 57 in; B1 (24 in) at its left end: 33 in free at its right end.
+  const b1 = (r: Room): Cab => {
+    const p = fillPlan(r, r.runs[0], { count: 1, width: 24 * IN, depth: 23.25 * IN, height: 34.5 * IN }, []);
+    if (p.error !== undefined) throw new Error(p.error);
+    return { ...p.cabs[0], id: 5, name: "B1 · Base 1" };
+  };
+  const answer = (request: string, data: unknown) => (request === "run-offers" ? offers((data as { length: number }).length / IN) : { ids: [7, 8], names: [], ladder: "Base frame 1" });
+  it("nothing is asked or shown for a run with cabinets until the person asks to fill its space", async () => {
+    const s = stand(answer);
+    const r = room(run("B", 10, 67));
+    const cabs = [b1(r)];
+    s.fill.sync(r, cabs, "B");
+    await settle();
+    expect(s.asks).toEqual([]);
+    expect(s.fill.fields(r, cabs, "B")).toEqual([]);
+  });
+  it("asked for the space: its length is the question, and the block says where it is", async () => {
+    const s = stand(answer);
+    const r = room(run("B", 10, 67));
+    const cabs = [b1(r)];
+    s.fill.gap("B", 24 * IN, 57 * IN, "at its right end");
+    s.fill.sync(r, cabs, "");
+    await settle();
+    expect(s.asks.map((a) => [a.request, (a.data as { kind: string }).kind, Math.round((a.data as { length: number }).length / IN)])).toEqual([["run-offers", "base", 33]]);
+    const f = s.fill.fields(r, cabs, "");
+    expect(f[0]).toEqual({ type: "note", id: "fillRun", text: "Run B: 33 in free at its right end. Fill with:", tone: "info" });
+    expect(ids(f)).toEqual(["fillRun", "fillRun_1", "fillRun_2", "fillRun_3", "fillRun_0"]);
+  });
+  it("a press makes them in the space, labelled after B1, and the block goes once the space is taken", async () => {
+    const s = stand(answer);
+    const r = room(run("B", 10, 67));
+    const cabs = [b1(r)];
+    s.fill.gap("B", 24 * IN, 57 * IN, "at its right end");
+    s.fill.sync(r, cabs, "");
+    await settle();
+    await s.fill.press("fillRun_2", r, cabs, "");
+    const d = s.asks.at(-1)!.data as { count: number; width: number; labels: string[]; frames: { translation: number[] }[] };
+    expect(s.asks.at(-1)!.request).toBe("make-on-run");
+    expect([d.count, d.labels]).toEqual([2, ["B2", "B3"]]);
+    expect(d.width).toBeCloseTo(16.5 * IN, 12);
+    // The run's left end is x = 67: B1 takes 67 to 43, the new ones 43 to 26.5 and 26.5 to 10 (a frame's origin is its left front corner).
+    expect(d.frames.map((f) => Math.round((f.translation[0] / IN) * 1e4) / 1e4)).toEqual([43, 26.5]);
+    expect(s.notes).toEqual([["Run B: 2 cabinets, 16.5 in each, on Base frame 1.", undefined]]);
+    // With the space taken the block is gone.
+    const p = fillPlan(r, r.runs[0], { count: 2, width: 16.5 * IN, depth: 23.25 * IN, height: 34.5 * IN }, cabs, { a: 24 * IN, b: 57 * IN });
+    if (p.error !== undefined) throw new Error(p.error);
+    expect(s.fill.fields(r, [...cabs, ...p.cabs.map((c, i) => ({ ...c, id: 7 + i }))], "")).toEqual([]);
+  });
+  it("Leave it empty puts the question away and does not mark the run as left; a run drawn after takes the block", async () => {
+    const s = stand(answer);
+    const r = room(run("B", 10, 67), run("C", 80, 120));
+    const cabs = [b1(r)];
+    s.fill.gap("B", 24 * IN, 57 * IN, "at its right end");
+    s.fill.sync(r, cabs, "");
+    await settle();
+    await s.fill.press("fillRun_0", r, cabs, "");
+    expect(s.fill.fields(r, cabs, "")).toEqual([]);
+    s.fill.gap("B", 24 * IN, 57 * IN, "at its right end");
+    expect(s.fill.fields(r, cabs, "").length).toBe(5);
+    s.fill.drawn("C");
+    s.fill.sync(r, cabs, "");
+    await settle();
+    expect(s.fill.fields(r, cabs, "")[0]).toMatchObject({ text: "Run C is empty · 40 in. Fill with:" });
   });
 });
