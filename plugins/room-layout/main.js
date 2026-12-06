@@ -21,7 +21,7 @@ import { events, model, storage, ui, units } from "sawhorse";
 import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, footprint, frameOnRun, frontLine, halfOf, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, moveTo, nearestWall, nextRunId, packPlan, project, readHeights, readRoom, runEnds, runRect, runTakes, seg, segs, snapAlong, snapOnWall, snapRuns, spansLeft, startOn, tops, TOL, uppersOver, wallCount, wallName, whyNot, withProject, wrongKind, isPlain } from "./room.js";
 import { roomItems } from "./items.js";
 import { applianceAction, applianceChange, applianceFindings, applianceSection } from "./appliances.js";
-import { flipWalls, removeWall } from "./walledit.js";
+import { flipWalls, goesLine, removeRoomLine, removeWall } from "./walledit.js";
 import { CATCH_END_IN, penPoint, ring } from "./pen.js";
 import { isOpeningKind, isPaintKind, PAINT_KINDS, paintRoom } from "./paint.js";
 /** @typedef {import("./paint.js").PaintKind} PaintKind */
@@ -50,6 +50,8 @@ const RUNS_TAG = "Room runs";
 const TOPS_TAG = "Room tops";
 /** The appliances: placeholder boxes, never cut (the room's group is left out of the cut list). */
 const APPLIANCES_TAG = "Room appliances";
+/** The refusal when a wall button is clicked with no wall picked (Change wall). */
+const PICK_WALL = "Pick the wall first (Change wall).";
 /** The rooms kept in the document, by group id ("g12"): the newest last. */
 const ROOMS = "rooms";
 const KEEP = 20;
@@ -496,7 +498,7 @@ function body() {
     const walled = wallCount(room.walls) > 0;
     if (room.sketch) out.push({ type: "button", id: "raise", label: "Raise the walls", primary: hasPlan() && !painter });
     else if (hasPlan()) out.push({ type: "button", id: "unraise", label: "Back to the sketch" });
-    if (walled && !room.walls.closed && !room.walls.more) out.push({ type: "button", id: "flip", label: "Walls on the other side" });
+    if (walled && !room.walls.closed && !room.walls.more) out.push({ type: "button", id: "flip", label: "Room on the other side of the walls" });
     if (hasPlan()) out.push({ type: "button", id: "toggleWalls", label: wallsShown ? "Hide walls" : "Show walls" }, { type: "button", id: "clearRoom", label: "Remove the room" });
     if (walled) {
       const walls = segs(room.walls);
@@ -542,7 +544,7 @@ function body() {
       if (r) {
         out.push(length("runFrom", "Starts along the wall", r.from), length("runLength", "Length", r.to - r.from), length("runEditDepth", "Depth", r.depth));
         if (uppersOver(room, [r], settings.wall).length) out.push({ type: "button", id: "addUppersOne", label: `Add uppers over run ${r.id}` });
-        out.push({ type: "button", id: "deleteRun", label: `Remove run ${r.id}` });
+        out.push({ type: "button", id: "deleteRun", label: `Remove run ${r.id} (its cabinets stay, off any run)` });
       }
     }
   }
@@ -885,15 +887,25 @@ panel = await ui.registerPanel({
       }
       return refresh();
     }
-    if (id === "flip") return rebuild(flipWalls(room, Number(editWall) || 0), "Walls on the other side");
+    if (id === "flip") {
+      // With the walls in one piece there is nothing to pick: the piece turns. In several, the picked wall says which.
+      const i = editWall === "" ? (room.walls.more ? -1 : 0) : Number(editWall);
+      if (i < 0 || i >= wallCount(room.walls)) return void (await ui.notify(PICK_WALL, { kind: "warning" }));
+      const what = room.walls.more ? `Room on the other side of wall ${wallName(i)}` : "Room on the other side of the walls";
+      const goes = goesLine(room, i);
+      if (goes && !(await ui.confirm({ title: `${what}?`, text: goes, ok: "Turn" }))) return;
+      return rebuild(flipWalls(room, i), what);
+    }
     if (id === "deleteWall") {
       const i = editWall === "" ? -1 : Number(editWall);
-      if (i < 0 || i >= wallCount(room.walls)) return;
+      if (i < 0 || i >= wallCount(room.walls)) return void (await ui.notify(PICK_WALL, { kind: "warning" }));
+      const goes = goesLine(room, i, true);
+      if (goes && !(await ui.confirm({ title: `Remove wall ${wallName(i)}?`, text: goes, ok: "Remove" }))) return;
       editWall = "";
-      return rebuild(removeWall(room, i), `Remove wall ${i + 1}`);
+      return rebuild(removeWall(room, i), `Remove wall ${wallName(i)}`);
     }
     if (id === "clearRoom") {
-      if (!(await ui.confirm({ title: "Remove the room?", text: "The walls, half walls, runs, doors and windows go (one undo step). The cabinets stay.", ok: "Remove" }))) return;
+      if (!(await ui.confirm({ title: "Remove the room?", text: removeRoomLine(room), ok: "Remove" }))) return;
       return rebuild({ ...emptyRoom(metric()), walls: { ...emptyRoom(metric()).walls, thickness: room.walls.thickness, height: room.walls.height }, top: room.top }, "Remove the room");
     }
     if (id === "deleteRun") {

@@ -4,6 +4,11 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Room layout: a destructive click says what goes first, 2026-12-05)
+
+- "Room on the other side of the walls" (one piece of wall) or "Room on the other side of wall 2" (several) turns the room round. When runs, doors or windows stand on the walls that turn, a confirm names them first: "Run A and the window on wall 2 go too. Undo brings them back. Cabinets stay." With several pieces and no wall picked it refuses: "Pick the wall first (Change wall)." Before, the button turned wall 1's piece with nothing said.
+- "Remove wall 2" confirms the same way when the wall has runs, doors or windows; "Remove the room" names the appliances that go; "Remove run B" says "(its cabinets stay, off any run)".
+
 ### Fixed (Room layout: Add appliance goes on the run you picked, 2026-12-05)
 
 - **No fridge on a run you did not pick.** With several runs of the kind and none chosen under "On run", Add is disabled and the panel says "Pick the run first (On run)."; with one run of the kind there is nothing to pick and it is used. Before, "On run —" put the appliance on the first run of the kind.

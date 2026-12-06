@@ -3,7 +3,7 @@
 // chain of points, closed or not. A new wall that starts or ends on a piece's open end joins it, so corners are
 // mitred and a room drawn a wall at a time still closes. Walls are numbered through the pieces in order; runs,
 // doors and windows follow their wall when its number changes. Pure.
-import { chainsOf, ownCount, roomSide, seg, signedArea, TOL } from "./room.js";
+import { chainsOf, ownCount, roomSide, seg, signedArea, TOL, wallName } from "./room.js";
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").V2} V2 */
@@ -120,6 +120,35 @@ export function flipWalls(room, i) {
   const on = (/** @type {{ wall: import("./room.js").WallKey }} */ x) => p.was.some((w) => w.old === x.wall);
   p.flip = !p.flip;
   return withPieces({ ...room, runs: room.runs.filter((x) => !on(x)), openings: room.openings.filter((x) => !on(x)) }, list);
+}
+
+/** A list in words: "run A", "run A and run B", "run A, run B and the door on wall 3". @param {string[]} xs */
+const listOf = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs.join(""));
+
+/** What stands on wall `i` alone (`only`), or on every wall of the open piece it is in (what `flipWalls` turns round):
+ * the runs, doors, windows and walkways that go with that change. A closed piece flips as one too. @param {Room} room @param {number} i @param {boolean} [only] */
+export function standingOn(room, i, only = false) {
+  const p = pieces(room).find((x) => x.was.some((w) => w.old === i));
+  const walls = only || !p ? [i] : p.was.map((w) => w.old);
+  const on = (/** @type {{ wall: import("./room.js").WallKey }} */ x) => typeof x.wall === "number" && walls.includes(x.wall);
+  return { runs: room.runs.filter(on), openings: room.openings.filter(on) };
+}
+
+/** The line a confirm shows before a wall is removed (`only`) or its piece turned round: what goes with it, and that Undo
+ * brings it back. "" when nothing stands on it, so no confirm is needed. @param {Room} room @param {number} i @param {boolean} [only] */
+export function goesLine(room, i, only = false) {
+  const { runs, openings } = standingOn(room, i, only);
+  const names = [...runs.map((r) => `run ${r.id}`), ...openings.map((o) => `the ${o.kind} on wall ${wallName(o.wall)}`)];
+  if (!names.length) return "";
+  const list = listOf(names);
+  const many = names.length > 1;
+  return `${list[0].toUpperCase()}${list.slice(1)} ${many ? "go" : "goes"} too. Undo brings ${many ? "them" : "it"} back. Cabinets stay.`;
+}
+
+/** The line a confirm shows before the whole room is removed: what goes, the appliances by name. @param {Room} room */
+export function removeRoomLine(room) {
+  const apps = (room.appliances ?? []).map((a) => a.name);
+  return `Walls, half walls, runs, doors and windows${apps.length ? `, and ${listOf(apps)},` : ""} go. Undo brings them back. Cabinets stay.`;
 }
 
 /** The free ends of what is drawn (open walls, half and invisible walls), for a new wall to start or end on. @param {Room} room @returns {V2[]} */
