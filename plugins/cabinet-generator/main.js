@@ -39,7 +39,7 @@ import { generateLabel, readLength, readPlace } from "./placing.js";
 import { sheetNamed } from "./sheetname.js";
 import { differences } from "./differ.js";
 import { pullPatch } from "./pulls.js";
-import { facingPatch, heightKind, heightsOf, inFinish, ladderStart, projectHeight, readProject, withoutKick } from "./project.js";
+import { facingPatch, heightKind, heightsOf, inFinish, ladderFor, ladderStart, projectHeight, readProject, withoutKick } from "./project.js";
 import { runUnder, solidBlocker, stripBox } from "./runfill.js";
 import { frameOver, overFridgeSpace } from "./overfridge.js";
 import { overRowOffer } from "./overrowplan.js";
@@ -2192,7 +2192,7 @@ async function ladderUnder(ids) {
   const snap = await snapshot();
   const v = await rowFocus(snap);
   if (v.kind !== "row") return null;
-  if (!v.base) return (await buildBaseNow({ kind: "make", sizes: baseDraft }))?.name ?? null;
+  if (!v.base) return (await buildBaseNow({ kind: "make", sizes: ladderFor(baseDraft, snap.project) }))?.name ?? null;
   await fitLadderToNew(ids[0]);
   return v.base.node.name ?? null;
 }
@@ -3142,7 +3142,7 @@ async function ladderForNew(id, name) {
   if (v.kind !== "row" || !v.floor.some((c) => c.id === id)) return;
   // A toe kick in the row was chosen for it: making the ladder would rebuild that cabinet without it, which is the button's to do.
   if (v.base || v.floor.some((c) => c.sizes.base === "toekick")) return fitLadderToNew(id);
-  const made = await buildBaseNow({ kind: "make", sizes: baseDraft });
+  const made = await buildBaseNow({ kind: "make", sizes: ladderFor(baseDraft, snap.project) });
   if (!made) return;
   // The frame was selected as it was made: back to the cabinet (rebuilt without a kick, it has a new id, which `lastId` follows).
   if (lastId != null) await model.select([{ kind: "instance", id: lastId }]);
