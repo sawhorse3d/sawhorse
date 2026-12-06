@@ -245,10 +245,10 @@ test("cabinet generator: new cabinets stand in a row; the row goes on a base fra
   await expect(cuts.first()).toContainText("Base back rail");
   const table = await cuts.evaluateAll((trs) => trs.map((tr) => Array.from(tr.querySelectorAll("td")).map((td) => (td.textContent ?? "").trim())));
   expect(table.slice(0, 4).map((r) => [r[0], r[1], r[2], r[3]])).toEqual([
-    ["Base back rail", "1", "42", "4"],
-    ["Base front rail", "1", "42", "4"],
-    ["Base back rail", "1", "36", "4"],
-    ["Base front rail", "1", "36", "4"],
+    ["Base back rail", "1", "42 in", "4 in"],
+    ["Base front rail", "1", "42 in", "4 in"],
+    ["Base back rail", "1", "36 in", "4 in"],
+    ["Base front rail", "1", "36 in", "4 in"],
   ]);
   expect(table[4][0]).toBe("Base sleeper");
 

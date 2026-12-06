@@ -34,7 +34,7 @@ test("a refrigerator right of a placed pantry: its box against the cabinet, the 
   await expect(right).toHaveText("Add refrigerator right of Cabinet 1");
   await expect(right).toBeEnabled();
   await openRoomSection(page, "runs");
-  await expect(runLength(page)).toHaveText("25");
+  await expect(runLength(page)).toHaveText("25 in");
 
   const [c0] = await cabinetX(page);
   await right.click();
@@ -44,14 +44,14 @@ test("a refrigerator right of a placed pantry: its box against the cabinet, the 
   expect(Math.abs(box.max[0] - (c0 - 0.5))).toBeLessThan(0.01);
   expect(Math.abs(box.min[1])).toBeLessThan(0.01);
   // The run was the cabinet's width; it is lengthened by the 37 in the refrigerator needs. The selection is still the cabinet.
-  await expect(runLength(page)).toHaveText("62");
+  await expect(runLength(page)).toHaveText("62 in");
   await expect(action(page, roomPanel, "besideLeft")).toBeVisible();
   await expect(action(page, roomPanel, "besideRight")).toHaveCount(0);
 
   await page.keyboard.press("Escape");
   await page.keyboard.press("Control+z");
   await expect.poll(async () => (await fridge(page)).length).toBe(0);
-  await expect(runLength(page)).toHaveText("25");
+  await expect(runLength(page)).toHaveText("25 in");
   expect((await cabinetX(page))[0]).toBeCloseTo(c0, 3);
 });
 
