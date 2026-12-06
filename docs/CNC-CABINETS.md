@@ -545,11 +545,11 @@ Each side (**Left side**, **Right side**) takes one of these. The row counts its
 |---|---|---|
 | End panel stock | Carcass plywood | Or **Door plywood** (for a laminate face that matches the doors). The thickness is the cabinet's **Carcass, doors** stock. Fillers use the same stock. |
 | Panel bottom | To the floor, over the toe kick | Or **Flush with the cabinet's bottom** (the toe kick's top). No source picks one. Shown for a cabinet with a toe kick. |
-| Panel front | Flush with the door faces | Decor's installation guide: applied end panels are "usually flush with the door face". Or **Flush with the carcass front**. Inset fronts and open shelves have no door face to be flush with. |
+| Panel front | Flush with the door faces | Decor Cabinets' installation guide (a cabinet maker's guide): applied end panels are "usually flush with the door face". Or **Flush with the carcass front**. Inset fronts and open shelves have no door face to be flush with. |
 | Panel edges banded | Front edge | With **10 · Edge banding** on, in the band the carcass front edges take: the front edge (AWS counts the "visible front edges of ... ends" as exposed), or front and bottom (a wall cabinet's bottom edge shows), or front, bottom and top. Cut short by the band, as every banded part. |
 | Scribe allowance | 0 | Your setting, not a standard: the panel is cut this much deeper at its back edge, to scribe to the wall. The AWS standard allows scribes up to 1-1/2 in (38.1 mm) wide at wall-to-wall installations; wider is warned of. |
 
-Fasten it with screws from inside the cabinet: Decor's guide uses 1-1/8 in screws. It is not drilled, since no source gives a hole pattern. On a base frame the cabinet has no toe kick, so the panel stops at the cabinet's bottom: set the frame's showing end back (**Ends**) so the toe space turns the corner.
+Fasten it with screws from inside the cabinet: Decor Cabinets' installation guide uses 1-1/8 in screws. It is not drilled, since no source gives a hole pattern. On a base frame the cabinet has no toe kick, so the panel stops at the cabinet's bottom: set the frame's showing end back (**Ends**) so the toe space turns the corner. Every source the app names, and what each is, is in [DESIGN-TIPS.md](DESIGN-TIPS.md).
 
 **Fillers**
 
@@ -567,7 +567,7 @@ A skin is a strip in front of the toe kick, in the stock you pick: **Carcass**, 
 - **On a cabinet with a toe kick** (**Toe-kick skin** in **11 · Ends, fillers and openings**): as tall as the kick, under the cabinet and its fillers, and under an end panel that is flush with the box's bottom. It stops at an end panel to the floor.
 - **On a base frame** (**Toe-kick skin** in **Rows and base frames**): one strip in front of each ladder's front rail, as long and as tall, in the row's first cabinet's stock.
 
-KCMA A161.1 asks a toe kick to be at least 3 in (76 mm) high and 2 in (51 mm) deep. Those are checks, made only when a toe-kick skin is on: a lower kick, or less depth once the skin is in front of it, is warned of, never refused. A bare toe kick is not checked. A skin as thick as the setback, or thicker, would stand in front of the cabinets, and is refused. Glue and pin or screw the skin on from behind, and scribe it to the floor as needed (Decor: "Scribe the toe kick as needed").
+KCMA A161.1 (the Kitchen Cabinet Manufacturers Association's cabinet standard) asks a toe kick to be at least 3 in (76 mm) high and 2 in (51 mm) deep. Those are checks, made only when a toe-kick skin is on: a lower kick, or less depth once the skin is in front of it, is warned of, never refused. A bare toe kick is not checked. A skin as thick as the setback, or thicker, would stand in front of the cabinets, and is refused. Glue and pin or screw the skin on from behind, and scribe it to the floor as needed (Decor: "Scribe the toe kick as needed").
 
 ### Appliance openings
 

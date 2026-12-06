@@ -171,6 +171,7 @@ Ordered in December 2026: 70 Blum 71B3550 hinges and 70 173L8100 plates, 18 pair
 | Countertops on the cabinets, and their area | A top follows the cabinets placed under it (a run with none keeps its drawn size); **5 · Countertops** gives a rough area in sq ft or m² (a corner counted once, cut-outs not deducted). | Built |
 | Add a cabinet to a run | A cabinet built anywhere gets **Add … to run A**: the first free space that fits, back on the wall, labelled. | Built |
 | Uppers over a row, base under one | Select a row of base cabinets: **Uppers over it** makes one upper per cabinet, the same widths, at the project's upper bottom and height (a pantry is left out, a narrow base shares one); **Base under it** is the mirror. The room then offers **Make run B for them** for the cabinets on no run. The cabinet side cannot see windows: the room check flags an upper in one after. | Built |
+| Design tips | A **Tips** switch in the Room panel (off to start) adds up to six one-line notes after the findings: a gap at a wall, an empty corner, an aisle or walkway, the countertop beside a sink, range or refrigerator, a dishwasher's place. Each says who says so, with its quote, under **Why?**. See [DESIGN-TIPS.md](DESIGN-TIPS.md). | Built |
 
 ## 4. What a job saves
 

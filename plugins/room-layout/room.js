@@ -1354,7 +1354,7 @@ function spaceAt(a, b, length, list, block) {
 }
 
 /** A run's span along its wall (from the wall's first point) for `t0` to `t1` from its left end. @param {Room} room @param {Run} r @param {number} t0 @param {number} t1 @returns {[number, number]} */
-const sSpan = (room, r, t0, t1) => (runEnds(room, r).forward ? [r.from + t0, r.from + t1] : [r.to - t1, r.to - t0]);
+export const sSpan = (room, r, t0, t1) => (runEnds(room, r).forward ? [r.from + t0, r.from + t1] : [r.to - t1, r.to - t0]);
 
 /** How deep the space is where a run on a peninsula line has `span` (from its left end) free: this
  * run's depth and the other face's run's, the line having no thickness, where that run covers the
