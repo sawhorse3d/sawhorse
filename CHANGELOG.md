@@ -4,6 +4,12 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Room layout: a cabinet deleted from a run, and the room fits itself to the ones left, 2026-12-06)
+
+- **Delete a cabinet, and the countertop follows.** Deleting a cabinet left its countertop hanging over the hole, with "The countertops do not match the cabinets as they stand now." and **Fit the countertops to the cabinets** to press, and "Cabinet labels are out of date" with **Label cabinets** after that. The room now does both itself right after the delete, as one step of its own (**Fit the room to the cabinets left**), and says so: "A cabinet is gone: the countertops are fitted to the ones left, and 1 cabinet labelled again by its place."
+- **Undo is two steps, and is never answered with a new step.** The first undo takes the room's step back, and the line and its button are there as before; the second brings the cabinet back. The room does this only after a delete: not after an undo or redo, not for a cabinet moved by hand or hidden, not for one the Cabinet generator makes again, and not while a group or component is open.
+- Nothing changes for a model where no cabinet on a run is deleted: no step is made, and a test says so.
+
 ### Changed (Room layout: Appliances › Add asks which space, 2026-12-06)
 
 - **Add range at its right end (30 in).** **Add** put an appliance in the first space on the run that held it, and the way to the space you meant was to type **Starts from the left end**. When two or more spaces hold it, the group now shows a button for each, with where it is and how wide ("Add range at its left end (30 in)", "Add range between A1 and A2 (36 in)"; at most four), and the appliance goes in the one pressed, at that space's left with its side clearance. The note under them says what the kind needs ("A range needs 30 in with its sides.").

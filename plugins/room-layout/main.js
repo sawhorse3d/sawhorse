@@ -20,6 +20,7 @@
 import { events, model, plugin, storage, ui, units } from "sawhorse";
 import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frameUnder, halfOf, halvesAcross, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, movedBox, nearestWall, nextRunId, packPlan, readHeights, runLeft, readRoom, runEnds, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain } from "./room.js";
 import { MOST, tips } from "./tips.js";
+import { deletedFromRun, REFIT_TITLE, refitLine } from "./refit.js";
 import { aimHeight, faceLines, wallUnderRay } from "./aim.js";
 import { LOW_TAG, lowItems, lowWall } from "./lowwall.js";
 import { roomItems } from "./items.js";
@@ -285,7 +286,8 @@ async function build(next, title, more, cabsNow, mode = wallsMode) {
 const cabinets = async () => (await scan()).cabs;
 
 /** The cabinets, and the base frames (ladders) standing at the top of the model, in one read: a
- * cabinet's floor is its frame's top (room.js floorFor). @returns {Promise<{ cabs: Cab[], frames: import("./room.js").FrameBox[] }>} */
+ * cabinet's floor is its frame's top (room.js floorFor). `ids`: every node in the model, shown or not.
+ * @returns {Promise<{ cabs: Cab[], frames: import("./room.js").FrameBox[], ids: Set<number> }>} */
 async function scan() {
   const [nodes, defs, solids] = await Promise.all([model.nodes(), model.definitions(), model.solids()]);
   const byDef = new Map(defs.map((d) => [d.id, d]));
@@ -324,7 +326,7 @@ async function scan() {
     const f = cabinetFrame(n.transform, d, { left: hull(named("Left side")), right: hull(named("Right side")), all: mine, shown: mine.length < every.length });
     out.push({ id: n.id, name: n.name ?? n.label, min: f.min, max: f.max, world: f.world, node: n, ...(sink ? { sink } : {}) });
   }
-  return { cabs: out, frames };
+  return { cabs: out, frames, ids: new Set(nodes.map((n) => n.id)) };
 }
 
 /** Name each run's cabinets by their place, and take the place off loose ones. @param {import("sawhorse").Batch} b @param {Cab[]} cabs @param {Room} r */
@@ -836,6 +838,33 @@ function lightsBody(out, byRun) {
   out.push({ type: "note", id: "lightHow", text: "Put the power supply in a cabinet you can open, on a lighting circuit.", more: "Not a counter outlet. Use CL2-rated cable in the wall, out just under each cabinet at its feed end.", tone: "info" });
 }
 
+/** The cabinets as the room last saw them (refit.js): null until the first look at a document. @type {(import("./refit.js").Seen & { name: string | null }) | null} */
+let seen = null;
+
+/**
+ * After a delete of a cabinet that stood on a run (refit.js says when), fit the room to the cabinets left as one step of its own:
+ * the countertops as the cabinets stand now, and the labels by place. Nothing is done when both are right already.
+ * @param {{ has(id: number): boolean }} ids every node in the model @returns {Promise<boolean>} whether the model was changed
+ */
+async function refitAfterDelete(ids) {
+  const doc = await model.document();
+  const { byRun, loose } = membership(room, lastCabs);
+  const on = [...byRun.values()].flat();
+  // A document of another name is another document: nothing was deleted from it.
+  const before = seen && seen.name === doc.name ? seen : null;
+  const now = { name: doc.name, all: lastCabs.map((c) => c.id), onRun: on.map((m) => m.cab.id) };
+  seen = now;
+  if (groupId == null) return false;
+  if (!deletedFromRun(before, now.all, ids, { canRedo: doc.canRedo, inside: doc.context != null })) return false;
+  const stale = topsStale(tops(room, lastCabs), (await model.solids()).filter((x) => x.tag === TOPS_TAG));
+  // What `relabel` will rename: the step is made only when there is something to put right.
+  const labels = on.filter((m) => labelled(m.label, m.cab.name) !== m.cab.name).length + loose.filter((c) => LABEL.test(c.name)).length;
+  if (!stale && !labels) return false;
+  if (!(await build(room, REFIT_TITLE, (b) => void relabel(b, lastCabs, room), lastCabs))) return false;
+  await ui.notify(refitLine(stale, labels));
+  return true;
+}
+
 /** @type {import("sawhorse").Panel | null} */
 let panel = null;
 let refreshing = Promise.resolve();
@@ -845,7 +874,10 @@ function refresh() {
     .then(async () => {
       await syncProject();
       await load();
-      ({ cabs: lastCabs, frames: lastFrames } = await scan());
+      const look = await scan();
+      ({ cabs: lastCabs, frames: lastFrames } = look);
+      // A cabinet deleted from a run: the room fits itself to the ones left, and is read again as it then stands.
+      if (await refitAfterDelete(look.ids)) ({ cabs: lastCabs, frames: lastFrames } = await scan());
       // As the model has it (an undo or the Tags pane may have changed it).
       const solids = await model.solids();
       const walls = solids.filter((x) => x.tag === WALLS_TAG);
@@ -1878,6 +1910,8 @@ events.on("documentOpened", () => {
   // Walls half drawn belong to the document that closed.
   chain = [];
   kinds = [];
+  // And so do the cabinets last seen: nothing was deleted from this one.
+  seen = null;
   later();
 });
 events.on("unitsChanged", later);
