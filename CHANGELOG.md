@@ -6,6 +6,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ### Fixed (Room layout: small things seen on the owner's file, 2026-12-06)
 
+- **A note with no text takes no room in a plugin's panel.** Before, the Rows panel's empty note was drawn as an empty paragraph, which doubled the gap between the lines around it. Now an empty note is not drawn.
 - **"Another appliance", not "a other appliance".** Before, the Other appliance kind was written into sentences as "a other appliance". Now its sentences say "another appliance"; every other kind reads as before.
 - **The Runs table's Left counts the appliances on the run.** Before, run A with a 35 in refrigerator and its sides on it still showed its whole length less the cabinets as Left. Now Left is the length less the cabinets and the appliances with their clearances, never under 0.
 - **A cabinet deeper than its run has a button that makes the run that deep.** Before, the note "A1 is 25 3/4 in deep, deeper than run A (24 in)." offered nothing. Now the first such note has **Make run A 25 3/4 in deep**, and one undo step takes it back.
