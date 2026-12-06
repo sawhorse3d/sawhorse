@@ -2964,7 +2964,7 @@ export function App() {
   const [shopBit, setShopBit] = useState(() => profileBit());
   useEffect(() => onShop((sh) => setShopBit(profileBit(sh))), []);
   /** "Re-nest for my bit": Kerf up to what the profile bit needs (rounded up to 1/64 in or 0.5 mm)
-   * and Trim to at least 1/2 in or 12 mm, as one edit and so one undo step; the nesting follows. */
+   * and Trim to at least 1/2 in or 13 mm, as one edit and so one undo step; the nesting follows. */
   const renest = useCallback(() => {
     const bit = profileBit();
     if (!bit) return setCncSetupOpen(true);

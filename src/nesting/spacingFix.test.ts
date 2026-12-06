@@ -25,9 +25,11 @@ describe("Re-nest for my bit: the Kerf", () => {
 });
 
 describe("Re-nest for my bit: the settings", () => {
-  it("Trim is at least 1/2 in or 12 mm, and never less than it was", () => {
+  it("Trim is at least 1/2 in or 13 mm, and never less than it was", () => {
     expect(renestPatch(IN / 4, false, 0)).toEqual({ kerf: renestKerf(IN / 4, false), trim: IN / 2 });
-    expect(renestPatch(IN / 4, true, 0).trim).toBe(0.012);
+    // 13 mm, not 12: 12 mm is 0.472 in, under the owner's 1/2 in (12.7 mm) rule.
+    expect(renestPatch(IN / 4, true, 0).trim).toBe(0.013);
+    expect(renestPatch(IN / 4, true, 0.02).trim).toBe(0.02);
     expect(renestPatch(IN / 4, false, IN).trim).toBe(IN);
   });
 });
@@ -52,7 +54,7 @@ describe("the line above the diagrams", () => {
     expect(spacingLine(n, bit, "sixteenth")).toBeNull();
     expect(spacingLine(n, null, "sixteenth")).toBeNull();
   });
-  it("a margin under 1/2 in (12 mm): a sheet out of square would lose the parts at its edge, and the re-nest raises it", () => {
+  it("a margin under 1/2 in (13 mm): a sheet out of square would lose the parts at its edge, and the re-nest raises it", () => {
     const n = smallNesting();
     n.settings = { ...n.settings, kerf: (5 * IN) / 16 };
     expect(spacingLine(n, bit, "sixteenth")).toEqual({ text: "No margin at the sheet's edge; a sheet out of square needs 1/2 in.", action: "renest" });
@@ -62,10 +64,12 @@ describe("the line above the diagrams", () => {
     // The gap is said first: one fix does both.
     n.settings = { ...n.settings, kerf: IN / 8 };
     expect(spacingLine(n, bit, "sixteenth")!.text).toMatch(/^Parts are/);
-    // 12 mm in a metric document, 1/2 in in an inch one; one sheet short is enough.
+    // 13 mm in a metric document, 1/2 in in an inch one; one sheet short is enough.
     for (const p of n.pieces) p.trim = 0.012;
-    expect(marginShort(n, true)).toBeNull();
+    expect(marginShort(n, true)).toEqual({ trim: 0.012, need: 0.013 });
     expect(marginShort(n, false)).not.toBeNull();
+    for (const p of n.pieces) p.trim = 0.013;
+    expect(marginShort(n, true)).toBeNull();
     for (const p of n.pieces) p.trim = IN / 2;
     expect(marginShort(n, false)).toBeNull();
     n.pieces[0].trim = IN / 2 - 0.001;

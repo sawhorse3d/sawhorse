@@ -32,5 +32,7 @@ export const END_KINDS: readonly EndKind[];
 export const OPEN_KINDS: readonly OpenKind[];
 export const BLIND_ENDS: readonly BlindEnd[];
 export const SKIN_STOCKS: readonly SkinStock[];
+/** The width a filler starts at: 3 in, 50 mm. */
+export function fillerStart(metric: boolean): number;
 export function trimDefaults(metric: boolean): TrimSizes;
 export function normalizeTrim(s: Record<string, unknown>, d: TrimSizes): TrimSizes;
