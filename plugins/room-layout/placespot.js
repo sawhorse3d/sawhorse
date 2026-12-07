@@ -2,7 +2,7 @@
 // Where a cabinet goes in the Place tool, for a point on the floor: over a run (snapped along it) or against a wall (it starts
 // a run there, or joins the one it touches). Pure: what main.js read (the room, the base frames, how near and how fine the
 // snap is) comes in as `ctx`. The Place tool and the right-click "Put the cabinet against this face" both use it.
-import { bareName, face, floorFor, frameOnRun, frontLine, halfOf, kindOf, lineOf, membership, project, runEnds, runTakes, snapAlong, startOn, TOL, whyNot, wrongKind } from "./room.js";
+import { bareName, face, floorFor, frameOnRun, frontLine, halfOf, kindOf, lineOf, membership, project, runEnds, runTakes, sideCatches, snapAlong, standingOn, startOn, TOL, whyNot, wrongKind } from "./room.js";
 
 const IN = 0.0254;
 
@@ -12,7 +12,8 @@ const IN = 0.0254;
 /** @typedef {import("./room.js").V2} V2 */
 /** @typedef {import("./room.js").WallKey} WallKey */
 /** What Place needs besides the cabinets: the room, the base frames standing in the model, how far a wall is felt from, and the snap
- * (`grid` and `near` are 0 with Snap off). @typedef {{ room: Room, frames: import("./room.js").FrameBox[], reach: number, grid: number, near: number }} Ctx */
+ * (`grid` and `near` are 0 with Snap off), and `hangAt`, the uppers' bottom: where an upper standing low hangs in a run it starts.
+ * @typedef {{ room: Room, frames: import("./room.js").FrameBox[], reach: number, grid: number, near: number, hangAt?: number }} Ctx */
 /** Where a cabinet would go. `made`: over no run, so it starts one on its wall (or joins the run it touches). `refused`: the run under the
  * cursor does not take this kind of cabinet; `why` is the whole line.
  * @typedef {{ run: Run, t: number, frame: import("./room.js").Frame, ok: boolean, why: string, made: boolean, refused?: boolean, caught?: import("./room.js").Caught }} Spot */
@@ -38,7 +39,7 @@ export function spotOnRun(ctx, r, t, c, others, caught) {
  * @param {Ctx} ctx @param {V2} p @param {Cab} c @param {Cab[]} cabs @param {WallKey} [only] @returns {Spot | null} */
 export function startSpot(ctx, p, c, cabs, only) {
   const { room, frames } = ctx;
-  const hit = startOn(room, c, p, ctx.reach, ctx.grid, ctx.near);
+  const hit = startOn(room, c, p, ctx.reach, ctx.grid, ctx.near, { cabs, ...(ctx.hangAt != null ? { hangAt: ctx.hangAt } : {}) });
   if (!hit || (only != null && hit.wall !== only)) return null;
   const others = cabs.filter((x) => x.id !== c.id);
   // The same floor as a run's own cabinet: the floor or its base frame, or the wall run's bottom.
@@ -75,7 +76,33 @@ export function spotFor(ctx, p, c, cabs, only) {
   const { left, g, length } = runEnds(room, r);
   const want = (p[0] - left[0]) * g.u[0] + (p[1] - left[1]) * g.u[1] - w / 2;
   const others = cabs.filter((x) => x.id !== c.id);
-  const taken = (membership(room, others).byRun.get(r.id) ?? []).map((m) => /** @type {[number, number, string]} */ ([m.t0, m.t1, bareName(m.cab.name)]));
-  const snap = snapAlong(want, w, length, taken, ctx.grid, ctx.near, r.id);
-  return spotOnRun(ctx, r, snap.t, c, others, snap.caught);
+  const mine = membership(room, others).byRun.get(r.id) ?? [];
+  const taken = mine.map((m) => /** @type {[number, number, string]} */ ([m.t0, m.t1, bareName(m.cab.name)]));
+  // What else stands on the wall (a cabinet on another run or on none, an appliance): against its side at this height, in line
+  // with it above or below. From the run's left end, for the carried thing's left side.
+  const own = new Set(mine.map((m) => m.cab.id));
+  const z0 = r.kind === "wall" ? r.bottom : 0;
+  const { forward } = runEnds(room, r);
+  const sides = sideCatches(standingOn(room, r.wall, others).filter((o) => o.cab == null || !own.has(o.cab)), z0, z0 + (c.max[2] - c.min[2]));
+  const toT = (/** @type {number} */ s) => (forward ? s - r.from : r.to - s);
+  // A wall's `low` end is the left side when the run reads forward, else the right side.
+  const more = [
+    ...sides.low.map((x) => ({ t: forward ? toT(x.s) : toT(x.s) - w, caught: x.caught })),
+    ...sides.high.map((x) => ({ t: forward ? toT(x.s) - w : toT(x.s), caught: x.caught })),
+  ];
+  const snap = snapAlong(want, w, length, taken, ctx.grid, ctx.near, r.id, more);
+  const on = spotOnRun(ctx, r, snap.t, c, others, snap.caught);
+  if (on.ok) return on;
+  // Past the run's end against its wall: a run is lengthened to hold it (this one, or the one it then touches), in place of a refusal.
+  if (on.why.startsWith("past run")) {
+    const start = startSpot(ctx, p, c, cabs, r.wall);
+    if (start?.ok) return start;
+  }
+  // An upper over a base run's cabinets (a shallow cabinet as high as they are may stand on a base run, but not in them): it hangs
+  // above them, in a run of uppers it starts or lengthens.
+  if (kind === "wall" && r.kind !== "wall") {
+    const start = startSpot(ctx, p, c, cabs, r.wall);
+    if (start?.ok) return start;
+  }
+  return on;
 }

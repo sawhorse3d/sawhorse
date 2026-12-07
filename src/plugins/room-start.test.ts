@@ -70,11 +70,18 @@ describe("startOn: a cabinet against a wall starts a run", () => {
     expect(inch(h!.t)).toBeCloseTo(0, 4);
   });
 
-  it("says why, in one line, when it overlaps a run of its kind", () => {
+  it("lengthens the run of its kind it stands partly on, and says why only when it is over a second one", () => {
     const rm = room();
     rm.runs = [run("A", 0, 0, 24)];
     const h = startOn(rm, cab(24, 23.25, 34.5), on(rm, 0, 30), 12 * IN, 0, 2 * IN);
-    expect(h!.why).toBe("over run A");
+    expect(h!.why).toBe("");
+    expect(h!.joins).toBe(true);
+    expect(h!.run.id).toBe("A");
+    expect(inch(h!.run.from)).toBeCloseTo(0, 4);
+    expect(inch(h!.run.to)).toBeCloseTo(42, 4);
+    // Run B stands where the cabinet's other end would be: it is over that one.
+    rm.runs = [run("A", 0, 0, 24), run("B", 0, 36, 60)];
+    expect(startOn(rm, cab(24, 23.25, 34.5), on(rm, 0, 30), 12 * IN, 0, 0)!.why).toBe("over run B");
   });
 
   it("says why when a base cabinet would stand in a door", () => {

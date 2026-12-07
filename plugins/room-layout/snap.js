@@ -22,12 +22,13 @@ export const nearOf = (s) => (s.snapOn ? s.snapNear : 0);
 /** The grid a point rounds to: none (0) with Snap off, so it is where it is. @param {{ snapOn: boolean, grid: number }} s */
 export const gridOf = (s) => (s.snapOn ? s.grid : 0);
 
-/** What a snap caught, in one short line: "Flush on wall 2.", "Against Pantry 17.", "At run A's end.", "On the grid.", "Free."
+/** What a snap caught, in one short line: "Flush on wall 2.", "Against Pantry 17.", "In line with Base 3.", "At run A's end.", "On the grid.", "Free."
  * @param {Caught | undefined} c */
 export function caughtLine(c) {
   if (!c) return "";
   if (c.kind === "wall") return c.name ? `Flush on ${c.name}.` : "Flush on the wall.";
   if (c.kind === "cabinet") return c.name ? `Against ${c.name}.` : "Against a cabinet.";
+  if (c.kind === "inLine") return c.name ? `In line with ${c.name}.` : "In line with a cabinet.";
   if (c.kind === "runEnd") return c.name ? `At ${c.name}'s end.` : "At the run's end.";
   return c.kind === "grid" ? "On the grid." : "Free.";
 }

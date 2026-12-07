@@ -18,7 +18,7 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, plugin, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frameUnder, halfOf, halvesAcross, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, movedBox, nearestWall, nextRunId, packPlan, readHeights, runLeft, readRoom, runEnds, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frameUnder, halfOf, halvesAcross, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, movedBox, nearestWall, nextRunId, packPlan, readHeights, runLeft, readRoom, runEnds, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain, withRun } from "./room.js";
 import { MOST, tips } from "./tips.js";
 import { deletedFromRun, REFIT_TITLE, refitLine } from "./refit.js";
 import { aimHeight, faceLines, wallUnderRay } from "./aim.js";
@@ -1679,7 +1679,7 @@ await ui.registerTool(guarded(wallsTool("line")));
 
 // --- Tool: Place -------------------------------------------------------------------------
 
-/** The cabinet being placed. @type {Cab | null} */
+/** The cabinet being placed. @type {import("./room.js").Cab | null} */
 let carry = null;
 /** The cabinets read when the carry was picked up, for the moves while `lastCabs` is empty. @type {Cab[]} */
 let carryCabs = [];
@@ -1703,9 +1703,10 @@ async function cabinetOf(it, cabs) {
   return null;
 }
 
-/** Where the carried cabinet goes for the cursor at `p` (placespot.js: over a run, or against a wall it starts or joins a run).
- * @param {V2} p @param {Cab} c @param {Cab[]} cabs */
-const spotFor = (p, c, cabs) => placeSpotFor({ room, frames: lastFrames, reach: reach(), grid: grid(), near: near() }, p, c, cabs);
+/** Where the carried cabinet goes for the cursor at `p` (placespot.js: over a run, or against a wall it starts or lengthens a run).
+ * An upper standing low hangs at the uppers' bottom (the project's, or the Runs group's).
+ * @param {V2} p @param {import("./room.js").Cab} c @param {Cab[]} cabs */
+const spotFor = (p, c, cabs) => placeSpotFor({ room, frames: lastFrames, reach: reach(), grid: grid(), near: near(), hangAt: settings.wall.bottom }, p, c, cabs);
 /** @param {import("sawhorse").Tool} tool */
 async function showPlace(tool) {
   const pic = roomPicture();
@@ -1725,7 +1726,7 @@ async function showPlace(tool) {
   });
 }
 
-/** @param {Cab} c @param {NonNullable<typeof spot>} s */
+/** @param {import("./room.js").Cab} c @param {NonNullable<typeof spot>} s */
 async function drop(c, s) {
   const cabs = await cabinets();
   const me = cabs.find((x) => x.id === c.id);
@@ -1733,7 +1734,7 @@ async function drop(c, s) {
   const title = `Place ${bareName(c.name)} on run ${s.run.id}`;
   if (s.made) {
     // A run started or joined here: the room and the cabinet move in one undo step.
-    const next = { ...room, runs: [...room.runs.filter((x) => x.id !== s.run.id), s.run] };
+    const next = withRun(room, s.run);
     const moves = new Map([[c.id, s.frame]]);
     const ok = await build(next, title, (b) => {
       b.transform([{ node: c.id }], /** @type {import("sawhorse").Transform} */ (moveTo(IDENTITY, me.world, s.frame)));
@@ -1820,7 +1821,7 @@ await ui.registerCommand({
       const { cabs, frames } = await scan();
       const sel = click?.selection ?? [];
       const mine = sel.length === 1 ? await cabinetOf(sel[0], cabs) : null;
-      const found = against(room, cabs, frames, mine?.id ?? null, mine ? await faceOf(click?.snap?.surface, cabs) : null, { reach: reach(), grid: grid(), near: near() });
+      const found = against(room, cabs, frames, mine?.id ?? null, mine ? await faceOf(click?.snap?.surface, cabs) : null, { reach: reach(), grid: grid(), near: near(), hangAt: settings.wall.bottom });
       if ("error" in found) return void (await ui.notify(found.error, { kind: "warning" }));
       await drop(found.cab, found.spot);
       await model.select([{ kind: "instance", id: found.cab.id }]);

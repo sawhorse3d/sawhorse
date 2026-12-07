@@ -5,6 +5,7 @@ export interface Ctx {
   reach: number;
   grid: number;
   near: number;
+  hangAt?: number;
 }
 export interface Spot {
   run: Run;

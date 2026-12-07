@@ -10,6 +10,7 @@ export interface Settings {
   reach: number;
   grid: number;
   near: number;
+  hangAt?: number;
 }
 export const SELECT_FIRST: string;
 export const NOT_BACK_FACE: string;

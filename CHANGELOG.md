@@ -4,6 +4,14 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Room layout: Place needs no run drawn first, 2026-12-06)
+
+- **An upper made beside a base cabinet hangs over it.** A wall cabinet generated "Right of" a base cabinet stands at the base's floor, and **Place** carried it to the wall at that height and refused it: "Wall 35 would be in Drawer base 33". Place now hangs an upper that stands low at the uppers' bottom (the project's, else **Runs › New run: Uppers**) in the run it starts. Over a base run's cabinets it hangs above them instead of being taken for a shallow base cabinet. One that hangs already keeps its height.
+- **Sides catch what stands on the wall.** A carried cabinet's side catches the side of any cabinet or appliance standing on that wall, on a run or not: "Against Pantry 32." at its own height, "In line with Drawer base 33." above or below, so an upper's joints line up with the base cabinets under it.
+- **A run grows to hold what is put past its end.** A cabinet over a run but sticking out past its end was refused ("would stick past run A's end"), and one standing partly on a run of its kind was refused ("over run A"). The run is now lengthened to hold it. A run lengthened at its left end keeps its appliances where they stand.
+- **Nothing is put in the space an appliance needs.** Place and **Add to run** refuse it up front ("would be in the space refrigerator needs") where the check said so afterwards.
+- Nothing changes for a cabinet placed on a run with room for it, or against a bare wall: the same place, the same run, and the tests say so.
+
 ### Changed (Room layout: a cabinet deleted from a run, and the room fits itself to the ones left, 2026-12-06)
 
 - **Delete a cabinet, and the countertop follows.** Deleting a cabinet left its countertop hanging over the hole, with "The countertops do not match the cabinets as they stand now." and **Fit the countertops to the cabinets** to press, and "Cabinet labels are out of date" with **Label cabinets** after that. The room now does both itself right after the delete, as one step of its own (**Fit the room to the cabinets left**), and says so: "A cabinet is gone: the countertops are fitted to the ones left, and 1 cabinet labelled again by its place."
