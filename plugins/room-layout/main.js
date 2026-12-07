@@ -506,8 +506,10 @@ async function makeRunFor(wall, ids) {
 }
 
 /** Put the cabinets that stand against a wall with no run on runs (room.js looseRuns), labelled by them, as one undo step; what was
- * made is said. `only`: do it only when one of these cabinets is among them (the ones just made or moved). Nothing is done, and
- * nothing said, when no run can be made. @param {Set<number>} [only] @returns {Promise<boolean>} whether the model was changed */
+ * made is said when the button asked for it. `only`: do it only when one of these cabinets is among them (the ones just made or
+ * moved), and say nothing: the tool that made or moved them writes the status line, and its line stays (the cabinet's new name,
+ * the Runs table and the undo step's title say the run). Nothing is done, and nothing said, when no run can be made.
+ * @param {Set<number>} [only] @returns {Promise<boolean>} whether the model was changed */
 async function adoptLoose(only) {
   const cabs = await cabinets();
   const loose = membership(room, cabs).loose.filter((c) => isPlain(c.node.transform));
@@ -515,7 +517,7 @@ async function adoptLoose(only) {
   if (!x.made.length || (only && !x.on.some((id) => only.has(id)))) return false;
   const ids = [...new Set(x.made.map((r) => r.id))];
   const ok = await build(x.room, `Put ${x.on.length} ${x.on.length === 1 ? "cabinet" : "cabinets"} on ${ids.length === 1 ? `run ${ids[0]}` : "runs"}`, (b) => void relabel(b, cabs, x.room), cabs);
-  if (ok) await ui.notify(`${x.on.length} ${x.on.length === 1 ? "cabinet is" : "cabinets are"} on ${ids.length === 1 ? `run ${ids[0]}` : `runs ${ids.join(", ")}`} now.`);
+  if (ok && !only) await ui.notify(`${x.on.length} ${x.on.length === 1 ? "cabinet is" : "cabinets are"} on ${ids.length === 1 ? `run ${ids[0]}` : `runs ${ids.join(", ")}`} now.`);
   return ok;
 }
 

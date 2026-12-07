@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { solids, type Solid, type V3 } from "./helpers";
 import { applyProject } from "./project";
-import { action, drawRoom, drawRun, empty, fld, generate, hint, openRoomSection, panel, pick, placeAt, roomAction, roomPanel, start, topNames, type } from "./kitchen";
+import { action, drawRoom, drawRun, empty, fld, generate, openRoomSection, panel, pick, placeAt, roomAction, roomPanel, start, topNames, type } from "./kitchen";
 
 // A cabinet over the room's refrigerator, from the Cabinet panel's "Cabinet over the fridge": between the cabinets either side of the
 // fridge (ours, on its wall), from an inch above the fridge up to the project's upper top (96 in ceiling, 3 in gap: 93 in), its back on
@@ -81,8 +81,8 @@ test("a cabinet over the refrigerator fills the space between two pantries, and 
   // too: its walls and floor marks start lower, and the run's mark on the wall is no wider than the cabinet).
   const overParts = async () => (await madeAfter(page, beforeOver)).filter((s) => s.min[2] > fridge.max[2] - 0.01);
   await action(page, panel, "overFridge").click();
-  await expect(hint(page)).toContainText(/Made Wall \d+/);
-  // It hangs on the wall with no run: the room makes its run and labels it, with no button pressed.
+  // It hangs on the wall with no run: the room makes its run and labels it, with no button pressed. (The status line is the
+  // generator's "Made Wall" or the room's own step, whichever answers last: the name says both happened.)
   await expect.poll(async () => (await topNames(page)).some((n) => /^[A-Z]\d · Wall \d+$/.test(n))).toBe(true);
   const overName = (await topNames(page)).find((n) => /^[A-Z]\d · Wall \d+$/.test(n));
   expect(overName, "the cabinet over the fridge").toBeTruthy();

@@ -55,5 +55,4 @@ test("a cabinet generated beside one on a run is put on that run by the room", a
   await generate(page, "Cabinet 2");
   await expect.poll(async () => (await topNames(page)).some((n) => /^A\d · Cabinet 2$/.test(n))).toBe(true);
   await expect(runRow(page, "Base").locator("td").nth(3)).toHaveText("48 in");
-  await expect(hint(page)).toContainText("on run A now");
 });
