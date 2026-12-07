@@ -440,20 +440,23 @@ const NORMAL_BINS_MAX: usize = 64;
 /// [`NormalBins`] are made only when more faces than this are wide: their grid query would
 /// gather more entries than a quarter of the solid's faces (a pyramid's sides, each meeting
 /// about a quarter of the others' boxes). Elsewhere the grid's faces cost less to try than the
-/// bins to make and ask: boardfoot on #177 found a sphere or a turned leg, where nearly every
-/// face has a bin to itself, 11 to 24% slower with them. A sphere's widest query, at a pole,
-/// gathers 1 to 10% of its faces; a prism's or a comb's few wide faces are its ends.
+/// bins to make and ask: on a sphere or a turned leg, where nearly every face has a bin to
+/// itself, the check took 11 to 24% longer with them (#177). A sphere's widest query, at a
+/// pole, gathers entries numbering 1 to 10% of its faces; a prism's or a comb's few wide faces
+/// are its ends.
 const BINS_AFTER: usize = 64;
 
 /// Which faces check 4 asks [`NormalBins`] for: those whose query of `grid` (each face's box
 /// in `boxes`, grown by `pad`) would gather more entries than a quarter of the faces; `None`
-/// when no more than [`BINS_AFTER`] would, and the bins are not worth making. Not counted at
-/// all when the always-tried list holds no more than [`BINS_AFTER`] faces and no cell more
-/// than a 16th of them: a face outside the list meets a few cells, so it gathers a quarter
-/// only from full ones (a sphere of 249,000 faces spent 3 to 5% of its check counting; a
-/// sphere's fullest cell holds 0.3 to 3.6% of its faces, a pyramid's all of them). Only
-/// the time depends on this, never what is found: either list holds every face check 4 must
-/// try.
+/// when no more than [`BINS_AFTER`] would, and the bins are not worth making.
+///
+/// A guess skips the counting: when the always-tried list holds no more than [`BINS_AFTER`]
+/// faces and no cell more than a 16th of them, nothing is counted and `None` comes back. A face
+/// outside the list mostly meets a few cells, so it gathers a quarter only from full ones; one
+/// spanning many cells could still, and is then tried through the grid. Counting made the check
+/// on a sphere of 249,000 faces 2.3 to 5.8% slower; a sphere's fullest cell holds 0.3 to 3.6%
+/// of its faces, a pyramid's all of them. Only the time depends on this, never what is found:
+/// either list holds every face check 4 must try.
 fn wide_faces(grid: &FaceGrid, boxes: &[(DVec3, DVec3)], pad: f64) -> Option<Vec<bool>> {
     let fullest = grid.bins.values().map(Vec::len).max().unwrap_or(0);
     if grid.big.len() <= BINS_AFTER && fullest <= boxes.len() / 16 {
@@ -745,9 +748,7 @@ fn detail_with(b: &Brep, grid: bool, five: bool) -> Option<SelfHit> {
     //    unless the grid's faces near it are likely fewer (a comb's many teeth all face one
     //    way). Either list holds every face the tests below can let through, in order.
     for a in 0..faces.len() {
-        let bins = normal_bins
-            .as_ref()
-            .filter(|_| wide.as_ref().is_some_and(|w| w[a]));
+        let bins = bins_for(normal_bins.as_ref(), wide.as_deref(), a);
         let tried = check_4_tries(bins, faces[a].plane.normal, || {
             near(faces[a].lo, faces[a].hi, pad_4)
         });
@@ -883,6 +884,16 @@ fn detail_with(b: &Brep, grid: bool, five: bool) -> Option<SelfHit> {
         }
     }
     None
+}
+
+/// The bins check 4 asks for face `a`: `bins` when `wide` says the face is wide (see
+/// [`wide_faces`]), otherwise none, and the face's grid query is tried.
+fn bins_for<'b>(
+    bins: Option<&'b NormalBins>,
+    wide: Option<&[bool]>,
+    a: usize,
+) -> Option<&'b NormalBins> {
+    bins.filter(|_| wide.is_some_and(|w| w[a]))
 }
 
 /// The faces check 4 tries against a face whose normal is `n`, ascending: those its normal's
@@ -1567,6 +1578,39 @@ mod tests {
         }
     }
 
+    /// A turned leg 0.7 m long, as `tests/intersect_perf.rs` builds it: `n` sides, `k` rings of
+    /// quads, its radius rising and falling along it, and an end of `n` corners at each end.
+    fn turned_leg(n: usize, k: usize) -> Polys {
+        let r = |j: usize| {
+            let t = j as f64 / k as f64;
+            0.02 + 0.008 * (t * 9.0 * std::f64::consts::PI).sin().abs() + 0.01 * t
+        };
+        let mut points = Vec::new();
+        for j in 0..=k {
+            let z = 0.7 * j as f64 / k as f64;
+            for i in 0..n {
+                let a = std::f64::consts::TAU * i as f64 / n as f64;
+                points.push(v(r(j) * a.cos(), r(j) * a.sin(), z));
+            }
+        }
+        let at = |j: usize, i: usize| j * n + i % n;
+        let mut faces = vec![
+            PolyFace::new((0..n).rev().map(|i| at(0, i)).collect(), vec![]),
+            PolyFace::new((0..n).map(|i| at(k, i)).collect(), vec![]),
+        ];
+        for j in 0..k {
+            for i in 0..n {
+                let quad = vec![at(j, i), at(j, i + 1), at(j + 1, i + 1), at(j + 1, i)];
+                faces.push(PolyFace::new(quad, vec![]));
+            }
+        }
+        Polys {
+            points,
+            faces,
+            user_edges: Default::default(),
+        }
+    }
+
     /// A sphere of radius 1 in triangles: `n` round, `m` bands from pole to pole (`2 n (m - 1)`
     /// triangles).
     fn sphere_polys(n: usize, m: usize) -> Polys {
@@ -1616,15 +1660,23 @@ mod tests {
 
     #[test]
     fn issue_164_a_round_solid_makes_no_normal_bins() {
-        // boardfoot on #177: on a sphere or a turned leg nearly every face has a bin to itself,
-        // so making the bins cost 11 to 24% more time, and more memory, and saved nothing: the
-        // grid already hands check 4 a few faces. A sphere's widest query, at a pole, gathers
-        // 1 to 10% of its faces. The bins are made only when more than BINS_AFTER faces are
-        // wide, and then once.
+        // #177: on a sphere or a turned leg nearly every face has a bin to itself, so making
+        // the bins cost 11 to 24% more time, and more memory, and saved nothing: the grid
+        // already hands check 4 a few faces. A sphere's widest query, at a pole, gathers
+        // entries numbering 1 to 10% of its faces. The bins are made only when more than
+        // BINS_AFTER faces are wide, and then once.
         for (n, m) in [(51, 25), (75, 35), (200, 60)] {
             let b = Brep::build(&sphere_polys(n, m)).unwrap();
             assert_eq!(detail_binning(&b, true), (None, false), "sphere {n} by {m}");
         }
+        for (n, k) in [(48, 39), (128, 199)] {
+            let b = Brep::build(&turned_leg(n, k)).unwrap();
+            assert_eq!(detail_binning(&b, true), (None, false), "leg {n} by {k}");
+        }
+        // A sphere of six bands crowds its poles: more than a 16th of its faces in a cell, and
+        // more than 64 faces wide. It makes the bins (and its check is faster with them).
+        let b = Brep::build(&sphere_polys(512, 6)).unwrap();
+        assert_eq!(detail_binning(&b, true), (None, true), "sphere 512 by 6");
         // A pyramid's sides are all wide (each meets about a quarter of the others' boxes, and
         // a face sits in several cells): the bins are made.
         for n in [200, 2000] {
@@ -1662,11 +1714,15 @@ mod tests {
             let big: Vec<bool> = boxes.iter().map(|b| b.1.x > 1.0 + b.0.x).collect();
             let normals = vec![DVec3::Z; boxes.len()];
             let g = FaceGrid::new(&boxes, &normals).unwrap();
+            assert_eq!(g.big.len(), w.min(67), "{w} big boxes");
+            GRID_COUNTS.with(|c| c.set(0));
             let wide = wide_faces(&g, &boxes, POINT_MERGE * 2.0);
+            let counted = GRID_COUNTS.with(|c| c.get());
             if big.iter().filter(|&&b| b).count() <= 64 {
-                assert_eq!(wide, None, "{w} big boxes");
+                // No cell is full either: the faces are not counted.
+                assert_eq!((wide, counted), (None, 0), "{w} big boxes");
             } else {
-                assert_eq!(wide, Some(big), "{w} big boxes");
+                assert_eq!((wide, counted), (Some(big), 1000), "{w} big boxes");
             }
         }
         // A solid whose fullest cell holds no more than a 16th of its faces, with no more
@@ -1690,15 +1746,128 @@ mod tests {
         assert!(wide.iter().all(|&w| w), "every face of a pyramid is wide");
     }
 
-    /// Faces of random boxes, some a fifth of a cell and some spanning several, and random
-    /// queries round them, from `seed`.
+    /// `n` boxes a tenth of a metre wide: `big` the size of the 10 m cube, then clusters of
+    /// the sizes in `clusters`, each cluster's boxes one on another inside a single cell, far
+    /// from the rest, which are scattered through the cube (one at its corner, so the cells
+    /// start there). Also the cluster faces' first index.
+    fn clustered(n: usize, big: usize, clusters: &[usize]) -> (Vec<(DVec3, DVec3)>, usize) {
+        let mut rnd = lcg(0x0177_0016);
+        let mut boxes = vec![(DVec3::ZERO, DVec3::splat(0.1))];
+        boxes.extend((0..big).map(|_| (DVec3::ZERO, DVec3::splat(10.0))));
+        let first = n - clusters.iter().sum::<usize>();
+        while boxes.len() < first {
+            let lo = v(rnd() * 9.9, rnd() * 9.9, rnd() * 9.9);
+            boxes.push((lo, lo + DVec3::splat(0.1)));
+        }
+        for (k, &c) in clusters.iter().enumerate() {
+            let lo = v(20.05 + k as f64, 20.05, 20.05);
+            boxes.extend((0..c).map(|_| (lo, lo + DVec3::splat(0.1))));
+        }
+        (boxes, first)
+    }
+
+    #[test]
+    fn issue_164_a_face_is_wide_past_a_quarter_of_the_faces_and_the_bins_need_65() {
+        // A cluster's faces each gather the cluster and nothing else; a scattered face a few
+        // entries. 160 faces: a quarter is 40.
+        let pad = POINT_MERGE * 2.0;
+        let normals = vec![DVec3::Z; 200];
+        for (n, clusters, want) in [
+            // Two clusters of 40: each face gathers exactly a quarter, so none is wide.
+            (160, vec![40, 40], 0),
+            // Two of 41: 82 faces are wide.
+            (160, vec![41, 41], 82),
+            // 200 faces, a quarter 50: 64 wide faces are not enough, 65 are.
+            (200, vec![64], 0),
+            (200, vec![65], 65),
+        ] {
+            let (boxes, first) = clustered(n, 0, &clusters);
+            let g = FaceGrid::new(&boxes, &normals[..n]).unwrap();
+            assert_eq!(
+                g.gathers(boxes[first].0, boxes[first].1, pad, n),
+                clusters[0]
+            );
+            let wide = wide_faces(&g, &boxes, pad);
+            let count = wide
+                .as_ref()
+                .map_or(0, |w| w.iter().filter(|&&w| w).count());
+            assert_eq!(count, want, "{n} faces, clusters {clusters:?}");
+            if let Some(w) = wide {
+                assert!(w[first..].iter().all(|&w| w) && !w[..first].iter().any(|&w| w));
+            }
+        }
+        // The always-tried list counts too: 400 faces (a quarter 100), 60 the size of the
+        // cube and a cluster of 70. Each of the cluster's faces gathers 130 entries.
+        let normals = vec![DVec3::Z; 400];
+        let (boxes, first) = clustered(400, 60, &[70]);
+        let g = FaceGrid::new(&boxes, &normals).unwrap();
+        assert_eq!(g.big.len(), 60);
+        let wide = wide_faces(&g, &boxes, pad).expect("130 wide faces");
+        assert_eq!(wide.iter().filter(|&&w| w).count(), 130);
+        assert!(wide[first..].iter().all(|&w| w));
+    }
+
+    #[test]
+    fn issue_164_the_faces_are_counted_once_a_cell_holds_more_than_a_16th_of_them() {
+        // 320 faces, a 16th 20: a cluster of 20 in one cell leaves the faces uncounted, one of
+        // 21 has each counted once. Either way none is wide (a quarter is 80).
+        let normals = vec![DVec3::Z; 320];
+        for (c, counts) in [(20, 0), (21, 320)] {
+            let (boxes, _) = clustered(320, 0, &[c]);
+            let g = FaceGrid::new(&boxes, &normals).unwrap();
+            assert_eq!(g.bins.values().map(Vec::len).max(), Some(c));
+            GRID_COUNTS.with(|k| k.set(0));
+            assert_eq!(wide_faces(&g, &boxes, POINT_MERGE * 2.0), None);
+            assert_eq!(GRID_COUNTS.with(|k| k.get()), counts, "a cluster of {c}");
+        }
+    }
+
+    #[test]
+    fn issue_164_check_4_asks_the_bins_only_for_wide_faces() {
+        let b = NormalBins::new(&[DVec3::Z, DVec3::X]).unwrap();
+        let wide = [true, false];
+        assert!(bins_for(Some(&b), Some(&wide), 0).is_some());
+        assert!(bins_for(Some(&b), Some(&wide), 1).is_none());
+        assert!(bins_for(Some(&b), None, 0).is_none());
+        assert!(bins_for(None, Some(&wide), 0).is_none());
+    }
+
+    #[test]
+    fn issue_164_a_fin_among_wide_faces_is_found_through_the_bins() {
+        // A sheet (a fin of no thickness) inside a pyramid: its two faces share every corner,
+        // so only check 4 finds them, and they sit among the pyramid's wide faces, where check
+        // 4 asks the bins. What it finds is what trying every face finds.
+        for n in [200usize, 400] {
+            let p = joined(
+                pyramid_polys(n, 1.0, 0.5),
+                sheet_polys(v(0.0, 0.0, 0.1), v(0.1, 0.0, 0.1), v(0.0, 0.1, 0.15)),
+            );
+            let b = Brep::build(&p).unwrap();
+            let (boxes, normals) = boxes_and_normals(&b);
+            let g = FaceGrid::new(&boxes, &normals).unwrap();
+            let wide = wide_faces(&g, &boxes, POINT_MERGE * 2.0).expect("bins made");
+            assert!(wide[boxes.len() - 2..].iter().all(|&w| w), "pyramid {n}");
+            let want = detail(&b, false);
+            assert!(
+                matches!(want, Some(SelfHit::FacesOverlap { .. })),
+                "{want:?}"
+            );
+            assert_eq!(detail_binning(&b, true), (want, true), "pyramid {n}");
+        }
+    }
+
+    /// Faces of random boxes, some a fifth of a cell, some spanning several and six in the
+    /// always-tried list, and random queries round them, from `seed`.
     fn random_grid(seed: u64) -> (FaceGrid, Vec<(DVec3, DVec3)>, impl FnMut() -> f64) {
         let mut rnd = lcg(seed);
         let n = 300;
         let boxes: Vec<(DVec3, DVec3)> = (0..n)
             .map(|i| {
                 let lo = v(rnd() * 10.0, rnd() * 10.0, rnd() * 10.0);
-                (lo, lo + DVec3::splat(if i < 160 { 0.1 } else { 0.5 }))
+                (
+                    lo,
+                    lo + DVec3::splat([0.1, 0.5, 8.0][(i >= 160) as usize + (i >= 294) as usize]),
+                )
             })
             .collect();
         let normals = vec![DVec3::new(0.6, 0.0, 0.8); n];
@@ -1707,10 +1876,12 @@ mod tests {
 
     #[test]
     fn issue_164_a_grid_query_counts_what_it_would_gather() {
-        // `gathers` is the number of entries `near` gathers, counted without gathering them,
-        // whichever way the query goes (its own cells or the occupied ones), or a number past
-        // `cap` once it passes it.
+        // `gathers` is the number of entries `near` gathers, the always-tried list's and the
+        // cells', counted without gathering them, whichever way the query goes (its own cells or
+        // the occupied ones), or a number past `cap` once it passes it.
         let (g, _, mut rnd) = random_grid(0x0164_0177);
+        assert_eq!(g.big.len(), 6);
+        let fullest = g.bins.values().map(Vec::len).max().unwrap();
         let mut walked = 0;
         for round in 0..500 {
             let lo = v(rnd() * 12.0 - 1.0, rnd() * 12.0 - 1.0, rnd() * 12.0 - 1.0);
@@ -1719,9 +1890,9 @@ mod tests {
             walked += usize::from(walks);
             let counted = g.gathers(lo, hi, 0.0, usize::MAX);
             if out.len() < g.faces {
-                assert_eq!(counted, gathered, "round {round}");
+                assert_eq!(counted, g.big.len() + gathered, "round {round}");
             } else {
-                assert!(counted >= gathered, "round {round}");
+                assert!(counted >= g.big.len() + gathered, "round {round}");
             }
             for cap in [0, 5, 64] {
                 let capped = g.gathers(lo, hi, 0.0, cap);
@@ -1729,6 +1900,8 @@ mod tests {
                     capped == counted || (capped > cap && capped <= counted),
                     "round {round}"
                 );
+                // It stops at the first cell that takes it past `cap`.
+                assert!(capped <= cap.max(g.big.len()) + fullest, "round {round}");
             }
         }
         assert!(walked > 0, "some queries walk the occupied cells");
@@ -1736,7 +1909,7 @@ mod tests {
 
     #[test]
     fn a_grid_query_finds_every_face_within_its_pad_on_both_sides() {
-        // boardfoot's planted fault on #177: the query's high corner taken without its pad
+        // A fault planted on #177: the query's high corner taken without its pad
         // passed every test (main has the same line). Every face whose box meets the query's
         // box grown by `pad`, on either side, is handed back, with pads up to a few cells.
         let (g, boxes, mut rnd) = random_grid(0x0177_0123);
@@ -1925,7 +2098,7 @@ mod tests {
         // a scatter of cubes, some touching it. Through the grid and the normal bins, and
         // trying every face and every pair, the first contact reported is the same.
         let mut rnd = lcg(0x2026_0164_u64);
-        let (mut hits, mut sheets_hit) = (0, 0);
+        let (mut hits, mut sheets_hit, mut fins_hit) = (0, 0, 0);
         for round in 0..120 {
             let axis = if rnd() < 0.5 {
                 DVec3::Z
@@ -1955,14 +2128,27 @@ mod tests {
                 };
                 p = joined(p, cube_polys(o, 0.05 + rnd() * 0.3));
             }
+            // Every other pyramid holds a fin, a sheet among its wide faces, which check 4
+            // finds through the bins.
+            let fin = round % 8 == 1;
+            if fin {
+                let mut inside = || v(rnd() * 0.4 - 0.2, rnd() * 0.4 - 0.2, 0.05 + rnd() * 0.2);
+                p = joined(p, sheet_polys(inside(), inside(), inside()));
+            }
             let b = Brep::build(&p).unwrap();
             let want = detail(&b, false);
             assert_eq!(detail(&b, true), want, "round {round}");
             hits += want.is_some() as usize;
-            sheets_hit += matches!(want, Some(SelfHit::FacesOverlap { .. })) as usize;
+            let overlap = matches!(want, Some(SelfHit::FacesOverlap { .. })) as usize;
+            if fin {
+                fins_hit += overlap;
+            } else {
+                sheets_hit += overlap;
+            }
         }
         assert!(hits >= 60, "{hits} of 120 found a contact");
         assert_eq!(sheets_hit, 30, "every sheet reached check 4");
+        assert!(fins_hit >= 5, "{fins_hit} of 15 fins found by check 4");
     }
 
     #[test]
