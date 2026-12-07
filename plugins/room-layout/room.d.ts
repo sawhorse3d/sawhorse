@@ -95,7 +95,7 @@ export interface FrameBox {
 export interface Finding {
   tone: "error" | "warning" | "info";
   text: string;
-  fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor" | "run" | "tall" | "depth"; run?: string; half?: number; to?: number; cab?: number; what?: string; wall?: WallKey; cabs?: number[] };
+  fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor" | "run" | "runs" | "tall" | "depth"; run?: string; half?: number; to?: number; cab?: number; what?: string; wall?: WallKey; cabs?: number[] };
   /** Free space on a run a cabinet could stand in: from `a` to `b` from the run's left end, and where that is in words ("at its right end"). */
   fill?: { run: string; a: number; b: number; where: string };
 }
@@ -198,6 +198,7 @@ export type Stood = { s0: number; s1: number; z0: number; z1: number; name: stri
 export function standingOn(room: Room, wall: WallKey, cabs: Cab[]): Stood[];
 export function sideCatches(stood: Stood[], z0: number, z1: number): { low: { s: number; caught: Caught }[]; high: { s: number; caught: Caught }[] };
 export function withRun(room: Room, run: Run): Room;
+export function looseRuns(room: Room, loose: Cab[], fmt: (m: number) => string): { room: Room; made: Run[]; on: number[]; left: { cab: number; text: string }[] };
 export function nextRunId(runs: Run[]): string;
 export function clearOfDoors(room: Room, r: Run, keep: number): Run | null;
 export function uppersOver(room: Room, under: Run[], sz: Sizes): Run[];

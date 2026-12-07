@@ -41,7 +41,8 @@ test("Uppers over it makes an upper per base cabinet, joints in line, in one und
   const before = (await solids(page)).length;
   await action(page, rows, "overGo_uppers").click();
   await expect(hint(page)).toContainText("Made 3 uppers over the row.");
-  expect((await topNames(page)).filter((n) => /^Wall \d$/.test(n)).sort()).toEqual(["Wall 1", "Wall 2", "Wall 3"]);
+  // They hang on wall 1 with no run: the room makes run B for them and labels them, with no button pressed.
+  await expect.poll(async () => (await topNames(page)).filter((n) => /^B\d · Wall \d$/.test(n)).length).toBe(3);
 
   // Their side panels (39 in tall, from 54 in up): the outer edges are the bases' joints, 0, 30, 48 and 72 in; 12 in deep from the wall.
   const sides = (await solids(page)).filter((s) => s.min[2] > 53.9 && s.max[2] < 93.1 && s.max[0] - s.min[0] < 1);
@@ -55,9 +56,6 @@ test("Uppers over it makes an upper per base cabinet, joints in line, in one und
   expect(Math.max(...sides.map((s) => s.max[1]))).toBeCloseTo(12, 2);
   expect((await solids(page)).length).toBeGreaterThan(before);
 
-  // The room: three uppers on wall 1 have no run, and one button makes the run for them (labelled in the same step).
-  await expect(room(page)).toContainText("3 uppers on wall 1 have no run.");
-  await room(page).getByRole("button", { name: /^Make run B for them$/ }).click();
   await expect(room(page)).not.toContainText("have no run");
   await expect(room(page)).toContainText("6 cabinets on 2 runs");
   await expect.poll(async () => (await topNames(page)).filter((n) => /^B\d · Wall \d$/.test(n)).length).toBe(3);

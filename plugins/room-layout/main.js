@@ -18,7 +18,7 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, plugin, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frameUnder, halfOf, halvesAcross, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, movedBox, nearestWall, nextRunId, packPlan, readHeights, runLeft, readRoom, runEnds, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain, withRun } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frameUnder, halfOf, halvesAcross, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, movedBox, nearestWall, nextRunId, packPlan, readHeights, runLeft, readRoom, runEnds, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain, looseRuns, withRun } from "./room.js";
 import { MOST, tips } from "./tips.js";
 import { deletedFromRun, REFIT_TITLE, refitLine } from "./refit.js";
 import { aimHeight, faceLines, wallUnderRay } from "./aim.js";
@@ -505,6 +505,42 @@ async function makeRunFor(wall, ids) {
   if (ok) await ui.notify(`Run ${made.run.id}: ${fmtU(made.run.to - made.run.from)} on wall ${wallName(wall)}, with ${mine.length} ${mine.length === 1 ? "cabinet" : "cabinets"}.`);
 }
 
+/** Put the cabinets that stand against a wall with no run on runs (room.js looseRuns), labelled by them, as one undo step; what was
+ * made is said. `only`: do it only when one of these cabinets is among them (the ones just made or moved). Nothing is done, and
+ * nothing said, when no run can be made. @param {Set<number>} [only] @returns {Promise<boolean>} whether the model was changed */
+async function adoptLoose(only) {
+  const cabs = await cabinets();
+  const loose = membership(room, cabs).loose.filter((c) => isPlain(c.node.transform));
+  const x = looseRuns(room, loose, fmtU);
+  if (!x.made.length || (only && !x.on.some((id) => only.has(id)))) return false;
+  const ids = [...new Set(x.made.map((r) => r.id))];
+  const ok = await build(x.room, `Put ${x.on.length} ${x.on.length === 1 ? "cabinet" : "cabinets"} on ${ids.length === 1 ? `run ${ids[0]}` : "runs"}`, (b) => void relabel(b, cabs, x.room), cabs);
+  if (ok) await ui.notify(`${x.on.length} ${x.on.length === 1 ? "cabinet is" : "cabinets are"} on ${ids.length === 1 ? `run ${ids[0]}` : `runs ${ids.join(", ")}`} now.`);
+  return ok;
+}
+
+/** Where each cabinet stood at the room's last look (its place, rounded), by its id: a cabinet new since then, or moved, that stands
+ * against a wall with no run is put on one at once. Null until the first look at a document. @type {Map<number, string> | null} */
+let stood = null;
+/** A cabinet's place as `stood` keeps it. @param {Cab} c */
+const placeKey = (c) => c.world.translation.map((v) => Math.round(v * 1e4)).join(",");
+
+/** After a cabinet is made or moved against a wall with no run: its run is made, or the one it touches lengthened, as a step of
+ * the room's own. Never on the first look at a document (the check offers a button), never after an undo (the person could not
+ * get back past it), never inside an open group. @returns {Promise<boolean>} whether the model was changed */
+async function adoptNew() {
+  const before = stood;
+  stood = new Map(lastCabs.map((c) => [c.id, placeKey(c)]));
+  if (!before || groupId == null || room.sketch) return false;
+  const fresh = new Set(lastCabs.filter((c) => before.get(c.id) !== placeKey(c)).map((c) => c.id));
+  if (!fresh.size) return false;
+  const doc = await model.document();
+  if (doc.canRedo || doc.context != null) return false;
+  const done = await adoptLoose(fresh);
+  if (done) stood = new Map((await cabinets()).map((c) => [c.id, placeKey(c)]));
+  return done;
+}
+
 /** A tall cabinet on a base run goes on a tall run (tallrun.js): the base run stops at it, a tall run is lengthened or made under
  * it, and the labels follow, in one undo step. @param {number} id */
 async function putOnTallRun(id) {
@@ -653,7 +689,7 @@ function body() {
   findings.slice(0, 12).forEach((f, k) => {
     out.push({ type: "note", id: `f${k}`, text: f.text, tone: f.tone });
     if (f.fill) out.push({ type: "button", id: `gap${k}`, label: `Fill the ${fmtU(f.fill.b - f.fill.a)}` });
-    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? (f.fix.half != null ? `Stop run ${f.fix.run} at half wall H${f.fix.half}` : `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}`) : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmtU(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs and top to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : f.fix.kind === "run" ? `Make run ${f.fix.run} for them` : f.fix.kind === "floor" ? (f.fix.what === "frame" ? "Put it on its base frame" : "Put it on the floor") : f.fix.kind === "depth" ? `Make run ${f.fix.run} ${fmtU(f.fix.to ?? 0)} deep` : f.fix.kind === "tall" ? tallButton(f.fix.what ?? "it") : "Label cabinets", primary: f.tone === "error" });
+    if (f.fix) out.push({ type: "button", id: `fix${k}`, label: f.fix.kind === "pack" ? `Close gaps in run ${f.fix.run}` : f.fix.kind === "shorten" ? (f.fix.half != null ? `Stop run ${f.fix.run} at half wall H${f.fix.half}` : `Stop run ${f.fix.run} at the ${f.fix.what ?? "door"}`) : f.fix.kind === "place" ? "Place it" : f.fix.kind === "change" ? `Change run ${f.fix.run}` : f.fix.kind === "lower" ? `Make H${f.fix.half} ${fmtU(f.fix.to ?? 0)} high` : f.fix.kind === "heights" ? "Set runs and top to the project's heights" : f.fix.kind === "close" ? "Close the room" : f.fix.kind === "tops" ? "Fit the countertops to the cabinets" : f.fix.kind === "run" ? `Make run ${f.fix.run} for them` : f.fix.kind === "runs" ? "Put them on runs" : f.fix.kind === "floor" ? (f.fix.what === "frame" ? "Put it on its base frame" : "Put it on the floor") : f.fix.kind === "depth" ? `Make run ${f.fix.run} ${fmtU(f.fix.to ?? 0)} deep` : f.fix.kind === "tall" ? tallButton(f.fix.what ?? "it") : "Label cabinets", primary: f.tone === "error" });
   });
   if (settings.tipsOn && hasPlan()) {
     out.push({ type: "note", id: "tipsHead", text: !tipList.length ? "Tips: none for this room." : tipList.length > MOST ? `Tips (first ${MOST} of ${tipList.length})` : "Tips", tone: "info" });
@@ -878,6 +914,8 @@ function refresh() {
       ({ cabs: lastCabs, frames: lastFrames } = look);
       // A cabinet deleted from a run: the room fits itself to the ones left, and is read again as it then stands.
       if (await refitAfterDelete(look.ids)) ({ cabs: lastCabs, frames: lastFrames } = await scan());
+      // A cabinet made or moved against a wall with no run: the room makes its run, and is read again as it then stands.
+      if (await adoptNew()) ({ cabs: lastCabs, frames: lastFrames } = await scan());
       // As the model has it (an undo or the Tags pane may have changed it).
       const solids = await model.solids();
       const walls = solids.filter((x) => x.tag === WALLS_TAG);
@@ -1083,6 +1121,7 @@ panel = await ui.registerPanel({
         editRun = f.run;
       }
       else if (f?.kind === "run" && f.wall != null && f.cabs) await makeRunFor(f.wall, f.cabs);
+      else if (f?.kind === "runs") await adoptLoose();
       else if (f?.kind === "tops") await build(room, "Fit the countertops to the cabinets");
       else if (f?.kind === "floor" && f.cab != null) await putOnFloor(f.cab);
       else if (f?.kind === "tall" && f.cab != null) await putOnTallRun(f.cab);
@@ -1911,8 +1950,9 @@ events.on("documentOpened", () => {
   // Walls half drawn belong to the document that closed.
   chain = [];
   kinds = [];
-  // And so do the cabinets last seen: nothing was deleted from this one.
+  // And so do the cabinets last seen: nothing was deleted from this one, and none of its cabinets is new.
   seen = null;
+  stood = null;
   later();
 });
 events.on("unitsChanged", later);

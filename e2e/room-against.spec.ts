@@ -67,11 +67,13 @@ test("right-click the side of a cabinet on a run: the selected cabinet stands be
   await start(page, true);
   await drawRoom(page, 96, 60);
   await generate(page, "Cabinet 1");
-  // Cabinet 1 against wall 1 at 24 to 48 in: run A. Cabinet 2 is made where Cabinet 1 was, on no run.
+  // Cabinet 1 against wall 1 at 24 to 48 in: run A. Cabinet 2 is made where Cabinet 1 was, at 0 to 24 in with its back on wall 1:
+  // the room lengthens run A to hold it (48 in), with no button pressed.
   await placeAt(page, 36, 3);
   await expect.poll(() => names(page)).toContain("A1 · Cabinet 1");
   await empty(page);
   await generate(page, "Cabinet 2");
+  await expect.poll(async () => (await names(page)).some((n) => /^A\d · Cabinet 2$/.test(n))).toBe(true);
   // With the walls hidden Cabinet 1's side is in sight from the right (+x).
   await fld(page, roomPanel, "walls").selectOption("hidden");
   await page.getByRole("button", { name: "Right", exact: true }).click();
@@ -81,7 +83,8 @@ test("right-click the side of a cabinet on a run: the selected cabinet stands be
   // Cabinet 1's side at x = 48, 12 in from the wall, 17 in up.
   await rightClick(page, [48, 12, 17]);
   await expect.poll(async () => (await names(page)).some((n) => /^A\d · Cabinet 2$/.test(n))).toBe(true);
-  await expect(hint(page)).toContainText("Run A: 48 in on wall 1.");
+  // The run is lengthened to hold it at 48 to 72 in, and keeps the 24 in it left (the room says what is free there).
+  await expect(hint(page)).toContainText("Run A: 72 in on wall 1.");
   // Side to side: the cabinets' top runs 24 to 72 in along the wall, its back on the wall.
   await expect.poll(async () => (await top(page))?.max[0]).toBeCloseTo(72, 2);
   const t = (await top(page))!;
@@ -90,8 +93,8 @@ test("right-click the side of a cabinet on a run: the selected cabinet stands be
   await expect(page.locator("main.vp")).toHaveAttribute("data-selection", "1");
 
   await page.keyboard.press("Control+z");
-  await expect.poll(() => names(page)).toContain("Cabinet 2");
-  expect((await top(page))?.max[0]).toBeCloseTo(48, 2);
+  await expect.poll(async () => (await top(page))?.max[0]).toBeCloseTo(48, 2);
+  expect((await names(page)).some((n) => /^A\d · Cabinet 2$/.test(n))).toBe(true);
 });
 
 test("with the walls Low, a right-click on a stand-in's face works as the wall's; with them Hidden there is no face to click", async ({ page }) => {

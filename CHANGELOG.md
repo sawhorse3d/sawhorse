@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Room layout: cabinets against a wall are put on runs, 2026-12-06)
+
+- **A cabinet made or moved against a wall is on a run at once.** A cabinet the Cabinet generator made "Right of" another, or one moved by hand, stood against the wall on no run until **Make run B for them** was pressed, and the Room panel offered nothing for it. The room now makes its run, or lengthens the run of its kind it touches, as a step of its own, and says so: "2 cabinets are on runs B, C now." Cabinets side by side are one run; a tall cabinet's run stops where base cabinets begin, as the countertop does; uppers have their own.
+- **A row that does not all fit still gets its runs.** One cabinet past the wall's end refused the whole row ("They run past the end of wall 1."). Those that fit go on runs, and each one left out says why with its number and **Place it**: "Drawer base 34 ends 2 in past the end of wall 1: make it narrower, or move the row.", "Trash 37 stands 3/16 in into the walkway on wall 2: move it (Place)."
+- **Never on opening a file, and never after an undo.** A file opened with such cabinets shows one button, **Put them on runs**. After an undo nothing is made, so the undo stands.
+- Nothing changes for a room whose cabinets are all on runs or stand clear of the walls: no step is made, and a test says so.
+
 ### Changed (Room layout: Place needs no run drawn first, 2026-12-06)
 
 - **An upper made beside a base cabinet hangs over it.** A wall cabinet generated "Right of" a base cabinet stands at the base's floor, and **Place** carried it to the wall at that height and refused it: "Wall 35 would be in Drawer base 33". Place now hangs an upper that stands low at the uppers' bottom (the project's, else **Runs › New run: Uppers**) in the run it starts. Over a base run's cabinets it hangs above them instead of being taken for a shallow base cabinet. One that hangs already keeps its height.

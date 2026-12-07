@@ -1586,9 +1586,76 @@ export function runFor(room, wall, cabs) {
   return { run: { id: nextRunId(room.runs), wall, from: Math.max(from, 0), to: Math.min(to, g.len), kind: up ? "wall" : cabs.some((c) => kindOf(c) === "tall") ? "tall" : "base", depth: Math.max(...cabs.map((c) => c.max[1] - c.min[1])), height: top - bottom, bottom } };
 }
 
+/** The runs that cabinets standing against walls with no run go on, made as the row stands: cabinets side by side are one run,
+ * a tall cabinet's run is a tall run and stops where base cabinets begin (the countertop stops there too), uppers have their own,
+ * and a run of its kind that the row touches is lengthened in place of a new one. A cabinet that cannot be on a run is left out
+ * with its line (`left`): past the wall's end by how much, in a door or walkway by how much, or where a run of another kind
+ * is. Uppers on a half wall are on no run and have no line here (the check says it for the group). `fmt` writes a length.
+ * @param {Room} room @param {Cab[]} loose the cabinets on no run @param {(m: number) => string} fmt
+ * @returns {{ room: Room, made: Run[], on: number[], left: { cab: number, text: string }[] }} `made`: the runs made or lengthened; `on`: the cabinets they take */
+export function looseRuns(room, loose, fmt) {
+  let next = room;
+  /** @type {Run[]} */
+  const made = [];
+  /** @type {number[]} */
+  const on = [];
+  /** @type {{ cab: number, text: string }[]} */
+  const left = [];
+  for (const grp of noRun(room, loose)) {
+    const g = face(room, grp.wall);
+    const name = wallName(grp.wall);
+    // Uppers on a half wall: no run takes them, and the check says so for the group, as it did.
+    if (grp.up && halfOf(room, grp.wall)) continue;
+    /** @type {{ c: Cab, s0: number, s1: number, kind: RunKind, z0: number, z1: number }[]} */
+    const fit = [];
+    for (const c of grp.cabs) {
+      const fp = footprint(c);
+      const ss = fp.corners.map((p) => project(g, p).s);
+      const s0 = Math.min(...ss);
+      const s1 = Math.max(...ss);
+      if (s0 < -TOL || s1 > g.len + TOL) {
+        left.push({ cab: c.id, text: `${bareName(c.name)} ends ${fmt(s0 < -TOL ? -s0 : s1 - g.len)} past the end of wall ${name}: make it narrower, or move the row.` });
+        continue;
+      }
+      const door = grp.up ? undefined : room.openings.find((o) => o.wall === grp.wall && o.kind !== "window" && o.from < s1 - TOL && o.to > s0 + TOL);
+      if (door) {
+        left.push({ cab: c.id, text: `${bareName(c.name)} stands ${fmt(Math.min(s1, door.to) - Math.max(s0, door.from))} into the ${door.kind} on wall ${name}: move it (Place).` });
+        continue;
+      }
+      fit.push({ c, s0, s1, kind: grp.up ? "wall" : kindOf(c) === "tall" ? "tall" : "base", z0: fp.z0, z1: fp.z1 });
+    }
+    fit.sort((x, y) => x.s0 - y.s0);
+    for (let i = 0; i < fit.length; ) {
+      let j = i + 1;
+      while (j < fit.length && fit[j].kind === fit[i].kind && fit[j].s0 <= fit[j - 1].s1 + TOL) j++;
+      const row = fit.slice(i, j);
+      i = j;
+      const kind = row[0].kind;
+      const from = row[0].s0;
+      const to = Math.max(...row.map((x) => x.s1));
+      const shares = (/** @type {Run} */ r) => r.wall === grp.wall && (grp.up ? r.kind === "wall" : r.kind !== "wall");
+      const J = next.runs.find((r) => shares(r) && r.kind === kind && from <= r.to + TOL && to >= r.from - TOL);
+      const clash = next.runs.find((r) => r !== J && shares(r) && from < r.to - TOL && to > r.from + TOL);
+      if (clash) {
+        for (const x of row) left.push({ cab: x.c.id, text: `${bareName(x.c.name)} stands where run ${clash.id} is: shorten the run first (Change run).` });
+        continue;
+      }
+      const bottom = grp.up ? Math.min(...row.map((x) => x.z0)) : 0;
+      /** @type {Run} */
+      const run = J
+        ? { ...J, from: Math.min(J.from, from), to: Math.max(J.to, to) }
+        : { id: nextRunId(next.runs), wall: grp.wall, from: Math.max(from, 0), to: Math.min(to, g.len), kind, depth: Math.max(...row.map((x) => x.c.max[1] - x.c.min[1])), height: Math.max(...row.map((x) => x.z1)) - bottom, bottom };
+      next = withRun(next, run);
+      made.push(run);
+      on.push(...row.map((x) => x.c.id));
+    }
+  }
+  return { room: next, made, on, left };
+}
+
 /** One thing the check found. `fix` names a one-click fix the panel offers: `lower` a half wall
  * to `to` high; `floor` puts cabinet `cab` on the floor (`what` "frame": on its base frame).
- * @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor" | "run" | "tall" | "depth", run?: string, half?: number, to?: number, cab?: number, what?: string, wall?: WallKey, cabs?: number[] }, fill?: { run: string, a: number, b: number, where: string } }} Finding */
+ * @typedef {{ tone: "error" | "warning" | "info", text: string, fix?: { kind: "pack" | "shorten" | "relabel" | "lower" | "place" | "change" | "heights" | "close" | "tops" | "floor" | "run" | "runs" | "tall" | "depth", run?: string, half?: number, to?: number, cab?: number, what?: string, wall?: WallKey, cabs?: number[] }, fill?: { run: string, a: number, b: number, where: string } }} Finding */
 
 /** Everything that would not fit, or would not be cut as meant: cabinets past their run's ends,
  * cabinets in each other (in corners too), base and tall cabinets in front of a door or walkway,
@@ -1692,7 +1759,15 @@ export function check(room, cabs, fmt, project = null, frames = []) {
     const n = grp.cabs.length;
     const lead = `${n} ${grp.up ? (n === 1 ? "upper" : "uppers") : n === 1 ? "cabinet" : "cabinets"} on wall ${wallName(grp.wall)} ${n === 1 ? "has" : "have"} no run.`;
     const r = runFor(room, grp.wall, grp.cabs);
-    out.push("error" in r ? { tone: "info", text: `${lead} ${r.error}` } : { tone: "info", text: lead, fix: { kind: "run", run: r.run.id, wall: grp.wall, cabs: grp.cabs.map((c) => c.id) } });
+    if (!("error" in r)) {
+      out.push({ tone: "info", text: lead, fix: { kind: "run", run: r.run.id, wall: grp.wall, cabs: grp.cabs.map((c) => c.id) } });
+      continue;
+    }
+    // One run cannot take them all: those that fit still go on runs, and each one left out says why with its number.
+    const part = looseRuns(room, grp.cabs, fmt);
+    if (part.on.length) out.push({ tone: "info", text: `${part.on.length} of the ${n} on wall ${wallName(grp.wall)} with no run can be on ${part.made.length === 1 ? "one" : "runs"}.`, fix: { kind: "runs" } });
+    for (const x of part.left) out.push({ tone: "warning", text: x.text, fix: { kind: "place", cab: x.cab } });
+    if (!part.on.length && !part.left.length) out.push({ tone: "info", text: `${lead} ${r.error}` });
   }
   // Cabinets in each other.
   const fps = cabs.map((c) => ({ c, ...footprint(c) }));

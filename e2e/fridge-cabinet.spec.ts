@@ -77,13 +77,18 @@ test("a cabinet over the refrigerator fills the space between two pantries, and 
   await expect(action(page, panel, "overFridge")).toBeVisible();
   await expect(fld(page, panel, "overDepth")).toHaveValue(/^24\b/);
   const beforeOver = await topNumber(page);
+  // The cabinet's own parts: made after this, and above the fridge (the room, built again for the cabinet's run, is made after it
+  // too: its walls and floor marks start lower, and the run's mark on the wall is no wider than the cabinet).
+  const overParts = async () => (await madeAfter(page, beforeOver)).filter((s) => s.min[2] > fridge.max[2] - 0.01);
   await action(page, panel, "overFridge").click();
   await expect(hint(page)).toContainText(/Made Wall \d+/);
-  const overName = (await topNames(page)).find((n) => /^Wall \d+$/.test(n));
+  // It hangs on the wall with no run: the room makes its run and labels it, with no button pressed.
+  await expect.poll(async () => (await topNames(page)).some((n) => /^[A-Z]\d · Wall \d+$/.test(n))).toBe(true);
+  const overName = (await topNames(page)).find((n) => /^[A-Z]\d · Wall \d+$/.test(n));
   expect(overName, "the cabinet over the fridge").toBeTruthy();
 
   // Its box in inches: between the pantries' inner faces, from 1 in above the fridge to 93 in (the upper top), its back on the wall.
-  const over = boxOf(await madeAfter(page, beforeOver));
+  const over = boxOf(await overParts());
   expect(over.min[0]).toBeCloseTo(gap.left, 1);
   expect(over.max[0]).toBeCloseTo(gap.right, 1);
   expect(over.min[2]).toBeCloseTo(fridge.max[2] + 1, 2);
@@ -108,24 +113,29 @@ test("a cabinet over the refrigerator fills the space between two pantries, and 
   // A depth of 12 in: rebuilt in place (its back stays on the wall, its width and height the same).
   await type(page, "depth", "12");
   await expect.poll(async () => {
-    const now = boxOf(await madeAfter(page, beforeOver));
+    const now = boxOf(await overParts());
     return now.max[1] - now.min[1];
   }).toBeLessThan(depthBefore - 11);
-  const shallow = boxOf(await madeAfter(page, beforeOver));
+  const shallow = boxOf(await overParts());
   expect(shallow.min[1]).toBeCloseTo(over.min[1], 1);
   expect(shallow.max[0] - shallow.min[0]).toBeCloseTo(over.max[0] - over.min[0], 1);
   expect(shallow.max[2] - shallow.min[2]).toBeCloseTo(over.max[2] - over.min[2], 1);
-  expect(await topNames(page)).toContain(overName);
+  // Rebuilt, it has its own name again (a rebuilt cabinet's run label comes back with Label cabinets, as on any run).
+  const bare = overName!.replace(/^[A-Z]\d · /, "");
+  expect((await topNames(page)).some((n) => n.endsWith(bare))).toBe(true);
 
   // With the screenshot, the walls' taking down is an undo step of its own between them: the undo steps are checked without it.
   if (process.env.FRIDGE_SHOTS) return;
-  // Two undo steps: the depth change, then the making (each a step of its own, as made).
+  // Three undo steps: the depth change, the run the room made for it, then the making (each a step of its own, as made).
   await page.keyboard.press("Control+z");
   await expect.poll(async () => {
-    const b = boxOf(await madeAfter(page, beforeOver));
+    const b = boxOf(await overParts());
     return b.max[1] - b.min[1];
   }).toBeGreaterThan(depthBefore - 1);
   await expect.poll(async () => await topNames(page)).toContain(overName);
   await page.keyboard.press("Control+z");
   await expect.poll(async () => await topNames(page)).not.toContain(overName);
+  await expect.poll(async () => (await topNames(page)).some((n) => /^Wall \d+$/.test(n))).toBe(true);
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await topNames(page)).some((n) => /Wall \d+$/.test(n))).toBe(false);
 });
