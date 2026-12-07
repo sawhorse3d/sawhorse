@@ -136,6 +136,69 @@ fn sphere(n: usize, m: usize) -> Polys {
     }
 }
 
+/// A turned leg 0.7 m long: `n` sides round, `k` bands along it whose radius swells and
+/// narrows (beads and coves), each band's sides quads, the two ends one face each.
+fn turned_leg(n: usize, k: usize) -> Polys {
+    let r = |j: usize| {
+        let t = j as f64 / k as f64;
+        0.02 + 0.008 * (t * 9.0 * std::f64::consts::PI).sin().abs() + 0.01 * t
+    };
+    let mut points = Vec::new();
+    for j in 0..=k {
+        let z = 0.7 * j as f64 / k as f64;
+        for i in 0..n {
+            let a = std::f64::consts::TAU * i as f64 / n as f64;
+            points.push(DVec3::new(r(j) * a.cos(), r(j) * a.sin(), z));
+        }
+    }
+    let at = |j: usize, i: usize| j * n + i % n;
+    let mut faces = vec![
+        PolyFace::new((0..n).rev().map(|i| at(0, i)).collect(), vec![]),
+        PolyFace::new((0..n).map(|i| at(k, i)).collect(), vec![]),
+    ];
+    for j in 0..k {
+        for i in 0..n {
+            faces.push(PolyFace::new(
+                vec![at(j, i), at(j, i + 1), at(j + 1, i + 1), at(j + 1, i)],
+                vec![],
+            ));
+        }
+    }
+    Polys {
+        points,
+        faces,
+        user_edges: Default::default(),
+    }
+}
+
+/// A cylinder of `n` sides, radius 1 and 0.5 tall, each end a fan of `n` triangles round a
+/// centre corner (`3 n` faces): every triangle reaches the centre, as a pyramid's sides reach
+/// its apex.
+fn fan_ended_cylinder(n: usize) -> Polys {
+    let mut points: Vec<DVec3> = Vec::new();
+    for z in [0.0, 0.5] {
+        for i in 0..n {
+            let t = std::f64::consts::TAU * i as f64 / n as f64;
+            points.push(DVec3::new(t.cos(), t.sin(), z));
+        }
+    }
+    points.push(DVec3::new(0.0, 0.0, 0.0));
+    points.push(DVec3::new(0.0, 0.0, 0.5));
+    let (low, high) = (2 * n, 2 * n + 1);
+    let mut faces = Vec::new();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        faces.push(PolyFace::new(vec![i, j, n + j, n + i], vec![]));
+        faces.push(PolyFace::new(vec![low, j, i], vec![]));
+        faces.push(PolyFace::new(vec![high, n + i, n + j], vec![]));
+    }
+    Polys {
+        points,
+        faces,
+        user_edges: Default::default(),
+    }
+}
+
 /// A unit box whose top is a `k` by `k` grid of triangles (two to a square).
 fn grid_topped_box(k: usize) -> Polys {
     let mut points = vec![
@@ -233,7 +296,7 @@ fn time(what: &str, p: &Polys, runs: usize) {
     }
     secs.sort_by(f64::total_cmp);
     println!(
-        "[intersect-perf] {what} ({} faces): {:.3} s median of {runs}, {:.3} to {:.3} s; found {found:?}",
+        "[intersect-perf] {what} ({} faces): {:.4} s median of {runs}, {:.4} to {:.4} s; found {found:?}",
         p.faces.len(),
         secs[secs.len() / 2],
         secs[0],
@@ -271,6 +334,30 @@ fn self_intersection_timings() {
         "comb, 2,000 teeth 5 cm wide",
         &comb(2_000, 0.05, 0.1, 0.02),
         11,
+    );
+}
+
+/// Round solids, where nearly every face's normal is its own (boardfoot on #177: the normal
+/// bins made them a sixth slower). Compare the fastest runs.
+#[test]
+#[ignore = "a timing, run on demand in release"]
+fn self_intersection_timings_round() {
+    time("sphere, 51 by 25", &sphere(51, 25), 101);
+    time("sphere, 75 by 35", &sphere(75, 35), 101);
+    time("turned leg, 48 by 39", &turned_leg(48, 39), 101);
+    time("turned leg, 128 by 199", &turned_leg(128, 199), 21);
+    time("sphere, 500 by 250", &sphere(500, 250), 3);
+}
+
+/// A cylinder whose ends are fans of triangles, slow for the pyramid's reason (boardfoot on
+/// #177: 119 s before #164 on his machine). One run, about two minutes.
+#[test]
+#[ignore = "a timing, run on demand in release"]
+fn self_intersection_timing_fan_ended_cylinder() {
+    time(
+        "cylinder with fan ends, 10,000 sides",
+        &fan_ended_cylinder(10_000),
+        1,
     );
 }
 
