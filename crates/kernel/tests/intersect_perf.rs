@@ -337,9 +337,9 @@ fn self_intersection_timings() {
     );
 }
 
-/// Round solids, where nearly every face's normal is its own (#177: the normal bins made them
-/// 11 to 24% slower). A sphere of few bands, its poles full, still makes the bins. Compare
-/// the fastest runs.
+/// Round solids, where nearly every face's normal is its own, so the normal bins would save
+/// nothing. A sphere of few bands, its poles full, still makes the bins. Compare the fastest
+/// runs.
 #[test]
 #[ignore = "a timing, run on demand in release"]
 fn self_intersection_timings_round() {
@@ -351,8 +351,8 @@ fn self_intersection_timings_round() {
     time("sphere, 500 by 250", &sphere(500, 250), 3);
 }
 
-/// A cylinder whose ends are fans of triangles, slow for the pyramid's reason (#177: 119 s
-/// before #164 on one machine). One run, about two minutes.
+/// A cylinder whose ends are fans of triangles, slow for the pyramid's reason: every triangle
+/// reaches the centre. One run, about two minutes.
 #[test]
 #[ignore = "a timing, run on demand in release"]
 fn self_intersection_timing_fan_ended_cylinder() {

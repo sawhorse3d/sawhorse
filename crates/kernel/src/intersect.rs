@@ -440,10 +440,8 @@ const NORMAL_BINS_MAX: usize = 64;
 /// [`NormalBins`] are made only when more faces than this are wide: their grid query would
 /// gather more entries than a quarter of the solid's faces (a pyramid's sides, each meeting
 /// about a quarter of the others' boxes). Elsewhere the grid's faces cost less to try than the
-/// bins to make and ask: on a sphere or a turned leg, where nearly every face has a bin to
-/// itself, the check took 11 to 24% longer with them (#177). A sphere's widest query, at a
-/// pole, gathers entries numbering 1 to 10% of its faces; a prism's or a comb's few wide faces
-/// are its ends.
+/// bins to make and ask: on a sphere or a turned leg nearly every face has a bin to itself,
+/// and the grid hands check 4 a few faces. A prism's or a comb's few wide faces are its ends.
 const BINS_AFTER: usize = 64;
 
 /// Which faces check 4 asks [`NormalBins`] for: those whose query of `grid` (each face's box
@@ -453,10 +451,10 @@ const BINS_AFTER: usize = 64;
 /// A guess skips the counting: when the always-tried list holds no more than [`BINS_AFTER`]
 /// faces and no cell more than a 16th of them, nothing is counted and `None` comes back. A face
 /// outside the list mostly meets a few cells, so it gathers a quarter only from full ones; one
-/// spanning many cells could still, and is then tried through the grid. Counting made the check
-/// on a sphere of 249,000 faces 2.3 to 5.8% slower; a sphere's fullest cell holds 0.3 to 3.6%
-/// of its faces, a pyramid's all of them. Only the time depends on this, never what is found:
-/// either list holds every face check 4 must try.
+/// spanning many cells could still, and is then tried through the grid. A pyramid's fullest
+/// cell holds all its faces; the spheres and turned legs tested hold no cell that full, so
+/// they skip the count. Only the time depends on this, never what is found: either list holds
+/// every face check 4 must try.
 fn wide_faces(grid: &FaceGrid, boxes: &[(DVec3, DVec3)], pad: f64) -> Option<Vec<bool>> {
     let fullest = grid.bins.values().map(Vec::len).max().unwrap_or(0);
     if grid.big.len() <= BINS_AFTER && fullest <= boxes.len() / 16 {
@@ -473,8 +471,8 @@ fn wide_faces(grid: &FaceGrid, boxes: &[(DVec3, DVec3)], pad: f64) -> Option<Vec
 /// The side of a bin of [`NormalBins`], along each component of a normal. Two normals `a`
 /// and `b` within [`UNIT_NORMAL`] of unit length that check 4's parallel test lets through
 /// (`|a . b| >= 1 - PLANES_PARALLEL`) have `|a - b|^2` or `|a + b|^2` at most
-/// `4 UNIT_NORMAL + 2 UNIT_NORMAL^2 + 2 PLANES_PARALLEL` (about 6e-9: they are about 7.7e-5
-/// apart), under one bin's side, so in each component they fall in one bin or the next. The
+/// `4 UNIT_NORMAL + 2 UNIT_NORMAL^2 + 2 PLANES_PARALLEL` (about 6e-9: they are at most about
+/// 7.75e-5 apart), under one bin's side, so in each component they fall in one bin or the next. The
 /// assertion below holds the three constants to that.
 const NORMAL_CELL: f64 = 1.0 / 4096.0;
 const _: () = assert!(
@@ -1660,18 +1658,22 @@ mod tests {
 
     #[test]
     fn issue_164_a_round_solid_makes_no_normal_bins() {
-        // #177: on a sphere or a turned leg nearly every face has a bin to itself, so making
-        // the bins cost 11 to 24% more time, and more memory, and saved nothing: the grid
-        // already hands check 4 a few faces. A sphere's widest query, at a pole, gathers
-        // entries numbering 1 to 10% of its faces. The bins are made only when more than
-        // BINS_AFTER faces are wide, and then once.
-        for (n, m) in [(51, 25), (75, 35), (200, 60)] {
-            let b = Brep::build(&sphere_polys(n, m)).unwrap();
-            assert_eq!(detail_binning(&b, true), (None, false), "sphere {n} by {m}");
-        }
-        for (n, k) in [(48, 39), (128, 199)] {
-            let b = Brep::build(&turned_leg(n, k)).unwrap();
-            assert_eq!(detail_binning(&b, true), (None, false), "leg {n} by {k}");
+        // On a sphere or a turned leg nearly every face has a bin to itself, so the bins would
+        // cost time and memory and save nothing: the grid already hands check 4 a few faces.
+        // The bins are made only when more than BINS_AFTER faces are wide, and then once. These
+        // solids hold no cell more than a 16th full, so their faces are not even counted.
+        let round = [
+            sphere_polys(51, 25),
+            sphere_polys(75, 35),
+            sphere_polys(200, 60),
+        ]
+        .into_iter()
+        .chain([turned_leg(48, 39), turned_leg(128, 199)]);
+        for (i, p) in round.enumerate() {
+            let b = Brep::build(&p).unwrap();
+            GRID_COUNTS.with(|c| c.set(0));
+            assert_eq!(detail_binning(&b, true), (None, false), "round solid {i}");
+            assert_eq!(GRID_COUNTS.with(|c| c.get()), 0, "round solid {i}");
         }
         // A sphere of six bands crowds its poles: more than a 16th of its faces in a cell, and
         // more than 64 faces wide. It makes the bins (and its check is faster with them).
@@ -1909,9 +1911,8 @@ mod tests {
 
     #[test]
     fn a_grid_query_finds_every_face_within_its_pad_on_both_sides() {
-        // A fault planted on #177: the query's high corner taken without its pad
-        // passed every test (main has the same line). Every face whose box meets the query's
-        // box grown by `pad`, on either side, is handed back, with pads up to a few cells.
+        // Every face whose box meets the query's box grown by `pad`, on either side, is handed
+        // back, with pads up to a few cells: the high corner taken without its pad fails.
         let (g, boxes, mut rnd) = random_grid(0x0177_0123);
         for round in 0..500 {
             let lo = v(rnd() * 10.0, rnd() * 10.0, rnd() * 10.0);
