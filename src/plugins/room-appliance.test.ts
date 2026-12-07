@@ -287,7 +287,7 @@ describe("countertops against an appliance", () => {
 describe("a run with more than one space that holds the appliance", () => {
   type Field = { id: string; type: string; label?: string; text?: string; disabled?: boolean };
   const state = (kind: "range" | "refrigerator", runId = "") => Object.assign(applianceState, { kind, run: runId, edit: 0 });
-  const buttons = (room: Room, cabs: Cab[]) => (applianceSection(room, true, cabs, heights) as Field[]).filter((f) => f.type === "button").map((f) => [f.id, f.label]);
+  const buttons = (room: Room, cabs: Cab[]) => (applianceSection(room, true, cabs, heights) as Field[]).filter((f) => f.type === "button" && f.id !== "appPlace").map((f) => [f.id, f.label]);
   const inches = (gs: { a: number; b: number; where: string }[]) => gs.map((g) => [inch(g.a), inch(g.b), g.where]);
   /** A 144 in base run with 24 in base cabinets standing at each of `at` (in from its left end). */
   function baseRun(...at: number[]) {
@@ -416,7 +416,9 @@ describe("the app's actions", () => {
     applianceState.run = "A";
     expect(applianceAction(room, [], "appAdd", heights)).toEqual({ error: "Draw a tall run first: a refrigerator goes on one." });
     const fields = applianceSection(room, true, [], heights) as { id: string; text?: string }[];
-    expect(fields.find((f) => f.id === "appNoRun")?.text).toBe("Draw a tall run first: a refrigerator goes on one.");
+    // The note points at Place, which needs no run: it makes one where the refrigerator is put.
+    expect(fields.find((f) => f.id === "appNoRun")?.text).toBe("No tall run yet: Place makes one where you put it.");
+    expect(fields.find((f) => f.id === "appPlace")).toMatchObject({ type: "button", label: "Place a refrigerator", primary: true });
     applianceState.run = "";
   });
 

@@ -2,7 +2,7 @@
 // Appliances in a room: placing one on a run, changing its sizes and clearances, removing it, making a cabinet run over
 // it (from above it and its clearance up to the project's upper top), and what the check says about them. Pure: main.js
 // reads the model and makes the change as one undo step. The kinds and their starting sizes are appliancekinds.js.
-import { applianceBox, appliancesNamed, footprint, freeAt, membership, nextRunId, obstacles, overlaps, readHeights, runEnds, spaceAt, spansLeft, TOL, wallCount } from "./room.js";
+import { applianceBox, appliancesNamed, footprint, freeAt, IDENTITY, membership, nextRunId, obstacles, overlaps, readHeights, runEnds, spaceAt, spansLeft, TOL, wallCount, withRun } from "./room.js";
 import { aKind, FRIDGE_LABEL, FRIDGE_STYLES, KIND_KEYS, KINDS, OPENS } from "./appliancekinds.js";
 import { lookDiff, lookError, lookFor } from "./fridge.js";
 
@@ -76,6 +76,41 @@ export function addAppliance(room, cabs, kind, runId, opt = {}) {
   /** @type {Appliance} */
   const appliance = { id, kind, name: nameFor(room, kind), run: r.id, at, width: s.width, height: s.height, depth: s.depth, bottom: opt.bottom ?? (k.run === "wall" ? r.bottom : 0), clear: s.clear, counter: s.counter, opens: "front", ...(kind === "refrigerator" ? { look: {} } : {}) };
   return { room: { ...room, appliances: [...(room.appliances ?? []), appliance] }, appliance };
+}
+
+/** An appliance the Place tool carries: a new one of `kind`, or the room's own (`id`) being moved. @typedef {{ kind: ApplianceKind, id?: number }} Carried */
+
+/** A carried appliance as Place sees a cabinet: a box as wide as it and its two sides, as deep as it, as high as it and the
+ * space above it, of the kind of run it goes on. Null when the one to move is gone. @param {Room} room @param {Carried} what
+ * @returns {import("./room.js").Cab | null} */
+export function standIn(room, what) {
+  const a = what.id == null ? null : (room.appliances ?? []).find((x) => x.id === what.id);
+  if (what.id != null && !a) return null;
+  const s = a ?? startSize(what.kind);
+  return { id: -1, name: a?.name ?? KINDS[what.kind].label, min: [0, 0, 0], max: [s.clear.left + s.width + s.clear.right, s.depth, s.height + s.clear.above], world: IDENTITY, kind: KINDS[what.kind].run };
+}
+
+/** The room without a carried appliance of its own: its old place is not in its own way. @param {Room} room @param {Carried} what @returns {Room} */
+export const withoutCarried = (room, what) => (what.id == null || !room.appliances ? room : { ...room, appliances: room.appliances.filter((a) => a.id !== what.id) });
+
+/** Put a carried appliance where Place's spot says: on `run` (added to the room, or lengthened, when the spot made it), its
+ * stand-in's left side `t` from the run's left end. A new one is added; the room's own is moved, and the run it leaves is removed
+ * when nothing else is on it. Refused (with why) as `addAppliance` refuses.
+ * @param {Room} room @param {Cab[]} cabs @param {Carried} what @param {Run} run @param {number} t
+ * @returns {{ room: Room, appliance: Appliance } | { error: string }} */
+export function placeAppliance(room, cabs, what, run, t) {
+  const old = what.id == null ? null : (room.appliances ?? []).find((x) => x.id === what.id);
+  if (what.id != null && !old) return { error: "That appliance is gone." };
+  const next = withRun(withoutCarried(room, what), run);
+  if (!old) return addAppliance(next, cabs, what.kind, run.id, { at: t + startSize(what.kind).clear.left });
+  const at = t + old.clear.left;
+  if (!spanFree(next, run, cabs, t, at + old.width + old.clear.right)) return { error: `${old.name} at that place on run ${run.id} would stand in a cabinet or another appliance.` };
+  /** @type {Appliance} */
+  const appliance = { ...old, run: run.id, at, bottom: KINDS[old.kind].run === "wall" ? run.bottom : 0 };
+  const moved = { ...next, appliances: [...(next.appliances ?? []), appliance] };
+  // The run it left, with nothing on it now: gone with the move, not left to ask what fills it.
+  const empty = old.run !== run.id && !moved.appliances.some((a) => a.run === old.run) && !(membership(moved, cabs).byRun.get(old.run) ?? []).length;
+  return { room: empty ? { ...moved, runs: moved.runs.filter((r) => r.id !== old.run && r.over !== old.id) } : moved, appliance };
 }
 
 /** @param {number} m */
@@ -278,6 +313,8 @@ export function applianceSection(room, open, cabs = [], heights = null) {
   if (!open) return out;
   const st = applianceState;
   out.push({ type: "select", id: "appKind", label: "New", value: st.kind, options: KIND_KEYS.map((k) => ({ value: k, label: KINDS[k].label })) });
+  // Carried by Place: against a wall or beside a cabinet, with no run to draw or pick first.
+  out.push({ type: "button", id: "appPlace", label: `Place ${aKind(st.kind)}`, primary: true });
   const onKind = room.runs.filter((r) => r.kind === KINDS[st.kind].run);
   // The run it goes on is the one picked; with one run of the kind there is nothing to pick. Never the first of several.
   const picked = runFor(room, st.kind, st.run);
@@ -286,7 +323,7 @@ export function applianceSection(room, open, cabs = [], heights = null) {
   const gaps = picked ? gapsFor(room, cabs, st.kind, picked) : [];
   if (gaps.length > 1) gaps.slice(0, GAPS_MOST).forEach((g, k) => out.push({ type: "button", id: gapAddId(k), label: `Add ${KINDS[st.kind].label.toLowerCase()} ${g.where} (${fmtIn(g.b - g.a)})` }));
   else out.push({ type: "button", id: "appAdd", label: `Add ${KINDS[st.kind].label.toLowerCase()}`, disabled: !picked });
-  if (!onKind.length) out.push({ type: "note", id: "appNoRun", text: `Draw ${A_RUN[KINDS[st.kind].run]} first: ${aKind(st.kind)} goes on one.`, tone: "info" });
+  if (!onKind.length) out.push({ type: "note", id: "appNoRun", text: `No ${RUN_WORD[KINDS[st.kind].run]} run yet: Place makes one where you put it.`, tone: "info" });
   else if (!picked) out.push({ type: "note", id: "appPick", text: PICK_RUN, tone: "info" });
   out.push({ type: "note", id: "appStart", text: "Starting sizes, not a maker's: type the owner's.", tone: "info" });
   // The one being changed is not in its own way: the gap is the room it would have if it were not there.
@@ -301,6 +338,7 @@ export function applianceSection(room, open, cabs = [], heights = null) {
   const a = list.find((x) => x.id === st.edit);
   if (!a) return out;
   const r = room.runs.find((x) => x.id === a.run);
+  out.push({ type: "button", id: "appMove", label: `Move ${a.name.toLowerCase()}` });
   out.push({ type: "number", id: "appAt", label: "Starts from the left end", unit: "length", value: a.at, min: 0 });
   out.push({ type: "number", id: "appWidth", label: "Width", unit: "length", value: a.width, min: 0 });
   out.push({ type: "number", id: "appHeight", label: "Height", unit: "length", value: a.height, min: 0 });

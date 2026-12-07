@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: an appliance is placed like a cabinet, 2026-12-06)
+
+- **Place a refrigerator.** An appliance had to go on a run of its kind that was already drawn and had room: with none, **Add range** was greyed out ("Draw a base run first") and a refrigerator was refused ("Run A has a 0 in gap"). **Appliances** now starts with **Place a refrigerator** (or a range, a dishwasher, ...): it is carried by **Place** as a cabinet is, catches a wall, a cabinet's side or another appliance with its side clearance kept, and the run it needs is made or lengthened where you click. One undo takes the appliance and its run.
+- **Move it the same way.** **Move refrigerator** (under **Change**), or a click on the appliance with **Place**, picks it up; its old place is not in its own way, and a run left with nothing on it goes with the move.
+- The **On run** and **Add** buttons work as they did. With no run of the kind the note says "No tall run yet: Place makes one where you put it."
+- Starting sizes as before (not a maker's): type your model's under **Change**.
+
 ### Changed (Room layout: cabinets against a wall are put on runs, 2026-12-06)
 
 - **A cabinet made or moved against a wall is on a run at once.** A cabinet the Cabinet generator made "Right of" another, or one moved by hand, stood against the wall on no run until **Make run B for them** was pressed, and the Room panel offered nothing for it. The room now makes its run, or lengthens the run of its kind it touches, as a step of its own, and says so: "2 cabinets are on runs B, C now." Cabinets side by side are one run; a tall cabinet's run stops where base cabinets begin, as the countertop does; uppers have their own.
