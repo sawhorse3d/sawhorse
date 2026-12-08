@@ -969,6 +969,11 @@ export const SHOP_STEP_MAX = 2 * MM;
 export const shopDown = (m, step) => (step > 0 ? Math.floor(m / step + 1e-6) * step : m);
 /** The cabinet's Shop sizes step, 0 when off. @param {{ shopStep?: number }} s */
 export const shopStepOf = (s) => (typeof s.shopStep === "number" && s.shopStep > 0 ? s.shopStep : 0);
+/** A drawer box's length on runner `rl` of line `R`: Blum's (US: the runner's length; Europe: 10 mm less). With Shop sizes in
+ * an inch document on Blum's US catalogue, the whole inch Blum prints beside it ("563H5330B 533 (21")", TANDEM 563H
+ * specifications p. 15): at most 0.4 mm off the millimetres, within the locking device's "self-adjusting drawer length
+ * tolerance" (docs/research/shop-tolerance-sources.md). @param {Sizes} s @param {boolean} metric @param {Runner} R @param {RunnerLength} rl */
+export const boxLength = (s, metric, R, rl) => (shopStepOf(s) > 0 && !metric && s.catalog !== "eu" && R.boxShort === 0 ? Math.round(rl.nl / 25.4) * IN : (rl.nl - R.boxShort) * MM);
 /** A front's outline with Shop sizes: across (and up, with `up`) made smaller, half off each edge, so that what is cut (the
  * outline less `cut`, its two bands, when the fronts are banded) is a whole step; its gaps a little wider and alike. As it is
  * when the step is 0.
@@ -2479,8 +2484,8 @@ function build(s, metric) {
     const avail = (innerD - (overlay ? 0 : tf) - (!s.back && nailers.length ? t : 0)) / MM;
     runner = runnerFor(avail);
     const rl = runner;
-    // The box's length: the runner's (US), or 10 mm less (Europe).
-    const nl = (rl.nl - R.boxShort) * MM;
+    // The box's length: the runner's (US), or 10 mm less (Europe); with Shop sizes in inches, Blum's whole inch.
+    const nl = boxLength(s, metric, R, rl);
     const shift = R.thinShift && ds <= 13.5 * MM ? R.thinShift : 0;
     // The bottom's groove depth: half the side or 1/4 in, the less. A starting value: no maker's or
     // standard's figure was found (audit 2026-12-05).
@@ -2706,7 +2711,7 @@ function build(s, metric) {
     if (s.hardware && !(BLUM.hookDepth * MM <= ds - 1 * MM + 1e-9)) throw new Error(`Blum's rear hook hole is ${BLUM.hookDepth} mm deep, too deep for a ${both(ds)} tray back.`);
     for (const { n, x, y, z, inside, opening, strip, runner: rl } of trays) {
       runner ??= rl;
-      const nl = (rl.nl - R.boxShort) * MM;
+      const nl = boxLength(s, metric, R, rl);
       const size = /** @type {V3} */ ([ds, nl, high]);
       const groove = (/** @type {number} */ a) => /** @type {Prism} */ ({ min: [a, 0, gz[0]], max: [a + gd, nl, gz[1]] });
       add("Tray side", MATERIALS.box.name, size, [groove(ds - gd)], [], { at: [x, y, z], name: `Tray ${n} left` });

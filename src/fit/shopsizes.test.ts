@@ -74,7 +74,13 @@ describe("Shop sizes only loosens", () => {
       const b = planCabinet(sizesOf(p.id, false, true), false).parts;
       expect(b.map((x) => x.name)).toEqual(a.map((x) => x.name));
       a.forEach((x, k) => {
+        // The drawer box's length is Blum's printed inch (21 in, 0.4 mm over 533 mm): its sides, and its bottom front to back.
+        const along = (i: number) => i === 1 && (/^(Drawer|Tray) (side|bottom)$/.test(x.name) || x.name === "Bin frame");
         for (let i = 0; i < 3; i++) {
+          if (along(i)) {
+            expect(Math.abs(b[k].blank[i] - x.blank[i])).toBeLessThan(0.5 * MM);
+            continue;
+          }
           expect(b[k].blank[i]).toBeLessThanOrEqual(x.blank[i] + 1e-12);
           expect(x.blank[i] - b[k].blank[i]).toBeLessThan(step);
         }
@@ -102,6 +108,16 @@ describe("Shop sizes only loosens", () => {
   });
 });
 
+describe("the drawer box's length", () => {
+  it("in inches on Blum's US runners, the whole inch Blum prints (533 (21\")); metric and without Shop sizes, the millimetres", () => {
+    const side = (metric: boolean, shop: boolean) => planCabinet(sizesOf("drawers", metric, shop), metric).parts.find((x) => x.name === "Drawer side")!.blank[1];
+    expect(side(false, true) / IN).toBeCloseTo(21, 9);
+    expect(side(false, false) / MM).toBeCloseTo(533, 9);
+    // A metric document starts on Blum's European catalogue: the box 10 mm shorter than the runner, as without Shop sizes.
+    expect(side(true, true)).toBeCloseTo(side(true, false), 12);
+  });
+});
+
 describe("Shop sizes from Project setup", () => {
   it("the stored project's shop flag gives new cabinets the step by the document's units, and lists one made before", async () => {
     const { readProject, shopPatch } = await import("../../plugins/cabinet-generator/project.js");
@@ -113,8 +129,8 @@ describe("Shop sizes from Project setup", () => {
     expect(readProject(raw)?.shopStep).toBeUndefined();
     expect(readProject({ ...raw, shop: undefined }, false)?.shopStep).toBeUndefined();
     expect(shopPatch(null)).toEqual({});
-    const typed = normalize(applyPreset(defaults(false), "base", false), false) as Sizes;
-    expect(nextDraft(typed, readProject(raw, false), false).shopStep).toBeCloseTo(IN / 32, 12);
+    const typed = normalize({ ...applyPreset(defaults(false), "base", false) }, false) as Sizes;
+    expect(nextDraft(typed as never, readProject(raw, false), false).shopStep).toBeCloseTo(IN / 32, 12);
     const say = (m: number) => `${m}`;
     const lines = differences(typed, readProject(raw, false), say);
     expect(lines.find((l) => l.fix === "shop")?.label).toBe("Sizes to 1/32 in");

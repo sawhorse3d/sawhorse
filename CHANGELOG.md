@@ -10,7 +10,8 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 - **Only looser, never tighter.** Each part is rounded down by letting a gap the planner already leaves grow, half on each side: under a rail's tongues (0.5 mm becomes at most 0.9 mm), round a loose shelf, at a back's and a drawer bottom's groove floors. Fronts stay alike, and the gaps between them stay even, a hair wider (at most 1/32 in). With laminate facing, what is cut (the blank) is the whole 1/32 in.
 - **The fit report agrees.** It works the larger gaps out again from the settings and finds every starting cabinet, inch and metric, faced or not, with nothing to look at.
 - **Project setup › Sizes to 1/32 in**, on to start: new cabinets take it, and **Rows and base frames** lists the cabinets made before as one line with one button, **Sizes to 1/32 in: all 7**.
-- What stays exact, and why: the drawer box's inside width (Blum: the opening less 42 mm, "must equal"), its sides (the runner's 533 mm), the bin frame of a built trash pull-out, and a farmhouse sink base's rails and posts (laid out from the sink's apron). Sources: `docs/research/shop-tolerance-sources.md`.
+- **Drawer sides at 21 in.** In an inch document on Blum's US runners the drawer box is the whole inch Blum prints beside the millimetres, "533 (21")": 21 in, not 20.9843 in (9, 12, 15, 18 in for the shorter runners). 0.4 mm longer at most, which Blum's locking device takes up ("self-adjusting drawer length tolerance").
+- What stays exact, and why: the drawer box's inside width (Blum: the opening less 42 mm, "must equal"), the bin frame of a built trash pull-out, and a farmhouse sink base's rails and posts (laid out from the sink's apron). Sources: `docs/research/shop-tolerance-sources.md`.
 - Nothing changes for a cabinet without it: its parts and files are as they were, and the pinned files say so.
 
 ### Changed (Heights a person can build to, 2026-12-07)

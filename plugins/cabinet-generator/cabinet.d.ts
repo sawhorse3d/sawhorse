@@ -292,6 +292,7 @@ export function shopStepStart(metric: boolean): number;
 export const SHOP_STEP_MAX: number;
 export function shopDown(m: number, step: number): number;
 export function shopStepOf(s: { shopStep?: number }): number;
+export function boxLength(s: Sizes, metric: boolean, R: Runner, rl: RunnerLength): number;
 export function shopBox<B extends { x0: number; x1: number; z0?: number; z1?: number }>(b: B, step: number, up?: boolean, cut?: number): B;
 export function backClearance(s: Sizes): number;
 export function isMetric(system: string): boolean;
