@@ -4,7 +4,9 @@
 // is called, whether the room lets it stand there, and the words the block and the status say. main.js asks, shows the block and
 // presses the buttons. Nothing here is saved in the room: a fill is the cabinet plugin's undo steps. Unit-tested in
 // src/plugins/room-fillrun.test.ts.
-import { alongRun, applianceRunSpans, floorFor, footprint, frameOnRun, frameUnder, halfPieces, membership, MIN_RUN, overlaps, packPlan, runEnds, spansLeft, TOL, wallName, whyNot } from "./room.js";
+import { alongRun, applianceRunSpans, floorFor, footprint, frameOnRun, frameUnder, halfPieces, membership, MIN_RUN, overlaps, packPlan, runEnds, spansLeft, TOL, wallName, wallsAt, whyNot } from "./room.js";
+
+export { wallsAt };
 
 /** @typedef {import("./room.js").Room} Room */
 /** @typedef {import("./room.js").Run} Run */
@@ -32,6 +34,49 @@ export const withUnit = (shown, system, short) => (system === "ft-in" || !short 
 
 /** Free space on a run: from `a` to `b` from its left end. @typedef {{ a: number, b: number }} Span */
 
+const IN = 0.0254;
+const MM = 0.001;
+/** What a fill leaves where it meets a wall, to scribe its end to the wall's line: 1/2 in, or 12 mm. A starting value: the Cabinet
+ * generator's own scribe allowance (cabinet-generator filloffers.js). A wall may be 3/8 in out of plumb in 32 in (NAHB, as quoted in
+ * docs/research/shop-tolerance-sources.md), so a box cut to the wall's measured length may not go in. @param {boolean} metric */
+export const scribeRoom = (metric) => (metric ? 12 * MM : IN / 2);
+/** The step a fill's widths are rounded down to when a wall end takes what is left: 1/16 in, or 1 mm. A starting value. @param {boolean} metric */
+export const widthStep = (metric) => (metric ? MM : IN / 16);
+/** The space a fill takes: `a` to `b` less `scribeRoom` at each end that meets a wall (`left`, `right`). A space that would be left
+ * shorter than the smallest run (MIN_RUN) is taken whole, as before: its one cabinet is scribed itself. @param {Room} room @param {Run} r
+ * @param {number} a @param {number} b @param {boolean} metric */
+export function scribeSpan(room, r, a, b, metric) {
+  const w = wallsAt(room, r, a, b);
+  const s = scribeRoom(metric);
+  const kept = { a: a + (w.left ? s : 0), b: b - (w.right ? s : 0), left: w.left, right: w.right };
+  return kept.b - kept.a >= MIN_RUN - TOL ? kept : { a, b, left: false, right: false };
+}
+
+/** Offers and packs with each width rounded down to `step`, when a wall end takes what is left (`walled`); as they are when not, so
+ * nothing opens between cabinets. @param {{ offers: Offer[] | null, packs: Offer[], why: string }} read @param {number} step @param {boolean} walled */
+export function roundOffers(read, step, walled) {
+  if (!walled || !(step > 0)) return read;
+  const down = (/** @type {number} */ w) => Math.floor(w / step + 1e-6) * step;
+  return {
+    ...read,
+    offers: read.offers && read.offers.map((o) => ({ ...o, width: down(o.width) })),
+    packs: read.packs.map((p) => {
+      const widths = (p.widths ?? []).map(down);
+      return { ...p, widths, width: widths[0] ?? p.width };
+    }),
+  };
+}
+
+/** Where a fill `total` wide starts in its space: what it leaves over goes to the walls, half each when both ends meet one, and none
+ * between it and a cabinet. @param {{ a: number, b: number, left: boolean, right: boolean }} s @param {number} total */
+export function fillStart(s, total) {
+  const slack = Math.max(0, s.b - s.a - total);
+  return s.a + (s.left && s.right ? slack / 2 : s.left ? slack : 0);
+}
+
+/** What the note adds for the room kept at walls: " (1/2 in kept at the wall)", or "". @param {{ left: boolean, right: boolean }} s @param {string} room as `fmt` writes `scribeRoom` */
+export const scribeWords = (s, room) => (s.left && s.right ? ` (${room} kept at each wall)` : s.left || s.right ? ` (${room} kept at the wall)` : "");
+
 /** The question for the Cabinet generator. @param {Run} r @param {number} [length] the space to fill (the whole run when not given) */
 export const offersAsk = (r, length = r.to - r.from) => ({ kind: r.kind, length, counts: COUNTS });
 
@@ -47,18 +92,19 @@ export function spanFree(room, r, cabs, a, b) {
  * What the block says: the run is empty and these fill it, or the Cabinet plugin did not answer (`offers` null), or no count fits
  * (`why` is the planner's line, folded under "Why?"). `length` and each width are written by the caller (`fmt`).
  * `where`: the block is for free space on a run with cabinets on it, there ("at its right end"), not for an empty run.
- * @param {string} id @param {string} length @param {Offer[] | null} offers @param {string} [why] @param {string} [where]
+ * `kept`: what `scribeWords` says, after the length when a fill fits.
+ * @param {string} id @param {string} length @param {Offer[] | null} offers @param {string} [why] @param {string} [where] @param {string} [kept]
  * @returns {{ text: string, more?: string }}
  */
-export function fillNote(id, length, offers, why, where) {
+export function fillNote(id, length, offers, why, where, kept = "") {
   if (where) {
     if (offers === null) return { text: `Run ${id}: ${length} free ${where}. Make a cabinet in the Cabinet panel, then Place it.` };
     if (!offers.length) return { text: `Run ${id}: no cabinet fits the ${length} ${where}.`, ...(why ? { more: why } : {}) };
-    return { text: `Run ${id}: ${length} free ${where}. Fill with:` };
+    return { text: `Run ${id}: ${length} free ${where}${kept}. Fill with:` };
   }
   if (offers === null) return { text: `Run ${id} is empty · ${length}. Make a cabinet in the Cabinet panel, then Place it.` };
   if (!offers.length) return { text: `Run ${id} is ${length}: no cabinet fits it.`, ...(why ? { more: why } : {}) };
-  return { text: `Run ${id} is empty · ${length}. Fill with:` };
+  return { text: `Run ${id} is empty · ${length}${kept}. Fill with:` };
 }
 
 /** The longest line of the planner's the block shows. */

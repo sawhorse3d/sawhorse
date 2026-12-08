@@ -25,7 +25,14 @@ export function offersAsk(r: Run, length?: number): { kind: string; length: numb
 export function spanFree(room: Room, r: Run, cabs: Cab[], a: number, b: number): boolean;
 export function readOffers(answer: unknown, length: number): { offers: Offer[] | null; packs: Offer[]; why: string };
 export function ladderOf(answer: unknown): string | null;
-export function fillNote(id: string, length: string, offers: Offer[] | null, why?: string, where?: string): { text: string; more?: string };
+export function fillNote(id: string, length: string, offers: Offer[] | null, why?: string, where?: string, kept?: string): { text: string; more?: string };
+export function scribeRoom(metric: boolean): number;
+export function widthStep(metric: boolean): number;
+export function wallsAt(room: Room, r: Run, a: number, b: number): { left: boolean; right: boolean };
+export function scribeSpan(room: Room, r: Run, a: number, b: number, metric: boolean): { a: number; b: number; left: boolean; right: boolean };
+export function roundOffers(read: { offers: Offer[] | null; packs: Offer[]; why: string }, step: number, walled: boolean): { offers: Offer[] | null; packs: Offer[]; why: string };
+export function fillStart(s: { a: number; b: number; left: boolean; right: boolean }, total: number): number;
+export function scribeWords(s: { left: boolean; right: boolean }, room: string): string;
 export function fillButtons(offers: Offer[], fmt: (m: number) => string, packs?: Offer[]): { id: string; label: string }[];
 export function doneLine(id: string, count: number, width: string, ladder: string | null): string;
 export function emptySpans(room: Room, cabs: Cab[]): { run: string; a: number; b: number; where: string }[];

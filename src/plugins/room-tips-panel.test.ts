@@ -61,7 +61,7 @@ describe("the Tips switch in the room panel", () => {
     expect(off.some((f) => /^tip\d|tipsHead/.test(f.id ?? ""))).toBe(false);
     expect(off.map((f) => f.text ?? "").join("\n")).not.toMatch(/\b(NKBA|AWS|BK|JLC|BLUM)-[A-Z0-9]+\b/);
     // The check itself does not know about tips.
-    expect(check(rm, [cab], fmt).map((f) => f.text)).toEqual(["Run A: 2 in left over at its left end (select a cabinet of that row: its checks offer what fills the gap)."]);
+    expect(check(rm, [cab], fmt).map((f) => f.text)).toEqual(["Run A: 2 in at its left end, against the wall: scribe a filler to it (select a cabinet of that row: its checks offer one)."]);
     // What the body was before the switch existed: these fields, in this order, the status line first.
     expect(off.filter((f) => !SWITCH.has(f.id ?? "")).map((f) => f.id ?? f.type)).toEqual(["status", "f0", "fix0", "f1", "fix1", "snapOn", "snapNear", "walls", "room", "paint_wall", "paint_half", "paint_line", "paint_walkway", "paint_door", "paint_window", "pick", "wallHeight", "thickness", "paintNote", "unraise", "clearRoom", "wallTable", "editWall", "runs", "appliances", "openings", "cabinets", "tops", "lights"]);
     // The Walls control sits right after Snap and its distance: Full to start, Low, Hidden; the old button is gone.

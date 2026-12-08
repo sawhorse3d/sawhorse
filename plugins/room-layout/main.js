@@ -586,7 +586,7 @@ let picking = false;
 let open = /** @type {"room" | "runs" | "appliances" | "openings" | "cabinets" | "tops" | "lights" | null} */ ("room");
 let editRun = "";
 /** The block at the top of the panel that asks what to fill an empty run with (fillblock.js). */
-const fill = createFill({ ask: (id, request, data) => plugin.ask(id, request, data), notify: (text, kind) => ui.notify(text, kind ? { kind } : undefined), fmt: fmtU, redraw: () => refresh(), after: (id) => settleRun(id), uppers: { can: (rm, run) => uppersOver(rm, rm.runs.filter((r) => r.id === run), settings.wall).length > 0, add: (run) => addUppers(room.runs.filter((r) => r.id === run)) } });
+const fill = createFill({ ask: (id, request, data) => plugin.ask(id, request, data), notify: (text, kind) => ui.notify(text, kind ? { kind } : undefined), fmt: fmtU, redraw: () => refresh(), metric, after: (id) => settleRun(id), uppers: { can: (rm, run) => uppersOver(rm, rm.runs.filter((r) => r.id === run), settings.wall).length > 0, add: (run) => addUppers(room.runs.filter((r) => r.id === run)) } });
 /** What the Walls control says, as the model has it (refresh reads it back): Full is the walls' tag shown, Low the tag hidden
  * with short stand-ins (lowwall.js) shown in their place, Hidden neither. @typedef {"full" | "low" | "hidden"} WallsMode
  * @type {WallsMode} */

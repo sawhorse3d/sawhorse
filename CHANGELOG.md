@@ -4,6 +4,14 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Room layout: a fill leaves room to scribe at a wall, 2026-12-07)
+
+- **A fill against a wall keeps 1/2 in there.** **Fill with** split a run's whole length, wall to wall: a 96 1/2 in run made three cabinets 32.1667 in wide with nothing to scribe, and a wall 3/8 in out of plumb (NAHB, as quoted by WoodWorks) stops the last one going in. Now each end that meets a wall or a half wall keeps 1/2 in (12 mm metric, the Cabinet generator's scribe allowance: a starting value), and the note says so: "Run A is empty · 96 1/2 in (1/2 in kept at each wall)".
+- **Widths you can measure.** With a wall to take what is left, equal widths are rounded down to 1/16 in (1 mm): 3 × 31 13/16 in, and the 1/16 in over goes to the walls, half each. Never between cabinets: next to a cabinet, the new ones butt it.
+- **The room's check says what that space is for.** Up to 2 in at a wall is "against the wall: scribe a filler to it", not "left over".
+- A run that meets no wall is filled as before, its whole length, and cabinets already made are not moved. A space too short to keep the room (under 9 in) is filled whole.
+- Sources: `docs/research/shop-tolerance-sources.md` (wall tolerances, scribing).
+
 ### Added (Sizes to 1/32 in, 2026-12-07)
 
 - **Every part you measure on a whole 1/32 in.** On caliper-measured sheets the planner gave sizes no one can set a saw to: a 24 in pantry's top 22.9566 in, its shelves 22.1998 in deep, its back 23.0585 x 88.5585 in, three drawer fronts 11.2083 in. **4 · Materials › Sizes to 1/32 in** (the whole mm in a metric document) makes them 22 15/16, 22 3/16, 23 1/32 x 88 17/32 and 11 3/16.

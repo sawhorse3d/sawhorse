@@ -178,6 +178,7 @@ export function pack(length: number, widths: number[]): { t: number[]; left: num
 export function obstacleCabs(room: Room, r: Run, cabs: Cab[], mine: Cab[]): { cab: Cab; span: [number, number] }[];
 export function obstacles(room: Room, r: Run, cabs: Cab[], mine: Cab[]): [number, number][];
 export function applianceRunSpans(room: Room, r: Run): [number, number][];
+export function wallsAt(room: Room, r: Run, a: number, b: number): { left: boolean; right: boolean };
 export function spaceAt(a: number, b: number, length: number, list: { t0: number; t1: number; label: string }[], block: [number, number][], named?: { t0: number; t1: number; label: string }[]): string;
 export function appliancesNamed(room: Room, r: Run): { t0: number; t1: number; label: string }[];
 export function runLeft(room: Room, r: Run, list: { t0: number; t1: number }[]): number;
