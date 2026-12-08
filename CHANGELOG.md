@@ -4,6 +4,15 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Sizes to 1/32 in, 2026-12-07)
+
+- **Every part you measure on a whole 1/32 in.** On caliper-measured sheets the planner gave sizes no one can set a saw to: a 24 in pantry's top 22.9566 in, its shelves 22.1998 in deep, its back 23.0585 x 88.5585 in, three drawer fronts 11.2083 in. **4 · Materials › Sizes to 1/32 in** (the whole mm in a metric document) makes them 22 15/16, 22 3/16, 23 1/32 x 88 17/32 and 11 3/16.
+- **Only looser, never tighter.** Each part is rounded down by letting a gap the planner already leaves grow, half on each side: under a rail's tongues (0.5 mm becomes at most 0.9 mm), round a loose shelf, at a back's and a drawer bottom's groove floors. Fronts stay alike, and the gaps between them stay even, a hair wider (at most 1/32 in). With laminate facing, what is cut (the blank) is the whole 1/32 in.
+- **The fit report agrees.** It works the larger gaps out again from the settings and finds every starting cabinet, inch and metric, faced or not, with nothing to look at.
+- **Project setup › Sizes to 1/32 in**, on to start: new cabinets take it, and **Rows and base frames** lists the cabinets made before as one line with one button, **Sizes to 1/32 in: all 7**.
+- What stays exact, and why: the drawer box's inside width (Blum: the opening less 42 mm, "must equal"), its sides (the runner's 533 mm), the bin frame of a built trash pull-out, and a farmhouse sink base's rails and posts (laid out from the sink's apron). Sources: `docs/research/shop-tolerance-sources.md`.
+- Nothing changes for a cabinet without it: its parts and files are as they were, and the pinned files say so.
+
 ### Changed (Heights a person can build to, 2026-12-07)
 
 - **Box heights land on 1/16 in.** A project's heights gave boxes no one can measure: a 36 1/2 in counter, a 3 cm slab and a 3 1/2 in ladder made a base box 31.8189 in tall. Base, tall and upper boxes are now rounded **down** to 1/16 in (1 mm in a metric document): 31 13/16 in, the counter at most 1/16 in low, taken up with a shim. Never over the line: a box can be shimmed up, not cut down in place.

@@ -20,7 +20,7 @@
 import { events, model, plugin, storage, ui, units } from "sawhorse";
 import { fitSections, hasBoxes, hasDoors as doorsIn, hasFaces, hasShelves as shelvesIn, MOST_SECTIONS, sectionsOf, sectionsText, takesShelves } from "./sections.js";
 import { apronOn, apronPull, APRONS, SINK, sinkShown } from "./sinkbase.js";
-import { applyPreset, backClearance, BAND, bandList, END_NOTCH, BINS, TRASH_KITS, binRoom, CONFIRMAT, CONFIRMAT_LAYOUT, doorThick, exactThickness, flatImportOp, frontZones, isMetric, issue, materialsFor, MATERIALS, phrase, plan, normalize, PRESETS, runnerLine, stockMaterial, summary } from "./cabinet.js";
+import { applyPreset, backClearance, shopStepOf, shopStepStart, BAND, bandList, END_NOTCH, BINS, TRASH_KITS, binRoom, CONFIRMAT, CONFIRMAT_LAYOUT, doorThick, exactThickness, flatImportOp, frontZones, isMetric, issue, materialsFor, MATERIALS, phrase, plan, normalize, PRESETS, runnerLine, stockMaterial, summary } from "./cabinet.js";
 import { BUDGET, describes, keep, keptFor, keptMetric, liveKeysOf, migrateDraft, pack, prune, stampOf, strangers, unpack, validFrame } from "./keep.js";
 import { clearanceText, areaText, fitFromPicks, ladderRecord, liveLadders, partArea, pickOptions, testCut, TEST_TAG, TEST_TITLES, validLadderRecord } from "./testcuts.js";
 import { apply, applyVector, BASE_LUMBER, boxesOf, cncLength, edgesOf, floorRow, freeName, ladderPicture, nextName, rigid, sawStripDefaults, compose, cutRows, IDENTITY, invert, lineUp, lumberDefaults, normalizeBase, placeNext, planBase, reach, rightOf, rowLayout, rowOf, TOUCH, translation, unturned } from "./row.js";
@@ -39,7 +39,7 @@ import { generateLabel, readLength, readPlace } from "./placing.js";
 import { sheetNamed } from "./sheetname.js";
 import { differences } from "./differ.js";
 import { pullPatch } from "./pulls.js";
-import { facingPatch, heightKind, heightsOf, inFinish, ladderFor, ladderStart, projectHeight, readProject, withoutKick } from "./project.js";
+import { facingPatch, heightKind, heightsOf, inFinish, ladderFor, ladderStart, projectHeight, readProject, shopPatch, withoutKick } from "./project.js";
 import { runUnder, solidBlocker, stripBox } from "./runfill.js";
 import { frameOver, overFridgeSpace } from "./overfridge.js";
 import { overRowOffer } from "./overrowplan.js";
@@ -382,12 +382,14 @@ const read = (values) => {
   // Blum's boring distance is in millimetres whatever the document's units.
   if (typeof v.cupDistance === "string") v.cupDistance = Number(v.cupDistance) * MM;
   if (typeof v.confirmatLength === "string") v.confirmatLength = Number(v.confirmatLength) || 0;
+  // Shop sizes: the box stands for the step (1/32 in, 1 mm), kept on the cabinet; off, none.
+  if (typeof v.shopOn === "boolean") v.shopStep = v.shopOn ? shopStepOf(sizes) || shopStepStart(metric()) : 0;
   // One select stands for the dados and the fastener: blind dados, butt joints, dowels or Confirmat.
   if (v.joinery === "dado" || v.joinery === "butt") Object.assign(v, { dados: v.joinery === "dado", fastener: "none" });
   else if (v.joinery === "dowels" || v.joinery === "confirmat") Object.assign(v, { dados: false, fastener: v.joinery });
   if (v.backType === "groove" || v.backType === "butt") Object.assign(v, { back: true, backMount: v.backType });
   else if (v.backType === "none") v.back = false;
-  for (const k of ["preset", "sheet", "view", "joinery", "backType", "place", "filler", "stripOn", ...TEST_FIELDS, ...SECTIONS.map((x) => x.id)]) delete v[k];
+  for (const k of ["preset", "sheet", "view", "joinery", "backType", "shopOn", "place", "filler", "stripOn", ...TEST_FIELDS, ...SECTIONS.map((x) => x.id)]) delete v[k];
   return normalize({ ...sizes, .../** @type {Partial<Sizes>} */ (v) }, metric());
 };
 
@@ -632,6 +634,8 @@ function details() {
     out.push(len("backThickness", hasDrawers() ? "Back, bottoms" : "Back", s.backThickness));
     if (project?.stocks.length && (hasDoors() || hasDrawers())) out.push(frontsField(s));
     out.push(help("Measure each sheet: every joint is cut to it.", `"3/4" plywood is usually 23/32. For a 4 × 4 bed: Nesting › Stock › Use 4 × 4 plywood.`));
+    out.push({ type: "checkbox", id: "shopOn", label: metric() ? "Sizes to the whole mm" : "Sizes to 1/32 in", value: shopStepOf(s) > 0 });
+    out.push(help(`Every part you measure is a whole ${metric() ? "millimetre" : "1/32 in"}: no 22.9566 in.`, `Rails, shelves, backs, fronts, kicks and drawer bottoms are rounded down, never up: a joint only gets looser, by at most half a step a side, and the gaps between fronts a hair wider. A sanded 3/4 in sheet may itself be 1/64 in off (PS 1-22). The drawer box keeps Blum's sizes: the opening less 42 mm, and the runner's length.`));
     out.push(heading("Grain"));
     if (hasDoors() || isTrash()) out.push(pick("grainDoors", isTrash() ? "Pull-out front" : "Doors", s.grainDoors, [["vertical", "Vertical"], ["horizontal", "Across"]]));
     if (hasDrawers() && !isTrash()) out.push(pick("grainFronts", "Drawer faces", s.grainFronts, [["horizontal", "Across"], ["vertical", "Vertical"]]));
@@ -1177,6 +1181,7 @@ const panel = await ui.registerPanel({
       if (h !== null) sizes = { ...sizes, height: h };
       // The project's pulls for its kind (pulls.js), when it sets them.
       sizes = { ...sizes, ...pullPatch(sizes, project?.pulls ?? null) };
+      sizes = { ...sizes, ...shopPatch(project) };
       // Its values are new: rebuild with them.
       shown = "";
     } else {
@@ -2430,20 +2435,28 @@ async function floorBase(id) {
 let rowFixes = [];
 /** The most cabinets the list names: a kitchen full of them is one change in Project setup, not a wall of buttons. */
 const MOST_DIFFS = 8;
-const FIXES = { kick: "Remove its toe kick", facing: "Use the laminate facing", height: "", pulls: "Use the project's pulls" };
+const FIXES = { kick: "Remove its toe kick", facing: "Use the laminate facing", height: "", pulls: "Use the project's pulls", shop: "Sizes to 1/32 in" };
 
-/** What differs from the project, one line a cabinet's difference and a button under a line with a fix (none without a project or a difference). @returns {Field[]} */
+/** What differs from the project, one line a cabinet's difference and a button under a line with a fix (none without a project or a difference).
+ * Shop sizes is one line and one button for every cabinet without it: the same change, not a wall of buttons. @returns {Field[]} */
 function diffFields() {
   /** @type {Field[]} */
   const out = [];
   if (!diffsNow.length) return out;
   out.push(heading("Differs from Project setup"));
-  for (const d of diffsNow.slice(0, MOST_DIFFS))
+  const shop = diffsNow.filter((d) => d.lines.some((l) => l.fix === "shop"));
+  const rest = diffsNow.map((d) => ({ ...d, lines: d.lines.filter((l) => l.fix !== "shop") })).filter((d) => d.lines.length);
+  for (const d of rest.slice(0, MOST_DIFFS))
     d.lines.forEach((l, i) => {
       out.push({ type: "note", id: `diff_${d.id}_${i}`, text: `${d.name}: ${l.text}`, tone: "warning" });
       if (l.fix) out.push({ type: "button", id: `fix_${d.id}_${l.fix}`, label: l.label ?? FIXES[l.fix] });
     });
-  if (diffsNow.length > MOST_DIFFS) out.push(help(`And ${diffsNow.length - MOST_DIFFS} more cabinets.`));
+  if (rest.length > MOST_DIFFS) out.push(help(`And ${rest.length - MOST_DIFFS} more cabinets.`));
+  if (shop.length) {
+    const line = /** @type {NonNullable<(typeof shop)[number]["lines"][number]>} */ (shop[0].lines.find((l) => l.fix === "shop"));
+    out.push({ type: "note", id: "diff_shop", text: `${shop.length === 1 ? shop[0].name : `${shop.length} cabinets`}: ${line.text}`, tone: "warning" });
+    out.push({ type: "button", id: "fixall_shop", label: `${line.label ?? FIXES.shop}${shop.length > 1 ? `: all ${shop.length}` : ""}` });
+  }
   return out;
 }
 
@@ -2796,7 +2809,7 @@ async function projectDiffs(snap) {
  * its blind width what the warning of a cabinet standing round the corner in front of it names
  * (blindrow.js blindFixes, read again now); "pulls" sets its pulls to the project's (pulls.js).
  * A rebuild the planner refuses changes nothing and says why.
- * "hinge" puts its hinges on the other side. @param {number} id @param {"kick" | "facing" | "height" | "pulls" | "hinge" | "blind"} fix @param {"left" | "right"} [side] the end, for "blind"
+ * "hinge" puts its hinges on the other side. @param {number} id @param {"kick" | "facing" | "height" | "pulls" | "shop" | "hinge" | "blind"} fix @param {"left" | "right"} [side] the end, for "blind"
  */
 async function fixCabinet(id, fix, side) {
   await flushEdit();
@@ -2822,6 +2835,7 @@ async function fixCabinet(id, fix, side) {
       if (want === null) return;
       s = { ...f0.sizes, height: want };
     } else if (fix === "pulls") s = { ...f0.sizes, ...pullPatch(f0.sizes, proj?.pulls ?? null) };
+    else if (fix === "shop") s = { ...f0.sizes, ...shopPatch(proj) };
     else if (fix === "hinge") s = { ...f0.sizes, hingeSide: f0.sizes.hingeSide === "left" ? "right" : "left" };
     else s = fix === "kick" ? withoutKick(f0.sizes) : { ...f0.sizes, ...facingPatch(/** @type {{ thickness: number, name: string }} */ (proj?.facing)) };
     if (s === f0.sizes) return;
@@ -2892,8 +2906,13 @@ const rowsPanel = await ui.registerPanel({
       const v = rowView;
       const blind = /^blind_(\d+)_(left|right)$/.exec(id);
       if (blind) return fixCabinet(Number(blind[1]), "blind", /** @type {"left" | "right"} */ (blind[2]));
-      const fix = /^fix_(\d+)_(kick|facing|height|pulls)$/.exec(id);
-      if (fix) return fixCabinet(Number(fix[1]), /** @type {"kick" | "facing" | "height" | "pulls"} */ (fix[2]));
+      // Shop sizes on every cabinet the list holds without it: one cabinet after another, each its own undo step.
+      if (id === "fixall_shop") {
+        for (const d of diffsNow.filter((x) => x.lines.some((l) => l.fix === "shop"))) await fixCabinet(d.id, "shop");
+        return;
+      }
+      const fix = /^fix_(\d+)_(kick|facing|height|pulls|shop)$/.exec(id);
+      if (fix) return fixCabinet(Number(fix[1]), /** @type {"kick" | "facing" | "height" | "pulls" | "shop"} */ (fix[2]));
       const over = /^overGo_(uppers|base)$/.exec(id);
       if (over && v.kind === "row") {
         await flushEdit();

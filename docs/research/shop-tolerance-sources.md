@@ -76,4 +76,5 @@ A reading of the rows above, not a source.
 | The planner | Why |
 |---|---|
 | A project's box heights (base, tall, upper) are rounded **down** to 1/16 in, or 1 mm in a metric document. The counter or the ceiling line is then at most 1/16 in above the boxes: a shim takes it up. | A box can be shimmed up to the line and cannot be cut down in place. 1/16 in is half the KCMA's test tolerance and within what JLC says a scribe and shims take up. The step is a starting value. |
+| With **Shop sizes** on, a part a person measures (a rail, a shelf, a back, a drawer part) is rounded to 1/32 in (1 mm in a metric document) by letting a gap the planner already leaves grow, never shrink: under a rail's tongue, round a loose shelf, round a back in its groove. | 1/32 in moves a part by at most 1/64 in: the sheet's own thickness tolerance (PS1). Every joint comes out the same or looser, so nothing that fitted stops fitting. The step is a starting value. |
 | The drawer's inside width stays opening less 42 mm, exact. | Blum says it "must equal" that and prints no tolerance. |

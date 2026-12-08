@@ -179,6 +179,9 @@ export interface ProjectSetup {
   facing: { thickness: number | null; name: string } | null;
   /** The pulls for doors and drawers (null: not used; each cabinet says). */
   pulls: ProjectPulls | null;
+  /** New cabinets' parts on a whole 1/32 in (1 mm metric), what a person can measure and set a saw to (the cabinet's Shop
+   * sizes). On unless turned off: a setup saved before it reads as on. */
+  shopSizes: boolean;
   /** The bits in hand (tool ids), and the bit for each job. */
   owned: string[];
   profile: string | null;
@@ -256,6 +259,7 @@ export function defaultSetup(): ProjectSetup {
     heights: null,
     facing: null,
     pulls: null,
+    shopSizes: true,
     ...defaultBits("router"),
   };
 }
@@ -366,6 +370,7 @@ export function readSetup(x: unknown): ProjectSetup {
     heights: readHeights(o.heights),
     facing: o.facing && typeof o.facing === "object" ? { thickness: facingThickness((o.facing as Record<string, unknown>).thickness), name: nameOf((o.facing as Record<string, unknown>).name) || FACING_NAME } : null,
     pulls: readPulls(o.pulls),
+    shopSizes: bool(o.shopSizes, d.shopSizes),
     owned: Array.isArray(o.owned) ? o.owned.filter((v): v is string => typeof v === "string").slice(0, 100) : d.owned,
     profile: idOr(o.profile, d.profile),
     pocket: idOr(o.pocket, d.pocket),
@@ -605,13 +610,15 @@ export interface CabinetProject {
   heights: ProjectHeights | null;
   /** The pulls, null when the project does not set them. */
   pulls: ProjectPulls | null;
+  /** New cabinets take Shop sizes (the plugin picks the step by the document's units); absent: they do not. */
+  shop?: true;
 }
 
 /** The project as the cabinet plugin reads it: stored under the key `project` in the plugin's app
  * store (new documents start from it) and its document store (saved in the .shz). Empty `stocks`
  * when the main carcass thickness is not typed; a facing not yet measured is null. */
 export function cabinetProject(s: ProjectSetup): CabinetProject {
-  return { v: 1, stocks: carcassSheets(s).map(({ name, thickness }) => ({ name, thickness })), base: s.base, facing: usableFacing(s), box: s.thickness.box, back: s.thickness.back, heights: s.heights ? { ...s.heights } : null, pulls: s.pulls ? structuredClone(s.pulls) : null };
+  return { v: 1, stocks: carcassSheets(s).map(({ name, thickness }) => ({ name, thickness })), base: s.base, facing: usableFacing(s), box: s.thickness.box, back: s.thickness.back, heights: s.heights ? { ...s.heights } : null, pulls: s.pulls ? structuredClone(s.pulls) : null, ...(s.shopSizes ? { shop: true as const } : {}) };
 }
 
 /** A setting of the cabinet panel for new cabinets (`sizes` in its app store). */

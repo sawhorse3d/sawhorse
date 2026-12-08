@@ -120,7 +120,7 @@ export function readPulls(raw) {
  * a drawer box or back thickness out of range. Any base but "frame" is "toekick". `heights` is
  * there only when the stored project has some: all of them good, or null (ignored whole).
  * @param {unknown} raw @param {boolean} [metric] the document's units: when given, `grid` is the step its heights are rounded down to
- * @returns {{ v: 1, stocks: { name: string, thickness: number }[], base: "toekick" | "frame", facing: { thickness: number, name: string } | null, box: number | null, back: number | null, heights?: Heights | null, pulls?: ProjectPulls, grid?: number } | null}
+ * @returns {{ v: 1, stocks: { name: string, thickness: number }[], base: "toekick" | "frame", facing: { thickness: number, name: string } | null, box: number | null, back: number | null, heights?: Heights | null, pulls?: ProjectPulls, grid?: number, shopStep?: number } | null}
  */
 export function readProject(raw, metric) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -154,8 +154,13 @@ export function readProject(raw, metric) {
     ...(pulls ? { pulls } : {}),
     // The document's units give the step its heights are rounded down to; read without them, none.
     ...(typeof metric === "boolean" ? { grid: heightGrid(metric) } : {}),
+    // New cabinets on Shop sizes' step (cabinet.js shopStepStart: 1/32 in, 1 mm), when the project says so and the units are known.
+    ...(o.shop === true && typeof metric === "boolean" ? { shopStep: metric ? MM : IN / 32 } : {}),
   };
 }
+
+/** What a new cabinet takes from the project's Shop sizes: its step, or nothing. @param {{ shopStep?: number } | null} project */
+export const shopPatch = (project) => (project?.shopStep ? { shopStep: project.shopStep } : {});
 
 /**
  * A cabinet with no toe kick and its box the kick shorter: how a ladder base takes a cabinet

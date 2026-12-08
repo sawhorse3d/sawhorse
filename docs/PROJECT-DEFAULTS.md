@@ -32,6 +32,13 @@ thickness nobody typed stays empty and nothing is cut from it.
   3/16 in, 5 mm), and a tall door's nearer hole 30 in (760 mm) up from its bottom, as the tall
   pantry preset has it (2 1/2 in would sit at the floor). No maker's figure. Read by `readPulls` on both sides; a bad set is ignored whole.
 - **Drawer box and back** thicknesses (`null`: the project has none).
+- **Sizes to 1/32 in** (`shopSizes`, on to start; a setup saved before reads as on). New cabinets
+  take the cabinet's Shop sizes (`shopStep`: 1/32 in, 1 mm in a metric document): every part a
+  person measures on a whole step, rounded down by letting the planner's gaps grow, never shrink.
+  `cabinetProject` writes `shop: true`; the plugin's `readProject(raw, metric)` turns it into
+  `shopStep`, `nextDraft` gives it to new cabinets, and **Rows and base frames** lists the cabinets
+  without it as one line with one button ("Sizes to 1/32 in: all 7"). Off: nothing is written, and
+  cabinets keep the exact sizes. Why 1/32 in: [research/shop-tolerance-sources.md](research/shop-tolerance-sources.md).
 - **Heights** (`heights`, `null`: not used; Cabinets step, "Set the heights"). Metres, from the
   floor: `ceiling`, `ceilingGap` (uppers and tall cabinets stop this far below the ceiling),
   `counter` (the finished top), `counterThickness` (the slab), `ladder` (the ladder base's height,
@@ -42,16 +49,19 @@ thickness nobody typed stays empty and nothing is cut from it.
 
 ### The arithmetic
 
-`heightsOf(h, base)` (src/cam/project.ts) is the one place on the app side. Worked numbers
-(ceiling 96 in, gap 3 in, counter 36 in, slab 30 mm, ladder 3.5 in, uppers from 54 in, ladder base):
+`heightsOf(h, base, grid)` (src/cam/project.ts) is the one place on the app side; the cabinet
+panel (`project.js`) and the room (`room.js`) round the same way. Each box is rounded **down** to
+`grid` (`heightGrid`: 1/16 in, 1 mm in a metric document; 0 rounds nothing), so the counter or the
+ceiling line is at most a step above the boxes and a shim takes it up. Worked numbers (ceiling
+96 in, gap 3 in, counter 36 in, slab 30 mm, ladder 3.5 in, uppers from 54 in, ladder base):
 
-| | Rule | Worked |
-|---|---|---|
-| `cabinetTop` | `counter - counterThickness` | 34.8189 in |
-| `baseBox` | `cabinetTop - ladder` on a ladder base, else `cabinetTop` (a toe-kick cabinet's height includes its kick) | 31.3189 in |
-| `upperTop` | `ceiling - ceilingGap` | 93 in |
-| `upperHeight` | `upperTop - upperBottom` | 39 in |
-| `tallBox` | `upperTop - ladder` on a ladder base, else `upperTop` | 89.5 in |
+| | Rule | Exact | On the 1/16 in grid |
+|---|---|---|---|
+| `baseBox` | `counter - counterThickness - ladder` on a ladder base, else without the ladder (a toe-kick cabinet's height includes its kick), rounded down | 31.3189 in | 31 5/16 in |
+| `cabinetTop` | the ladder (on a ladder base) plus `baseBox` | 34.8189 in | 34 13/16 in |
+| `upperTop` | `ceiling - ceilingGap` (not rounded: the line nothing goes over) | 93 in | 93 in |
+| `upperHeight` | `upperTop - upperBottom`, rounded down | 39 in | 39 in |
+| `tallBox` | `upperTop - ladder` on a ladder base, else `upperTop`, rounded down | 89.5 in | 89 1/2 in |
 
 Apply is refused when: a value is not more than 0; `ceilingGap` is not less than `ceiling`;
 `upperBottom` is not above `counter`; `upperHeight` is not more than 0; `baseBox` is under 12 in

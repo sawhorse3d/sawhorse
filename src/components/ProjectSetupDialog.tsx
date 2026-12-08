@@ -279,6 +279,14 @@ export function ProjectSetupDialog(p: ProjectSetupDialogProps) {
             <input type="checkbox" checked={s.trackSaw} onChange={(e) => set({ trackSaw: e.currentTarget.checked })} data-field="track-saw" />
             <span>Track saw: parts too big for the bed, from 4×8</span>
           </label>
+          <label className="check">
+            <input type="checkbox" checked={s.shopSizes} onChange={(e) => set({ shopSizes: e.currentTarget.checked })} data-field="shop-sizes" />
+            <span>{metric ? "Sizes to the whole mm" : "Sizes to 1/32 in"}</span>
+          </label>
+          <details className="note">
+            <summary>Why?</summary>
+            Every part you measure or set a saw to is a whole {metric ? "millimetre" : "1/32 in"}, never 22.9566 in. Parts are rounded down, so a joint only gets looser, by at most half a step a side. New cabinets take it; Rows and base frames offers it to the ones made before.
+          </details>
         </div>
       ) : null}
 
