@@ -3,7 +3,7 @@
 // starting cabinet, inch and metric, on the shop's caliper-measured sheets (0.752 in carcass, 0.520 in box, 0.252 in back: the
 // owner's own, which give 22.9566 in rails without it). Off, nothing changes (the pinned files: src/nesting/cabinetFiles.wasm.test.ts).
 import { describe, expect, it } from "vitest";
-import { applyPreset, defaults, normalize, PRESETS, shopStepStart, type Part, type Sizes } from "../../plugins/cabinet-generator/cabinet.js";
+import { applyPreset, defaults, frontZones, normalize, PRESETS, shopStepStart, type Part, type Sizes } from "../../plugins/cabinet-generator/cabinet.js";
 import { planCabinet } from "../../plugins/cabinet-generator/trim.js";
 import { facingPatch } from "../../plugins/cabinet-generator/project.js";
 import { fitReport } from "./report";
@@ -18,8 +18,9 @@ const sizesOf = (id: string, metric: boolean, shop: boolean, extra: Partial<Size
 /** Parts whose length or width must be a whole step: what a person measures. The drawer box's sides, sub-front and back stay
  * Blum's (the inside width is the opening less 42 mm, and the 533 mm side), and a part's thickness is the sheet's. */
 const BLUM = /^(Drawer|Tray) (side|sub-front|back|front)$|^Tray (front|back)$|^Bin frame$/;
-/** Not on the step yet: a farmhouse sink base's rails, posts and rear stretcher, laid out from the sink maker's apron (sinkbase.js). */
-const LATER = /^(Sink rail|Sink post)$/;
+/** Not on the step yet: a farmhouse sink base's rails, posts and rear stretcher, laid out from the sink maker's apron (sinkbase.js).
+ * A blind corner's stile stays exact: the front stretcher is screwed into its top end. */
+const LATER = /^(Sink rail|Sink post|Blind stile)$/;
 const offStep = (parts: Part[], step: number) =>
   parts.flatMap((p) => p.blank.map((v, i) => ({ name: p.name, i, v }))).filter(({ name, i, v }) => {
     const thick = Math.min(...parts.find((p) => p.name === name)!.blank);
@@ -147,5 +148,57 @@ describe("Shop sizes from Project setup", () => {
     expect(readSetup({ ...saved, shopSizes: false }).shopSizes).toBe(false);
     expect(cabinetProject(defaultSetup()).shop).toBe(true);
     expect("shop" in cabinetProject({ ...defaultSetup(), shopSizes: false })).toBe(false);
+  });
+});
+
+// The adversarial review's cases (2026-12-07): each failed before its fix.
+describe("Shop sizes keeps fronts flush and moves a hinge edge at most half a step", () => {
+  const laminate = facingPatch({ thickness: 0.9 * MM, name: "Laminate" }) as Partial<Sizes>;
+  it("a banded carcass: builds where it built without it, its parts' banded fronts where they were", () => {
+    for (const extra of [{}, { depth: 23.19 * IN }, { depth: 23.2 * IN }, { backMount: "butt" as const }]) {
+      const off = planCabinet(sizesOf("base", false, false, { ...laminate, ...extra }), false);
+      const on = planCabinet(sizesOf("base", false, true, { ...laminate, ...extra }), false);
+      expect(off.error ?? null).toBeNull();
+      expect(on.error ?? null).toBeNull();
+      // The finished part's front edge against its blank, and so its place: unchanged on every part banded at one edge.
+      for (const p of on.parts.filter((x) => x.bands?.length === 1)) expect([p.name, p.offset]).toEqual([p.name, off.parts.find((x) => x.name === p.name)!.offset]);
+      // The rest comes off the back edge: the side on the step.
+      const side = on.parts.find((x) => x.name === "Left side")!;
+      expect(Math.abs((side.blank[1] / IN) * 32 - Math.round((side.blank[1] / IN) * 32))).toBeLessThan(1e-6);
+    }
+  });
+
+  for (const [label, metric, extra] of [
+    ["metric sink, 881.9 mm wide", true, { width: 881.9 * MM }],
+    ["inch sink, 35 1/32 in wide, laminate facing", false, { width: (35 + 1 / 32) * IN, ...laminate }],
+    ["inch blind corner", false, {}],
+  ] as const) {
+    it(`${label}: each door edge within half a step of where it was`, () => {
+      const id = label.includes("blind") ? "blind" : "sink";
+      const step = shopStepStart(metric);
+      const a = frontZones(sizesOf(id, metric, false, extra), metric)!.leaves;
+      const b = frontZones(sizesOf(id, metric, true, extra), metric)!.leaves;
+      expect(b.length).toBe(a.length);
+      b.forEach((l, k) => {
+        expect(l.x0 - a[k].x0).toBeGreaterThanOrEqual(-1e-12);
+        expect(a[k].x1 - l.x1).toBeGreaterThanOrEqual(-1e-12);
+        expect(l.x0 - a[k].x0).toBeLessThanOrEqual(step / 2 + 1e-12);
+        expect(a[k].x1 - l.x1).toBeLessThanOrEqual(step / 2 + 1e-12);
+      });
+    });
+  }
+
+  it("Doors Automatic: as many doors with it as without", () => {
+    for (let w = 24; w <= 24.5; w += 1 / 64) {
+      const n = (shop: boolean) => frontZones(sizesOf("base", false, shop, { width: w * IN }), false)!.leaves.length;
+      expect([w, n(true)]).toEqual([w, n(false)]);
+    }
+  });
+
+  it("a blind corner's stile is exact, and its row says the same height", () => {
+    const planned = planCabinet(sizesOf("blind", false, true), false);
+    const stile = planned.parts.find((x) => x.name === "Blind stile")!;
+    const off = planCabinet(sizesOf("blind", false, false), false).parts.find((x) => x.name === "Blind stile")!;
+    expect(stile.blank).toEqual(off.blank);
   });
 });

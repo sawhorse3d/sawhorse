@@ -24,7 +24,19 @@ An adversarial pass over the saved kitchen "still-fckd + trash_norange" (2026-12
 
 - **The drawer's inside width** stays opening less 42 mm, exact: Blum says it "must equal" that and prints no tolerance.
 - **A farmhouse sink's rails and posts** and a **trash unit's bin frame** keep their exact sizes: they are set by the sink and the bought frame, not by a tape.
+- **A blind corner's stile** stays exact: the front stretcher is screwed into its end.
 - **Typed sizes** (width, height, depth) are not rounded: what is typed is what is built.
+
+## What a second, adversarial review of Shop sizes found
+
+A reviewer that shared no code with the builder ran some 16,000 cabinets with Shop sizes on and off. With it off, 3,840 variants came out byte for byte as before. Four defects, each fixed with a test that failed before the fix:
+
+1. A carcass banded at the front lost the step off that front edge, each part by its own amount. Fronts were no longer flush, Blum's 37 mm was 36.3 mm, and 117 of 3,603 cabinets were refused. Now the step comes off the back edge.
+2. The 37 mm rows and the door test sheet's "from the raw edge" no longer matched the holes. That followed from 1 and is fixed with it.
+3. A pair of doors, or a blind corner's door, was rounded twice: its hinge edge moved up to 0.8 of a step, against the half step promised. Now each leaf is rounded once.
+4. The blind stile's row said 28.996 in while the part was 28 31/32 in, and a gap opened under the front stretcher. The stile is exact again.
+
+Left as found, on purpose: a rear shelf-pin row can move one 32 mm hole when a shelf gets shallower. Wall and tall tops can differ by up to 1/16 in when the uppers' bottom line is typed off 1/16 in (the starting heights are all on it).
 
 ## Questions for the owner
 

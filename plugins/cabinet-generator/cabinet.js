@@ -974,13 +974,14 @@ export const shopStepOf = (s) => (typeof s.shopStep === "number" && s.shopStep >
  * specifications p. 15): at most 0.4 mm off the millimetres, within the locking device's "self-adjusting drawer length
  * tolerance" (docs/research/shop-tolerance-sources.md). @param {Sizes} s @param {boolean} metric @param {Runner} R @param {RunnerLength} rl */
 export const boxLength = (s, metric, R, rl) => (shopStepOf(s) > 0 && !metric && s.catalog !== "eu" && R.boxShort === 0 ? Math.round(rl.nl / 25.4) * IN : (rl.nl - R.boxShort) * MM);
-/** A front's outline with Shop sizes: across (and up, with `up`) made smaller, half off each edge, so that what is cut (the
- * outline less `cut`, its two bands, when the fronts are banded) is a whole step; its gaps a little wider and alike. As it is
- * when the step is 0.
- * @template {{ x0: number, x1: number, z0?: number, z1?: number }} B @param {B} b @param {number} step @param {boolean} [up] @param {number} [cut] @returns {B} */
-export function shopBox(b, step, up = true, cut = 0) {
+/** A front's outline with Shop sizes: across (with `across`) and up (with `up`) made smaller, half off each edge, so that what is
+ * cut (the outline less `cut`, its two bands, when the fronts are banded) is a whole step; its gaps a little wider and alike. As it
+ * is when the step is 0. A door's outline is rounded up only, and each leaf across once (a pair's, a blind corner's): rounded twice
+ * a hinge edge would move more than half a step.
+ * @template {{ x0: number, x1: number, z0?: number, z1?: number }} B @param {B} b @param {number} step @param {boolean} [up] @param {number} [cut] @param {boolean} [across] @returns {B} */
+export function shopBox(b, step, up = true, cut = 0, across = true) {
   if (!(step > 0)) return b;
-  const dx = (b.x1 - b.x0 - cut - shopDown(b.x1 - b.x0 - cut, step)) / 2;
+  const dx = across ? (b.x1 - b.x0 - cut - shopDown(b.x1 - b.x0 - cut, step)) / 2 : 0;
   const out = { ...b, x0: b.x0 + dx, x1: b.x1 - dx };
   if (up && typeof b.z0 === "number" && typeof b.z1 === "number") {
     const dz = (b.z1 - b.z0 - cut - shopDown(b.z1 - b.z0 - cut, step)) / 2;
@@ -1529,8 +1530,8 @@ export function bandPart(name, size, prisms, holes, edges, premill, step = 0) {
     }
     return { lo, hi };
   };
-  // Shop sizes: the blank (what is cut) rounded down to the step on each banded axis, the rest taken off its banded edge (half
-  // off each when both are banded): the finished part is that much smaller there, and every cut stays where it was.
+  // Shop sizes: the blank (what is cut) rounded down to the step on each banded axis, the rest taken half off each edge when both
+  // are banded, else off the unbanded edge: the finished part is that much smaller there, and every cut stays where it was.
   const band0 = bandTrims((band) => band.thickness - premill);
   const exLo = /** @type {V3} */ ([0, 0, 0]);
   const exHi = /** @type {V3} */ ([0, 0, 0]);
@@ -1540,9 +1541,15 @@ export function bandPart(name, size, prisms, holes, edges, premill, step = 0) {
       const raw = size[k] - band0.lo[k] - band0.hi[k];
       const extra = raw - shopDown(raw, step);
       const both = edges.some(({ edge }) => EDGE_AXES[edge][0] === k && !EDGE_AXES[edge][1]) && edges.some(({ edge }) => EDGE_AXES[edge][0] === k && EDGE_AXES[edge][1]);
+      // Banded on one edge only (a carcass part's front): taken off the other edge, the one at the back, so the sides, the bottom
+      // and the stretchers stay flush at the front and Blum's 37 mm stays 37 mm from it. A cut open at that edge (a dado, a back's
+      // rabbet, a nailer's notch) gets no tighter: what is in it stands that much proud at the wall, the box its typed depth there.
+      // Exact when a hole is drilled into that edge.
       if (both) [exLo[k], exHi[k]] = [extra / 2, extra / 2];
-      else if (edges.some(({ edge }) => EDGE_AXES[edge][0] === k && EDGE_AXES[edge][1])) exHi[k] = extra;
-      else exLo[k] = extra;
+      else {
+        const hiBanded = edges.some(({ edge }) => EDGE_AXES[edge][0] === k && EDGE_AXES[edge][1]);
+        if (!holes.some((h) => h.axis === k && Math.abs(h.at - (hiBanded ? 0 : size[k])) < 1e-9)) (hiBanded ? exLo : exHi)[k] = extra;
+      }
     }
   }
   /** What comes off each axis's low and high end: the bands' and Shop sizes'. @param {(b: Band) => number} off */
@@ -1754,7 +1761,7 @@ export function frontZones(s, metric) {
   const doors = bands.filter((x) => x.kind === "door");
   for (const band of doors) {
     const no = doors.indexOf(band) + 1;
-    const fb0 = shopBox(frontBox(bands.indexOf(band), td), step, true, cut);
+    const fb0 = shopBox(frontBox(bands.indexOf(band), td), step, true, cut, false);
     // An overlay door covers the side only as far as its hinges reach (as build()).
     const reach = (OVERLAY.base + OVERLAY.side) * MM + s.cupDistance;
     const capped = overlay && s.hardware && t - g / 2 > reach + 1e-9;
@@ -2240,7 +2247,7 @@ function build(s, metric) {
     const doorNo = doorBands.indexOf(doorBand) + 1;
     // Over each other: the top door is pulled at its bottom, the ones under it at their tops.
     const pullFrom = doorBands.length > 1 ? (doorNo === doorBands.length ? "bottom" : "top") : s.doorPullFrom;
-    const fb0 = shopBox(frontBox(bands.indexOf(doorBand), td), step, true, frontCut);
+    const fb0 = shopBox(frontBox(bands.indexOf(doorBand), td), step, true, frontCut, false);
     // An overlay door covers the side but half a gap, as far as its hinges reach: Blum's 11 + the
     // boring distance on a 0 mm plate, and the side screw's 2 mm. Past that (thick sides) the door
     // covers what the hinge reaches, and both its outer edges stay in line with the hinge edge.
@@ -2394,7 +2401,8 @@ function build(s, metric) {
       add("Blind panel", doorsName, panelSize, [], [], { at: [px0, fb.y, fb.z0], name: "Blind panel" }, [], edgesIn(bandFronts, FRONT_EDGES));
       const stileH = s.height - t - (kick + t);
       // Shop sizes: its height rounded down; it stands on the bottom, screwed through the top into its end.
-      add("Blind stile", carcassName, [blindStile(metric), t, shopDown(stileH, step)], [], [], { at: [blind.stile[0], 0, kick + t], name: "Blind stile" });
+      // Exact with Shop sizes too: the front stretcher is screwed into its top end, a joint kept tight.
+      add("Blind stile", carcassName, [blindStile(metric), t, stileH], [], [], { at: [blind.stile[0], 0, kick + t], name: "Blind stile" });
       for (const r of blindRows(s, metric, { say: both, exact: (m) => exactThickness(m, metric), panelHeight: fh, stileHeight: stileH })) note(r[0], r[1], r[2], r[3], r[4]);
     }
 
