@@ -1,4 +1,4 @@
-import { setUnits } from "./helpers";
+import { IN, at, framePixel, setUnits } from "./helpers";
 import { expect, test, type Page } from "@playwright/test";
 
 // Camera and navigation (lane 3; the orbit pivot is lane 21's, see orbit.spec.ts):
@@ -33,6 +33,9 @@ async function canvasBox(page: Page) {
   return b;
 }
 
+/** A world point in metres (what the hooks return) in inches (what `at` takes). */
+const inches = (p: V3): V3 => [p[0] / IN, p[1] / IN, p[2] / IN];
+
 const dir = (c: Cam): V3 => {
   const d: V3 = [c.eye[0] - c.target[0], c.eye[1] - c.target[1], c.eye[2] - c.target[2]];
   const l = Math.hypot(...d);
@@ -57,8 +60,8 @@ test("middle-drag orbits, Shift+middle-drag pans, the wheel zooms toward the cur
   await page.mouse.move(cx + 120, cy + 30, { steps: 6 });
   await page.mouse.up({ button: "middle" });
   const orbited = await cam(page);
-  const still = await page.evaluate((p) => (window as unknown as { __sawhorse: { worldToScreen(p: V3): [number, number] } }).__sawhorse.worldToScreen(p), pivot!);
-  expect(Math.hypot(still[0] - b.width / 2, still[1] - b.height / 2)).toBeLessThan(1);
+  const still = await at(page, inches(pivot!));
+  expect(Math.hypot(still[0] - cx, still[1] - cy)).toBeLessThan(1);
   const d0 = dir(before);
   const d1 = dir(orbited);
   expect(d0[0] * d1[0] + d0[1] * d1[1] + d0[2] * d1[2]).toBeLessThan(0.98);
@@ -87,8 +90,8 @@ test("middle-drag orbits, Shift+middle-drag pans, the wheel zooms toward the cur
   await page.mouse.move(b.x + px, b.y + py);
   await page.mouse.wheel(0, -400);
   await expect.poll(async () => (await cam(page)).zoom).toBeGreaterThan(z0 * 1.2);
-  const back = await page.evaluate((p) => (window as unknown as { __sawhorse: { worldToScreen(p: V3): [number, number] } }).__sawhorse.worldToScreen(p), under!.point);
-  expect(Math.hypot(back[0] - px, back[1] - py)).toBeLessThan(3);
+  const back = await at(page, inches(under!.point));
+  expect(Math.hypot(back[0] - (b.x + px), back[1] - (b.y + py))).toBeLessThan(3);
 });
 
 test("Shift+Z zooms to the model's extents; views and the projection toggle", async ({ page }) => {
@@ -115,12 +118,9 @@ test("Shift+Z zooms to the model's extents; views and the projection toggle", as
   // Framed on the box: its centre (12, 8, 6 in) is the orbit target and the screen centre.
   const boxCentre = [0.3048, 0.2032, 0.1524];
   for (let k = 0; k < 3; k++) expect(Math.abs(refit.target[k] - boxCentre[k])).toBeLessThan(1e-3);
-  const centre = await page.evaluate(
-    (t) => (window as unknown as { __sawhorse: { worldToScreen(p: V3): [number, number] } }).__sawhorse.worldToScreen(t),
-    refit.target,
-  );
-  expect(Math.abs(centre[0] - b.width / 2)).toBeLessThan(2);
-  expect(Math.abs(centre[1] - b.height / 2)).toBeLessThan(2);
+  const centre = await at(page, inches(refit.target));
+  expect(Math.abs(centre[0] - (b.x + b.width / 2))).toBeLessThan(2);
+  expect(Math.abs(centre[1] - (b.y + b.height / 2))).toBeLessThan(2);
 
   // Standard views and projection.
   for (const [name, id] of [["Front", "front"], ["Right", "right"], ["Top", "top"], ["Persp", "persp"], ["Iso", "iso"]] as const) {
@@ -177,23 +177,20 @@ test("the ground grid follows the units, and sketch regions draw over it", async
   const topColour = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--face-top").trim());
   const hex = (c: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) as [number, number, number];
   const want = hex(topColour);
-  const worst = () =>
-    page.evaluate((want) => {
-      const h = (window as unknown as {
-        __sawhorse: { worldToScreen(p: V3): [number, number]; pixel(x: number, y: number): [number, number, number] };
-      }).__sawhorse;
-      let d = 0;
-      // Points exactly on 1 in grid lines inside the 24 x 16 in region (metres).
-      for (const [x, y] of [
-        [0.0254 * 5, 0.0254 * 3],
-        [0.0254 * 12, 0.0254 * 7],
-        [0.0254 * 20, 0.0254 * 12],
-      ]) {
-        const [sx, sy] = h.worldToScreen([x, y, 0]);
-        const px = h.pixel(sx, sy);
-        for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(px[k] - want[k]));
-      }
-      return d;
-    }, want);
+  // Each colour from a frame drawn at the view's size and camera as they are now
+  // (`framePixel`, lane 111).
+  const worst = async () => {
+    let d = 0;
+    // Points exactly on 1 in grid lines inside the 24 x 16 in region (inches).
+    for (const [x, y] of [
+      [5, 3],
+      [12, 7],
+      [20, 12],
+    ]) {
+      const px = await framePixel(page, [x, y, 0]);
+      for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(px[k] - want[k]));
+    }
+    return d;
+  };
   await expect.poll(worst).toBeLessThanOrEqual(3);
 });

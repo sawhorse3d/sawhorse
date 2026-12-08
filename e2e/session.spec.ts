@@ -1,12 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { answerUnsaved } from "./helpers";
+import { answerUnsaved, at } from "./helpers";
 
 // Lane-3 verifier conditions (lane 4, step 1): the dev autosave survives a reload and is
 // offered back; the status line names solids by display number, never by raw id; the
 // rectangle preview and its commit message say which way the rectangle went.
 const requireKernel = !!process.env.REQUIRE_KERNEL;
-type V3 = [number, number, number];
-const IN = 0.0254;
 
 async function ready(page: Page, url = "/") {
   await page.goto(url);
@@ -15,12 +13,6 @@ async function ready(page: Page, url = "/") {
   if (!requireKernel && (await vp.getAttribute("data-kernel")) === "missing") test.skip(true, "kernel WASM not built");
   await expect(vp).toHaveAttribute("data-kernel", "ready");
   return vp;
-}
-
-async function at(page: Page, p: V3): Promise<[number, number]> {
-  const box = await page.locator("#cv").boundingBox();
-  const xy = await page.evaluate((p) => (window as unknown as { __sawhorse: { worldToScreen(p: V3): [number, number] } }).__sawhorse.worldToScreen(p), p);
-  return [box!.x + xy[0], box!.y + xy[1]];
 }
 
 async function box(page: Page, size = "24,16", height = "12") {
@@ -128,12 +120,12 @@ test("solids are named by display number, never by raw id", async ({ page }) => 
   await page.keyboard.press("Space");
   // Wait for the view to settle on the new solid (it refits after an edit), then click.
   await expect(async () => {
-    const t = await at(page, [6 * IN, 6 * IN, 6 * IN]);
+    const t = await at(page, [6, 6, 6]);
     await page.mouse.move(t[0] + 3, t[1] + 2);
     await page.mouse.move(t[0], t[1], { steps: 2 });
     await expect(vp).toHaveAttribute("data-hover", "face", { timeout: 800 });
   }).toPass({ timeout: 10_000 });
-  const top = await at(page, [6 * IN, 6 * IN, 6 * IN]);
+  const top = await at(page, [6, 6, 6]);
   await page.mouse.click(top[0], top[1]);
   const hint = page.locator("#hint");
   await expect(hint).toContainText("Selected face 2 of solid 2");
@@ -147,7 +139,7 @@ test("the rectangle preview and message say which way it went", async ({ page })
   await ready(page);
   await page.keyboard.press("r");
   const a = await at(page, [0, 0, 0]);
-  const b = await at(page, [-10 * IN, 6 * IN, 0]);
+  const b = await at(page, [-10, 6, 0]);
   await page.mouse.click(a[0], a[1]);
   await page.mouse.move(b[0], b[1], { steps: 4 });
   await expect(page.locator(".vlabel.dim", { hasText: "−red" })).toBeVisible();

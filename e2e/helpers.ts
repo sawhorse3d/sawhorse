@@ -75,10 +75,27 @@ export async function at(page: Page, p: V3, dx = 0, dy = 0): Promise<[number, nu
  * the frame read was drawn after both.
  */
 export async function framePixel(page: Page, p: V3): Promise<[number, number, number]> {
-  const m: V3 = [p[0] * IN, p[1] * IN, p[2] * IN];
-  return page.evaluate(async (m) => {
+  return settledPixel(page, { world: [p[0] * IN, p[1] * IN, p[2] * IN] });
+}
+
+/**
+ * The colour drawn over part `part` (an index into `window.__sawhorse.parts()`), at the
+ * screen point `partScreenCenter` gives for it, from a finished frame of the view as it is
+ * now: the same wait as `framePixel`, for a spec that reads a colour where a part shows on
+ * the screen rather than over a world point. Lane 111 (#170). The point and the colour are
+ * read in one look, after the wait.
+ */
+export async function partPixel(page: Page, part: number): Promise<[number, number, number]> {
+  return settledPixel(page, { part });
+}
+
+/** `framePixel` and `partPixel`: one wait, then the point and its colour in one look. */
+async function settledPixel(page: Page, where: { world: V3 } | { part: number }): Promise<[number, number, number]> {
+  return page.evaluate(async (where) => {
     type Cam = { eye: number[]; zoom: number };
-    const w = window as unknown as { __sawhorse: { worldToScreen(p: V3): [number, number]; pixel(x: number, y: number): [number, number, number]; camera(): Cam } };
+    const w = window as unknown as {
+      __sawhorse: { worldToScreen(p: V3): [number, number]; partScreenCenter(part: number): [number, number] | null; pixel(x: number, y: number): [number, number, number]; camera(): Cam };
+    };
     const cv = document.getElementById("cv") as HTMLCanvasElement;
     const vp = document.querySelector("main.vp")!;
     const settled = () => {
@@ -92,13 +109,14 @@ export async function framePixel(page: Page, p: V3): Promise<[number, number, nu
       await new Promise((f) => requestAnimationFrame(() => f(null)));
       const now = settled();
       if (now && held) {
-        const [x, y] = w.__sawhorse.worldToScreen(m);
-        return w.__sawhorse.pixel(x, y);
+        const xy = "world" in where ? w.__sawhorse.worldToScreen(where.world) : w.__sawhorse.partScreenCenter(where.part);
+        if (!xy) throw new Error("the part is not on the screen");
+        return w.__sawhorse.pixel(xy[0], xy[1]);
       }
       held = now;
     }
     throw new Error("the view was never drawn at its size and camera");
-  }, m);
+  }, where);
 }
 
 /**

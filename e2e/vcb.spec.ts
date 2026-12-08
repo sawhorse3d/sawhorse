@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { at } from "./helpers";
 
 // The Value Control Box (lane 3): typed values mid-gesture with fractional inches, feet and
 // inches, metric suffixes; Enter commits, Esc cancels; Ctrl+Z works while it has focus; array
@@ -80,12 +81,10 @@ test("Esc cancels typing, Ctrl+Z works mid-entry, arrays follow a copy, tool key
 test("the measurements box clears after undo and redo", async ({ page }) => {
   const vp = await ready(page);
   const vcb = page.locator("#vcb");
-  const IN = 0.0254;
   const click = async (p: [number, number, number]) => {
-    const box = await page.locator("#cv").boundingBox();
-    const xy = await page.evaluate((q) => (window as unknown as { __sawhorse: { worldToScreen(p: number[]): [number, number] } }).__sawhorse.worldToScreen(q), p);
-    await page.mouse.move(box!.x + xy[0], box!.y + xy[1], { steps: 2 });
-    await page.mouse.click(box!.x + xy[0], box!.y + xy[1]);
+    const [x, y] = await at(page, p);
+    await page.mouse.move(x, y, { steps: 2 });
+    await page.mouse.click(x, y);
   };
   await page.keyboard.press("r");
   await page.keyboard.type("24,16");
@@ -96,8 +95,8 @@ test("the measurements box clears after undo and redo", async ({ page }) => {
   await expect(vp).toHaveAttribute("data-watertight", "true");
   // The tape shows what it measured...
   await page.keyboard.press("t");
-  await click([24 * IN, 0, 12 * IN]);
-  await click([24 * IN, 16 * IN, 12 * IN]);
+  await click([24, 0, 12]);
+  await click([24, 16, 12]);
   await expect(page.locator("#hint")).toContainText("Distance 16 in");
   await expect(vcb).toHaveValue("16");
   // ...until the document steps back: then the box is empty again (the measurement was of

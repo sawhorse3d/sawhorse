@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { at } from "./helpers";
 
 // The Phase-2 exit test, scripted (lane 3): a 36 x 72 x 11 1/4 in bookshelf, two sides,
 // a top, four shelves in 3/4 in wide x 3/8 in deep dados, and a toe kick, built with the
@@ -24,14 +25,6 @@ async function ready(page: Page) {
   if (!requireKernel && (await vp.getAttribute("data-kernel")) === "missing") test.skip(true, "kernel WASM not built");
   await expect(vp).toHaveAttribute("data-kernel", "ready");
   return vp;
-}
-
-/** Page coordinates of a world point given in inches. */
-async function at(page: Page, p: V3, dx = 0, dy = 0): Promise<[number, number]> {
-  const box = await page.locator("#cv").boundingBox();
-  const m: V3 = [p[0] * IN, p[1] * IN, p[2] * IN];
-  const xy = await page.evaluate((m) => (window as unknown as { __sawhorse: { worldToScreen(p: V3): [number, number] } }).__sawhorse.worldToScreen(m), m);
-  return [box!.x + xy[0] + dx, box!.y + xy[1] + dy];
 }
 
 /** Move to a point (inches) and wait for the inference the click should land on. */

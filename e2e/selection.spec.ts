@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { at } from "./helpers";
 
 // Selection and erasing (lane 3): hover highlight, click / Shift / Ctrl, window and crossing
 // boxes, Esc, Delete through the kernel (validated), the Erase tool, Ctrl+A.
 const requireKernel = !!process.env.REQUIRE_KERNEL;
-type V3 = [number, number, number];
 
 async function ready(page: Page) {
   await page.goto("/");
@@ -13,15 +13,6 @@ async function ready(page: Page) {
   await expect(vp).toHaveAttribute("data-kernel", "ready");
   return vp;
 }
-
-/** Page coordinates of a world point. */
-async function at(page: Page, p: V3): Promise<[number, number]> {
-  const box = await page.locator("#cv").boundingBox();
-  const xy = await page.evaluate((p) => (window as unknown as { __sawhorse: { worldToScreen(p: V3): [number, number] } }).__sawhorse.worldToScreen(p), p);
-  return [box!.x + xy[0], box!.y + xy[1]];
-}
-
-const IN = 0.0254;
 
 /** A 24 x 16 x 12 in box with a 8 x 6 in imprint centred on its top. */
 async function boxWithImprint(page: Page) {
@@ -36,8 +27,8 @@ async function boxWithImprint(page: Page) {
   await expect(vp).toHaveAttribute("data-watertight", "true");
   await expect(vp).toHaveAttribute("data-parts", "6");
   await page.keyboard.press("r");
-  const a = await at(page, [8 * IN, 5 * IN, 12 * IN]);
-  const b = await at(page, [16 * IN, 11 * IN, 12 * IN]);
+  const a = await at(page, [8, 5, 12]);
+  const b = await at(page, [16, 11, 12]);
   await page.mouse.click(a[0], a[1]);
   await page.mouse.click(b[0], b[1]);
   await expect(vp).toHaveAttribute("data-parts", "7");
@@ -47,8 +38,8 @@ async function boxWithImprint(page: Page) {
 
 test("hover, click, Shift adds, Ctrl toggles, Esc clears", async ({ page }) => {
   const vp = await boxWithImprint(page);
-  const top = await at(page, [3 * IN, 8 * IN, 12 * IN]);
-  const imprint = await at(page, [12 * IN, 8 * IN, 12 * IN]);
+  const top = await at(page, [3, 8, 12]);
+  const imprint = await at(page, [12, 8, 12]);
   await page.mouse.move(top[0], top[1]);
   await expect(vp).toHaveAttribute("data-hover", "face");
   await page.mouse.click(top[0], top[1]);
@@ -67,10 +58,10 @@ test("hover, click, Shift adds, Ctrl toggles, Esc clears", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(vp).toHaveAttribute("data-selection", "0");
   // An edge and a vertex.
-  const edge = await at(page, [12 * IN, 0, 12 * IN]);
+  const edge = await at(page, [12, 0, 12]);
   await page.mouse.move(edge[0], edge[1]);
   await expect(vp).toHaveAttribute("data-hover", "edge");
-  const corner = await at(page, [24 * IN, 0, 12 * IN]);
+  const corner = await at(page, [24, 0, 12]);
   await page.mouse.move(corner[0], corner[1]);
   await expect(vp).toHaveAttribute("data-hover", "vertex");
   await page.mouse.click(corner[0], corner[1]);
@@ -92,7 +83,7 @@ test("window selects what is inside, crossing selects what it touches; double-cl
   await expect(page.locator("#hint")).toContainText("Window selection: 1 item");
   await page.keyboard.press("Escape");
   // A small window over part of the box selects nothing...
-  const c = await at(page, [12 * IN, 8 * IN, 12 * IN]);
+  const c = await at(page, [12, 8, 12]);
   await page.mouse.move(c[0] - 30, c[1] - 10);
   await page.mouse.down();
   await page.mouse.move(c[0] + 30, c[1] + 10, { steps: 5 });
@@ -113,7 +104,7 @@ test("window selects what is inside, crossing selects what it touches; double-cl
 
 test("Delete erases through the kernel; structural edges are refused; Erase tool; Ctrl+A", async ({ page }) => {
   const vp = await boxWithImprint(page);
-  const imprint = await at(page, [12 * IN, 8 * IN, 12 * IN]);
+  const imprint = await at(page, [12, 8, 12]);
   // Select the imprinted face and delete it: it merges back into the top.
   await page.mouse.click(imprint[0], imprint[1]);
   await page.keyboard.press("Delete");
@@ -125,13 +116,13 @@ test("Delete erases through the kernel; structural edges are refused; Erase tool
   // The Erase tool: a box edge would open the solid (refused, nothing changes).
   const hash = await vp.getAttribute("data-hash");
   await page.keyboard.press("e");
-  const edge = await at(page, [12 * IN, 0, 12 * IN]);
+  const edge = await at(page, [12, 0, 12]);
   await page.mouse.click(edge[0], edge[1]);
   await expect(page.locator("#hint")).toHaveClass(/err/);
   await expect(page.locator("#hint")).toContainText("would open the solid");
   await expect(vp).toHaveAttribute("data-hash", hash ?? "");
   // One edge of the imprint: the imprint goes.
-  const imprintEdge = await at(page, [12 * IN, 5 * IN, 12 * IN]);
+  const imprintEdge = await at(page, [12, 5, 12]);
   await page.mouse.click(imprintEdge[0], imprintEdge[1]);
   await expect(vp).toHaveAttribute("data-parts", "6");
 

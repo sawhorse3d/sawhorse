@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { at, box, clickAt, hover, ready, type V3 } from "./helpers";
+import { IN, at, box, clickAt, hover, partPixel, ready, type V3 } from "./helpers";
 import { goldenPanelWidth, MAX_BAD, MAX_MEAN, perceptual } from "./perceptual";
 
 // Materials, paint, texture positioning, styles and shadows (lane 10) through the browser
@@ -32,26 +32,21 @@ test("paint a box from the library, sample it, position its texture, switch styl
   await expect(hint(page)).toContainText(/Painted .*White oak/);
   await expect.poll(async () => (await looks(page)).texturedParts, { timeout: 10_000 }).toBe(1);
   await expect(page.getByRole("listbox", { name: "Materials in the model" }).getByRole("option", { name: "White oak" })).toBeVisible();
-  // The textured face is not the theme's plain tone any more.
-  const center = await page.evaluate(() => {
-    const s = (window as unknown as { __sawhorse: { parts(): { owner: number; index: number }[]; partScreenCenter(p: number): [number, number] | null; pixel(x: number, y: number): [number, number, number] } }).__sawhorse;
-    const part = s.parts().findIndex((p) => p.owner === 1 && p.index === 2);
-    const c = s.partScreenCenter(part)!;
-    return s.pixel(c[0], c[1]);
-  });
+  // The textured face is not the theme's plain tone any more (read from a frame drawn at the
+  // view's size and camera as they are now: `partPixel`, lane 111).
+  const part = await page.evaluate(() =>
+    (window as unknown as { __sawhorse: { parts(): { owner: number; index: number }[] } }).__sawhorse.parts().findIndex((p) => p.owner === 1 && p.index === 2),
+  );
+  const center = await partPixel(page, part);
   expect(Math.abs(center[0] - center[2])).toBeGreaterThan(20);
 
   // Alt+click picks the material up again (after choosing a colour).
   await page.getByRole("option", { name: "Navy" }).click();
   await expect(page.locator(".mat-active")).toHaveAttribute("data-active", "Navy");
   await hover(page, top, "face", 1, -1, "data-hover");
-  const [tx, ty] = await page.evaluate(() => {
-    const s = (window as unknown as { __sawhorse: { parts(): { owner: number; index: number }[]; partScreenCenter(p: number): [number, number] | null } }).__sawhorse;
-    return s.partScreenCenter(s.parts().findIndex((p) => p.owner === 1 && p.index === 2))!;
-  });
-  const cv = (await page.locator("#cv").boundingBox())!;
+  const [tx, ty] = await at(page, top, 1, -1);
   await page.keyboard.down("Alt");
-  await page.mouse.click(cv.x + tx, cv.y + ty);
+  await page.mouse.click(tx, ty);
   await page.keyboard.up("Alt");
   await expect(page.locator(".mat-active")).toHaveAttribute("data-active", "White oak");
 
@@ -65,13 +60,14 @@ test("paint a box from the library, sample it, position its texture, switch styl
     const d = [hw.turn[0] - hw.move[0], hw.turn[1] - hw.move[1]];
     return [hw.move[0] + d[0] * Math.cos(a) - d[1] * Math.sin(a), hw.move[1] + d[0] * Math.sin(a) + d[1] * Math.cos(a), hw.move[2]];
   };
-  const screen = (p: V3) => page.evaluate((p) => (window as unknown as { __sawhorse: { worldToScreen(p: V3): [number, number] } }).__sawhorse.worldToScreen(p), p);
+  // The handles are in metres; `at` takes inches.
+  const screen = (p: V3) => at(page, [p[0] / IN, p[1] / IN, p[2] / IN]);
   const [rx, ry] = await screen(hw.turn);
-  await page.mouse.move(cv.x + rx, cv.y + ry);
+  await page.mouse.move(rx, ry);
   await page.mouse.down();
   for (const k of [0.25, 0.5, 0.75, 1]) {
     const [x, y] = await screen(turned(k));
-    await page.mouse.move(cv.x + x, cv.y + y, { steps: 3 });
+    await page.mouse.move(x, y, { steps: 3 });
   }
   await page.mouse.up();
   await expect(hint(page)).toContainText("Texture positioned");

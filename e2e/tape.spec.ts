@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { at } from "./helpers";
 
 // Tape measure, guides and dimensions (lane 3).
 const requireKernel = !!process.env.REQUIRE_KERNEL;
 type V3 = [number, number, number];
-const IN = 0.0254;
 
 async function ready(page: Page) {
   await page.goto("/");
@@ -12,12 +12,6 @@ async function ready(page: Page) {
   if (!requireKernel && (await vp.getAttribute("data-kernel")) === "missing") test.skip(true, "kernel WASM not built");
   await expect(vp).toHaveAttribute("data-kernel", "ready");
   return vp;
-}
-
-async function at(page: Page, p: V3, dx = 0, dy = 0): Promise<[number, number]> {
-  const box = await page.locator("#cv").boundingBox();
-  const xy = await page.evaluate((p) => (window as unknown as { __sawhorse: { worldToScreen(p: V3): [number, number] } }).__sawhorse.worldToScreen(p), p);
-  return [box!.x + xy[0] + dx, box!.y + xy[1] + dy];
 }
 
 async function click(page: Page, p: V3, dx = 0, dy = 0) {
@@ -38,14 +32,14 @@ test("measure, place a guide from an edge, snap to its crossing, dimension, eras
 
   // Measure the top's right edge: 16 in.
   await page.keyboard.press("t");
-  await click(page, [24 * IN, 0, 12 * IN]);
-  await click(page, [24 * IN, 16 * IN, 12 * IN]);
+  await click(page, [24, 0, 12]);
+  await click(page, [24, 16, 12]);
   await expect(page.locator("#hint")).toContainText("Distance 16 in");
 
   // A guide 4 in down from the top front edge, across the front face.
-  await click(page, [6 * IN, 0, 12 * IN], 0, 1);
+  await click(page, [6, 0, 12], 0, 1);
   await expect(page.locator("#hint")).toContainText("Guide from this edge");
-  const [mx, my] = await at(page, [6 * IN, 0, 7 * IN]);
+  const [mx, my] = await at(page, [6, 0, 7]);
   await page.mouse.move(mx, my, { steps: 3 });
   await page.keyboard.type("4");
   await page.keyboard.press("Enter");
@@ -53,22 +47,22 @@ test("measure, place a guide from an edge, snap to its crossing, dimension, eras
 
   // The guide crosses the front-left vertical edge at (0, 0, 8): an intersection snap.
   await page.keyboard.press("r");
-  const [ix, iy] = await at(page, [0, 0, 8 * IN], 2, 1);
+  const [ix, iy] = await at(page, [0, 0, 8], 2, 1);
   await page.mouse.move(ix, iy, { steps: 2 });
   await expect(vp).toHaveAttribute("data-inference", "intersection");
   await page.keyboard.press("Escape");
 
   // A dimension on the top front edge, placed above it.
   await page.keyboard.press("d");
-  await click(page, [0, 0, 12 * IN]);
-  await click(page, [24 * IN, 0, 12 * IN]);
-  await click(page, [12 * IN, 0, 16 * IN]);
+  await click(page, [0, 0, 12]);
+  await click(page, [24, 0, 12]);
+  await click(page, [12, 0, 16]);
   await expect(page.locator(".vp .vlabel.dim")).toHaveText("24");
   await expect(page.locator("#hint")).toContainText("Dimension 24 in");
 
   // Select the guide and delete it; Edit > Delete Guides is then disabled.
   await page.keyboard.press("Space");
-  await click(page, [16 * IN, 0, 8 * IN]);
+  await click(page, [16, 0, 8]);
   await expect(page.locator("#hint")).toContainText("Selected a guide");
   await page.keyboard.press("Delete");
   await expect(page.locator("#hint")).toContainText("Erased 1 item");
