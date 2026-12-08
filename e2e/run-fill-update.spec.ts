@@ -48,7 +48,7 @@ test("both plugins were on before the update: asked twice at start, two presses,
   await page.getByRole("tab", { name: "Kitchen" }).click();
   await drawRoom(page, 96, 30);
   await drawRunA(page, "57");
-  await expect(note(page, roomPanel, "fillRun")).toHaveText("Run A is empty · 57 in. Fill with:");
+  await expect(note(page, roomPanel, "fillRun")).toHaveText("Run A is empty · 57 in (1/2 in kept at the wall). Fill with:");
   await action(page, roomPanel, "fillRun_2").click();
   await expect.poll(async () => (await topNames(page)).filter((n) => n !== "Room")).toEqual(["A1 · Base 1", "A2 · Base 2"]);
 });

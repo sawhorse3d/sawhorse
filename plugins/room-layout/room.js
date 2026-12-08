@@ -1423,7 +1423,13 @@ export function tops(room, cabs = []) {
     // A tall cabinet stops the top (`tallCuts`), it does not set its height; a base frame (12 in or less) under one does not either.
     const list = (byRun?.get(r.id) ?? []).filter((m) => kindOf(m.cab) !== "tall" && footprint(m.cab).z1 > 12 * IN);
     if (!list.length) return { s0: r.from, s1: r.to, front: r.depth, z: r.bottom + r.height };
-    const [a, b] = sSpan(room, r, Math.min(...list.map((m) => m.t0)), Math.max(...list.map((m) => m.t1)));
+    // Over the room kept at a wall to scribe (up to SCRIBE_MAX), the top runs on to the wall: the slab is scribed to it, a filler under it.
+    const t0 = Math.min(...list.map((m) => m.t0));
+    const t1 = Math.max(...list.map((m) => m.t1));
+    const len = r.to - r.from;
+    const kept = (/** @type {number} */ g) => g > FILL && g <= SCRIBE_MAX + TOL;
+    const w = kept(t0) || kept(len - t1) ? wallsAt(room, r, 0, len) : null;
+    const [a, b] = sSpan(room, r, w?.left && kept(t0) ? 0 : t0, w?.right && kept(len - t1) ? len : t1);
     const as = list.map((m) => alongRun(room, r, m.cab));
     return { s0: Math.max(r.from, snapTo(a, r.from)), s1: Math.min(r.to, snapTo(b, r.to)), front: snapTo(Math.max(...as.map((x) => x.front)), r.depth), z: snapTo(Math.max(...as.map((x) => x.z1)), r.bottom + r.height) };
   };
@@ -1493,6 +1499,25 @@ export function spaceAt(a, b, length, list, block, named = []) {
   const l = beside(a, true);
   const r = beside(b, false);
   return l && r && !(l === "the corner" && r === "the corner") ? `between ${l} and ${r}` : "between cabinets";
+}
+
+/** The widest space at a wall said as room to scribe: a 2 in filler, as the Design tips take it (tipsends.js SCRIBE, from Barker's
+ * most common filler width; the woodwork standards keep a scribe at or under 1-1/2 in). */
+const SCRIBE_MAX = 2 * IN;
+/** How far past an end of the space the room looks for a wall. */
+const PROBE = IN / 4;
+
+/** Whether each end of the space `a` to `b` on run `r` meets a wall or a half wall: what a cabinet standing there would be pushed into,
+ * at the run's depth and heights. A cabinet, an appliance or open floor at an end is no wall. @param {Room} room @param {Run} r @param {number} a @param {number} b */
+export function wallsAt(room, r, a, b) {
+  const pieces = [...wallPieces(room), ...halfPieces(room)];
+  const z0 = r.kind === "wall" ? r.bottom : 0;
+  const box = /** @type {{ min: [number, number, number], max: [number, number, number] }} */ ({ min: [0, 0, 0], max: [PROBE, r.depth, r.height] });
+  const hits = (/** @type {number} */ t) => {
+    const fp = footprint({ id: 0, name: "", ...box, world: frameOnRun(room, r, box, t, z0) });
+    return pieces.some((p) => Math.min(p.z1, fp.z1) - Math.max(p.z0, fp.z0) > TOL && overlaps(p.poly, fp.corners));
+  };
+  return { left: hits(a - PROBE), right: hits(b) };
 }
 
 /** A run's appliances, each with the room it needs round it (from the run's left end) and its name, for `spaceAt`. @param {Room} room @param {Run} r */
@@ -1718,6 +1743,12 @@ export function check(room, cabs, fmt, project = null, frames = []) {
         // Space a cabinet could stand in is offered to be filled where it is said (fillrun.js); less is a filler's or a wider neighbour's, which the row's checks offer.
         // Never beside a cabinet that sticks out past the run's end (a tall one is not said to): what it takes of the run is not what is free.
         const fill = b - a >= MIN_RUN - TOL && !list.some((m) => m.t0 < -TOL || m.t1 > length + TOL) ? { fill: { run: r.id, a, b, where } } : {};
+        // A small space at an end against a wall is the room kept to scribe (fillrun.js scribeRoom), said as that.
+        const ends = a <= TOL || atEnd ? wallsAt(room, r, a, b) : null;
+        if (ends && b - a <= SCRIBE_MAX + TOL && ((a <= TOL && ends.left) || (atEnd && ends.right))) {
+          out.push({ tone: "info", text: `Run ${r.id}: ${fmt(b - a)} ${where}, against the wall: scribe a filler to it (select a cabinet of that row: its checks offer one).`, ...fix });
+          continue;
+        }
         out.push({ tone: "info", text: `Run ${r.id}: ${fmt(b - a)} left over ${where}${room2 ? `, up to ${fmt(room2.depth)} deep here, through to run ${room2.run}'s fronts` : ""}${fill.fill ? "" : " (select a cabinet of that row: its checks offer what fills the gap)"}.`, ...fix, ...fill });
       }
     }

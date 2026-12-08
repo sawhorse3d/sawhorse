@@ -5,7 +5,7 @@
 // panel calls `drawn` when the Run tool has drawn a run, `gap` when the person asks to fill free space on a run that has cabinets
 // (the check's "left over" line has the button), `sync` as it redraws, `fields` for the body and `press` for a button; the
 // words and the place of each cabinet are fillrun.js. Unit-tested in src/plugins/room-fillblock.test.ts.
-import { CABINETS, doneLine, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, MAKE, offersAsk, OFFERS, packDoneLine, packId, packLabel, readOffers, spanFree } from "./fillrun.js";
+import { CABINETS, doneLine, fillButtons, fillNote, fillPlan, fillStart, ladderOf, LEAVE_ID, MAKE, offersAsk, OFFERS, packDoneLine, packId, packLabel, readOffers, roundOffers, scribeRoom, scribeSpan, scribeWords, spanFree, widthStep } from "./fillrun.js";
 import { applianceRunSpans, membership } from "./room.js";
 
 /** @typedef {import("./room.js").Room} Room */
@@ -24,10 +24,12 @@ export const ASK_AGAIN_MS = 2000;
  * `after`: what the room does once a run's cabinets are made (the run made as deep as they are), and the sentence that says it, or "".
  * `uppers`: whether an uppers run can go over a base run (`can`), and making it (`add`): once a base run is filled the block asks
  * "Uppers over it?" in the same place, so a wall of base and wall cabinets is one flow (docs/ONE-FLOW.md, F2 "Both").
- * @param {{ ask: (plugin: string, request: string, data: unknown) => Promise<unknown>, notify: (text: string, kind?: "warning") => unknown, fmt: (m: number) => string, redraw: () => unknown, now?: () => number, after?: (run: string) => Promise<string>, uppers?: { can: (room: Room, run: string) => boolean, add: (run: string) => unknown } }} host
+ * `metric`: whether the document is metric, for the room kept at a wall and the step of the widths (fillrun.js scribeRoom, widthStep).
+ * @param {{ ask: (plugin: string, request: string, data: unknown) => Promise<unknown>, notify: (text: string, kind?: "warning") => unknown, fmt: (m: number) => string, redraw: () => unknown, now?: () => number, metric?: () => boolean, after?: (run: string) => Promise<string>, uppers?: { can: (room: Room, run: string) => boolean, add: (run: string) => unknown } }} host
  */
 export function createFill(host) {
   const now = host.now ?? Date.now;
+  const metric = host.metric ?? (() => false);
   /** The run the Run tool drew last. @type {string | null} */
   let just = null;
   /** Runs the person left empty. @type {Set<string>} */
@@ -44,10 +46,16 @@ export function createFill(host) {
 
   /**
    * What the block is for: the free space asked for last, while it is still free; else the run picked in the Runs group, else the
-   * one just drawn, only an empty run not left (`where` is then ""). `a` to `b` is the space, from the run's left end.
-   * @param {Room} room @param {Cab[]} cabs @param {string} picked @returns {{ r: Run, a: number, b: number, where: string } | null}
+   * one just drawn, only an empty run not left (`where` is then ""). `a` to `b` is the space, from the run's left end, less the room
+   * kept at an end that meets a wall (`left`, `right`); `length` the space as it is.
+   * @param {Room} room @param {Cab[]} cabs @param {string} picked @returns {{ r: Run, a: number, b: number, where: string, left: boolean, right: boolean, length: number } | null}
    */
   function target(room, cabs, picked) {
+    const t = space(room, cabs, picked);
+    return t && { ...t, ...scribeSpan(room, t.r, t.a, t.b, metric()), length: t.b - t.a };
+  }
+  /** The space the block is for, as it is. @param {Room} room @param {Cab[]} cabs @param {string} picked @returns {{ r: Run, a: number, b: number, where: string } | null} */
+  function space(room, cabs, picked) {
     const g = gap;
     const on = g ? room.runs.find((x) => x.id === g.run) : null;
     if (g && on && spanFree(room, on, cabs, g.a, g.b)) return { r: on, a: g.a, b: g.b, where: g.where };
@@ -59,7 +67,7 @@ export function createFill(host) {
     }
     return null;
   }
-  const keyOf = (/** @type {{ r: Run, a: number, b: number }} */ t) => `${t.r.id}|${Math.round((t.b - t.a) * 1e6)}|${t.r.kind}`;
+  const keyOf = (/** @type {{ r: Run, a: number, b: number, left: boolean, right: boolean }} */ t) => `${t.r.id}|${Math.round((t.b - t.a) * 1e6)}|${t.r.kind}|${+t.left}${+t.right}`;
 
   return {
     /** The Run tool drew this run. @param {string} id */
@@ -93,7 +101,8 @@ export function createFill(host) {
       asking.add(key);
       void host.ask(CABINETS, OFFERS, offersAsk(t.r, t.b - t.a)).then(
         (a) => {
-          const read = readOffers(a, t.b - t.a);
+          // With a wall at an end the widths are rounded down and the wall takes what is left (fillStart).
+          const read = roundOffers(readOffers(a, t.b - t.a), widthStep(metric()), t.left || t.right);
           asked.set(key, read.offers === null ? { ...read, at: now() } : read);
         },
         () => asked.set(key, { offers: null, packs: [], why: "", at: now() }),
@@ -117,7 +126,7 @@ export function createFill(host) {
       if (!t || !a) return [];
       const packs = a.packs ?? [];
       // A pack is something that fits, so "no cabinet fits" is said only with neither.
-      const note = fillNote(t.r.id, host.fmt(t.b - t.a), a.offers && [...packs, ...a.offers], a.why, t.where);
+      const note = fillNote(t.r.id, host.fmt(t.length), a.offers && [...packs, ...a.offers], a.why, t.where, scribeWords(t, host.fmt(scribeRoom(metric()))));
       return [{ type: /** @type {const} */ ("note"), id: "fillRun", ...note, tone: /** @type {const} */ ("info") }, ...fillButtons(a.offers ?? [], host.fmt, packs).map((b) => ({ type: /** @type {const} */ ("button"), ...b }))];
     },
 
@@ -141,7 +150,10 @@ export function createFill(host) {
       const offer = a ? (a.packs?.find((_, k) => packId(k) === id) ?? a.offers?.find((o) => `fillRun_${o.count}` === id)) : null;
       if (!t || !offer) return host.redraw();
       const r = t.r;
-      const plan = fillPlan(room, r, offer, cabs, t.where ? { a: t.a, b: t.b } : undefined, floor);
+      // Side by side from where what is left over goes to the walls (all of the space when no wall is at an end, as before).
+      const total = (offer.widths ?? Array(offer.count).fill(offer.width)).reduce((s, w) => s + w, 0);
+      const span = t.where || t.left || t.right ? { a: fillStart(t, total), b: t.b } : undefined;
+      const plan = fillPlan(room, r, offer, cabs, span, floor);
       if (plan.error !== undefined) return void host.notify(plan.error, "warning");
       try {
         const made = await host.ask(CABINETS, MAKE, plan.data);

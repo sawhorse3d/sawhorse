@@ -10,6 +10,7 @@ export function createFill(host: {
   fmt: (m: number) => string;
   redraw: () => unknown;
   now?: () => number;
+  metric?: () => boolean;
   after?: (run: string) => Promise<string>;
   uppers?: { can: (room: Room, run: string) => boolean; add: (run: string) => unknown };
 }): {
