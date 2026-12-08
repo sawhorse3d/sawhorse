@@ -35,11 +35,17 @@ const BASE_MIN = 12 * IN;
  * takes its height off each box, a toe-kick cabinet's height includes its kick. Pure.
  * @param {Heights} h @param {"toekick" | "frame"} base
  */
-export function heightsOf(h, base) {
-  const cabinetTop = h.counter - h.counterThickness;
+export function heightsOf(h, base, grid = 0) {
   const upperTop = h.ceiling - h.ceilingGap;
-  return { cabinetTop, baseBox: base === "frame" ? cabinetTop - h.ladder : cabinetTop, upperTop, upperHeight: upperTop - h.upperBottom, tallBox: base === "frame" ? upperTop - h.ladder : upperTop };
+  const lift = base === "frame" ? h.ladder : 0;
+  // Each box rounded down to the grid (none when 0): a height a person can measure, shimmed up to the line, never over it.
+  const down = (/** @type {number} */ m) => (grid > 0 ? Math.floor(m / grid + 1e-6) * grid : m);
+  const baseBox = down(h.counter - h.counterThickness - lift);
+  return { cabinetTop: lift + baseBox, baseBox, upperTop, upperHeight: down(upperTop - h.upperBottom), tallBox: down(upperTop - lift) };
 }
+
+/** The step a project's heights are rounded down to: 1/16 in, or 1 mm in a metric document. A starting value (docs/research/shop-tolerance-sources.md). @param {boolean} metric */
+export const heightGrid = (metric) => (metric ? MM : IN / 16);
 
 /** The heights as the app stored them, or null when any of it makes no sense (all of it is ignored, never half used).
  * @param {unknown} raw @param {"toekick" | "frame"} base @returns {Heights | null} */
@@ -113,10 +119,10 @@ export function readPulls(raw) {
  * a second sheet of a name already taken, a fifth sheet, a facing with a bad thickness or name,
  * a drawer box or back thickness out of range. Any base but "frame" is "toekick". `heights` is
  * there only when the stored project has some: all of them good, or null (ignored whole).
- * @param {unknown} raw
- * @returns {{ v: 1, stocks: { name: string, thickness: number }[], base: "toekick" | "frame", facing: { thickness: number, name: string } | null, box: number | null, back: number | null, heights?: Heights | null, pulls?: ProjectPulls } | null}
+ * @param {unknown} raw @param {boolean} [metric] the document's units: when given, `grid` is the step its heights are rounded down to
+ * @returns {{ v: 1, stocks: { name: string, thickness: number }[], base: "toekick" | "frame", facing: { thickness: number, name: string } | null, box: number | null, back: number | null, heights?: Heights | null, pulls?: ProjectPulls, grid?: number } | null}
  */
-export function readProject(raw) {
+export function readProject(raw, metric) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const o = /** @type {Record<string, unknown>} */ (raw);
   if (o.v !== 1) return null;
@@ -146,6 +152,8 @@ export function readProject(raw) {
     back: (() => { const b = within(o.back, 0, SHEET_MAX); return b !== null && b > 0 ? b : null; })(),
     ...(o.heights === undefined || o.heights === null ? {} : { heights: readHeights(o.heights, base) }),
     ...(pulls ? { pulls } : {}),
+    // The document's units give the step its heights are rounded down to; read without them, none.
+    ...(typeof metric === "boolean" ? { grid: heightGrid(metric) } : {}),
   };
 }
 
@@ -189,11 +197,11 @@ export function heightKind(s) {
   return s.nailers === "both" ? "wall" : "base";
 }
 
-/** The height the project gives a cabinet of this kind, or null when it has no heights.
- * @param {{ heights?: Heights | null, base: "toekick" | "frame" } | null} project @param {"base" | "wall" | "tall"} kind @returns {number | null} */
+/** The height the project gives a cabinet of this kind, rounded down to its grid, or null when it has no heights.
+ * @param {{ heights?: Heights | null, base: "toekick" | "frame", grid?: number } | null} project @param {"base" | "wall" | "tall"} kind @returns {number | null} */
 export function projectHeight(project, kind) {
   if (!project?.heights) return null;
-  const r = heightsOf(project.heights, project.base);
+  const r = heightsOf(project.heights, project.base, project.grid ?? 0);
   return kind === "wall" ? r.upperHeight : kind === "tall" ? r.tallBox : r.baseBox;
 }
 

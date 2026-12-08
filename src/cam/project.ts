@@ -69,13 +69,22 @@ export function startHeights(metric: boolean): ProjectHeights {
     : { ceiling: 96 * IN, ceilingGap: 3 * IN, counter: 36 * IN, counterThickness: 30 * MM, ladder: 3.5 * IN, ladderStock: "lumber", upperBottom: 54 * IN };
 }
 
+/** The step a project's heights are rounded down to: 1/16 in, or 1 mm in a metric document. A
+ * starting value: no standard gives one (docs/research/shop-tolerance-sources.md). The plugins
+ * round the same way (cabinet-generator/project.js, room-layout/room.js). */
+export const heightGrid = (metric: boolean) => (metric ? MM : IN / 16);
+
 /** What follows from the heights (metres): the one place the arithmetic lives on the app side.
- * With a toe kick the base cabinet's height includes its kick; on a ladder it stands on it. */
-export function heightsOf(h: ProjectHeights, base: "toekick" | "frame") {
-  const cabinetTop = h.counter - h.counterThickness;
+ * With a toe kick the base cabinet's height includes its kick; on a ladder it stands on it.
+ * With a `grid` each box is rounded down to it: a height a person can measure, shimmed up to the
+ * counter or the ceiling line, never over it (a 3 cm slab under a 36 in counter leaves a 31.3189 in
+ * box; on the 1/16 in grid it is 31 5/16). */
+export function heightsOf(h: ProjectHeights, base: "toekick" | "frame", grid = 0) {
   const upperTop = h.ceiling - h.ceilingGap;
   const lift = base === "frame" ? h.ladder : 0;
-  return { cabinetTop, baseBox: cabinetTop - lift, upperTop, upperHeight: upperTop - h.upperBottom, tallBox: upperTop - lift };
+  const down = (m: number) => (grid > 0 ? Math.floor(m / grid + 1e-6) * grid : m);
+  const baseBox = down(h.counter - h.counterThickness - lift);
+  return { cabinetTop: lift + baseBox, baseBox, upperTop, upperHeight: down(upperTop - h.upperBottom), tallBox: down(upperTop - lift) };
 }
 
 /** A door's pull, for one kind of cabinet (base, wall or tall). `end` is from the door's top on a

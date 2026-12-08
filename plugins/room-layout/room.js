@@ -80,7 +80,18 @@ export function defaults(metric) {
   };
 }
 
-/** @typedef {{ ceiling: number, ceilingGap: number, counter: number, counterThickness: number, ladder: number, ladderStock: "plywood" | "lumber", upperBottom: number, cabinetTop: number, upperTop: number, upperHeight: number }} Heights */
+/** `grid` is the step heights a person builds to are rounded down to (1/16 in, or 1 mm in a metric document; 0: none), `tallTop`
+ * where a tall run stops (its box rounded down to the grid, at most `upperTop`).
+ * @typedef {{ ceiling: number, ceilingGap: number, counter: number, counterThickness: number, ladder: number, ladderStock: "plywood" | "lumber", upperBottom: number, cabinetTop: number, upperTop: number, upperHeight: number, tallTop: number, grid: number }} Heights */
+
+/** The step a project's heights are rounded down to: 1/16 in, or 1 mm in a metric document. A starting value (docs/research/shop-tolerance-sources.md). @param {boolean} metric */
+export const heightGrid = (metric) => (metric ? 0.001 : 0.0254 / 16);
+
+/** The project as the app keeps it, with the step its heights are rounded down to (heightGrid). Anything else is returned as it is. @param {unknown} raw @param {boolean} metric */
+export const withGrid = (raw, metric) => (raw && typeof raw === "object" && !Array.isArray(raw) ? { ...raw, grid: heightGrid(metric) } : raw);
+
+/** `m` rounded down to the heights' grid (as it is without one): a box built to it can be shimmed up to the line, never cut down. @param {{ grid: number }} h @param {number} m */
+export const downTo = (h, m) => (h.grid > 0 ? Math.floor(m / h.grid + 1e-6) * h.grid : m);
 
 /** The project's heights from what the app keeps under `project` (its `heights`), or null: not
  * used, or any of it makes no sense (the whole object is then ignored). All metres. Every number
@@ -94,9 +105,14 @@ export function readHeights(raw) {
   if (ladderStock !== "plywood" && ladderStock !== "lumber") return null;
   if (ceilingGap >= ceiling || counterThickness >= counter || upperBottom <= counter) return null;
   const upperTop = ceiling - ceilingGap;
-  const upperHeight = upperTop - upperBottom;
+  // Rounded down to the grid when the project says it (withGrid): a box a person can measure, shimmed up to the line, never over it.
+  const g = /** @type {Record<string, any>} */ (raw).grid;
+  const grid = typeof g === "number" && Number.isFinite(g) && g > 0 && g <= 0.01 ? g : 0;
+  const down = (/** @type {number} */ m) => downTo({ grid }, m);
+  const lift = /** @type {Record<string, any>} */ (raw).base === "frame" ? ladder : 0;
+  const upperHeight = down(upperTop - upperBottom);
   if (!(upperHeight > 0)) return null;
-  return { ceiling, ceilingGap, counter, counterThickness, ladder, ladderStock, upperBottom, cabinetTop: counter - counterThickness, upperTop, upperHeight };
+  return { ceiling, ceilingGap, counter, counterThickness, ladder, ladderStock, upperBottom, cabinetTop: lift + down(counter - counterThickness - lift), upperTop, upperHeight, tallTop: lift + down(upperTop - lift), grid };
 }
 
 /** `defaults(...)` with the project's heights in it (the same object when there are none): the
@@ -106,7 +122,7 @@ export function readHeights(raw) {
 export function withProject(d, project) {
   const h = readHeights(project);
   if (!h) return d;
-  return { ...d, wallHeight: h.ceiling, base: { ...d.base, height: h.cabinetTop }, wall: { ...d.wall, bottom: h.upperBottom, height: h.upperHeight }, tall: { ...d.tall, height: h.upperTop }, top: { ...d.top, thickness: h.counterThickness } };
+  return { ...d, wallHeight: h.ceiling, base: { ...d.base, height: h.cabinetTop }, wall: { ...d.wall, bottom: h.upperBottom, height: h.upperHeight }, tall: { ...d.tall, height: h.tallTop }, top: { ...d.top, thickness: h.counterThickness } };
 }
 
 /** What a run is at, and what the project would have it be: only the fields that differ by more
@@ -115,7 +131,7 @@ export function withProject(d, project) {
 export function runWants(r, h) {
   /** @type {{ height?: number, bottom?: number }} */
   const w = {};
-  const [height, bottom] = r.kind === "base" ? [h.cabinetTop, null] : r.kind === "wall" ? [h.upperHeight, h.upperBottom] : [h.upperTop, null];
+  const [height, bottom] = r.kind === "base" ? [h.cabinetTop, null] : r.kind === "wall" ? [h.upperHeight, h.upperBottom] : [h.tallTop, null];
   if (Math.abs(r.height - height) > TOL) w.height = height;
   if (bottom != null && Math.abs(r.bottom - bottom) > TOL) w.bottom = bottom;
   return w;

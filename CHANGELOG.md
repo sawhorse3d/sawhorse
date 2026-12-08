@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Heights a person can build to, 2026-12-07)
+
+- **Box heights land on 1/16 in.** A project's heights gave boxes no one can measure: a 36 1/2 in counter, a 3 cm slab and a 3 1/2 in ladder made a base box 31.8189 in tall. Base, tall and upper boxes are now rounded **down** to 1/16 in (1 mm in a metric document): 31 13/16 in, the counter at most 1/16 in low, taken up with a shim. Never over the line: a box can be shimmed up, not cut down in place.
+- **Rows and base frames offers the fix.** A box made before at 31.8189 in is listed, "31.8189 in tall, the project's base boxes are 31 13/16 in", with **Make it 31 13/16 in tall**.
+- The room's runs, a wall run over an appliance, the Start card and Project setup's readout round the same way. Sources and what was not found: `docs/research/shop-tolerance-sources.md`.
+- Nothing changes for a cabinet you leave alone: its parts and files are as they were.
+
 ### Added (Room layout: an appliance is placed like a cabinet, 2026-12-06)
 
 - **Place a refrigerator.** An appliance had to go on a run of its kind that was already drawn and had room: with none, **Add range** was greyed out ("Draw a base run first") and a refrigerator was refused ("Run A has a 0 in gap"). **Appliances** now starts with **Place a refrigerator** (or a range, a dishwasher, ...): it is carried by **Place** as a cabinet is, catches a wall, a cabinet's side or another appliance with its side clearance kept, and the run it needs is made or lengthened where you click. One undo takes the appliance and its run.

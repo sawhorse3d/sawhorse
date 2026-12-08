@@ -56,7 +56,7 @@ const metric = () => isMetric(units.system());
 
 /** The project Project setup stored (docs/PROJECT-DEFAULTS.md), checked: the document's, else the app's; null when there is none.
  * Read again at each sync, as the app writes it, not the plugin. */
-const projectNow = async () => readProject((await storage.document.get("project")) ?? (await storage.app.get("project")));
+const projectNow = async () => readProject((await storage.document.get("project")) ?? (await storage.app.get("project")), metric());
 let project = await projectNow();
 
 /** The settings for a new cabinet (kept for next time). */
@@ -552,7 +552,7 @@ function details() {
     out.push(help("Height includes the toe kick. Depth is the box, without the doors."));
     out.push({ type: "note", id: "finishedSize", text: finishedLine(s, exactSaid), tone: "info" });
     if (project?.base === "frame") out.push(help("Project: ladder base, no toe kicks."));
-    if (project?.heights) out.push(help(`Project: counter ${said(project.heights.counter)}, uppers to ${said(heightsOf(project.heights, project.base).upperTop)}.`));
+    if (project?.heights) out.push(help(`Project: counter ${said(project.heights.counter)}, uppers to ${said(heightsOf(project.heights, project.base, project.grid).upperTop)}.`));
   } else if (view === "secLayout") {
     out.push(pick("layout", "Style", s.layout, [["doors", "Doors and shelves"], ["drawers", "Drawers"], ["mixed", "Drawers over a door"], ["trash", "Trash pull-out"], ["shelves", "Open shelves"], ["sections", "Sections, each its own"]]));
     if (s.layout === "sections") out.push(...sectionFields(s));
@@ -2061,7 +2061,7 @@ async function overFridgeNow(depth, s) {
       z0: c.world.translation[2],
       z1: c.world.translation[2] + c.height,
     }));
-  const heights = heightsOf(proj.heights, proj.base);
+  const heights = heightsOf(proj.heights, proj.base, proj.grid);
   const space = overFridgeSpace({ left, right, top, upperTop: heights.upperTop, beside, fmt: said });
   if ("error" in space) return warn(space.error);
   const wall = (space.left ?? space.right)?.back ?? wallFridge;

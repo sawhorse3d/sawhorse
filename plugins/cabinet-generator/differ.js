@@ -39,7 +39,9 @@ export function differences(s, project, say, len = say) {
   // Heights: a cabinet that is not the project's height for its kind (one with a toe kick under a ladder base is left to its toe-kick line).
   const kind = heightKind(s);
   const want = project.base === "frame" && s.base === "toekick" ? null : projectHeight(project, kind);
-  if (want !== null && Math.abs(s.height - want) > 0.0005) {
+  // With the project's grid (read with the document's units) a height off it by any amount is listed, so a 31.8189 in box made
+  // before is offered the 31 13/16 in one; without it, half a millimetre is the same.
+  if (want !== null && Math.abs(s.height - want) > (project.grid ? 1e-6 : 0.0005)) {
     const name = kind === "wall" ? "wall cabinets are" : kind === "tall" ? "tall boxes are" : "base boxes are";
     out.push({ text: `${len(s.height)} tall, the project's ${name} ${len(want)}`, fix: "height", label: `Make it ${len(want)} tall` });
   }
