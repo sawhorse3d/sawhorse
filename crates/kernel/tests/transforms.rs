@@ -534,6 +534,46 @@ fn a_corner_folded_a_hair_in_front_of_the_front_face_is_refused() {
     }
 }
 
+/// #165: the fold of #38 at a shallow angle. A board 2 m wide and tall and `d` thick (its
+/// front y = 0), its back face moved `a` along x and `a` up (every face stays flat), so the
+/// plane through the front's bottom right and top left corners and the back corners behind
+/// them, y = d (x + z - 2) / 2a, is under 4.5e-5 rad off the front's. The top back corner
+/// moved with autofold onto that plane, in front of the front face: the slope then crosses
+/// the front along the front's diagonal, its corner 13 to 36 um in front. At 99457e0 each move
+/// was taken: check 5 passed over the two faces, their planes nearly parallel, and check 4
+/// did not take them, the corners more than the merge distance off one plane.
+#[test]
+fn a_corner_folded_through_the_front_at_a_shallow_angle_is_refused() {
+    // (a, d): 2.83e-5 rad for the first three, 1.41e-5 rad for the last.
+    for (a, d) in [(2.0, 8e-5), (1.0, 4e-5), (4.0, 1.6e-4), (2.0, 4e-5)] {
+        for (x, z) in [(0.1, 0.1), (0.3, 0.3), (0.5, 0.2)] {
+            let mut m = Model::with_ground_sketch();
+            let o = box_at(&mut m, 0.0, 0.0, 2.0, d, 2.0);
+            apply(
+                &mut m,
+                Op::TransformGeometry {
+                    object: o,
+                    points: vec![[0.0, d, 0.0], [2.0, d, 0.0], [2.0, d, 2.0], [0.0, d, 2.0]],
+                    xform: Xform::translation(DVec3::new(a, 0.0, a)),
+                    autofold: false,
+                },
+            );
+            let corner = DVec3::new(2.0 + a, d, 2.0 + a);
+            let to = DVec3::new(x, d * (x + z - 2.0) / (2.0 * a), z);
+            let e = refused(
+                &mut m,
+                Op::TransformGeometry {
+                    object: o,
+                    points: vec![corner.to_array()],
+                    xform: Xform::translation(to - corner),
+                    autofold: true,
+                },
+            );
+            assert_eq!(e, TransformError::SelfIntersects, "a {a}, d {d:e}, to {to}");
+        }
+    }
+}
+
 #[test]
 fn a_through_cut_severs_the_board_into_two_solids() {
     let mut m = Model::with_ground_sketch();

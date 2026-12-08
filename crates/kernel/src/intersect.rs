@@ -16,13 +16,18 @@
 //! 3. **Edge on edge** (tolerance): edges that share no vertex must stay more than
 //!    `POINT_MERGE` apart.
 //! 4. **Face on face**: two faces in one plane must not overlap in area (a zero-thickness
-//!    fin can share every vertex and edge with its twin, so 1 to 3 cannot see it).
+//!    fin can share every vertex and edge with its twin, so 1 to 3 cannot see it). In one
+//!    plane means: the planes parallel (`|na . nb| >= 1 - PLANES_PARALLEL`) and every corner
+//!    of the second face within `POINT_MERGE` of the first's plane.
 //! 5. **Faces across a shared line** (#38): two faces in different planes that share two
 //!    corners meet along the line between them; where that line is an edge of neither, no
 //!    edge crosses a face (each one there leaves a shared corner off the other's plane), so
 //!    1 to 3 cannot see the faces cross along it. Any stretch of it inside both faces and
 //!    more than `POINT_MERGE` from all their edges is a crossing (a corner moved with
 //!    autofold through the solid, in front of its other side, once folded a face through it).
+//!    Every pair check 4 does not take as lying in one plane is tried, at any angle between
+//!    their planes (#165: pairs within the parallel limit, but wider than `POINT_MERGE` off
+//!    one plane, were tried by neither check).
 //!    A solid read from a saved file, or moved, copied or placed whole from one, is let
 //!    through when check 5 is the check it fails ([`self_intersection_as_saved`],
 //!    `Brep::as_saved`): a file saved before check 5 existed opens as it was saved, and an
@@ -426,9 +431,10 @@ impl FaceGrid {
     }
 }
 
-/// Whether planes with unit normals `a` and `b` are parallel, either way round, as checks 4
-/// and 5 and the grid's cells test it: `|a . b| >= 1 - PLANES_PARALLEL`. The bins'
-/// reach ([`NORMAL_CELL`]) is exact only for this test.
+/// Whether planes with unit normals `a` and `b` are parallel, either way round, as check 4
+/// and the grid's cells test it: `|a . b| >= 1 - PLANES_PARALLEL`. The bins'
+/// reach ([`NORMAL_CELL`]) is exact only for this test. Check 5 (#165) uses it only through
+/// [`in_one_plane`] and to choose how [`line_ends`] orders the shared corners.
 fn planes_parallel(a: DVec3, b: DVec3) -> bool {
     a.dot(b).abs() >= 1.0 - PLANES_PARALLEL
 }
@@ -578,55 +584,7 @@ fn detail(b: &Brep, grid: bool) -> Option<SelfHit> {
 
 /// [`detail`], with check 5 (`five`) or without it.
 fn detail_with(b: &Brep, grid: bool, five: bool) -> Option<SelfHit> {
-    let vindex: std::collections::BTreeMap<_, usize> =
-        b.vertices().enumerate().map(|(i, (k, _))| (k, i)).collect();
-    let pos: Vec<DVec3> = b.vertices().map(|(_, v)| v.pos).collect();
-    let mut faces: Vec<FaceData> = Vec::new();
-    for (_, f) in b.faces() {
-        let loops: Vec<Vec<usize>> = f
-            .loops()
-            .map(|l| b.loop_vertices(l).iter().map(|v| vindex[v]).collect())
-            .collect();
-        let flat: Vec<usize> = loops.iter().flatten().copied().collect();
-        let rings2: Vec<Vec<DVec2>> = loops
-            .iter()
-            .map(|l| l.iter().map(|&i| f.plane.to_local(pos[i])).collect())
-            .collect();
-        let tris = sawhorse_tessellate::triangulate(&rings2[0], &rings2[1..])
-            .map(|ts| {
-                ts.into_iter()
-                    .map(|t| t.map(|k| pos[flat[k as usize]]))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let lo = flat
-            .iter()
-            .fold(DVec3::splat(f64::INFINITY), |m, &i| m.min(pos[i]));
-        let hi = flat
-            .iter()
-            .fold(DVec3::splat(f64::NEG_INFINITY), |m, &i| m.max(pos[i]));
-        let own_edges = loops
-            .iter()
-            .flat_map(|l| {
-                (0..l.len()).map(move |k| {
-                    (
-                        l[k].min(l[(k + 1) % l.len()]),
-                        l[k].max(l[(k + 1) % l.len()]),
-                    )
-                })
-            })
-            .collect();
-        faces.push(FaceData {
-            verts: flat.iter().copied().collect(),
-            edges: own_edges,
-            rings3: loops.clone(),
-            tris,
-            rings2,
-            plane: f.plane,
-            lo,
-            hi,
-        });
-    }
+    let (vindex, pos, faces) = face_data_of(b);
     let edges: Vec<(usize, usize)> = b
         .edges()
         .map(|(e, _)| {
@@ -757,34 +715,19 @@ fn detail_with(b: &Brep, grid: bool, five: bool) -> Option<SelfHit> {
             #[cfg(test)]
             CHECK_4_PAIRS.with(|c| c.set(c.get() + 1));
             let (fa, fb) = (&faces[a], &faces[b]);
-            if !overlap(fa.lo, fa.hi, fb.lo, fb.hi, POINT_MERGE)
-                || !planes_parallel(fa.plane.normal, fb.plane.normal)
-                || fb
-                    .verts
-                    .iter()
-                    .any(|&v| fa.plane.signed_distance(pos[v]).abs() > POINT_MERGE)
-            {
+            if !overlap(fa.lo, fa.hi, fb.lo, fb.hi, POINT_MERGE) || !in_one_plane(fa, fb, &pos) {
                 continue;
             }
-            let contours = |f: &FaceData| -> Vec<Vec<[f64; 2]>> {
-                f.rings3
-                    .iter()
-                    .map(|r| {
-                        r.iter()
-                            .map(|&v| fa.plane.to_local(pos[v]).to_array())
-                            .collect()
-                    })
-                    .collect()
-            };
-            let shared = sawhorse_tessellate::overlay::intersection(&contours(fa), &contours(fb));
-            if sawhorse_tessellate::overlay::area(&shared) > crate::tolerance::AREA_EPS {
+            if overlap_in_area(fa, fb, &pos) {
                 return Some(SelfHit::FacesOverlap { a, b });
             }
         }
     }
 
     // 5. #38: faces in different planes crossing along the line between two corners they
-    //    share. That line is where their planes meet; when it is an edge of neither face,
+    //    share (#165: every pair check 4 does not take as lying in one plane, nearly parallel
+    //    ones included, see `cross_along_shared_line`). That line is where their planes meet;
+    //    when it is an edge of neither face,
     //    every edge near it starts at one of the two corners and leaves the other face's
     //    plane there, so checks 1 to 3 cannot see the faces cross along it. Where both faces
     //    cover a stretch of it longer than the merge distance either way, they meet there
@@ -816,37 +759,7 @@ fn detail_with(b: &Brep, grid: bool, five: bool) -> Option<SelfHit> {
             others.sort_unstable();
             others.dedup();
             for b in others {
-                let fb = &faces[b];
-                if planes_parallel(fa.plane.normal, fb.plane.normal) {
-                    continue;
-                }
-                let (few, many) = if fa.verts.len() <= fb.verts.len() {
-                    (fa, fb)
-                } else {
-                    (fb, fa)
-                };
-                let corners: Vec<usize> = few
-                    .verts
-                    .iter()
-                    .copied()
-                    .filter(|v| many.verts.contains(v))
-                    .collect();
-                if corners.len() < 2 {
-                    continue;
-                }
-                // Two corners that are an edge of either face: where it is an edge of one, check 1
-                // sees it as a chord through the other.
-                if corners.len() == 2 {
-                    let key = (corners[0], corners[1]);
-                    if fa.edges.contains(&key) || fb.edges.contains(&key) {
-                        continue;
-                    }
-                }
-                let dir = fa.plane.normal.cross(fb.plane.normal);
-                let along = |x: &usize, y: &usize| pos[*x].dot(dir).total_cmp(&pos[*y].dot(dir));
-                let first = corners.iter().copied().min_by(along).expect("two corners");
-                let last = corners.iter().copied().max_by(along).expect("two corners");
-                if covered_by_both(pos[first], pos[last], fa, fb) {
+                if cross_along_shared_line(fa, &faces[b], &pos) {
                     return Some(SelfHit::FacesCross { a, b });
                 }
             }
@@ -884,6 +797,68 @@ fn detail_with(b: &Brep, grid: bool, five: bool) -> Option<SelfHit> {
     None
 }
 
+/// The solid's corners (each one's ordinal, and the positions in that order) and its faces as
+/// the checks read them.
+#[allow(clippy::type_complexity)]
+fn face_data_of(
+    b: &Brep,
+) -> (
+    std::collections::BTreeMap<crate::ids::VertexId, usize>,
+    Vec<DVec3>,
+    Vec<FaceData>,
+) {
+    let vindex: std::collections::BTreeMap<_, usize> =
+        b.vertices().enumerate().map(|(i, (k, _))| (k, i)).collect();
+    let pos: Vec<DVec3> = b.vertices().map(|(_, v)| v.pos).collect();
+    let mut faces: Vec<FaceData> = Vec::new();
+    for (_, f) in b.faces() {
+        let loops: Vec<Vec<usize>> = f
+            .loops()
+            .map(|l| b.loop_vertices(l).iter().map(|v| vindex[v]).collect())
+            .collect();
+        let flat: Vec<usize> = loops.iter().flatten().copied().collect();
+        let rings2: Vec<Vec<DVec2>> = loops
+            .iter()
+            .map(|l| l.iter().map(|&i| f.plane.to_local(pos[i])).collect())
+            .collect();
+        let tris = sawhorse_tessellate::triangulate(&rings2[0], &rings2[1..])
+            .map(|ts| {
+                ts.into_iter()
+                    .map(|t| t.map(|k| pos[flat[k as usize]]))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let lo = flat
+            .iter()
+            .fold(DVec3::splat(f64::INFINITY), |m, &i| m.min(pos[i]));
+        let hi = flat
+            .iter()
+            .fold(DVec3::splat(f64::NEG_INFINITY), |m, &i| m.max(pos[i]));
+        let own_edges = loops
+            .iter()
+            .flat_map(|l| {
+                (0..l.len()).map(move |k| {
+                    (
+                        l[k].min(l[(k + 1) % l.len()]),
+                        l[k].max(l[(k + 1) % l.len()]),
+                    )
+                })
+            })
+            .collect();
+        faces.push(FaceData {
+            verts: flat.iter().copied().collect(),
+            edges: own_edges,
+            rings3: loops.clone(),
+            tris,
+            rings2,
+            plane: f.plane,
+            lo,
+            hi,
+        });
+    }
+    (vindex, pos, faces)
+}
+
 /// The bins check 4 asks for face `a`: `bins` when `wide` says the face is wide (see
 /// [`wide_faces`]), otherwise none, and the face's grid query is tried.
 fn bins_for<'b>(
@@ -906,6 +881,108 @@ fn check_4_tries<'a>(
         Some(nb) if nb.count(n) <= NORMAL_BINS_MAX => std::borrow::Cow::Owned(nb.parallel(n)),
         _ => near(),
     }
+}
+
+/// Whether check 4 takes faces `fa` and `fb` (`fa` first in face order) as lying in one plane,
+/// and so judges them by whether they overlap in area: their planes are parallel
+/// ([`planes_parallel`]) and every corner of `fb` is within `POINT_MERGE` of `fa`'s plane.
+/// #165: check 5 passes over these pairs and no others.
+fn in_one_plane(fa: &FaceData, fb: &FaceData, pos: &[DVec3]) -> bool {
+    planes_parallel(fa.plane.normal, fb.plane.normal)
+        && !fb
+            .verts
+            .iter()
+            .any(|&v| fa.plane.signed_distance(pos[v]).abs() > POINT_MERGE)
+}
+
+/// Check 4 for faces `fa` and `fb` that lie in one plane ([`in_one_plane`]): whether they
+/// overlap by more than `AREA_EPS`, both drawn in `fa`'s plane.
+fn overlap_in_area(fa: &FaceData, fb: &FaceData, pos: &[DVec3]) -> bool {
+    let contours = |f: &FaceData| -> Vec<Vec<[f64; 2]>> {
+        f.rings3
+            .iter()
+            .map(|r| {
+                r.iter()
+                    .map(|&v| fa.plane.to_local(pos[v]).to_array())
+                    .collect()
+            })
+            .collect()
+    };
+    let shared = sawhorse_tessellate::overlay::intersection(&contours(fa), &contours(fb));
+    sawhorse_tessellate::overlay::area(&shared) > crate::tolerance::AREA_EPS
+}
+
+/// Check 5 for faces `fa` and `fb` (`fa` first in face order): whether they share two corners
+/// or more and cross (or touch) along the line from the first to the last, where that line is
+/// not an edge of either ([`covered_by_both`]).
+///
+/// #165: a pair is passed over only when check 4 takes it ([`in_one_plane`]), which judges it
+/// by overlap. Every other pair is judged by how far the two faces reach past the line, along
+/// it and beside it, whatever the angle between their planes. Before, check 5 passed over every
+/// pair whose planes were parallel as [`planes_parallel`] tests it (an angle under about
+/// 4.5e-5 rad), and check 4 took only those within `POINT_MERGE` of one plane: faces about 2 m
+/// across crossing at 1.1e-5 to 4.4e-5 rad, their corners 14 to 62 um through each other,
+/// were found by neither.
+fn cross_along_shared_line(fa: &FaceData, fb: &FaceData, pos: &[DVec3]) -> bool {
+    if in_one_plane(fa, fb, pos) {
+        return false;
+    }
+    let (few, many) = if fa.verts.len() <= fb.verts.len() {
+        (fa, fb)
+    } else {
+        (fb, fa)
+    };
+    let corners: Vec<usize> = few
+        .verts
+        .iter()
+        .copied()
+        .filter(|v| many.verts.contains(v))
+        .collect();
+    if corners.len() < 2 {
+        return false;
+    }
+    // Two corners that are an edge of either face: where it is an edge of one, check 1 sees it
+    // as a chord through the other.
+    if corners.len() == 2 {
+        let key = (corners[0], corners[1]);
+        if fa.edges.contains(&key) || fb.edges.contains(&key) {
+            return false;
+        }
+    }
+    let (first, last) = line_ends(fa, fb, &corners, pos);
+    covered_by_both(pos[first], pos[last], fa, fb)
+}
+
+/// The first and the last of `corners` (two or more, shared by faces `fa` and `fb`) along the
+/// line where the faces' planes meet.
+///
+/// Where the planes are not parallel ([`planes_parallel`]), as before #165: the corners in
+/// order along the cross product of the normals. Where they are, that product is tiny and its
+/// direction is noise: a shared corner may lie off the line the fitted planes meet along by its
+/// faces' flatness over the sine of the angle, centimetres at these angles. The corners
+/// themselves lie on the line, so the ends are found from them alone: the corner farthest from
+/// the first one listed is an end, and the corner farthest from that end is the other.
+fn line_ends(fa: &FaceData, fb: &FaceData, corners: &[usize], pos: &[DVec3]) -> (usize, usize) {
+    if planes_parallel(fa.plane.normal, fb.plane.normal) {
+        let farthest = |from: DVec3| {
+            corners
+                .iter()
+                .copied()
+                .max_by(|x, y| {
+                    pos[*x]
+                        .distance_squared(from)
+                        .total_cmp(&pos[*y].distance_squared(from))
+                })
+                .expect("two corners")
+        };
+        let first = farthest(pos[corners[0]]);
+        return (first, farthest(pos[first]));
+    }
+    let dir = fa.plane.normal.cross(fb.plane.normal);
+    let along = |x: &usize, y: &usize| pos[*x].dot(dir).total_cmp(&pos[*y].dot(dir));
+    let first = corners.iter().copied().min_by(along).expect("two corners");
+    let last = corners.iter().copied().max_by(along).expect("two corners");
+    (first, last)
 }
 
 /// Check 5 (#38): whether the segment from `p` to `q`, on the line where the planes of faces
@@ -2738,6 +2815,268 @@ mod tests {
             self_intersection(&b),
             Some(SelfHit::FacesCross { a: 0, b: 2 })
         );
+    }
+
+    /// #165: the folded board's faces ([`folded_board`]) on a solid shaped so that the slope
+    /// (face 1) crosses the front (face 3) at `angle` radians. The front is the square
+    /// y = 0 from (0, 0, 0) to (2, 0, 2); the slope's plane holds the front's diagonal from
+    /// (2, 0, 0) to (0, 0, 2) and rises from it as y = tan(angle) s, where s is the distance
+    /// from that line within y = 0, positive towards (2, 0, 2). The slope's corners besides the
+    /// two it shares with the front: (5, y, 0) and (0, y, 5) behind the front (s = 2.12 m),
+    /// and (0.1, y, 0.1) in front of it (s = -1.27 m), each at its own y on that plane. The
+    /// back corner (0, 0.5, 0) closes the solid. The slope covers the diagonal on both sides,
+    /// so the two faces cross along it; at 1.1e-5 rad the corner in front is 14.0 um from the
+    /// front's plane, the front's far corner (2, 0, 2) 15.6 um behind the slope's, and the
+    /// slope's back corners 23.3 um behind the front's, each more than `POINT_MERGE`.
+    fn shallow_fold(angle: f64) -> Polys {
+        let t = angle.tan();
+        let on_slope = |x: f64, z: f64| v(x, t * (x + z - 2.0) / std::f64::consts::SQRT_2, z);
+        let mut p = folded_board(on_slope(0.1, 0.1));
+        p.points = vec![
+            v(0.0, 0.5, 0.0),
+            on_slope(5.0, 0.0),
+            v(2.0, 0.0, 0.0),
+            v(0.0, 0.0, 0.0),
+            on_slope(0.0, 5.0),
+            v(0.0, 0.0, 2.0),
+            on_slope(0.1, 0.1),
+            v(2.0, 0.0, 2.0),
+        ];
+        p
+    }
+
+    #[test]
+    fn issue_165_faces_crossing_at_a_shallow_angle_are_found() {
+        // At 99457e0 the three angles in the issue's range were found by no check: check 5
+        // passed over the pair (its planes parallel as `planes_parallel` tests it) and check 4
+        // did not take it (corners more than POINT_MERGE off the front's plane).
+        for angle in [1.1e-5, 2e-5, 4.4e-5] {
+            let b = Brep::build(&shallow_fold(angle)).unwrap();
+            assert!(crate::validate::validate(&b).unwrap().watertight);
+            let (_, pos, faces) = face_data_of(&b);
+            assert!(
+                planes_parallel(faces[1].plane.normal, faces[3].plane.normal),
+                "{angle}: within the old limit"
+            );
+            assert!(!in_one_plane(&faces[1], &faces[3], &pos), "{angle}");
+            let cross = Some(SelfHit::FacesCross { a: 1, b: 3 });
+            assert_eq!(self_intersection_detail(&b), cross, "{angle}");
+            assert_eq!(detail(&b, false), cross, "{angle}");
+            // A file holding it opens as saved: check 5 is the check it fails.
+            assert_eq!(self_intersection_as_saved(&b), None, "{angle}");
+        }
+        // Past the old limit check 5 found it before, and finds it the same way now.
+        for angle in [4.5e-5, 1e-4, 1e-3, 0.1] {
+            let b = Brep::build(&shallow_fold(angle)).unwrap();
+            let (_, _, faces) = face_data_of(&b);
+            assert!(!planes_parallel(
+                faces[1].plane.normal,
+                faces[3].plane.normal
+            ));
+            assert_eq!(
+                self_intersection_detail(&b),
+                Some(SelfHit::FacesCross { a: 1, b: 3 }),
+                "{angle}"
+            );
+        }
+        // Flatter still, the corner in front comes within POINT_MERGE of the front (at
+        // 7.8e-6 rad, 9.9 um), and check 2 finds that first.
+        let b = Brep::build(&shallow_fold(7.8e-6)).unwrap();
+        assert_eq!(
+            self_intersection_detail(&b),
+            Some(SelfHit::VertexOnFace { vertex: 6, face: 3 })
+        );
+    }
+
+    /// Two faces sharing the corners (2, 0, 0) and (0, 0, 2) and no edge, for checks 4 and 5
+    /// on their own: the square y = 0 from (0, 0, 0) to (2, 0, 2), whose diagonal the two
+    /// corners are, and a face turned by `angle` about that diagonal from y = 0. Its other
+    /// corners lie on the line through the diagonal's middle square to it in its own plane:
+    /// one 1.2 m from the diagonal towards (2, 0, 2), and one at `near` from it towards
+    /// (0, 0, 0) (1.2 m: a rhombus crossing the square along the diagonal; POINT_MERGE / 2:
+    /// a face that reaches only that far past the diagonal).
+    fn turned_pair(angle: f64, near: f64) -> Brep {
+        let e = v(1.0, 0.0, 1.0) / std::f64::consts::SQRT_2;
+        let u = e * angle.cos() + DVec3::Y * angle.sin();
+        let m = v(1.0, 0.0, 1.0);
+        let poly = Polys {
+            points: vec![
+                v(2.0, 0.0, 0.0),
+                v(0.0, 0.0, 2.0),
+                v(0.0, 0.0, 0.0),
+                v(2.0, 0.0, 2.0),
+                m + u * 1.2,
+                m - u * near,
+            ],
+            faces: vec![
+                PolyFace::new(vec![2, 0, 3, 1], vec![]),
+                PolyFace::new(vec![0, 4, 1, 5], vec![]),
+            ],
+            user_edges: Default::default(),
+        };
+        Brep::build(&poly).unwrap()
+    }
+
+    #[test]
+    fn issue_165_no_pair_falls_between_checks_4_and_5_at_any_angle() {
+        // From exactly one plane, through check 4's limit (a corner POINT_MERGE off the other
+        // face's plane: 8.33e-6 rad for the turned face's corners, 1.2 m out, and 7.07e-6 for
+        // the square's, 1.41 m out) and the old parallel limit (about 4.47e-5 rad), to plainly
+        // crossing, turned either way. Each pair is tried both ways round, as either face can
+        // come first. How far a face reaches past the diagonal within its own plane is what
+        // check 5 judges: the rhombus 1.2 m on both sides, so it crosses the square at every
+        // angle (check 4 finds it while it lies within POINT_MERGE of one plane); the other
+        // face only POINT_MERGE / 2 on one side, so it never crosses (check 4 finds the two
+        // overlapping in area while they lie within POINT_MERGE of one plane).
+        let angles = [
+            0.0, 1e-9, 1e-7, 1e-6, 5e-6, 8e-6, 8.7e-6, 1e-5, 1.1e-5, 2e-5, 4e-5, 4.4e-5, 4.47e-5,
+            4.48e-5, 5e-5, 1e-4, 1e-3, 1e-2, 0.1, 0.5, 1.0,
+        ];
+        let mut found = [0usize; 2];
+        let turned_either_way =
+            std::iter::once(0.0).chain(angles[1..].iter().flat_map(|&a| [a, -a]));
+        for angle in turned_either_way {
+            for (near, crossing) in [(1.2, true), (POINT_MERGE / 2.0, false)] {
+                let b = turned_pair(angle, near);
+                let (_, pos, faces) = face_data_of(&b);
+                // How far the second face's corners lie off the first's plane: the turned
+                // face's 1.2 m out, the square's 2 m / sqrt(2) out.
+                for (x, y, reach) in [
+                    (0, 1, 1.2 * angle.sin().abs()),
+                    (1, 0, std::f64::consts::SQRT_2 * angle.sin().abs()),
+                ] {
+                    let (fa, fb) = (&faces[x], &faces[y]);
+                    let what = format!("angle {angle}, near {near}, face {x} first");
+                    if reach <= POINT_MERGE {
+                        // Within POINT_MERGE of one plane: check 4's, and both overlap in area.
+                        assert!(in_one_plane(fa, fb, &pos), "{what}");
+                        assert!(overlap_in_area(fa, fb, &pos), "{what}");
+                        assert!(!cross_along_shared_line(fa, fb, &pos), "{what}");
+                        found[0] += 1;
+                    } else {
+                        // Check 5's: the rhombus crosses the square along the diagonal; the
+                        // face reaching POINT_MERGE / 2 past it does not.
+                        assert!(!in_one_plane(fa, fb, &pos), "{what}");
+                        assert_eq!(cross_along_shared_line(fa, fb, &pos), crossing, "{what}");
+                        found[1] += usize::from(crossing);
+                    }
+                }
+            }
+        }
+        // 2 x 2 x 41 members (0 and 20 angles each way): 40 in one plane (for each face, 0 and
+        // the angles to 5e-6 each way both ways round, and 8e-6 each way with the square first);
+        // 62 rhombus crossings found by check 5 (30 with the square first, 32 with the rhombus
+        // first), none for the face reaching POINT_MERGE / 2 past.
+        assert_eq!(found, [40, 62]);
+    }
+
+    /// A face for check 5 alone, with its corners' ordinals: its plane, and its ring as
+    /// ordinals into `pos`.
+    fn face_on(plane: crate::plane::Plane, ring: &[usize], pos: &[DVec3]) -> FaceData {
+        let pts: Vec<DVec3> = ring.iter().map(|&k| pos[k]).collect();
+        let mut f = face_data(plane, &pts);
+        f.verts = ring.iter().copied().collect();
+        f.edges = (0..ring.len())
+            .map(|k| {
+                let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                (a.min(b), a.max(b))
+            })
+            .collect();
+        f.rings3 = vec![ring.to_vec()];
+        f
+    }
+
+    #[test]
+    fn issue_165_check_5_orders_the_shared_corners_by_where_they_lie_not_by_the_normals() {
+        // Two faces on the ground plane, with the same normal to the last bit (so the cross
+        // product of the normals is exactly zero), sharing p, q and m on the x axis, listed in
+        // that order (m in the middle). The second face has a corner 1 mm off the first's
+        // plane, so check 4 does not take the pair and check 5 must. The first face's edge
+        // runs from p to m along the line, and only between m and q do both faces cover it:
+        // tested from p to m (the first and the last corner listed) the pair is not found.
+        let pos = vec![
+            v(0.0, 0.0, 0.0),
+            v(4.0, 0.0, 0.0),
+            v(2.0, 0.0, 0.0),
+            v(0.0, -1.0, 0.0),
+            v(4.0, -1.0, 0.0),
+            v(4.0, 1.0, 0.0),
+            v(2.0, 1.0, 0.0),
+            v(1.0, -1.0, 0.0),
+            v(3.0, -1.0, 0.0),
+            v(2.0, 2.0, 1e-3),
+        ];
+        let ground = crate::plane::Plane::GROUND;
+        let first = face_on(ground, &[0, 3, 4, 1, 5, 6, 2], &pos);
+        let second = face_on(ground, &[0, 7, 2, 8, 1, 9], &pos);
+        assert_eq!(first.plane.normal.cross(second.plane.normal), DVec3::ZERO);
+        assert!(!in_one_plane(&first, &second, &pos));
+        assert!(!covered_by_both(pos[0], pos[2], &first, &second));
+        assert!(covered_by_both(pos[0], pos[1], &first, &second));
+        assert!(cross_along_shared_line(&first, &second, &pos));
+        // The other way round every corner of the first face is on the second's plane: check
+        // 4's pair, and the two overlap in area.
+        assert!(in_one_plane(&second, &first, &pos));
+        assert!(overlap_in_area(&second, &first, &pos));
+        assert!(!cross_along_shared_line(&second, &first, &pos));
+        // The ends come from where the corners lie, whichever is listed first.
+        for corners in [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ] {
+            let (a, b) = line_ends(&first, &second, &corners, &pos);
+            assert_eq!((a.min(b), a.max(b)), (0, 1), "{corners:?}");
+        }
+    }
+
+    #[test]
+    fn issue_165_a_file_holding_a_shallow_fold_opens_as_saved() {
+        // A box saved, its solid swapped in the snapshot for the fold at 2e-5 rad (as a file
+        // written before this check found it would hold it): the file opens, keeps the fold,
+        // and saves and opens again to the same hash. Made in a session, the solid is refused.
+        let d = crate::Document::replay(&[
+            crate::Op::NewSketch {
+                origin: [0.0; 3],
+                normal: [0.0, 0.0, 1.0],
+            },
+            crate::Op::AddRectangle {
+                sketch: 1,
+                x: 0.0,
+                y: 0.0,
+                w: 1.0,
+                h: 1.0,
+            },
+            crate::Op::Extrude {
+                sketch: 1,
+                region: 1,
+                distance: 0.5,
+            },
+        ])
+        .unwrap();
+        let fold = crate::object::Object::from_brep(
+            Brep::build(&shallow_fold(2e-5)).expect("the fold builds"),
+        );
+        let refused = fold.validate().expect_err("made in a session, refused");
+        assert!(
+            format!("{refused:?}").contains("FacesCross { a: 1, b: 3 }"),
+            "{refused:?}"
+        );
+        let mut s = d.model().snapshot();
+        s.objects[0].brep = Some(crate::snapshot::snap_brep(&fold));
+        s.objects[0].next_face_id = s.objects[0].next_face_id.max(fold.next_face_id);
+        let opened = crate::Document::open(s).expect("the file opens");
+        let (_, o) = opened.model().objects()[0];
+        assert_eq!(
+            self_intersection(o.brep()),
+            Some(SelfHit::FacesCross { a: 1, b: 3 })
+        );
+        o.validate().expect("let through as read from a file");
+        let again = crate::Model::from_snapshot(&opened.model().snapshot()).unwrap();
+        assert_eq!(again.hash_hex(), opened.model().hash_hex());
     }
 
     #[test]
