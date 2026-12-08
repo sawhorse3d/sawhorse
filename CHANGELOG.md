@@ -4,6 +4,28 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Room layout: an appliance is placed like a cabinet, 2026-12-06)
+
+- **Place a refrigerator.** An appliance had to go on a run of its kind that was already drawn and had room: with none, **Add range** was greyed out ("Draw a base run first") and a refrigerator was refused ("Run A has a 0 in gap"). **Appliances** now starts with **Place a refrigerator** (or a range, a dishwasher, ...): it is carried by **Place** as a cabinet is, catches a wall, a cabinet's side or another appliance with its side clearance kept, and the run it needs is made or lengthened where you click. One undo takes the appliance and its run.
+- **Move it the same way.** **Move refrigerator** (under **Change**), or a click on the appliance with **Place**, picks it up; its old place is not in its own way, and a run left with nothing on it goes with the move.
+- The **On run** and **Add** buttons work as they did. With no run of the kind the note says "No tall run yet: Place makes one where you put it."
+- Starting sizes as before (not a maker's): type your model's under **Change**.
+
+### Changed (Room layout: cabinets against a wall are put on runs, 2026-12-06)
+
+- **A cabinet made or moved against a wall is on a run at once.** A cabinet the Cabinet generator made "Right of" another, or one moved by hand, stood against the wall on no run until **Make run B for them** was pressed, and the Room panel offered nothing for it. The room now makes its run, or lengthens the run of its kind it touches, as a step of its own, its undo step named for it: "Put 2 cabinets on runs" Cabinets side by side are one run; a tall cabinet's run stops where base cabinets begin, as the countertop does; uppers have their own.
+- **A row that does not all fit still gets its runs.** One cabinet past the wall's end refused the whole row ("They run past the end of wall 1."). Those that fit go on runs, and each one left out says why with its number and **Place it**: "Drawer base 34 ends 2 in past the end of wall 1: make it narrower, or move the row.", "Trash 37 stands 3/16 in into the walkway on wall 2: move it (Place)."
+- **Never on opening a file, and never after an undo.** A file opened with such cabinets shows one button, **Put them on runs**. After an undo nothing is made, so the undo stands.
+- Nothing changes for a room whose cabinets are all on runs or stand clear of the walls: no step is made, and a test says so.
+
+### Changed (Room layout: Place needs no run drawn first, 2026-12-06)
+
+- **An upper made beside a base cabinet hangs over it.** A wall cabinet generated "Right of" a base cabinet stands at the base's floor, and **Place** carried it to the wall at that height and refused it: "Wall 35 would be in Drawer base 33". Place now hangs an upper that stands low at the uppers' bottom (the project's, else **Runs › New run: Uppers**) in the run it starts. Over a base run's cabinets it hangs above them instead of being taken for a shallow base cabinet. One that hangs already keeps its height.
+- **Sides catch what stands on the wall.** A carried cabinet's side catches the side of any cabinet or appliance standing on that wall, on a run or not: "Against Pantry 32." at its own height, "In line with Drawer base 33." above or below, so an upper's joints line up with the base cabinets under it.
+- **A run grows to hold what is put past its end.** A cabinet over a run but sticking out past its end was refused ("would stick past run A's end"), and one standing partly on a run of its kind was refused ("over run A"). The run is now lengthened to hold it. A run lengthened at its left end keeps its appliances where they stand.
+- **Nothing is put in the space an appliance needs.** Place and **Add to run** refuse it up front ("would be in the space refrigerator needs") where the check said so afterwards.
+- Nothing changes for a cabinet placed on a run with room for it, or against a bare wall: the same place, the same run, and the tests say so.
+
 ### Changed (Room layout: a cabinet deleted from a run, and the room fits itself to the ones left, 2026-12-06)
 
 - **Delete a cabinet, and the countertop follows.** Deleting a cabinet left its countertop hanging over the hole, with "The countertops do not match the cabinets as they stand now." and **Fit the countertops to the cabinets** to press, and "Cabinet labels are out of date" with **Label cabinets** after that. The room now does both itself right after the delete, as one step of its own (**Fit the room to the cabinets left**), and says so: "A cabinet is gone: the countertops are fitted to the ones left, and 1 cabinet labelled again by its place."

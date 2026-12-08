@@ -13,7 +13,7 @@ import { placeNo } from "./words.js";
 /** @typedef {import("./room.js").V3} V3 */
 /** The face that was right-clicked, as main.js found it. `part`: a wall solid of the room ("wall"), a cabinet's ("cabinet", `cab` its id), or
  * anything else; `normal` and `point` are the face's own, in the model's axes. @typedef {{ part: "wall" | "cabinet" | "other", cab?: number, normal: V3, point: V3 }} Face */
-/** What Place reads from the panel: how far a wall is felt from, and the snap (0 with Snap off). @typedef {{ reach: number, grid: number, near: number }} Settings */
+/** What Place reads from the panel: how far a wall is felt from, and the snap (0 with Snap off). @typedef {{ reach: number, grid: number, near: number, hangAt?: number }} Settings `hangAt`: the uppers' bottom, where an upper standing low hangs */
 
 export const SELECT_FIRST = "Select one cabinet first, then right-click the face it goes against.";
 export const NOT_BACK_FACE = "That is not a face a cabinet's back goes on.";
