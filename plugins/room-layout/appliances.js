@@ -2,7 +2,7 @@
 // Appliances in a room: placing one on a run, changing its sizes and clearances, removing it, making a cabinet run over
 // it (from above it and its clearance up to the project's upper top), and what the check says about them. Pure: main.js
 // reads the model and makes the change as one undo step. The kinds and their starting sizes are appliancekinds.js.
-import { applianceBox, appliancesNamed, footprint, freeAt, IDENTITY, membership, nextRunId, obstacles, overlaps, readHeights, runEnds, spaceAt, spansLeft, TOL, wallCount, withRun } from "./room.js";
+import { applianceBox, appliancesNamed, downTo, footprint, freeAt, IDENTITY, membership, nextRunId, obstacles, overlaps, readHeights, runEnds, spaceAt, spansLeft, TOL, wallCount, withRun } from "./room.js";
 import { aKind, FRIDGE_LABEL, FRIDGE_STYLES, KIND_KEYS, KINDS, OPENS } from "./appliancekinds.js";
 import { lookDiff, lookError, lookFor } from "./fridge.js";
 
@@ -222,7 +222,7 @@ export function overAppliance(room, id, depth, heights) {
   const from = forward ? r.from + t0 : r.to - t1;
   const to = forward ? r.from + t1 : r.to - t0;
   /** @type {Run} */
-  const run = { id: nextRunId(room.runs), wall: r.wall, from, to, kind: "wall", depth, height: heights.upperTop - bottom, bottom, over: id };
+  const run = { id: nextRunId(room.runs), wall: r.wall, from, to, kind: "wall", depth, height: downTo(heights, heights.upperTop - bottom), bottom, over: id };
   return { room: { ...room, runs: [...room.runs, run] }, run };
 }
 
@@ -233,7 +233,7 @@ export function overSpace(room, id, heights) {
   const a = (room.appliances ?? []).find((x) => x.id === id);
   if (!a || !heights || !room.runs.some((x) => x.id === a.run)) return null;
   const bottom = a.bottom + a.height + a.clear.above;
-  return { width: a.width + a.clear.left + a.clear.right, height: heights.upperTop - bottom, bottom };
+  return { width: a.width + a.clear.left + a.clear.right, height: downTo(heights, heights.upperTop - bottom), bottom };
 }
 
 /** What the check says about appliances: past their run's end, higher than the walls, cabinets in them (an error) or in the

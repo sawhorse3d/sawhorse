@@ -5,7 +5,7 @@
 // cabinets shares carried over. Pure: settings in, settings out.
 import { trimDefaults } from "./trimsizes.js";
 import { pullPatch } from "./pulls.js";
-import { facingPatch, heightKind, projectHeight, withoutKick } from "./project.js";
+import { facingPatch, heightKind, projectHeight, shopPatch, withoutKick } from "./project.js";
 
 /** @typedef {import("./cabinet.js").Sizes} Sizes */
 /** @typedef {import("./project.js").Project} Project */
@@ -44,6 +44,7 @@ export function nextDraft(typed, project, metric) {
   const h = projectHeight(project, heightKind(s));
   if (h !== null) s = { ...s, height: h };
   s = { ...s, ...pullPatch(s, project.pulls ?? null) };
+  s = { ...s, ...shopPatch(project) };
   if (project.facing) s = { ...s, ...facingPatch(project.facing) };
   return s;
 }

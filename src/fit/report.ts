@@ -71,8 +71,10 @@ function judge(lead: string, missing: string, measured: number | null, expected:
   const m = measured;
   if (!expected) return { level: "note", render: (say) => `${lead}${shown(say, m)}.${note}` };
   const e = expected;
-  if (Math.abs(m - e.value) <= SAME) return { level: "ok", render: (say) => `${lead}${shown(say, m)}, as the settings give.` };
-  return { level: "error", render: (say) => `${lead}${shown(say, m)}, the settings give ${say(e.value)} (${e.source}).` };
+  const hi = e.upTo ?? e.value;
+  if (m >= e.value - SAME && m <= hi + SAME) return { level: "ok", render: (say) => `${lead}${shown(say, m)}, as the settings give.` };
+  const want = (say: Say) => (e.upTo === undefined ? say(e.value) : `${say(e.value)} to ${say(hi)}`);
+  return { level: "error", render: (say) => `${lead}${shown(say, m)}, the settings give ${want(say)} (${e.source}).` };
 }
 
 function rowOf(group: string, id: string, a: string, b: string, measured: number | null, expected: Num | null, j: Judged): Row {

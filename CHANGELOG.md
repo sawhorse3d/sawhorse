@@ -4,6 +4,23 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (Sizes to 1/32 in, 2026-12-07)
+
+- **Every part you measure on a whole 1/32 in.** On caliper-measured sheets the planner gave sizes no one can set a saw to: a 24 in pantry's top 22.9566 in, its shelves 22.1998 in deep, its back 23.0585 x 88.5585 in, three drawer fronts 11.2083 in. **4 · Materials › Sizes to 1/32 in** (the whole mm in a metric document) makes them 22 15/16, 22 3/16, 23 1/32 x 88 17/32 and 11 3/16.
+- **Only looser, never tighter.** Each part is rounded down by letting a gap the planner already leaves grow, half on each side: under a rail's tongues (0.5 mm becomes at most 0.9 mm), round a loose shelf, at a back's and a drawer bottom's groove floors. Fronts stay alike, and the gaps between them stay even, a hair wider (at most 1/32 in). With laminate facing, what is cut (the blank) is the whole 1/32 in; a carcass part banded at its front alone loses the rest at its back edge, by the wall, so the sides, bottom and stretchers stay flush at the front and Blum's 37 mm stays 37 mm. A door's hinge edge moves at most half a step; a blind corner's stile stays exact (the front stretcher is screwed into its end).
+- **The fit report agrees.** It works the larger gaps out again from the settings and finds every starting cabinet, inch and metric, faced or not, with nothing to look at.
+- **Project setup › Sizes to 1/32 in**, on to start: new cabinets take it, and **Rows and base frames** lists the cabinets made before as one line with one button, **Sizes to 1/32 in: all 7**.
+- **Drawer sides at 21 in.** In an inch document on Blum's US runners the drawer box is the whole inch Blum prints beside the millimetres, "533 (21")": 21 in, not 20.9843 in (9, 12, 15, 18 in for the shorter runners). 0.4 mm longer at most, which Blum's locking device takes up ("self-adjusting drawer length tolerance").
+- What stays exact, and why: the drawer box's inside width (Blum: the opening less 42 mm, "must equal"), the bin frame of a built trash pull-out, and a farmhouse sink base's rails and posts (laid out from the sink's apron). Sources: `docs/research/shop-tolerance-sources.md`.
+- Nothing changes for a cabinet without it: its parts and files are as they were, and the pinned files say so.
+
+### Changed (Heights a person can build to, 2026-12-07)
+
+- **Box heights land on 1/16 in.** A project's heights gave boxes no one can measure: a 36 1/2 in counter, a 3 cm slab and a 3 1/2 in ladder made a base box 31.8189 in tall. Base, tall and upper boxes are now rounded **down** to 1/16 in (1 mm in a metric document): 31 13/16 in, the counter at most 1/16 in low, taken up with a shim. Never over the line: a box can be shimmed up, not cut down in place.
+- **Rows and base frames offers the fix.** A box made before at 31.8189 in is listed, "31.8189 in tall, the project's base boxes are 31 13/16 in", with **Make it 31 13/16 in tall**.
+- The room's runs, a wall run over an appliance, the Start card and Project setup's readout round the same way. Sources and what was not found: `docs/research/shop-tolerance-sources.md`.
+- Nothing changes for a cabinet you leave alone: its parts and files are as they were.
+
 ### Added (Room layout: an appliance is placed like a cabinet, 2026-12-06)
 
 - **Place a refrigerator.** An appliance had to go on a run of its kind that was already drawn and had room: with none, **Add range** was greyed out ("Draw a base run first") and a refrigerator was refused ("Run A has a 0 in gap"). **Appliances** now starts with **Place a refrigerator** (or a range, a dishwasher, ...): it is carried by **Place** as a cabinet is, catches a wall, a cabinet's side or another appliance with its side clearance kept, and the run it needs is made or lengthened where you click. One undo takes the appliance and its run.

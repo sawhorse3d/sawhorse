@@ -71,7 +71,7 @@ const MM = 0.001;
  *   top: Top, stretcher: number,
  *   grainDoors: Run, grainFronts: Run, grainSides: SideGrain, grainHidden: HiddenGrain, grainMatch: boolean,
  *   base: Base, toeKick: number, toeSetback: number,
- *   back: boolean, backMount: BackMount, backInset: number, backGrooveDepth: number, wideGroove?: boolean,
+ *   back: boolean, backMount: BackMount, backInset: number, backGrooveDepth: number, wideGroove?: boolean, shopStep?: number,
  *   front: Front, gap: number,
  *   dados: boolean, dadoDepth: number, dadoStop: number, dadoEnd: DadoEnd, fit: number, bit: number,
  *   fastener: Fastener, confirmatLength: number, lineBoring: LineBoring,
@@ -843,6 +843,7 @@ export function normalize(saved, metric) {
     backGrooveDepth: num("backGrooveDepth"),
     // Only when on: a cabinet saved before the option keeps its record exactly.
     ...(s.wideGroove === true ? { wideGroove: true } : {}),
+    ...(typeof s.shopStep === "number" && s.shopStep > 0 && s.shopStep <= SHOP_STEP_MAX + 1e-12 ? { shopStep: s.shopStep } : {}),
     front: pick("front", /** @type {const} */ (["overlay", "inset"])),
     gap: num("gap"),
     // Dowels or Confirmat screws replace the blind dados: never both.
@@ -957,6 +958,37 @@ export function nailerExtends(s) {
 /** How much wider than the bit the back's groove is when `wideGroove` is on (1/64 in: a starting value, not a
  * maker's figure). The groove is then the bit's width plus this, so the bit cuts it as a pocket. */
 export const WIDE_OVER_BIT = IN / 64;
+
+/** Shop sizes: the step a part a person measures is rounded to, 1/32 in or 1 mm (a starting value: no standard gives a cut
+ * list's step; 1/32 in moves a part at most 1/64 in, the thickness tolerance PS 1-22 allows a sanded 3/4 in panel;
+ * docs/research/shop-tolerance-sources.md). Kept on the cabinet as `shopStep`, absent when off. @param {boolean} metric */
+export const shopStepStart = (metric) => (metric ? MM : IN / 32);
+/** The coarsest step Shop sizes takes: 2 mm. */
+export const SHOP_STEP_MAX = 2 * MM;
+/** `m` rounded down to `step` (as it is when the step is 0); a length already on the step stays. @param {number} m @param {number} step */
+export const shopDown = (m, step) => (step > 0 ? Math.floor(m / step + 1e-6) * step : m);
+/** The cabinet's Shop sizes step, 0 when off. @param {{ shopStep?: number }} s */
+export const shopStepOf = (s) => (typeof s.shopStep === "number" && s.shopStep > 0 ? s.shopStep : 0);
+/** A drawer box's length on runner `rl` of line `R`: Blum's (US: the runner's length; Europe: 10 mm less). With Shop sizes in
+ * an inch document on Blum's US catalogue, the whole inch Blum prints beside it ("563H5330B 533 (21")", TANDEM 563H
+ * specifications p. 15): at most 0.4 mm off the millimetres, within the locking device's "self-adjusting drawer length
+ * tolerance" (docs/research/shop-tolerance-sources.md). @param {Sizes} s @param {boolean} metric @param {Runner} R @param {RunnerLength} rl */
+export const boxLength = (s, metric, R, rl) => (shopStepOf(s) > 0 && !metric && s.catalog !== "eu" && R.boxShort === 0 ? Math.round(rl.nl / 25.4) * IN : (rl.nl - R.boxShort) * MM);
+/** A front's outline with Shop sizes: across (with `across`) and up (with `up`) made smaller, half off each edge, so that what is
+ * cut (the outline less `cut`, its two bands, when the fronts are banded) is a whole step; its gaps a little wider and alike. As it
+ * is when the step is 0. A door's outline is rounded up only, and each leaf across once (a pair's, a blind corner's): rounded twice
+ * a hinge edge would move more than half a step.
+ * @template {{ x0: number, x1: number, z0?: number, z1?: number }} B @param {B} b @param {number} step @param {boolean} [up] @param {number} [cut] @param {boolean} [across] @returns {B} */
+export function shopBox(b, step, up = true, cut = 0, across = true) {
+  if (!(step > 0)) return b;
+  const dx = across ? (b.x1 - b.x0 - cut - shopDown(b.x1 - b.x0 - cut, step)) / 2 : 0;
+  const out = { ...b, x0: b.x0 + dx, x1: b.x1 - dx };
+  if (up && typeof b.z0 === "number" && typeof b.z1 === "number") {
+    const dz = (b.z1 - b.z0 - cut - shopDown(b.z1 - b.z0 - cut, step)) / 2;
+    return { ...out, z0: b.z0 + dz, z1: b.z1 - dz };
+  }
+  return out;
+}
 
 /** The back groove's clearance in total (its width less the back's stock): the fit, or with
  * `wideGroove` on, what makes the groove the bit's width plus WIDE_OVER_BIT. Only the back's groove
@@ -1451,10 +1483,11 @@ const holeWhat = (h) => {
  * - a cut or a hole that keeps 3 mm of wood (WEB) to the finished edge but would not to the raw
  *   edge under the band: the planner's rule, kept to the wood.
  * @param {string} name @param {V3} size @param {Prism[]} prisms @param {Hole[]} holes
- * @param {{ edge: EdgeName, band: Band }[]} edges @param {number} premill
- * @returns {{ blank: V3, prisms: Prism[], holes: Hole[], offset: V3, bands: PartBand[] }}
+ * @param {{ edge: EdgeName, band: Band }[]} edges @param {number} premill @param {number} [step] Shop sizes' step (0: off): the blank
+ * rounded down to it on each banded axis, the finished part as much smaller at its banded edge
+ * @returns {{ blank: V3, prisms: Prism[], holes: Hole[], offset: V3, move: V3, finished: V3, bands: PartBand[] }}
  */
-export function bandPart(name, size, prisms, holes, edges, premill) {
+export function bandPart(name, size, prisms, holes, edges, premill, step = 0) {
   const thin = size.indexOf(Math.min(...size));
   const cuts = prisms
     .map((p) => ({ min: p.min.map((v, k) => Math.max(0, Math.min(size[k], v))), max: p.max.map((v, k) => Math.max(0, Math.min(size[k], v))), trimOut: !!p.trimOut }))
@@ -1487,8 +1520,8 @@ export function bandPart(name, size, prisms, holes, edges, premill) {
     if (!(z - a > 1e-9)) throw new Error(`${name}: its ${edge} edge is all notches, with nothing to band.`);
     bands.push({ edge, band: band.n, thickness: b, width: band.width, name: band.name, length: z - a, span: [a, z], run: size[long] });
   }
-  /** What comes off each axis's low and high end. @param {(b: Band) => number} off */
-  const trims = (off) => {
+  /** What the bands take off each axis's low and high end. @param {(b: Band) => number} off */
+  const bandTrims = (off) => {
     const lo = /** @type {V3} */ ([0, 0, 0]);
     const hi = /** @type {V3} */ ([0, 0, 0]);
     for (const { edge, band } of edges) {
@@ -1496,6 +1529,33 @@ export function bandPart(name, size, prisms, holes, edges, premill) {
       (h ? hi : lo)[k] = off(band);
     }
     return { lo, hi };
+  };
+  // Shop sizes: the blank (what is cut) rounded down to the step on each banded axis, the rest taken half off each edge when both
+  // are banded, else off the unbanded edge: the finished part is that much smaller there, and every cut stays where it was.
+  const band0 = bandTrims((band) => band.thickness - premill);
+  const exLo = /** @type {V3} */ ([0, 0, 0]);
+  const exHi = /** @type {V3} */ ([0, 0, 0]);
+  if (step > 0) {
+    for (let k = 0; k < 3; k++) {
+      if (k === thin || !(band0.lo[k] > 0 || band0.hi[k] > 0 || edges.some(({ edge }) => EDGE_AXES[edge][0] === k))) continue;
+      const raw = size[k] - band0.lo[k] - band0.hi[k];
+      const extra = raw - shopDown(raw, step);
+      const both = edges.some(({ edge }) => EDGE_AXES[edge][0] === k && !EDGE_AXES[edge][1]) && edges.some(({ edge }) => EDGE_AXES[edge][0] === k && EDGE_AXES[edge][1]);
+      // Banded on one edge only (a carcass part's front): taken off the other edge, the one at the back, so the sides, the bottom
+      // and the stretchers stay flush at the front and Blum's 37 mm stays 37 mm from it. A cut open at that edge (a dado, a back's
+      // rabbet, a nailer's notch) gets no tighter: what is in it stands that much proud at the wall, the box its typed depth there.
+      // Exact when a hole is drilled into that edge.
+      if (both) [exLo[k], exHi[k]] = [extra / 2, extra / 2];
+      else {
+        const hiBanded = edges.some(({ edge }) => EDGE_AXES[edge][0] === k && EDGE_AXES[edge][1]);
+        if (!holes.some((h) => h.axis === k && Math.abs(h.at - (hiBanded ? 0 : size[k])) < 1e-9)) (hiBanded ? exLo : exHi)[k] = extra;
+      }
+    }
+  }
+  /** What comes off each axis's low and high end: the bands' and Shop sizes'. @param {(b: Band) => number} off */
+  const trims = (off) => {
+    const t = bandTrims(off);
+    return { lo: /** @type {V3} */ (t.lo.map((v, k) => v + exLo[k])), hi: /** @type {V3} */ (t.hi.map((v, k) => v + exHi[k])) };
   };
   /** The blank with `lo` and `hi` off, its cuts moved so they stay where they were. A cut that ran
    * out of an edge still does (when the edge moves out, a pre-mill larger than the band, it runs
@@ -1547,7 +1607,17 @@ export function bandPart(name, size, prisms, holes, edges, premill) {
   const t = trims((band) => band.thickness - premill);
   const cut = shift(t);
   if (!cut.blank.every((v) => v > 1e-9)) throw new Error(`${name}: its bands leave no blank.`);
-  return { ...cut, offset: t.lo, bands };
+  // `move`: the blank's corner from the part's as designed; `offset`: from the finished part's (which Shop sizes made smaller).
+  const finished = /** @type {V3} */ (size.map((v, k) => v - exLo[k] - exHi[k]));
+  // Each band along the finished part as it now is (its edge as much shorter as the part along it).
+  const along = bands.map((b) => {
+    const [k] = EDGE_AXES[b.edge];
+    const l = /** @type {0 | 1 | 2} */ ([0, 1, 2].find((j) => j !== k && j !== thin));
+    if (!(exLo[l] > 0 || exHi[l] > 0)) return b;
+    const span = /** @type {[number, number]} */ ([Math.max(0, b.span[0] - exLo[l]), Math.min(finished[l], b.span[1] - exLo[l])]);
+    return { ...b, span, length: span[1] - span[0], run: finished[l] };
+  });
+  return { ...cut, offset: band0.lo, move: t.lo, finished, bands: along };
 }
 
 /**
@@ -1682,12 +1752,16 @@ export function frontZones(s, metric) {
     return { x0: t + g / 2, x1: s.width - t - g / 2, z0: band.z0 + g / 2, z1: band.z1 - g / 2, y: 0 };
   };
   const blind = blindOn(s) ? blindLayout(s, metric) : null;
+  const step = shopStepOf(s);
+  // A banded front's blank is its outline less a band at each edge: Shop sizes puts the blank on the step.
+  const fBand = bandFor(s, "fronts", metric);
+  const cut = fBand ? 2 * (fBand.thickness - s.bandPremill) : 0;
   /** @type {{ hinge: HingeSide, x0: number, x1: number, z0: number, z1: number, y: number, pair: boolean, blind: boolean, no: number }[]} */
   const leaves = [];
   const doors = bands.filter((x) => x.kind === "door");
   for (const band of doors) {
     const no = doors.indexOf(band) + 1;
-    const fb0 = frontBox(bands.indexOf(band), td);
+    const fb0 = shopBox(frontBox(bands.indexOf(band), td), step, true, cut, false);
     // An overlay door covers the side only as far as its hinges reach (as build()).
     const reach = (OVERLAY.base + OVERLAY.side) * MM + s.cupDistance;
     const capped = overlay && s.hardware && t - g / 2 > reach + 1e-9;
@@ -1702,13 +1776,13 @@ export function frontZones(s, metric) {
       : pair
         ? [{ hinge: "left", x0: fb.x0, x1: fb.x0 + (across - g) / 2 }, { hinge: "right", x0: fb.x1 - (across - g) / 2, x1: fb.x1 }]
         : [{ hinge: s.hingeSide, x0: fb.x0, x1: fb.x1 }];
-    for (const l of ls) leaves.push({ ...l, z0: fb.z0, z1: fb.z1, y: fb.y, pair, blind: blind !== null, no });
+    for (const l of ls) leaves.push({ ...shopBox(l, step, false, cut), z0: fb.z0, z1: fb.z1, y: fb.y, pair, blind: blind !== null, no });
   }
   const drawers = bands
     .map((band, i) => ({ band, i }))
     .filter((x) => x.band.kind === "drawer")
     .map(({ i }) => {
-      const fb = frontBox(i, s.frontThickness);
+      const fb = shopBox(frontBox(i, s.frontThickness), step, true, cut);
       return { x0: fb.x0, x1: fb.x1, z0: fb.z0, z1: fb.z1, y: fb.y };
     });
   return { leaves, drawers, doorBands: doors.length };
@@ -1771,12 +1845,12 @@ function build(s, metric) {
     /** @type {{ finished?: V3, offset?: V3, bands?: PartBand[] }} */
     let banded = {};
     if (edges.length) {
-      const b = bandPart(name, size, prisms, holes, edges, s.bandPremill);
+      const b = bandPart(name, size, prisms, holes, edges, s.bandPremill, shopStepOf(s));
       blank = b.blank;
       cuts = b.prisms;
       drills = b.holes;
-      place = { ...copy, at: /** @type {V3} */ (copy.at.map((v, k) => v + b.offset[k])) };
-      banded = { finished: size, offset: b.offset, bands: b.bands };
+      place = { ...copy, at: /** @type {V3} */ (copy.at.map((v, k) => v + b.move[k])) };
+      banded = { finished: b.finished, offset: b.offset, bands: b.bands };
       bom = [...bom, ...bandBom(b.bands)];
     }
     // Rounded to a micrometre: two fronts a float apart are the same part.
@@ -1798,6 +1872,8 @@ function build(s, metric) {
   };
   // --- edge banding: which band each kind of part takes (bandFor), and what it buys -----------
   const bandFronts = bandFor(s, "fronts", metric) ?? null;
+  /** A banded front's two bands, which Shop sizes keeps out of the step (shopBox). */
+  const frontCut = bandFronts ? 2 * (bandFronts.thickness - s.bandPremill) : 0;
   const bandCarcass = bandFor(s, "carcass", metric) ?? null;
   const bandShelves = bandFor(s, "shelves", metric) ?? null;
   /** A front's four edges, or a part's front edge, in a band (none when it is not banded).
@@ -1850,7 +1926,14 @@ function build(s, metric) {
   // Fixed shelves sit in dados; adjustable ones sit on pins.
   if (fixedShelves) shelfZs.forEach((z, i) => rails.push({ z, name: `Shelf ${i + 1}`, front: shelfFront }));
   dividers.forEach((z, i) => rails.push({ z, name: `Divider ${i + 1}`, front: shelfFront }));
-  const tongue = s.dados ? s.dadoDepth - RELIEF : 0;
+  // Shop sizes: each part a person measures rounded down to the step, by letting a gap the planner already leaves grow (never
+  // shrink), half on each side: under a rail's tongues, round a loose shelf, at a panel's groove floors. Off (0): as always.
+  const step = shopStepOf(s);
+  /** How much a length loses to the step, half each side. @param {number} m */
+  const spare = (m) => (m - shopDown(m, step)) / 2;
+  // Rails, fixed shelves and nailers stop short of their dados' floors by RELIEF, and by more with Shop sizes. Butt-jointed
+  // rails set the box's width: they are never shortened.
+  const tongue = s.dados ? s.dadoDepth - RELIEF - spare(innerW + 2 * (s.dadoDepth - RELIEF)) : 0;
   // The front notch is the stop plus the bit, and 1/32 in more: a bit a little larger than the one
   // named still clears the dado's round end (it is tangent to it otherwise).
   const notchLen = stop + s.bit + PANEL_GAP;
@@ -1861,7 +1944,9 @@ function build(s, metric) {
   /** The back's groove across the depth (y), the back plus the fit. */
   const backY = /** @type {[number, number]} */ ([yb0 - backClearance(s) / 2, yb0 + bT + backClearance(s) / 2]);
   /** A shelf stops at the back; with no back but nailers, at the nailers' face. */
-  const shelfDepth = grooved ? yb0 - PANEL_GAP : !s.back && nailers.length ? s.depth - t - PANEL_GAP : innerD;
+  const shelfReach = grooved ? yb0 - PANEL_GAP : !s.back && nailers.length ? s.depth - t - PANEL_GAP : innerD;
+  // With Shop sizes a shelf's rear edge comes forward to put its depth on the step.
+  const shelfDepth = shelfFront + shopDown(shelfReach - shelfFront, step);
   if (shelfFront && !(shelfDepth - shelfFront > 2 * t)) throw new Error(blind ? "The shelves have no depth left behind the blind stile. Make the cabinet deeper." : "The shelves have no depth left behind the inset door. Make the cabinet deeper, or use overlay fronts.");
   // Shelf slots: dados open at the front, stopped short of the back, a row of them up each side.
   const slotted = s.shelfType === "slots" && shelfZs.length > 0;
@@ -1870,9 +1955,9 @@ function build(s, metric) {
   let slotZs = [];
   /** Where a slot stops at the back: 3 mm in front of the back's groove (or the back), and at least the dado stop in from the rear edge. */
   const slotEnd = Math.min(s.depth - s.dadoStop, (grooved ? backY[0] : yb0) - WEB);
-  const slotTongue = s.dadoDepth - RELIEF;
+  const slotTongue = s.dadoDepth - RELIEF - spare(innerW + 2 * (s.dadoDepth - RELIEF));
   /** A loose shelf in slots stops short of their round ends (the bit's radius) and a sliver more. */
-  const slotShelfBack = Math.min(shelfDepth, slotEnd - s.bit / 2 - PANEL_GAP);
+  const slotShelfBack = shelfFront + shopDown(Math.min(shelfDepth, slotEnd - s.bit / 2 - PANEL_GAP) - shelfFront, step);
   if (slotted && !(slotShelfBack - shelfFront > 2 * t)) throw new Error("The cabinet is too shallow for shelves in slots stopped short of the back. Make it deeper.");
 
   const sideSize = /** @type {V3} */ ([t, s.depth, s.height]);
@@ -2162,7 +2247,7 @@ function build(s, metric) {
     const doorNo = doorBands.indexOf(doorBand) + 1;
     // Over each other: the top door is pulled at its bottom, the ones under it at their tops.
     const pullFrom = doorBands.length > 1 ? (doorNo === doorBands.length ? "bottom" : "top") : s.doorPullFrom;
-    const fb0 = frontBox(bands.indexOf(doorBand), td);
+    const fb0 = shopBox(frontBox(bands.indexOf(doorBand), td), step, true, frontCut, false);
     // An overlay door covers the side but half a gap, as far as its hinges reach: Blum's 11 + the
     // boring distance on a 0 mm plate, and the side screw's 2 mm. Past that (thick sides) the door
     // covers what the hinge reaches, and both its outer edges stay in line with the hinge edge.
@@ -2175,6 +2260,8 @@ function build(s, metric) {
     const leaves = blind
       ? [blind.side === "right" ? { hinge: "left", x0: fb.x0, x1: blind.door } : { hinge: "right", x0: blind.door, x1: fb.x1 }]
       : pair ? [{ hinge: "left", x0: fb.x0, x1: fb.x0 + (across - g) / 2 }, { hinge: "right", x0: fb.x1 - (across - g) / 2, x1: fb.x1 }] : [{ hinge: s.hingeSide, x0: fb.x0, x1: fb.x1 }];
+    // Shop sizes: each leaf across on the step (a pair's leaves, a blind corner's door), half off each edge.
+    for (const [k, l] of leaves.entries()) leaves[k] = shopBox(l, step, false, frontCut);
     const fh = fb.z1 - fb.z0;
     // Hinges by height, as before (at or above Blum's US chart: 2 to about 940 mm, 3 to 1650,
     // 4 to 2210), and never fewer than Blum's weight bands ask for (2 under 15 lb, 3 to 30, 4 to
@@ -2313,6 +2400,8 @@ function build(s, metric) {
       const panelSize = /** @type {V3} */ ([px1 - px0, td, fh]);
       add("Blind panel", doorsName, panelSize, [], [], { at: [px0, fb.y, fb.z0], name: "Blind panel" }, [], edgesIn(bandFronts, FRONT_EDGES));
       const stileH = s.height - t - (kick + t);
+      // Shop sizes: its height rounded down; it stands on the bottom, screwed through the top into its end.
+      // Exact with Shop sizes too: the front stretcher is screwed into its top end, a joint kept tight.
       add("Blind stile", carcassName, [blindStile(metric), t, stileH], [], [], { at: [blind.stile[0], 0, kick + t], name: "Blind stile" });
       for (const r of blindRows(s, metric, { say: both, exact: (m) => exactThickness(m, metric), panelHeight: fh, stileHeight: stileH })) note(r[0], r[1], r[2], r[3], r[4]);
     }
@@ -2366,7 +2455,7 @@ function build(s, metric) {
     if (highIn < need(kit.open.height) - 1e-9) throw new Error(`The ${kit.label} needs ${both(need(kit.open.height))} of height inside; this one has ${both(highIn)}. Make the cabinet taller or the toe kick lower.`);
     note("Trash pull-out", `${kit.label}: screws to the bottom, the front on its door-mount brackets. Needs ${kit.open.width} x ${kit.open.depth} x ${kit.open.height} in inside (W x D x H); this box is ${both(innerW)} x ${both(depthIn)} x ${both(highIn)}. Nothing drilled for it`, "-", "-", "Hardware");
     if (innerW > need(kit.widest) + 1e-9) note("Trash pull-out", `${both(innerW)} inside: the ${kit.label} is listed for openings up to ${kit.widest} in, and is ${kit.unit[0]} in wide. Center it, or make the cabinet narrower`, "-", "-", "Check");
-    const fb = frontBox(bands.indexOf(band), tf);
+    const fb = shopBox(frontBox(bands.indexOf(band), tf), step, true, frontCut);
     const fw = fb.x1 - fb.x0;
     const fh = fb.z1 - fb.z0;
     const fSize = /** @type {V3} */ ([fw, tf, fh]);
@@ -2403,8 +2492,8 @@ function build(s, metric) {
     const avail = (innerD - (overlay ? 0 : tf) - (!s.back && nailers.length ? t : 0)) / MM;
     runner = runnerFor(avail);
     const rl = runner;
-    // The box's length: the runner's (US), or 10 mm less (Europe).
-    const nl = (rl.nl - R.boxShort) * MM;
+    // The box's length: the runner's (US), or 10 mm less (Europe); with Shop sizes in inches, Blum's whole inch.
+    const nl = boxLength(s, metric, R, rl);
     const shift = R.thinShift && ds <= 13.5 * MM ? R.thinShift : 0;
     // The bottom's groove depth: half the side or 1/4 in, the less. A starting value: no maker's or
     // standard's figure was found (audit 2026-12-05).
@@ -2454,7 +2543,7 @@ function build(s, metric) {
       }
 
       // The applied front, and where its finger notch is (if it has one).
-      const fb = frontBox(bands.indexOf(band), tf);
+      const fb = shopBox(frontBox(bands.indexOf(band), tf), step, true, frontCut);
       const fw = fb.x1 - fb.x0;
       const fh = fb.z1 - fb.z0;
       const fSize = /** @type {V3} */ ([fw, tf, fh]);
@@ -2588,7 +2677,8 @@ function build(s, metric) {
         note("Bin frame", `${centres.length} bin cutout${centres.length === 1 ? "" : "s"} ${both(W)} x ${both(L)}${which}; the frame's top ${both(frameTop)} above the tray floor${spec ? ` (the rim sits ${spec.drop} in above it, the bin 1/4 in off the floor)` : ""}: in a dado in the sub-front, its tongue through a slot in the back (so the back is cut from one face)`, "-", "through", "CNC (inside profile)");
       }
       add("Drawer sub-front", MATERIALS.box.name, [inside, ds, boxH], [{ min: [0, ds - gd, gz[0]], max: [inside, ds, gz[1]] }, ...subFrame, ...subNotch], [], { at: [x0 + ds, y0, z0], name: `Drawer ${n} sub-front` });
-      const backH = boxH - gz[1];
+      // Shop sizes: the back's top comes down to the step; it stands on the bottom, so its hook holes do not move.
+      const backH = shopDown(boxH - gz[1], step);
       /** @type {Hole[]} */
       const hooks = [];
       if (s.hardware) {
@@ -2606,7 +2696,8 @@ function build(s, metric) {
 
       const bw = inside + 2 * (gd - PANEL_GAP);
       const bl = nl - ds + gd - PANEL_GAP;
-      add("Drawer bottom", MATERIALS.back.name, [bw, bl, bT], [], [], { at: [x0 + ds - gd + PANEL_GAP, y0 + ds - gd + PANEL_GAP, z0 + recess + s.fit / 2], name: `Drawer ${n} bottom` });
+      // Shop sizes: across, half off each side's groove; front to back, off its rear end, which runs under the back.
+      add("Drawer bottom", MATERIALS.back.name, [shopDown(bw, step), shopDown(bl, step), bT], [], [], { at: [x0 + ds - gd + PANEL_GAP + spare(bw), y0 + ds - gd + PANEL_GAP, z0 + recess + s.fit / 2], name: `Drawer ${n} bottom` });
     });
   }
 
@@ -2628,18 +2719,20 @@ function build(s, metric) {
     if (s.hardware && !(BLUM.hookDepth * MM <= ds - 1 * MM + 1e-9)) throw new Error(`Blum's rear hook hole is ${BLUM.hookDepth} mm deep, too deep for a ${both(ds)} tray back.`);
     for (const { n, x, y, z, inside, opening, strip, runner: rl } of trays) {
       runner ??= rl;
-      const nl = (rl.nl - R.boxShort) * MM;
+      const nl = boxLength(s, metric, R, rl);
       const size = /** @type {V3} */ ([ds, nl, high]);
       const groove = (/** @type {number} */ a) => /** @type {Prism} */ ({ min: [a, 0, gz[0]], max: [a + gd, nl, gz[1]] });
       add("Tray side", MATERIALS.box.name, size, [groove(ds - gd)], [], { at: [x, y, z], name: `Tray ${n} left` });
       add("Tray side", MATERIALS.box.name, size, [groove(0)], [], { at: [x + ds + inside, y, z], name: `Tray ${n} right` });
       add("Tray front", MATERIALS.box.name, [inside, ds, high], [{ min: [0, ds - gd, gz[0]], max: [inside, ds, gz[1]] }], [], { at: [x + ds, y, z], name: `Tray ${n} front` }, runnerBom(rl));
       const hooks = !s.hardware ? [] : [BLUM.hookIn * MM, inside - BLUM.hookIn * MM].map((hx) => /** @type {Hole} */ ({ axis: 1, at: ds, inward: -1, center: [hx, hz], radius: hr, depth: BLUM.hookDepth * MM }));
-      add("Tray back", MATERIALS.box.name, [inside, ds, high - gz[1]], [], hooks, { at: [x + ds, y + nl - ds, z + gz[1]], name: `Tray ${n} back` });
-      add("Tray bottom", MATERIALS.back.name, [inside + 2 * (gd - PANEL_GAP), nl - ds + gd - PANEL_GAP, bT], [], [], { at: [x + ds - gd + PANEL_GAP, y + ds - gd + PANEL_GAP, z + recess + s.fit / 2], name: `Tray ${n} bottom` });
+      add("Tray back", MATERIALS.box.name, [inside, ds, shopDown(high - gz[1], step)], [], hooks, { at: [x + ds, y + nl - ds, z + gz[1]], name: `Tray ${n} back` });
+      const [tw, tl] = [inside + 2 * (gd - PANEL_GAP), nl - ds + gd - PANEL_GAP];
+      add("Tray bottom", MATERIALS.back.name, [shopDown(tw, step), shopDown(tl, step), bT], [], [], { at: [x + ds - gd + PANEL_GAP + spare(tw), y + ds - gd + PANEL_GAP, z + recess + s.fit / 2], name: `Tray ${n} bottom` });
       if (strip) {
         const long = strips[strips.findIndex((q) => q.trays.includes(n))].long;
-        const sSize = /** @type {V3} */ ([strip, long, 2 * R.screwHeight * MM]);
+        // Shop sizes: shortened at its rear end and its top; the runner's screws keep their places from its front and bottom.
+        const sSize = /** @type {V3} */ ([strip, shopDown(long, step), shopDown(2 * R.screwHeight * MM, step)]);
         for (const side of /** @type {const} */ (["left", "right"])) {
           const left = side === "left";
           const holes = !s.hardware ? [] : rl.screws.map((q) => placeHole("Runner strip", sSize, [], /** @type {Hole} */ ({ axis: 0, at: left ? strip : 0, inward: left ? -1 : 1, center: [y + (q - shift) * MM, R.screwHeight * MM], radius: (SYS.dia * MM) / 2, depth: SYS.depth * MM }), "runner screw"));
@@ -2837,7 +2930,7 @@ function build(s, metric) {
     // Loose shelves on pins, a sliver narrower than the opening so they lift out, each resting
     // on its pins (placed with the pin holes).
     shelfZs.forEach((z, i) => {
-      add("Shelf", carcassName, [innerW - 2 * PANEL_GAP, shelfDepth - shelfFront, t], [], [], { at: [t + PANEL_GAP, shelfFront, rests[i] ?? z], name: `Shelf ${i + 1}` }, [{ item: HARDWARE.shelfPin, qty: 4, unit: "each" }], edgesIn(bandShelves, ["front"]));
+      add("Shelf", carcassName, [shopDown(innerW - 2 * PANEL_GAP, step), shelfDepth - shelfFront, t], [], [], { at: [t + PANEL_GAP + spare(innerW - 2 * PANEL_GAP), shelfFront, rests[i] ?? z], name: `Shelf ${i + 1}` }, [{ item: HARDWARE.shelfPin, qty: 4, unit: "each" }], edgesIn(bandShelves, ["front"]));
     });
   }
   if (shelfFront) note(shelfZs.length === 1 ? "Shelf" : "Shelves", `Set back ${both(shelfFront)} from the cabinet's front: ${blind ? `behind the blind stile (${both(t)})` : `behind the inset door (${both(td)})`} and ${blind ? "clear of it" : "its bumpers"}`, "-", "-", "CNC (profile)");
@@ -2882,7 +2975,8 @@ function build(s, metric) {
   if (nailers.length) note(nailers.length === 1 ? "Top nailer" : "Nailers", `${both(s.nailerHeight)} tall at the rear edge, behind the back${s.dados ? ", in dados in the sides" : ""}${!s.dados && fastener !== "none" ? ", butted between the sides: no dowels or Confirmat screws are drilled for them, so fasten them yourself" : ""}: screw the cabinet to the wall through ${nailers.length === 1 ? "it" : "them"}`, "-", "-", "CNC (profile)");
   if (s.back) {
     if (grooved) {
-      add("Back", MATERIALS.back.name, [innerW + 2 * (bgd - PANEL_GAP), bT, zb1 - zb0 - 2 * PANEL_GAP], [], [], { at: [t - bgd + PANEL_GAP, yb0, zb0 + PANEL_GAP], name: "Back" });
+      const [bw, bh] = [innerW + 2 * (bgd - PANEL_GAP), zb1 - zb0 - 2 * PANEL_GAP];
+      add("Back", MATERIALS.back.name, [shopDown(bw, step), bT, shopDown(bh, step)], [], [], { at: [t - bgd + PANEL_GAP + spare(bw), yb0, zb0 + PANEL_GAP + spare(bh)], name: "Back" });
       const clip = grooveClip(s);
       if (clip > 1e-9) note("Back", `Clip its corners by ${both(clip)}: the groove's round blind ends need ${both((bT + backClearance(s)) / 2)} clear of the corners, and the sides keep ${both(WEB)} of wood to their edges`, "-", "-", "Hand");
       note("Sides, top, bottom", backInsetOf(s) > 1e-9 ? `Back groove ${both(bT + backClearance(s))} wide${s.wideGroove ? `, ${both(backClearance(s) / 2)} play each side` : ""}, ${both(backInsetOf(s))} in from the rear edge` : `Back rabbet ${both(bT + s.fit / 2)} wide along the rear edge`, "-", both(bgd), "CNC (pocket)");
@@ -2890,7 +2984,8 @@ function build(s, metric) {
       add("Back", MATERIALS.back.name, [innerW, bT, s.height - kick], [], [], { at: [t, s.depth - bT, kick], name: "Back" });
     }
   }
-  if (s.base === "toekick") add("Toe kick", carcassName, [innerW, t, kick], [], [], { at: [t, s.toeSetback, 0], name: "Toe kick" });
+  // Shop sizes: a kick butted between the sides, shortened to the step, half off each end.
+  if (s.base === "toekick") add("Toe kick", carcassName, [shopDown(innerW, step), t, kick], [], [], { at: [t + spare(innerW), s.toeSetback, 0], name: "Toe kick" });
 
   // How the box comes out square.
   const squares = [s.dados ? "the bottom in its dados" : "the bottom", ...(s.back && grooved ? ["the back in its grooves"] : [])].join(" and ");

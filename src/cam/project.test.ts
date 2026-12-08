@@ -312,9 +312,9 @@ describe("project answers: reading and refusing", () => {
 describe("cabinetProject", () => {
   const MM = 0.001;
   it("is empty of sheets until the carcass is typed, and carries what the plugin reads", () => {
-    expect(cabinetProject(defaultSetup())).toEqual({ v: 1, stocks: [], base: "toekick", facing: null, box: null, back: null, heights: null, pulls: null });
+    expect(cabinetProject(defaultSetup())).toEqual({ v: 1, stocks: [], base: "toekick", facing: null, box: null, back: null, heights: null, pulls: null, shop: true });
     const s = measured({ thickness: { carcass: 19.8 * MM, box: 12 * MM, back: 6 * MM }, carcassName: "Laminated birch", moreCarcass: [{ name: "Baltic birch", thickness: 18 * MM }], base: "frame", facing: { thickness: 0.9 * MM, name: "Laminate" } });
-    expect(cabinetProject(s)).toEqual({ v: 1, stocks: [{ name: "Laminated birch", thickness: 19.8 * MM }, { name: "Baltic birch", thickness: 18 * MM }], base: "frame", facing: { thickness: 0.9 * MM, name: "Laminate" }, box: 12 * MM, back: 6 * MM, heights: null, pulls: null });
+    expect(cabinetProject(s)).toEqual({ v: 1, stocks: [{ name: "Laminated birch", thickness: 19.8 * MM }, { name: "Baltic birch", thickness: 18 * MM }], base: "frame", facing: { thickness: 0.9 * MM, name: "Laminate" }, box: 12 * MM, back: 6 * MM, heights: null, pulls: null, shop: true });
     expect(JSON.parse(JSON.stringify(cabinetProject(s)))).toEqual(cabinetProject(s));
   });
   it("leaves out a facing not yet measured and a sheet with no name or thickness; an unnamed main sheet has name \"\"", () => {

@@ -114,6 +114,8 @@ export interface Sizes extends TrimSizes, ApronSizes, SectionSizes {
   backGrooveDepth: number;
   /** Wide back groove, for the bit (absent when off). */
   wideGroove?: boolean;
+  /** Shop sizes: the step a part a person measures is rounded down to (1/32 in, 1 mm); absent when off. */
+  shopStep?: number;
   front: Front;
   gap: number;
   dados: boolean;
@@ -286,6 +288,12 @@ export function exactThickness(m: number, metric: boolean): string;
 export function summary(s: Sizes, planned: { parts: Part[]; rows: string[][]; runner: RunnerLength | null; holes: number }, metric: boolean): string;
 export function backInsetOf(s: Sizes): number;
 export const WIDE_OVER_BIT: number;
+export function shopStepStart(metric: boolean): number;
+export const SHOP_STEP_MAX: number;
+export function shopDown(m: number, step: number): number;
+export function shopStepOf(s: { shopStep?: number }): number;
+export function boxLength(s: Sizes, metric: boolean, R: Runner, rl: RunnerLength): number;
+export function shopBox<B extends { x0: number; x1: number; z0?: number; z1?: number }>(b: B, step: number, up?: boolean, cut?: number): B;
 export function backClearance(s: Sizes): number;
 export function isMetric(system: string): boolean;
 export function defaults(metric: boolean): Sizes;
@@ -315,7 +323,7 @@ export function bandList(s: Sizes, metric: boolean): Band[];
 /** The band a kind of part takes: null when not banded, undefined when it names a band past the list. */
 export function bandFor(s: Sizes, kind: "fronts" | "carcass" | "shelves", metric: boolean): Band | null | undefined;
 /** A part's blank with its banded edges cut short, every cut kept where it is in the finished part; throws what to change when banding would change the part or keep less than 3 mm of wood to a raw edge. */
-export function bandPart(name: string, size: V3, prisms: import("./mesh.js").Prism[], holes: import("./mesh.js").Hole[], edges: { edge: EdgeName; band: Band }[], premill: number): { blank: V3; prisms: import("./mesh.js").Prism[]; holes: import("./mesh.js").Hole[]; offset: V3; bands: PartBand[] };
+export function bandPart(name: string, size: V3, prisms: import("./mesh.js").Prism[], holes: import("./mesh.js").Hole[], edges: { edge: EdgeName; band: Band }[], premill: number, step?: number): { blank: V3; prisms: import("./mesh.js").Prism[]; holes: import("./mesh.js").Hole[]; offset: V3; move: V3; finished: V3; bands: PartBand[] };
 /** Whether a banded edge sits against another part (or in its dado or groove): null, or what. */
 export function bandClash(parts: Part[]): string | null;
 export function holeClear(size: V3, prisms: import("./mesh.js").Prism[], hole: import("./mesh.js").Hole): boolean;

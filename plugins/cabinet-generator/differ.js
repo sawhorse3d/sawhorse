@@ -10,7 +10,7 @@ import { pullsDiffer } from "./pulls.js";
 /** @typedef {import("./cabinet.js").Sizes} Sizes */
 /** @typedef {import("./project.js").Project} Project */
 /** One difference: its text (no cabinet name) and the fix that settles it: "kick" (remove its toe
- * kick), "facing" (use the laminate facing), "height" (make it the project's height, the button's words in `label`), or null (none: the owner chooses). @typedef {{ text: string, fix: "kick" | "facing" | "height" | "pulls" | null, label?: string }} Difference */
+ * kick), "facing" (use the laminate facing), "height" (make it the project's height, the button's words in `label`), or null (none: the owner chooses). @typedef {{ text: string, fix: "kick" | "facing" | "height" | "pulls" | "shop" | null, label?: string }} Difference */
 
 /** Whether two lengths are the same stock: within a tenth of a millimetre. @param {number} a @param {number} b */
 const same = (a, b) => Math.abs(a - b) < 1e-4;
@@ -39,7 +39,9 @@ export function differences(s, project, say, len = say) {
   // Heights: a cabinet that is not the project's height for its kind (one with a toe kick under a ladder base is left to its toe-kick line).
   const kind = heightKind(s);
   const want = project.base === "frame" && s.base === "toekick" ? null : projectHeight(project, kind);
-  if (want !== null && Math.abs(s.height - want) > 0.0005) {
+  // With the project's grid (read with the document's units) a height off it by any amount is listed, so a 31.8189 in box made
+  // before is offered the 31 13/16 in one; without it, half a millimetre is the same.
+  if (want !== null && Math.abs(s.height - want) > (project.grid ? 1e-6 : 0.0005)) {
     const name = kind === "wall" ? "wall cabinets are" : kind === "tall" ? "tall boxes are" : "base boxes are";
     out.push({ text: `${len(s.height)} tall, the project's ${name} ${len(want)}`, fix: "height", label: `Make it ${len(want)} tall` });
   }
@@ -50,5 +52,10 @@ export function differences(s, project, say, len = say) {
   }
   const pulled = pullsDiffer(s, project.pulls ?? null);
   if (pulled) out.push({ text: pulled, fix: "pulls", label: "Use the project's pulls" });
+  // Shop sizes: the project's cabinets have their parts on a whole step; one made before is offered it.
+  if (project.shopStep && !(typeof s.shopStep === "number" && s.shopStep > 0)) {
+    const mm = Math.abs(project.shopStep - 0.001) < 1e-12;
+    out.push({ text: `sizes are exact, not to ${mm ? "the whole mm" : "1/32 in"}`, fix: "shop", label: mm ? "Sizes to the whole mm" : "Sizes to 1/32 in" });
+  }
   return out;
 }

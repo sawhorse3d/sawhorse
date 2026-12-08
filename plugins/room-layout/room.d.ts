@@ -217,7 +217,12 @@ export interface Heights {
   cabinetTop: number;
   upperTop: number;
   upperHeight: number;
+  tallTop: number;
+  grid: number;
 }
+export function heightGrid(metric: boolean): number;
+export function withGrid(raw: unknown, metric: boolean): unknown;
+export function downTo(h: { grid: number }, m: number): number;
 export function readHeights(raw: unknown): Heights | null;
 export function withProject<D extends ReturnType<typeof defaults>>(d: D, project: unknown): D;
 export function runWants(r: Run, h: Heights): { height?: number; bottom?: number };

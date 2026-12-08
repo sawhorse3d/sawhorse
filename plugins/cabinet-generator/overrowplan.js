@@ -7,7 +7,7 @@
 // project's upper bottom (uppers) or the floor (base). Unit-tested in src/plugins/cabinet-overrowplan.test.ts.
 import { applyPreset } from "./cabinet.js";
 import { framesOverRow, spansOverRow } from "./overrow.js";
-import { heightKind, projectHeight, withoutKick } from "./project.js";
+import { heightKind, projectHeight, shopPatch, withoutKick } from "./project.js";
 import { pullPatch } from "./pulls.js";
 import { apply, freeName, TOUCH } from "./row.js";
 import { planCabinet } from "./trim.js";
@@ -31,6 +31,7 @@ export function startedOver(draft, preset, project, metric, name, width, depth) 
   const h = projectHeight(project, heightKind(started));
   if (h !== null) s = { ...s, height: h };
   s = { ...s, ...pullPatch(s, project?.pulls ?? null) };
+  s = { ...s, ...shopPatch(project) };
   return { ...s, name, width, depth: depth ?? started.depth };
 }
 
