@@ -113,16 +113,16 @@ test("laminate facing: a new Base has one 0.9 mm band, its door cut 2 x 0.9 mm s
   await expect(fld(page, panel, "band1Size")).toHaveValue("custom");
   const doorRow = page.locator(`[data-panel="${panel}"] [data-table="bandRows"] tbody tr`).filter({ hasText: /^Door/ });
   await expect(doorRow).toContainText("all four");
-  // Finished 23.875 x 30.375 in; cut 1.8 mm (0.071 in) less each way.
-  const cutW = (23.875 - 2 * BAND).toFixed(3);
-  const cutL = (30.375 - 2 * BAND).toFixed(3);
-  await expect(doorRow).toContainText("23.875 × 30.375 in");
-  await expect(doorRow).toContainText(`${cutW} × ${cutL} in`);
+  // A new project's cabinets take Sizes to 1/32 in: the door is cut 23 25/32 x 30 9/32 in, a whole 1/32 in (its 23.875 x 30.375 in
+  // outline less its two bands, rounded down), and finished 1.8 mm (0.071 in) more each way.
+  const [cw, cl] = [23 + 25 / 32, 30 + 9 / 32];
+  await expect(doorRow).toContainText(`${(cw + 2 * BAND).toFixed(3)} × ${(cl + 2 * BAND).toFixed(3)} in`);
+  await expect(doorRow).toContainText(`${cw.toFixed(3)} × ${cl.toFixed(3)} in`);
   await generateAny(page);
   const door = part(await cutRowsM(page), "Door");
   expect(door.length).toBe(1);
-  expect(door[0].size[1]).toBeCloseTo(23.875 - 2 * BAND, 3);
-  expect(door[0].size[2]).toBeCloseTo(30.375 - 2 * BAND, 3);
+  expect(door[0].size[1]).toBeCloseTo(cw, 3);
+  expect(door[0].size[2]).toBeCloseTo(cl, 3);
   // The shopping list has the laminate by the metre.
   await page.getByRole("tab", { name: "Cut list" }).click();
   await page.locator(".cutlist .btnrow").getByRole("button", { name: "Shopping list ›" }).click();
