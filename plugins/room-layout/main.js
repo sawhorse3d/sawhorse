@@ -18,7 +18,7 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, plugin, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frameUnder, halfOf, halvesAcross, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, movedBox, nearestWall, nextRunId, packPlan, readHeights, runLeft, readRoom, runEnds, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain, looseRuns, withRun, applianceBox } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frameUnder, halfOf, halvesAcross, IDENTITY, isLine, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, movedBox, nearestWall, nextRunId, packPlan, readHeights, runLeft, readRoom, runEnds, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain, looseRuns, withRun, applianceBox, withGrid } from "./room.js";
 import { MOST, tips } from "./tips.js";
 import { deletedFromRun, REFIT_TITLE, refitLine } from "./refit.js";
 import { aimHeight, faceLines, wallUnderRay } from "./aim.js";
@@ -119,7 +119,7 @@ let settings = {
 const saveSettings = () => storage.app.set(SETTINGS_KEY, settings).catch(() => {});
 
 /** What the app keeps for the project (its heights, when it has them): the document's, else the app's. */
-const projectNow = async () => (await storage.document.get("project").catch(() => null)) ?? (await storage.app.get("project").catch(() => null));
+const projectNow = async () => withGrid((await storage.document.get("project").catch(() => null)) ?? (await storage.app.get("project").catch(() => null)), metric());
 /** @type {unknown} */
 let proj = null;
 /** The panel's starting sizes follow the project's heights: when they are new (or changed) the sizes

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { heightsOf, type ProjectSetup } from "../cam/project";
+import { heightGrid, heightsOf, type ProjectSetup } from "../cam/project";
 import { machineLine } from "./TopBar";
 
 /** What the card needs from the app (the same handlers the Shop menu calls). */
@@ -61,7 +61,7 @@ export function specLines(setup: ProjectSetup | null, metric: boolean): string[]
   }
   if (setup?.heights) {
     const h = setup.heights;
-    const d = heightsOf(h, setup.base);
+    const d = heightsOf(h, setup.base, heightGrid(metric));
     out.push(`Heights: counter ${height(h.counter, metric)}, ${setup.base === "frame" ? "base boxes" : "base cabinets"} ${height(d.baseBox, metric)}, uppers ${height(h.upperBottom, metric)} to ${height(d.upperTop, metric)}.`);
   }
   out.push("Sizes: width and height are finished. Depth is the box; Size shows it with the doors.");

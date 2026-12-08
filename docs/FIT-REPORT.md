@@ -44,6 +44,8 @@ The first line of the report gives the count, such as "16 parts, 13 joints, 0 to
 | A loose shelf beside a side | The gap between the shelf's end and the side | 1/32 in | The planner's own starting value |
 | A drawer box beside the cabinet's side (TANDEM runners) | The gap between the drawer box and the side | 21 mm less the drawer side's thickness | Blum's installation instructions for TANDEM runners: the drawer's inside width is the opening less 42 mm, so each side has 21 mm less the drawer side's thickness |
 
+With **Shop sizes** on (the cabinet's `shopStep`), each part a person measures is rounded down to the step by letting these gaps grow, half on each side: the floor gap under a tongue, a back's or a drawer bottom's groove floor across, a loose shelf's gap at each side. The report works out the larger gap from the settings again (the inside width, the tongue, the step) and says "as the settings give" when they agree. The gap between two fronts may then be anything from the Gap to the Gap and one step: each front lost up to half a step at each edge.
+
 Some numbers are the planner's own starting values, not figures from a maker or a standard. They are the 0.5 mm floor gap, the 1/32 in gap, the drawer bottom's groove depth, and the 1/64 in of the wide back groove. Research found no maker's or standard's figure for them. The Fit is the shop's own number. Set it from the joint ladders in "9 · Test cuts".
 
 A rail whose face is level with the side's end, such as a stretcher, sits in a dado open on that side. No cheek is expected there. The same goes for a back set at the rear edge (inset 0): it sits in a rabbet, with wood in front of it and none behind.
