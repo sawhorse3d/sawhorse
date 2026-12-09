@@ -557,11 +557,15 @@ impl Object {
 
     /// The B-rep's own checks: topology, self-intersection and volume. #38: for a B-rep read
     /// from a saved file or mapped whole from one ([`Brep::as_saved`]), a crossing that only
-    /// check 5 finds is let through ([`crate::intersect::self_intersection_as_saved`]), so a
-    /// file saved before that check existed opens as it was saved.
+    /// check 5 finds, or (#179) a chord that only check 1's test in the face's plane finds, is
+    /// let through ([`crate::intersect::self_intersection_as_saved`]), so a file saved before
+    /// those checks existed opens as it was saved.
     fn brep_checks(&self) -> crate::brep::BrepChecks {
+        use crate::intersect::SelfHit;
         let hit = match crate::intersect::self_intersection(&self.brep) {
-            Some(crate::intersect::SelfHit::FacesCross { .. }) if self.brep.as_saved() => {
+            Some(SelfHit::FacesCross { .. } | SelfHit::EdgeThroughFace { .. })
+                if self.brep.as_saved() =>
+            {
                 crate::intersect::self_intersection_as_saved(&self.brep)
             }
             hit => hit,

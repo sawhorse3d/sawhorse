@@ -10,7 +10,18 @@
 //!    When the edge shares one end with the face, the first `POINT_MERGE` of it is
 //!    exempt, so an edge leaving a shared vertex is fine but one folding back through the
 //!    face is caught. Tests are exact (Shewchuk orient3d/orient2d via `robust`) against the
-//!    face's triangles.
+//!    face's triangles. An edge with both ends on the face that is not one of the face's
+//!    edges (a chord) is tested from `POINT_MERGE` in from each end. #179: turned off the
+//!    axes, those two points are rounded a hair off the face's plane, and where both fall on
+//!    one side of every triangle's plane the exact test passes the chord. So a chord it
+//!    passes is tested again after checks 2 to 5, in the face's own plane: a stretch of it
+//!    inside the face (in its outer ring and in no hole) and more than `POINT_MERGE` from
+//!    every edge of the face is a contact ([`covered`], as check 5 judges its line). It runs
+//!    only once every other check has found nothing, so a solid refused before is reported
+//!    as before. An edge with one end or none on the face, lying in its plane, has
+//!    the same rounding in the exact test; where it passes such an edge that meets the face,
+//!    the edge's far end lies on or near the face (check 2) or the edge crosses one of the
+//!    face's edges (check 3).
 //! 2. **Vertex on face** (tolerance): a vertex must stay more than `POINT_MERGE` from every
 //!    face it does not belong to.
 //! 3. **Edge on edge** (tolerance): edges that share no vertex must stay more than
@@ -28,13 +39,11 @@
 //!    Every pair check 4 does not take as lying in one plane is tried, at any angle between
 //!    their planes (#165: pairs within the parallel limit, but wider than `POINT_MERGE` off
 //!    one plane, were tried by neither check).
-//!    A solid read from a saved file, or moved, copied or placed whole from one, is let
-//!    through when check 5 is the check it fails ([`self_intersection_as_saved`],
-//!    `Brep::as_saved`): a file saved before check 5 existed opens as it was saved, and an
-//!    edit that reshapes that solid is checked in full.
 //!
-//! An edge with both ends on a face that is not one of the face's edges (a chord) is tested
-//! along its interior in check 1.
+//! A solid read from a saved file, or moved, copied or placed whole from one, is let through
+//! when check 5 or check 1's test of a chord in the face's plane is the check it fails
+//! ([`self_intersection_as_saved`], `Brep::as_saved`): a file saved before either existed
+//! opens as it was saved, and an edit that reshapes that solid is checked in full.
 //!
 //! Exact predicates alone would flag the 1e-16 m wobble of a vertex inserted on an edge
 //! (an f64 point is rarely exactly on a tilted line); working on B-rep features with the
@@ -569,10 +578,11 @@ pub fn self_intersection_detail(b: &Brep) -> Option<SelfHit> {
     detail(b, true)
 }
 
-/// [`self_intersection_detail`] without check 5: what is reported for a solid read from a
-/// saved file (or mapped whole from one, `Brep::as_saved`) when check 5 is the check it
-/// fails. A file saved before check 5 existed can hold such a solid, and it opens as it was
-/// saved; an edit that reshapes that solid checks it in full.
+/// [`self_intersection_detail`] without check 5 and without check 1's test of a chord in the
+/// face's plane (#179): what is reported for a solid read from a saved file (or mapped whole
+/// from one, `Brep::as_saved`) when one of those is the check it fails. A file saved before
+/// either existed can hold such a solid, and it opens as it was saved; an edit that reshapes
+/// that solid checks it in full.
 pub fn self_intersection_as_saved(b: &Brep) -> Option<SelfHit> {
     detail_with(b, true, false)
 }
@@ -582,8 +592,9 @@ fn detail(b: &Brep, grid: bool) -> Option<SelfHit> {
     detail_with(b, grid, true)
 }
 
-/// [`detail`], with check 5 (`five`) or without it.
-fn detail_with(b: &Brep, grid: bool, five: bool) -> Option<SelfHit> {
+/// [`detail`], with every check (`every`), or without check 5 and the chords' test in the
+/// face's plane (as a saved file is read, [`self_intersection_as_saved`]).
+fn detail_with(b: &Brep, grid: bool, every: bool) -> Option<SelfHit> {
     let (vindex, pos, faces) = face_data_of(b);
     let edges: Vec<(usize, usize)> = b
         .edges()
@@ -613,7 +624,9 @@ fn detail_with(b: &Brep, grid: bool, five: bool) -> Option<SelfHit> {
         }
     };
 
-    // 1. Edges through faces they do not belong to.
+    // 1. Edges through faces they do not belong to. The chords the exact test passes are
+    //    kept for a second test after the other checks (#179, below).
+    let mut chords: Vec<(usize, usize, usize)> = Vec::new();
     for &(i, j) in &edges {
         let (p, q) = (pos[i], pos[j]);
         let (lo, hi) = (p.min(q), p.max(q));
@@ -659,6 +672,9 @@ fn detail_with(b: &Brep, grid: bool, five: bool) -> Option<SelfHit> {
                     edge: (i, j),
                     face: fi,
                 });
+            }
+            if si && sj {
+                chords.push((i, j, fi));
             }
         }
     }
@@ -736,9 +752,9 @@ fn detail_with(b: &Brep, grid: bool, five: bool) -> Option<SelfHit> {
     //    All the corners two such faces share lie on that line, so the stretch from the first
     //    to the last is tested once (a pair sharing thousands of corners along one edge is
     //    one test, not one per two corners).
-    // A file saved before check 5 opens as saved (`five` false, see
+    // A file saved before check 5 opens as saved (`every` false, see
     // `self_intersection_as_saved`).
-    if five {
+    if every {
         let mut of_vertex: Vec<Vec<usize>> = vec![Vec::new(); pos.len()];
         for (fi, f) in faces.iter().enumerate() {
             for &v in &f.verts {
@@ -790,6 +806,24 @@ fn detail_with(b: &Brep, grid: bool, five: bool) -> Option<SelfHit> {
                 return Some(SelfHit::EdgesTouch {
                     a: (a, b),
                     b: (c, d),
+                });
+            }
+        }
+    }
+
+    // 1, the chords again (#179). Both ends of a chord are corners of the face, so all of it
+    //    lies within `PLANARITY` of the face's plane; turned off the axes, the exact test's two
+    //    points are rounded a hair off it and, both on one side of every triangle's plane, are
+    //    passed. In the face's own plane, a stretch of the chord inside the face and more than
+    //    the merge distance from all its edges is a contact (`covered`, as check 5 judges its
+    //    line). Run last, so a solid one of the checks above finds is reported as before; not
+    //    for a saved file (`every` false), which opens as it was saved.
+    if every {
+        for (i, j, fi) in chords {
+            if covered(pos[i], pos[j], &[&faces[fi]]) {
+                return Some(SelfHit::EdgeThroughFace {
+                    edge: (i, j),
+                    face: fi,
                 });
             }
         }
@@ -987,16 +1021,24 @@ fn line_ends(fa: &FaceData, fb: &FaceData, corners: &[usize], pos: &[DVec3]) -> 
 
 /// Check 5 (#38): whether the segment from `p` to `q`, on the line where the planes of faces
 /// `fa` and `fb` meet, has a stretch inside both faces and more than the merge distance from
-/// every edge of either, holes' included. Each edge rules out the part of the segment within
-/// the merge distance of it, in its face's plane (one interval: the distance is convex along
-/// the segment). No edge crosses what is left, so along each clear stretch each face is there
-/// throughout or not at all, and the stretch's middle decides.
+/// every edge of either, holes' included ([`covered`]).
 fn covered_by_both(p: DVec3, q: DVec3, fa: &FaceData, fb: &FaceData) -> bool {
+    covered(p, q, &[fa, fb])
+}
+
+/// Whether the segment from `p` to `q`, lying in the plane of each face of `fs`, has a stretch
+/// inside every one of them and more than the merge distance from every edge of each, holes'
+/// included: check 5's line in two faces (#38), check 1's chord in one (#179). Each edge rules
+/// out the part of the segment within the merge distance of it, in its face's plane (one
+/// interval: the distance is convex along the segment). No edge crosses what is left, so along
+/// each clear stretch each face is there throughout or not at all, and the stretch's middle
+/// decides.
+fn covered(p: DVec3, q: DVec3, fs: &[&FaceData]) -> bool {
     if p.distance(q) <= 2.0 * POINT_MERGE {
         return false;
     }
     let mut near: Vec<(f64, f64)> = Vec::new();
-    for f in [fa, fb] {
+    for f in fs {
         let (p2, q2) = (f.plane.to_local(p), f.plane.to_local(q));
         for r in &f.rings2 {
             for k in 0..r.len() {
@@ -1014,7 +1056,7 @@ fn covered_by_both(p: DVec3, q: DVec3, fa: &FaceData, fb: &FaceData) -> bool {
         let to = lo.min(1.0);
         if to > from {
             let t = (from + to) / 2.0;
-            if inside(fa, t) && inside(fb, t) {
+            if fs.iter().all(|f| inside(f, t)) {
                 return true;
             }
         }
@@ -3232,6 +3274,807 @@ mod tests {
             self_intersection(o.brep()),
             Some(SelfHit::FacesCross { a: 1, b: 3 })
         );
+        o.validate().expect("let through as read from a file");
+        let again = crate::Model::from_snapshot(&opened.model().snapshot()).unwrap();
+        assert_eq!(again.hash_hex(), opened.model().hash_hex());
+    }
+
+    /// #179: the solids of lane 113's experiment, made near the origin in metres: a block
+    /// 2 x 1 x 0.5 m (x, y, z) standing on the floor z = 0, or two tetrahedra on one floor.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Chordal {
+        /// A V groove along x down to the floor: its valley (y = 0.5) runs through the
+        /// floor's inside between two of the floor's corners, the edge the groove's two walls
+        /// share. The floor has 6 + 2 `splits` corners (`splits` more along each long side);
+        /// `hole`: a pocket in the floor beside the groove.
+        Pinch { splits: usize, hole: bool },
+        /// Two tetrahedra on one four-cornered floor (the issue's smallest case), touching
+        /// along the floor's diagonal from (0, 0.5, 0) to (2, 0.5, 0).
+        Pinch4,
+        /// The pinch with the groove's right wall carried on below the floor to
+        /// (y, z) = (0.7, -0.25) and a lobe under the left of the floor closing it: the two
+        /// walls on the chord leave the floor on opposite sides.
+        Through { splits: usize, hole: bool },
+        /// [`Chordal::Pinch4`] with its second apex below the floor.
+        Through4,
+        /// The pinch with its valley 1 mm above the floor (placed), the floor four-cornered.
+        Clear { splits: usize, hole: bool },
+        /// A U-shaped block bridged across its gap by a beam of V section whose bottom edge
+        /// runs in the floor's plane between two corners of the notched floor, outside it.
+        ClearNotched,
+    }
+
+    /// A [`Chordal`] solid, its chord (two point indices: the edge that runs, or for the
+    /// clear forms would run, along the floor) and the floor's face index.
+    struct ChordSolid {
+        polys: Polys,
+        chord: (usize, usize),
+        floor: usize,
+    }
+
+    /// A prism 2 m along x over a cross-section in (y, z). `pts` are the section's points;
+    /// `curve` its boundary as indices into `pts`, closed, a point listed twice where the
+    /// boundary passes it twice; `caps` the loops the end caps are made of (each in the
+    /// curve's order); `run` = (k, n): the n segments from curve position k make one side
+    /// face (the floor); the lines along x through the section points `split` hold `splits`
+    /// corners between the ends. Returns the polys and, per section point, its corners
+    /// along x.
+    fn chordal_prism(
+        pts: &[DVec2],
+        curve: &[usize],
+        caps: &[&[usize]],
+        run: (usize, usize),
+        split: &[usize],
+        splits: usize,
+    ) -> (Polys, Vec<Vec<usize>>) {
+        let len = 2.0;
+        let mut points = Vec::new();
+        let mut at: Vec<Vec<usize>> = Vec::new();
+        for (i, p) in pts.iter().enumerate() {
+            let n = if split.contains(&i) { splits } else { 0 };
+            let col: Vec<usize> = (0..n + 2)
+                .map(|s| {
+                    points.push(v(len * s as f64 / (n + 1) as f64, p.x, p.y));
+                    points.len() - 1
+                })
+                .collect();
+            at.push(col);
+        }
+        let first = |i: usize| at[i][0];
+        let last = |i: usize| *at[i].last().unwrap();
+        let mut faces = Vec::new();
+        for l in caps {
+            faces.push(PolyFace::new(
+                l.iter().rev().map(|&i| first(i)).collect(),
+                vec![],
+            ));
+            faces.push(PolyFace::new(l.iter().map(|&i| last(i)).collect(), vec![]));
+        }
+        let n = curve.len();
+        let mut k = 0;
+        while k < n {
+            let m = if k == run.0 { run.1 } else { 1 };
+            let chain: Vec<usize> = (0..=m).map(|j| curve[(k + j) % n]).collect();
+            let (c0, cm) = (chain[0], chain[m]);
+            let mut ring: Vec<usize> = chain.iter().map(|&i| first(i)).collect();
+            ring.extend(at[cm][1..at[cm].len() - 1].iter().copied());
+            ring.extend(chain.iter().rev().map(|&i| last(i)));
+            ring.extend(at[c0][1..at[c0].len() - 1].iter().rev().copied());
+            faces.push(PolyFace::new(ring, vec![]));
+            k += m;
+        }
+        let polys = Polys {
+            points,
+            faces,
+            user_edges: Default::default(),
+        };
+        (polys, at)
+    }
+
+    /// A blind pocket 0.2 deep cut up into the floor (z = 0, facing down) of `p`, over
+    /// x 0.5..1.5, y 0.8..0.95: a hole in face `floor` and the pocket's five faces.
+    fn chordal_pocket(p: &mut Polys, floor: usize) {
+        let n = p.points.len();
+        let (x0, x1, y0, y1, d) = (0.5, 1.5, 0.8, 0.95, 0.2);
+        for z in [0.0, d] {
+            p.points
+                .extend([v(x0, y0, z), v(x1, y0, z), v(x1, y1, z), v(x0, y1, z)]);
+        }
+        let h = |i: usize| n + i % 4;
+        let k = |i: usize| n + 4 + i % 4;
+        p.faces[floor].holes.push((0..4).map(h).collect());
+        for i in 0..4 {
+            p.faces
+                .push(PolyFace::new(vec![h(i + 1), h(i), k(i), k(i + 1)], vec![]));
+        }
+        p.faces
+            .push(PolyFace::new((0..4).rev().map(k).collect(), vec![]));
+    }
+
+    /// The [`Chordal`] solid `kind`, made to be placed at `scale` (the clear form's gap is
+    /// 1 mm once placed), near the origin.
+    fn chordal(kind: Chordal, scale: f64) -> ChordSolid {
+        let p2 = DVec2::new;
+        let f = |r: &[usize]| PolyFace::new(r.to_vec(), vec![]);
+        match kind {
+            Chordal::Pinch { splits, hole } | Chordal::Through { splits, hole } => {
+                let pts = if matches!(kind, Chordal::Pinch { .. }) {
+                    vec![
+                        p2(0.0, 0.0),
+                        p2(0.5, 0.0),
+                        p2(1.0, 0.0),
+                        p2(1.0, 0.5),
+                        p2(0.7, 0.5),
+                        p2(0.3, 0.5),
+                        p2(0.0, 0.5),
+                    ]
+                } else {
+                    vec![
+                        p2(0.0, 0.0),
+                        p2(0.5, 0.0),
+                        p2(1.0, 0.0),
+                        p2(1.0, 0.5),
+                        p2(0.3, 0.5),
+                        p2(0.7, -0.25),
+                        p2(0.3, -0.25),
+                    ]
+                };
+                let curve = [0, 1, 2, 3, 4, 1, 5, 6];
+                let caps: [&[usize]; 2] = [&[1, 2, 3, 4], &[1, 5, 6, 0]];
+                let (mut polys, at) = chordal_prism(&pts, &curve, &caps, (0, 2), &[0, 2], splits);
+                let floor = 4;
+                if hole {
+                    chordal_pocket(&mut polys, floor);
+                }
+                ChordSolid {
+                    polys,
+                    chord: (at[1][0], at[1][1]),
+                    floor,
+                }
+            }
+            Chordal::Clear { splits, hole } => {
+                let gap = 1e-3 / scale;
+                let pts = vec![
+                    p2(0.0, 0.0),
+                    p2(1.0, 0.0),
+                    p2(1.0, 0.5),
+                    p2(0.7, 0.5),
+                    p2(0.5, gap),
+                    p2(0.3, 0.5),
+                    p2(0.0, 0.5),
+                ];
+                let curve: &[usize] = &[0, 1, 2, 3, 4, 5, 6];
+                let (mut polys, at) = chordal_prism(&pts, curve, &[curve], (0, 1), &[0, 1], splits);
+                let floor = 2;
+                if hole {
+                    chordal_pocket(&mut polys, floor);
+                }
+                ChordSolid {
+                    polys,
+                    chord: (at[4][0], at[4][1]),
+                    floor,
+                }
+            }
+            Chordal::Pinch4 | Chordal::Through4 => {
+                let down = if kind == Chordal::Pinch4 { 1.0 } else { -1.0 };
+                let points = vec![
+                    v(0.0, 0.5, 0.0),
+                    v(1.0, 0.0, 0.0),
+                    v(2.0, 0.5, 0.0),
+                    v(1.0, 1.0, 0.0),
+                    v(1.0, 0.3, 0.5),
+                    v(1.0, 0.7, 0.5 * down),
+                ];
+                let faces = vec![
+                    f(&[0, 3, 2, 1]),
+                    f(&[0, 1, 4]),
+                    f(&[1, 2, 4]),
+                    f(&[0, 4, 2]),
+                    f(&[3, 0, 5]),
+                    f(&[2, 3, 5]),
+                    f(&[0, 2, 5]),
+                ];
+                ChordSolid {
+                    polys: Polys {
+                        points,
+                        faces,
+                        user_edges: Default::default(),
+                    },
+                    chord: (0, 2),
+                    floor: 0,
+                }
+            }
+            Chordal::ClearNotched => {
+                let (h, y0, g) = (0.5, 0.4, 0.15);
+                let points = vec![
+                    // 0..=9: the floor's corners, round the U.
+                    v(0.0, 0.0, 0.0),
+                    v(0.5, 0.0, 0.0),
+                    v(0.5, y0, 0.0),
+                    v(0.5, 0.75, 0.0),
+                    v(1.5, 0.75, 0.0),
+                    v(1.5, y0, 0.0),
+                    v(1.5, 0.0, 0.0),
+                    v(2.0, 0.0, 0.0),
+                    v(2.0, 1.0, 0.0),
+                    v(0.0, 1.0, 0.0),
+                    // 10..=17: the top's outer corners.
+                    v(0.0, 0.0, h),
+                    v(0.5, 0.0, h),
+                    v(0.5, y0 - g, h),
+                    v(1.5, y0 - g, h),
+                    v(1.5, 0.0, h),
+                    v(2.0, 0.0, h),
+                    v(2.0, 1.0, h),
+                    v(0.0, 1.0, h),
+                    // 18..=21: the top's hole.
+                    v(0.5, y0 + g, h),
+                    v(0.5, 0.75, h),
+                    v(1.5, 0.75, h),
+                    v(1.5, y0 + g, h),
+                ];
+                let faces = vec![
+                    f(&[0, 9, 8, 7, 6, 5, 4, 3, 2, 1]),
+                    PolyFace::new(
+                        vec![10, 11, 12, 13, 14, 15, 16, 17],
+                        vec![vec![18, 19, 20, 21]],
+                    ),
+                    f(&[0, 1, 11, 10]),
+                    f(&[1, 2, 12, 11]),
+                    f(&[2, 3, 19, 18]),
+                    f(&[3, 4, 20, 19]),
+                    f(&[4, 5, 21, 20]),
+                    f(&[5, 6, 14, 13]),
+                    f(&[6, 7, 15, 14]),
+                    f(&[7, 8, 16, 15]),
+                    f(&[8, 9, 17, 16]),
+                    f(&[9, 0, 10, 17]),
+                    f(&[2, 5, 13, 12]),
+                    f(&[5, 2, 18, 21]),
+                ];
+                ChordSolid {
+                    polys: Polys {
+                        points,
+                        faces,
+                        user_edges: Default::default(),
+                    },
+                    chord: (2, 5),
+                    floor: 0,
+                }
+            }
+        }
+    }
+
+    /// [`chordal`] put at `place`: each point `p` goes to `turn * (p * scale) + at`. With
+    /// `cubes`, eleven unit cubes stand beside it (x from 3 m, each its own shell), so the
+    /// solid has 64 faces or more and the checks find faces through the grid.
+    fn chordal_placed(
+        kind: Chordal,
+        (turn, scale, at): (glam::DMat3, f64, DVec3),
+        cubes: bool,
+    ) -> ChordSolid {
+        let mut s = chordal(kind, scale);
+        if cubes {
+            for k in 0..11 {
+                s.polys = joined(s.polys, cube_polys(v(3.0 + 1.5 * k as f64, 0.0, 0.0), 1.0));
+            }
+        }
+        s.polys
+            .points
+            .iter_mut()
+            .for_each(|p| *p = turn * (*p * scale) + at);
+        s
+    }
+
+    /// #179: where the [`Chordal`] solids are tried: square to the axes and `turns` turns
+    /// from `lcg(179)`, each at scales 0.005, 1 and 20, at the origin, 5 km out and 9.9 km
+    /// out (directions from the same numbers).
+    fn issue_179_places(turns: usize) -> Vec<(glam::DMat3, f64, DVec3)> {
+        let mut r = lcg(179);
+        let five = any_turn(&mut r) * DVec3::X * 5000.0;
+        let ten = any_turn(&mut r) * DVec3::X * 9900.0;
+        let offsets = [DVec3::ZERO, five, ten];
+        let turns: Vec<glam::DMat3> = std::iter::once(glam::DMat3::IDENTITY)
+            .chain((0..turns).map(|_| any_turn(&mut r)))
+            .collect();
+        let mut out = Vec::new();
+        for turn in turns {
+            for scale in [0.005, 1.0, 20.0] {
+                for at in offsets {
+                    out.push((turn, scale, at));
+                }
+            }
+        }
+        out
+    }
+
+    /// The edge and face of a hit, the edge's ends in order: (edge, face).
+    fn edge_through(hit: Option<SelfHit>) -> Option<((usize, usize), usize)> {
+        match hit {
+            Some(SelfHit::EdgeThroughFace { edge, face }) => {
+                Some(((edge.0.min(edge.1), edge.0.max(edge.1)), face))
+            }
+            _ => None,
+        }
+    }
+
+    /// Check 1's exact test alone for the chord of `s` against its floor (as at `ae736fe`):
+    /// the chord from a merge distance in from each end against the floor's triangles. And
+    /// whether the floor's triangles use the chord as a side.
+    fn exact_chord_test(b: &Brep, s: &ChordSolid) -> (bool, bool) {
+        let (_, pos, faces) = face_data_of(b);
+        let (p, q) = (pos[s.chord.0], pos[s.chord.1]);
+        let step = (q - p) * (POINT_MERGE / p.distance(q));
+        let (a, z) = (p + step, q - step);
+        let f = &faces[s.floor];
+        let hit = f.tris.iter().any(|t| seg_tri(a, z, t[0], t[1], t[2]));
+        let side = f.tris.iter().any(|t| {
+            (0..3).any(|k| {
+                let (x, y) = (t[k], t[(k + 1) % 3]);
+                (x == p && y == q) || (x == q && y == p)
+            })
+        });
+        (hit, side)
+    }
+
+    #[test]
+    fn issue_179_an_edge_through_the_inside_of_a_face_is_found_at_any_turn() {
+        // At `ae736fe` check 1 tested a chord (an edge with both ends on a face that is not
+        // one of its edges) only with exact predicates, from a merge distance in from each
+        // end, against the face's triangles. Square to the axes those two points lie in the
+        // triangles' planes; turned, each is rounded a hair off, and where both fall on one
+        // side of every triangle's plane the test answered no and no other check saw the
+        // solid touch itself. Each solid here, at each place, with and without the grid
+        // (eleven cubes beside it make 64 faces or more), is found as the chord through its
+        // floor.
+        let kinds = [
+            Chordal::Pinch4,
+            Chordal::Pinch {
+                splits: 0,
+                hole: false,
+            },
+            Chordal::Pinch {
+                splits: 12,
+                hole: false,
+            },
+            Chordal::Pinch {
+                splits: 0,
+                hole: true,
+            },
+            Chordal::Through4,
+            Chordal::Through {
+                splits: 0,
+                hole: false,
+            },
+            Chordal::Through {
+                splits: 12,
+                hole: false,
+            },
+            Chordal::Through {
+                splits: 0,
+                hole: true,
+            },
+        ];
+        let places = issue_179_places(12);
+        // Per kind: the places tried, those the exact test alone passes, and those whose
+        // floor triangles use the chord as a side.
+        let mut counts = Vec::new();
+        for kind in kinds {
+            let mut n = [0usize; 3];
+            for (k, &place) in places.iter().enumerate() {
+                for cubes in [false, true] {
+                    let s = chordal_placed(kind, place, cubes);
+                    let b = Brep::build(&s.polys).unwrap();
+                    let what = format!("{kind:?}, place {k}, cubes {cubes}");
+                    assert!(crate::validate::validate(&b).unwrap().watertight, "{what}");
+                    assert_eq!(b.faces().count() >= GRID_MIN_FACES, cubes, "{what}");
+                    let want = Some((
+                        (s.chord.0.min(s.chord.1), s.chord.0.max(s.chord.1)),
+                        s.floor,
+                    ));
+                    assert_eq!(edge_through(detail(&b, true)), want, "{what}");
+                    assert_eq!(edge_through(detail(&b, false)), want, "{what}");
+                    if !cubes {
+                        let (exact, side) = exact_chord_test(&b, &s);
+                        n[0] += 1;
+                        n[1] += usize::from(!exact);
+                        n[2] += usize::from(side);
+                    }
+                }
+            }
+            counts.push(n);
+        }
+        // 13 turns (square, and 12 drawn), 3 scales, 3 offsets.
+        assert_eq!(places.len(), 117);
+        // Not empty: every kind has places the exact test alone passes (the issue), and the
+        // floor's triangles use the chord as a side for some kinds and not for others.
+        assert_eq!(
+            counts,
+            [
+                [117, 22, 117],
+                [117, 22, 117],
+                [117, 12, 0],
+                [117, 20, 8],
+                [117, 22, 117],
+                [117, 22, 117],
+                [117, 12, 0],
+                [117, 20, 8],
+            ]
+        );
+    }
+
+    #[test]
+    fn issue_179_a_valley_clear_of_the_floor_or_a_chord_outside_it_is_not_found() {
+        // The groove stopped 1 mm above the floor (its valley is no chord of the floor), and
+        // the beam whose bottom edge runs between two corners of a notched floor across the
+        // notch, outside the floor: at every place, nothing.
+        let kinds = [
+            Chordal::Clear {
+                splits: 0,
+                hole: false,
+            },
+            Chordal::Clear {
+                splits: 12,
+                hole: false,
+            },
+            Chordal::Clear {
+                splits: 0,
+                hole: true,
+            },
+            Chordal::ClearNotched,
+        ];
+        for kind in kinds {
+            for (k, &place) in issue_179_places(12).iter().enumerate() {
+                for cubes in [false, true] {
+                    let s = chordal_placed(kind, place, cubes);
+                    let b = Brep::build(&s.polys).unwrap();
+                    let what = format!("{kind:?}, place {k}, cubes {cubes}");
+                    assert!(crate::validate::validate(&b).unwrap().watertight, "{what}");
+                    assert_eq!(detail(&b, true), None, "{what}");
+                    assert_eq!(detail(&b, false), None, "{what}");
+                    assert_eq!(self_intersection_as_saved(&b), None, "{what}");
+                }
+            }
+        }
+    }
+
+    /// #179: a face for [`covered`] alone, from rings drawn in metres in (u, w), turned by
+    /// `turn` and moved to `at`, each corner lifted off the drawing's plane by up to 0.9
+    /// `PLANARITY` (from `r`), its plane fitted to the outer ring as `Brep::build` fits it.
+    /// Returns the face and its outer ring's corners in 3D.
+    fn issue_179_face(
+        outer: &[DVec2],
+        holes: &[Vec<DVec2>],
+        (turn, at): (glam::DMat3, DVec3),
+        r: &mut impl FnMut() -> f64,
+    ) -> (FaceData, Vec<DVec3>, Vec<Vec<DVec3>>) {
+        let mut lift = |q: &DVec2| turn * v(q.x, q.y, (2.0 * r() - 1.0) * 0.9 * PLANARITY) + at;
+        let ring: Vec<DVec3> = outer.iter().map(&mut lift).collect();
+        let hs: Vec<Vec<DVec3>> = holes
+            .iter()
+            .map(|h| h.iter().map(&mut lift).collect())
+            .collect();
+        let plane = crate::plane::Plane::fit(&ring).unwrap();
+        let flat: Vec<DVec2> = ring.iter().map(|p| plane.to_local(*p)).collect();
+        // Wound about the fitted normal (the outer ring counter-clockwise, holes clockwise).
+        let (ring, hs) = if sawhorse_tessellate::signed_area(&flat) > 0.0 {
+            (ring, hs)
+        } else {
+            (
+                ring.into_iter().rev().collect(),
+                hs.into_iter()
+                    .map(|h| h.into_iter().rev().collect())
+                    .collect(),
+            )
+        };
+        let hole_refs: Vec<&[DVec3]> = hs.iter().map(|h| h.as_slice()).collect();
+        (face_data_with_holes(plane, &ring, &hole_refs), ring, hs)
+    }
+
+    #[test]
+    fn issue_179_a_chord_is_a_contact_where_it_runs_inside_the_face_clear_of_its_edges() {
+        // The test in the face's own plane that check 1 now runs on a chord its exact test
+        // passes (`covered` with one face): a stretch of the chord inside the face (in its
+        // outer ring and in no hole) and more than the merge distance from every edge. Each
+        // face is drawn at the place's scale in metres, turned, moved up to 9.9 km out, its
+        // corners up to PLANARITY off its plane; tried from either end of the chord.
+        let m = POINT_MERGE;
+        let p2 = DVec2::new;
+        let mut r = lcg(1791);
+        let places = issue_179_places(8);
+        let mut found = [0usize; 2];
+        for (k, &(turn, scale, at)) in places.iter().enumerate() {
+            let s = |x: f64, y: f64| p2(x * scale, y * scale);
+            let rect = |n: usize| -> Vec<DVec2> {
+                // 2 x 1, the chord's ends at (0, 0.5) and (2, 0.5), `n` more corners along
+                // each long side.
+                let mut out = vec![s(0.0, 0.0)];
+                out.extend((1..=n).map(|i| s(2.0 * i as f64 / (n + 1) as f64, 0.0)));
+                out.extend([s(2.0, 0.0), s(2.0, 0.5), s(2.0, 1.0)]);
+                out.extend(
+                    (1..=n)
+                        .rev()
+                        .map(|i| s(2.0 * i as f64 / (n + 1) as f64, 1.0)),
+                );
+                out.extend([s(0.0, 1.0), s(0.0, 0.5)]);
+                out
+            };
+            let box_at = |x0: f64, y0: f64, x1: f64, y1: f64| {
+                vec![s(x0, y0), s(x0, y1), s(x1, y1), s(x1, y0)]
+            };
+            let (a, b) = (s(0.0, 0.5), s(2.0, 0.5));
+            // (what, outer, holes, the chord's ends, a contact)
+            #[allow(clippy::type_complexity)]
+            let cases: Vec<(&str, Vec<DVec2>, Vec<Vec<DVec2>>, (DVec2, DVec2), bool)> = vec![
+                (
+                    "four corners, the diagonal",
+                    vec![s(0.0, 0.5), s(1.0, 0.0), s(2.0, 0.5), s(1.0, 1.0)],
+                    vec![],
+                    (a, b),
+                    true,
+                ),
+                ("six corners", rect(0), vec![], (a, b), true),
+                ("86 corners", rect(40), vec![], (a, b), true),
+                (
+                    "a hole beside the chord",
+                    rect(0),
+                    vec![box_at(0.5, 0.8, 1.5, 0.95)],
+                    (a, b),
+                    true,
+                ),
+                (
+                    "a hole over the chord's middle",
+                    rect(0),
+                    vec![box_at(0.8, 0.3, 1.2, 0.7)],
+                    (a, b),
+                    true,
+                ),
+                (
+                    "a notched face, the chord across the notch",
+                    vec![
+                        s(0.0, 0.0),
+                        s(0.5, 0.0),
+                        s(0.5, 0.4),
+                        s(0.5, 0.75),
+                        s(1.5, 0.75),
+                        s(1.5, 0.4),
+                        s(1.5, 0.0),
+                        s(2.0, 0.0),
+                        s(2.0, 1.0),
+                        s(0.0, 1.0),
+                    ],
+                    vec![],
+                    (s(0.5, 0.4), s(1.5, 0.4)),
+                    false,
+                ),
+                (
+                    "the chord across a hole only, between two of its corners",
+                    box_at(-1.0, -1.0, 3.0, 2.0),
+                    vec![box_at(0.0, 0.0, 2.0, 1.0)],
+                    (s(0.0, 0.0), s(2.0, 1.0)),
+                    false,
+                ),
+                (
+                    "along the face's edge, a corner on the chord",
+                    vec![
+                        s(0.0, 0.0),
+                        s(1.0, 0.0),
+                        s(2.0, 0.0),
+                        s(2.0, 1.0),
+                        s(0.0, 1.0),
+                    ],
+                    vec![],
+                    (s(0.0, 0.0), s(2.0, 0.0)),
+                    false,
+                ),
+                (
+                    "along the face's edge, the corner half the merge distance outside it",
+                    vec![
+                        s(0.0, 0.0),
+                        s(1.0, 0.0) + p2(0.0, 0.5 * m),
+                        s(2.0, 0.0),
+                        s(2.0, 1.0),
+                        s(0.0, 1.0),
+                    ],
+                    vec![],
+                    (s(0.0, 0.0), s(2.0, 0.0)),
+                    false,
+                ),
+                (
+                    "along the face's edge, the face reaching half the merge distance past it",
+                    vec![
+                        s(0.0, 0.0),
+                        s(1.0, 0.0) - p2(0.0, 0.5 * m),
+                        s(2.0, 0.0),
+                        s(2.0, 1.0),
+                        s(0.0, 1.0),
+                    ],
+                    vec![],
+                    (s(0.0, 0.0), s(2.0, 0.0)),
+                    false,
+                ),
+                (
+                    "the face reaching three merge distances past it",
+                    vec![
+                        s(0.0, 0.0),
+                        s(1.0, 0.0) - p2(0.0, 3.0 * m),
+                        s(2.0, 0.0),
+                        s(2.0, 1.0),
+                        s(0.0, 1.0),
+                    ],
+                    vec![],
+                    (s(0.0, 0.0), s(2.0, 0.0)),
+                    true,
+                ),
+            ];
+            for (what, outer, holes, (u, w), contact) in cases {
+                let (f, ring, hs) = issue_179_face(&outer, &holes, (turn, at), &mut r);
+                // The chord's ends are corners of the face: the corners nearest where they
+                // were drawn.
+                let corner = |q: DVec2| -> DVec3 {
+                    let want = turn * v(q.x, q.y, 0.0) + at;
+                    *ring
+                        .iter()
+                        .chain(hs.iter().flatten())
+                        .min_by(|x, y| x.distance(want).total_cmp(&y.distance(want)))
+                        .unwrap()
+                };
+                let (p, q) = (corner(u), corner(w));
+                let say = format!("place {k}: {what}");
+                assert_eq!(covered(p, q, &[&f]), contact, "{say}");
+                assert_eq!(covered(q, p, &[&f]), contact, "{say}, from the other end");
+                found[usize::from(contact)] += 1;
+            }
+        }
+        // 9 turns (square, and 8 drawn), 3 scales, 3 offsets; 6 faces with a contact each,
+        // 5 without.
+        assert_eq!(places.len(), 81);
+        assert_eq!(found, [5 * 81, 6 * 81]);
+    }
+
+    /// The chord's edge in `b` and its ends as check 1 lists them: from its stored half-edge's
+    /// origin to that half-edge's end.
+    fn chord_as_listed(b: &Brep, s: &ChordSolid) -> (crate::ids::EdgeId, (usize, usize)) {
+        let (vindex, _, _) = face_data_of(b);
+        let ends = (s.chord.0.min(s.chord.1), s.chord.0.max(s.chord.1));
+        b.edges()
+            .map(|(e, _)| {
+                let he = b.edge(e).expect("edge").he;
+                let h = b.half_edge(he).expect("half-edge");
+                (e, (vindex[&h.origin], vindex[&b.dest(he)]))
+            })
+            .find(|&(_, (i, j))| (i.min(j), i.max(j)) == ends)
+            .expect("the chord is an edge")
+    }
+
+    #[test]
+    fn issue_179_a_chord_is_found_whichever_way_its_edge_is_listed() {
+        // Check 1 lists each edge once, from its stored half-edge's origin to that
+        // half-edge's end. `Brep::build` stores each edge from its lower corner ordinal to
+        // its higher, and no code here stores the other half-edge; this test stores it by
+        // hand, so the check does not come to rest on that order. Each turned pinch the
+        // exact test passes is tried as built and with its chord's edge storing the other
+        // half-edge (the same solid, the chord listed the other way); each is found as the
+        // chord through its floor, with and without the grid.
+        let kinds = [
+            Chordal::Pinch4,
+            Chordal::Pinch {
+                splits: 0,
+                hole: false,
+            },
+            Chordal::Through4,
+        ];
+        // Passed by the exact test: [chords listed low to high, high to low].
+        let mut ways = [0usize; 2];
+        for kind in kinds {
+            for (k, &place) in issue_179_places(12).iter().enumerate() {
+                let s = chordal_placed(kind, place, false);
+                let built = Brep::build(&s.polys).unwrap();
+                if exact_chord_test(&built, &s).0 {
+                    continue;
+                }
+                let mut other = built.clone();
+                let (e, _) = chord_as_listed(&other, &s);
+                let twin = other.edges[e].twin.expect("a closed solid");
+                other.edges[e].he = twin;
+                for b in [built, other] {
+                    let (_, (i, j)) = chord_as_listed(&b, &s);
+                    ways[usize::from(i > j)] += 1;
+                    let what = format!("{kind:?}, place {k}, listed ({i}, {j})");
+                    let want = Some(((i.min(j), i.max(j)), s.floor));
+                    assert_eq!(edge_through(detail(&b, true)), want, "{what}");
+                    assert_eq!(edge_through(detail(&b, false)), want, "{what}");
+                }
+            }
+        }
+        // Both ways occur, so neither can be lost unseen.
+        assert!(ways[0] > 0 && ways[1] > 0, "{ways:?}");
+        assert_eq!(ways[0], ways[1]);
+    }
+
+    /// A turned [`Chordal::Pinch4`] that check 1's exact test passes (as at `ae736fe`), and its
+    /// place.
+    fn issue_179_pinch_the_exact_test_passes() -> (ChordSolid, Brep) {
+        issue_179_places(12)
+            .into_iter()
+            .map(|place| chordal_placed(Chordal::Pinch4, place, false))
+            .map(|s| {
+                let b = Brep::build(&s.polys).unwrap();
+                (s, b)
+            })
+            .find(|(s, b)| !exact_chord_test(b, s).0)
+            .expect("a turn the exact test passes")
+    }
+
+    #[test]
+    fn issue_179_the_chords_are_tested_in_the_faces_plane_after_the_other_checks() {
+        // A solid one of checks 1 to 5 finds is reported as before: the test in the face's
+        // plane runs last. The turned pinch the exact test passes, with the folded board
+        // (check 5's crossing) beside it in the same solid: still the crossing, as before.
+        let (s, b) = issue_179_pinch_the_exact_test_passes();
+        let chord = Some(((0, 2), 0));
+        assert_eq!(edge_through(detail(&b, true)), chord);
+        assert_eq!(self_intersection_as_saved(&b), None, "opens as saved");
+        let mut board = folded_board(v(1.25, -0.499999, 0.5));
+        board
+            .points
+            .iter_mut()
+            .for_each(|p| *p += v(10.0, 0.0, 0.0));
+        let both = Brep::build(&joined(s.polys, board)).unwrap();
+        let n = 7;
+        for grid in [true, false] {
+            assert_eq!(
+                detail(&both, grid),
+                Some(SelfHit::FacesCross { a: n + 1, b: n + 3 })
+            );
+        }
+        // Read from a file, the crossing and the chord are both let through.
+        assert_eq!(self_intersection_as_saved(&both), None);
+        // A chord the exact test finds is reported by check 1 first, as before, even in a
+        // saved file: square to the axes.
+        let square = chordal_placed(Chordal::Pinch4, issue_179_places(0)[0], false);
+        let b = Brep::build(&square.polys).unwrap();
+        assert!(exact_chord_test(&b, &square).0);
+        assert_eq!(edge_through(self_intersection_as_saved(&b)), chord);
+    }
+
+    #[test]
+    fn issue_179_a_file_holding_a_turned_pinch_opens_as_saved() {
+        // A box saved, its solid swapped in the snapshot for the turned pinch (as a file
+        // written before this fix could hold it: `ae736fe` took it): the file opens, keeps the
+        // pinch, and saves and opens again to the same hash. Made in a session, it is refused.
+        let d = crate::Document::replay(&[
+            crate::Op::NewSketch {
+                origin: [0.0; 3],
+                normal: [0.0, 0.0, 1.0],
+            },
+            crate::Op::AddRectangle {
+                sketch: 1,
+                x: 0.0,
+                y: 0.0,
+                w: 1.0,
+                h: 1.0,
+            },
+            crate::Op::Extrude {
+                sketch: 1,
+                region: 1,
+                distance: 0.5,
+            },
+        ])
+        .unwrap();
+        let (_, b) = issue_179_pinch_the_exact_test_passes();
+        let pinch = crate::object::Object::from_brep(b);
+        let refused = pinch.validate().expect_err("made in a session, refused");
+        assert!(
+            format!("{refused:?}").contains("EdgeThroughFace"),
+            "{refused:?}"
+        );
+        let mut s = d.model().snapshot();
+        s.objects[0].brep = Some(crate::snapshot::snap_brep(&pinch));
+        s.objects[0].next_face_id = s.objects[0].next_face_id.max(pinch.next_face_id);
+        let opened = crate::Document::open(s).expect("the file opens");
+        let (_, o) = opened.model().objects()[0];
+        assert_eq!(edge_through(self_intersection(o.brep())), Some(((0, 2), 0)));
         o.validate().expect("let through as read from a file");
         let again = crate::Model::from_snapshot(&opened.model().snapshot()).unwrap();
         assert_eq!(again.hash_hex(), opened.model().hash_hex());
