@@ -82,17 +82,31 @@ impl Out {
     }
 
     /// One node over `start..end`: `by[k][start..end]` are its items in order along axis
-    /// `k`, `order` its items as the reference holds them when it makes the node; `was`
-    /// the old tree's node in the same place, if any.
+    /// `k`; `was` the old tree's node in the same place, if any. Its items as the reference
+    /// holds them when it makes the node (its parent's sort) are `by[a][start..end]` for
+    /// `from` `Some(a)`, the axis its parent split along, and `items[start..end]` (index
+    /// order) for the root.
+    ///
+    /// Lane 114 (#156): read there, not copied out for each node. A node reads its items
+    /// (the box fold, the comparison with the old tree's node, a leaf's copy) before it
+    /// writes any list. Its partition then writes the other two lists in `start..end` and
+    /// skips the list it splits along, the one both its children read. The left child's
+    /// whole subtree writes only `start..mid` of the lists, and a subtree copied from the
+    /// old tree writes only nodes and items. So each child's range of the list it reads is
+    /// as its parent sorted it when the child is made.
     fn split_sorted(
         &mut self,
         st: &mut Build,
         by: &mut [Vec<u32>; 3],
-        order: &[u32],
+        from: Option<usize>,
         start: usize,
         end: usize,
         was: Option<u32>,
     ) -> u32 {
+        let order: &[u32] = match from {
+            Some(a) => &by[a][start..end],
+            None => &self.items[start..end],
+        };
         let bb = order
             .iter()
             .fold(Aabb::EMPTY, |acc, &i| acc.union(st.boxes[i as usize]));
@@ -133,7 +147,10 @@ impl Out {
             count: (end - start) as u32,
         });
         if end - start <= LEAF {
-            self.items[start..end].copy_from_slice(order);
+            // The root's items are already in index order.
+            if let Some(a) = from {
+                self.items[start..end].copy_from_slice(&by[a][start..end]);
+            }
             return id;
         }
         let ext = bb.max - bb.min;
@@ -153,20 +170,21 @@ impl Out {
                 continue;
             }
             // Stable partition: the left half's items first, each half in its axis order.
+            // Lane 114: in one pass, the left half's items moved down in place (never past
+            // the one being read) and the right half's set aside, then put after them.
+            let list = &mut list[start..end];
             st.tmp.clear();
-            st.tmp.extend(
-                list[start..end]
-                    .iter()
-                    .copied()
-                    .filter(|&i| st.left[i as usize]),
-            );
-            st.tmp.extend(
-                list[start..end]
-                    .iter()
-                    .copied()
-                    .filter(|&i| !st.left[i as usize]),
-            );
-            list[start..end].copy_from_slice(&st.tmp);
+            let mut w = 0;
+            for r in 0..list.len() {
+                let i = list[r];
+                if st.left[i as usize] {
+                    list[w] = i;
+                    w += 1;
+                } else {
+                    st.tmp.push(i);
+                }
+            }
+            list[w..].copy_from_slice(&st.tmp);
         }
         for &i in &by[axis][start..mid] {
             st.left[i as usize] = false;
@@ -180,9 +198,8 @@ impl Out {
             _ => (None, None),
         };
         // The children start from this node's sort (along `axis`), as in the reference.
-        let order: Vec<u32> = by[axis][start..end].to_vec();
-        let l = self.split_sorted(st, by, &order[..mid - start], start, mid, wl);
-        let r = self.split_sorted(st, by, &order[mid - start..], mid, end, wr);
+        let l = self.split_sorted(st, by, Some(axis), start, mid, wl);
+        let r = self.split_sorted(st, by, Some(axis), mid, end, wr);
         let node = &mut self.nodes[id as usize];
         node.left = l;
         node.right = r;
@@ -209,8 +226,74 @@ fn same_box(a: &Aabb, b: &Aabb) -> bool {
         && a.max.to_array().map(f64::to_bits) == b.max.to_array().map(f64::to_bits)
 }
 
-/// Items `v` in order along `axis` (box centre, ties by index).
+/// Items `v`, given in ascending index order, in order along `axis` (box centre, ties by
+/// index).
+///
+/// Lane 114 (#156): the same order as [`sort_along_reference`] (the lane 108 sort, kept for
+/// the tests), without a comparison that reads two boxes. Each item's centre is read once
+/// and becomes its [`total_order_key`], whose numeric order is the centre's order by
+/// `f64::total_cmp`; then a least-significant-byte-first radix sort over the key's eight
+/// bytes orders them. Each pass is stable, so items with equal keys stay in the order they
+/// came in, ascending index: ties by index, as the reference breaks them. A byte that every
+/// key has the same moves nothing and is skipped.
 fn sort_along(boxes: &[Aabb], v: &mut [u32], axis: usize) {
+    debug_assert!(
+        v.windows(2).all(|w| w[0] < w[1]),
+        "items in ascending order"
+    );
+    let n = v.len();
+    let mut keys: Vec<u64> = v
+        .iter()
+        .map(|&i| total_order_key(boxes[i as usize].centre()[axis]))
+        .collect();
+    // How many keys have each value of each byte (byte 0 the lowest).
+    let mut count = [[0usize; 256]; 8];
+    for &k in &keys {
+        for (d, c) in count.iter_mut().enumerate() {
+            c[(k >> (8 * d)) as usize & 0xff] += 1;
+        }
+    }
+    if count.iter().all(|c| c.contains(&n)) {
+        // Every key the same (or no item): the order is the index order given.
+        return;
+    }
+    let mut items = v.to_vec();
+    let (mut keys2, mut items2) = (vec![0u64; n], vec![0u32; n]);
+    for (d, c) in count.iter_mut().enumerate() {
+        if c.contains(&n) {
+            continue;
+        }
+        // Where each byte value's run starts, then each item to the end of its run.
+        let mut at = 0;
+        for x in c.iter_mut() {
+            let k = *x;
+            *x = at;
+            at += k;
+        }
+        for (&k, &i) in keys.iter().zip(&items) {
+            let b = (k >> (8 * d)) as usize & 0xff;
+            keys2[c[b]] = k;
+            items2[c[b]] = i;
+            c[b] += 1;
+        }
+        std::mem::swap(&mut keys, &mut keys2);
+        std::mem::swap(&mut items, &mut items2);
+    }
+    v.copy_from_slice(&items);
+}
+
+/// Lane 114: `x` as an unsigned number in the order `f64::total_cmp` puts it (negative NaN,
+/// negative infinity, ..., -0.0, +0.0, ..., infinity, NaN): a negative number's bits all
+/// turned over, a positive one's sign bit set.
+fn total_order_key(x: f64) -> u64 {
+    let b = x.to_bits();
+    if b >> 63 == 1 { !b } else { b | (1 << 63) }
+}
+
+/// The sort before lane 114, a comparison reading both boxes. Kept so the tests can show
+/// [`sort_along`] gives the same order.
+#[cfg(test)]
+fn sort_along_reference(boxes: &[Aabb], v: &mut [u32], axis: usize) {
     v.sort_unstable_by(|&a, &b| {
         boxes[a as usize].centre()[axis]
             .total_cmp(&boxes[b as usize].centre()[axis])
@@ -362,7 +445,9 @@ impl Bvh {
     fn build_sorted(boxes: Vec<Aabb>, by: &mut [Vec<u32>; 3], old: Option<Old>) -> (Bvh, usize) {
         let n = boxes.len();
         let mut out = Out {
-            nodes: Vec::new(),
+            // Lane 114: room for exactly the tree's nodes (its shape depends on `n` alone,
+            // and a copied subtree has the shape it replaces), so the list never grows.
+            nodes: Vec::with_capacity(Bvh::nodes_for(n)),
             items: (0..n as u32).collect(),
         };
         let mut copied = 0;
@@ -374,13 +459,13 @@ impl Bvh {
             let mut st = Build {
                 boxes: &boxes,
                 left: vec![false; n],
-                tmp: Vec::with_capacity(n),
+                // The right half of a node at most (lane 114).
+                tmp: Vec::with_capacity(n - n / 2),
                 old,
                 copied: 0,
             };
             // The root's items are in index order (`items` as made above).
-            let root: Vec<u32> = (0..n as u32).collect();
-            out.split_sorted(&mut st, by, &root, 0, n, root_old);
+            out.split_sorted(&mut st, by, None, 0, n, root_old);
             copied = st.copied;
         }
         let b = Bvh {
@@ -867,6 +952,117 @@ mod tests {
                 format!("{:?}", Bvh::build_reference(&now)),
                 "case {case}"
             );
+        }
+    }
+
+    /// Lane 114: the radix sort puts items in exactly the reference's order (centre by
+    /// `f64::total_cmp`, ties by index) along every axis, for centres that tie, signed
+    /// zeros, infinities, NaN of either sign and with payloads, subnormals and the largest
+    /// numbers, all of the items or any subset of them (in index order, as the builds give
+    /// them), keys that differ in one byte only or in all eight, and all keys the same.
+    #[test]
+    fn the_keyed_sort_gives_the_reference_order() {
+        let odd = [
+            0.0,
+            -0.0,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+            -f64::NAN,
+            f64::from_bits(0x7ff0_0000_0000_0001),
+            f64::from_bits(0xfff0_0000_dead_beef),
+            f64::MIN_POSITIVE,
+            -f64::MIN_POSITIVE,
+            f64::from_bits(1),
+            f64::from_bits(0x8000_0000_0000_0001),
+            f64::MAX,
+            f64::MIN,
+            1.0,
+            -1.0,
+            0.5,
+        ];
+        let mut r = Mix(1_140_156);
+        let mut cases = 0;
+        for case in 0..400 {
+            let n = [0usize, 1, 2, 3, 7, 40, 300, 2000][case % 8];
+            let kind = case / 8 % 4;
+            // Keys that differ in byte `byte` alone: 0.75 with that byte of its bits set
+            // at random (an exact centre: the box is that one point).
+            let byte = case / 32 % 8;
+            let boxes: Vec<Aabb> = (0..n)
+                .map(|_| {
+                    let mut v = || match kind {
+                        0 => match r.below(3) {
+                            0 => odd[r.below(odd.len() as u64) as usize],
+                            1 => r.coord(),
+                            _ => (r.below(7) as f64 - 3.0) * 0.5,
+                        },
+                        1 => (r.below(7) as f64 - 3.0) * 0.5,
+                        2 => f64::from_bits(0.75f64.to_bits() ^ (r.below(256) << (8 * byte))),
+                        _ => 1.25,
+                    };
+                    if kind == 2 {
+                        let p = DVec3::new(v(), v(), v());
+                        return Aabb { min: p, max: p };
+                    }
+                    // Built field by field: `Aabb::of` would drop a NaN corner.
+                    Aabb {
+                        min: DVec3::new(v(), v(), v()),
+                        max: DVec3::new(v(), v(), v()),
+                    }
+                })
+                .collect();
+            // All the items, or some, in index order (as the builds give them).
+            let items: Vec<u32> = (0..n as u32)
+                .filter(|_| r.below(4) != 0 || case % 2 == 0)
+                .collect();
+            for axis in 0..3 {
+                let mut fast = items.clone();
+                let mut slow = items.clone();
+                sort_along(&boxes, &mut fast, axis);
+                sort_along_reference(&boxes, &mut slow, axis);
+                assert_eq!(fast, slow, "case {case}, axis {axis}");
+                cases += 1;
+            }
+        }
+        assert_eq!(cases, 1200);
+        // The key's order is `total_cmp`'s for every pair of the odd values.
+        for &a in &odd {
+            for &b in &odd {
+                assert_eq!(
+                    total_order_key(a).cmp(&total_order_key(b)),
+                    a.total_cmp(&b),
+                    "{a:?} {b:?}"
+                );
+            }
+        }
+    }
+
+    /// Lane 114: a tree holds exactly the bytes [`Bvh::bytes_for`] weighs it at (the weight
+    /// a scene cache holds against its limit): its node list is made with room for exactly
+    /// the tree's nodes and never grows. Built, built keeping its orders, and rebuilt copying from
+    /// an old tree.
+    #[test]
+    fn a_tree_holds_the_bytes_it_is_weighed_at() {
+        let mut r = Mix(114);
+        for n in (0..=70).chain([127, 128, 129, 1000, 4097]) {
+            let boxes = random_boxes(&mut r, n);
+            let b = Bvh::build(&boxes);
+            assert_eq!(b.nodes.len(), Bvh::nodes_for(n), "{n}");
+            assert_eq!(b.heap_bytes(), Bvh::bytes_for(n), "{n} boxes built");
+            let (k, orders) = Bvh::build_keeping(boxes.clone());
+            assert_eq!(k.heap_bytes(), Bvh::bytes_for(n), "{n} boxes, orders kept");
+            // A rebuild with the last box dropped and two new ones: most of it copied.
+            let mut now = boxes.clone();
+            let mut map: Vec<u32> = (0..n as u32).collect();
+            if n > 0 {
+                now.pop();
+                map[n - 1] = NONE;
+            }
+            now.extend(random_boxes(&mut r, 2));
+            let (got, _, _) = Bvh::rebuild(now.clone(), &k, &orders, &map);
+            assert_eq!(got, Bvh::build_reference(&now), "{n}");
+            assert_eq!(got.heap_bytes(), Bvh::bytes_for(now.len()), "{n} rebuilt");
         }
     }
 

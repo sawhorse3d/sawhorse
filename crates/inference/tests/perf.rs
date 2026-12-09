@@ -13,10 +13,15 @@
 //! after an edit waits for: `Scene::build` over 10,000 boxes, and the scene a
 //! `SceneCache` makes again after one box is moved (medians of five, and how many solids
 //! and tree nodes it copied). Nothing is asserted about the times.
+//!
+//! Lane 114 (#156): `a_whole_scene_on_10000_prisms` times a whole scene of 10,000 imported
+//! 24-sided prisms (a first scene, or after an edit that changes every part) and the two
+//! trees in it alone.
 
 use std::time::Instant;
 
 use glam::DVec3;
+use sawhorse_inference::bvh::Bvh;
 use sawhorse_inference::geom::PixelModel;
 use sawhorse_inference::infer::{InferQuery, infer};
 use sawhorse_inference::pick::{PickQuery, pick};
@@ -284,5 +289,71 @@ fn scene_after_one_move_on_10000_boxes() {
         st.made - before.made,
         st.nodes_kept - before.nodes_kept,
         st.nodes_made - before.nodes_made
+    );
+}
+
+/// The median of five runs of `f`, in milliseconds.
+fn median_of_five(mut f: impl FnMut()) -> f64 {
+    let mut v: Vec<f64> = (0..5)
+        .map(|_| {
+            let t = Instant::now();
+            f();
+            t.elapsed().as_secs_f64() * 1e3
+        })
+        .collect();
+    median(&mut v)
+}
+
+/// Lane 114 (#156): a whole hover scene of 10,000 imported 24-sided prisms (920,000
+/// triangles, 720,000 segments), as a first scene or after an edit that changes every part:
+/// `Scene::build`, a `SceneCache`'s first scene, and the two trees alone (`Bvh::build` over
+/// the scene's triangle and segment boxes), medians of five. Nothing is asserted about the
+/// times.
+#[test]
+#[ignore]
+fn a_whole_scene_on_10000_prisms() {
+    let mut m = Model::with_ground_sketch();
+    let (sides, r) = (24u32, 0.05);
+    let mut positions = Vec::new();
+    for z in [0.0, 0.1] {
+        for k in 0..sides {
+            let a = std::f64::consts::TAU * f64::from(k) / f64::from(sides);
+            positions.push([r + r * a.cos(), r + r * a.sin(), z]);
+        }
+    }
+    let mut faces: Vec<Vec<Vec<u32>>> = vec![
+        vec![(0..sides).rev().collect()],
+        vec![(0..sides).map(|k| sides + k).collect()],
+    ];
+    for k in 0..sides {
+        let j = (k + 1) % sides;
+        faces.push(vec![vec![k, j, sides + j, sides + k]]);
+    }
+    let import = serde_json::json!({
+        "op": "import",
+        "items": [{"name": "prism", "positions": positions, "faces": faces}],
+    });
+    apply(&mut m, serde_json::from_value(import).unwrap());
+    array(&mut m, 100, 100, 0.15);
+    let scene = Scene::build(&m);
+    assert_eq!(scene.tris.len(), 920_000);
+    let whole = median_of_five(|| {
+        std::hint::black_box(Scene::build(&m));
+    });
+    let first = median_of_five(|| {
+        let mut cache = SceneCache::default();
+        std::hint::black_box(cache.scene(&m));
+    });
+    let tris = median_of_five(|| {
+        std::hint::black_box(Bvh::build(scene.tri_bvh.boxes()));
+    });
+    let segs = median_of_five(|| {
+        std::hint::black_box(Bvh::build(scene.seg_bvh.boxes()));
+    });
+    assert_eq!(*SceneCache::default().scene(&m), scene);
+    println!(
+        "[perf] 10,000 prisms: Scene::build median {whole:.1} ms, a SceneCache's first scene {first:.1} ms; of a whole scene, the triangle tree {tris:.1} ms ({} triangles) and the segment tree {segs:.1} ms ({} segments)",
+        scene.tris.len(),
+        scene.segs.len()
     );
 }
