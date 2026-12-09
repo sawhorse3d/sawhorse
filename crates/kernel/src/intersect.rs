@@ -2817,6 +2817,164 @@ mod tests {
         );
     }
 
+    /// Lane 113: a turn drawn from `r` evenly over all turns (Shoemake's three numbers), as a
+    /// matrix.
+    fn any_turn(r: &mut impl FnMut() -> f64) -> glam::DMat3 {
+        let (u1, u2, u3) = (r(), r(), r());
+        let tau = std::f64::consts::TAU;
+        let (a, b) = ((1.0 - u1).sqrt(), u1.sqrt());
+        glam::DMat3::from_quat(
+            glam::DQuat::from_xyzw(
+                a * (tau * u2).sin(),
+                a * (tau * u2).cos(),
+                b * (tau * u3).sin(),
+                b * (tau * u3).cos(),
+            )
+            .normalize(),
+        )
+    }
+
+    /// Lane 113: two faces sharing the ends of the line from p to q, each holding it as an
+    /// edge or covering it. A face holding it as an edge lies on one side of it (`side` +1 or
+    /// -1), its corners p, q and two beyond; a face covering it has p and q as corners on its
+    /// two ends and reaches 0.6 to 1 m past it on both sides. The first face's half-plane is
+    /// turned `ta` about the line, the second's `tb`; the line runs 0..`len` along x, and
+    /// every point goes to `turn * (point * scale) + at`. Returns the corners (p is 0 and q is
+    /// 1) and the two faces.
+    #[allow(clippy::too_many_arguments)]
+    fn pair_on_a_line(
+        edge_a: Option<f64>,
+        edge_b: Option<f64>,
+        ta: f64,
+        tb: f64,
+        len: f64,
+        turn: glam::DMat3,
+        scale: f64,
+        at: DVec3,
+    ) -> (Vec<DVec3>, FaceData, FaceData) {
+        let shape = |edge: Option<f64>| -> Vec<DVec2> {
+            match edge {
+                Some(side) => vec![
+                    DVec2::new(0.0, 0.0),
+                    DVec2::new(len, 0.0),
+                    DVec2::new(len * 1.2, side),
+                    DVec2::new(-0.3 * len, side * 0.7),
+                ],
+                None => vec![
+                    DVec2::new(0.0, -1.0),
+                    DVec2::new(len, -0.6),
+                    DVec2::new(len, 0.0),
+                    DVec2::new(len, 1.0),
+                    DVec2::new(0.0, 0.8),
+                    DVec2::new(0.0, 0.0),
+                ],
+            }
+        };
+        let put = |p: DVec3| turn * (p * scale) + at;
+        let mut pos = vec![put(DVec3::ZERO), put(v(len, 0.0, 0.0))];
+        let mut faces = Vec::new();
+        for (edge, t) in [(edge_a, ta), (edge_b, tb)] {
+            let ring: Vec<usize> = shape(edge)
+                .into_iter()
+                .map(|s| {
+                    if s == DVec2::ZERO {
+                        0
+                    } else if s == DVec2::new(len, 0.0) {
+                        1
+                    } else {
+                        pos.push(put(v(s.x, s.y * t.cos(), s.y * t.sin())));
+                        pos.len() - 1
+                    }
+                })
+                .collect();
+            let pts: Vec<DVec3> = ring.iter().map(|&k| pos[k]).collect();
+            let plane = crate::plane::Plane::fit(&pts).unwrap();
+            faces.push(face_on(plane, &ring, &pos));
+        }
+        let fb = faces.pop().unwrap();
+        let fa = faces.pop().unwrap();
+        (pos, fa, fb)
+    }
+
+    /// Lane 113: where the pairs of [`pair_on_a_line`] are tried: square to the axes, and 64
+    /// turns from `lcg(113)`; each at scales 0.005, 1 and 20, at the origin and 5 km out (the
+    /// direction from the same numbers).
+    fn lane_113_places() -> Vec<(glam::DMat3, f64, DVec3)> {
+        let mut r = lcg(113);
+        let far = any_turn(&mut r) * DVec3::X * 5000.0;
+        let turns: Vec<glam::DMat3> = std::iter::once(glam::DMat3::IDENTITY)
+            .chain((0..64).map(|_| any_turn(&mut r)))
+            .collect();
+        let mut out = Vec::new();
+        for turn in turns {
+            for scale in [0.005, 1.0, 20.0] {
+                for at in [DVec3::ZERO, far] {
+                    out.push((turn, scale, at));
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn check_5_rules_out_the_whole_of_a_line_that_is_an_edge_of_either_face() {
+        // Two corners shared by two faces in different planes and an edge of one or both:
+        // `cross_along_shared_line` returns before `covered_by_both` for them, but the answer
+        // rests on more than that shortcut. Along a face's own edge, from either end, the
+        // part `within` rules out is the whole line (the line's ends map to the ring's own
+        // corners, so it lies on the edge to rounding), and `covered_by_both` answers false
+        // with the other face crossing it or not. So `||` and `&&` in the shortcut answer
+        // alike (lane 113: no input was found where they differ); it saves the work. Where
+        // the line is an edge of one face only, what finds the two faces meeting along it is
+        // check 1 (the edge a chord of the other face).
+        let mut r = lcg(1131);
+        let places = lane_113_places();
+        let mut tried = [0usize; 3];
+        for (k, &(turn, scale, at)) in places.iter().enumerate() {
+            let len = 0.1 + 4.0 * r();
+            let ta = std::f64::consts::TAU * r();
+            // At least 0.01 rad apart either way: a corner 0.6 x 5 mm out lies 30 um off the
+            // other plane, so never one plane as check 4 takes it.
+            let tb = ta + 0.01 + (std::f64::consts::PI - 0.02) * r();
+            let side = |r: &mut dyn FnMut() -> f64| if r() < 0.5 { 1.0 } else { -1.0 };
+            let (sa, sb) = (side(&mut r), side(&mut r));
+            for (n, (ea, eb)) in [(Some(sa), None), (None, Some(sb)), (Some(sa), Some(sb))]
+                .into_iter()
+                .enumerate()
+            {
+                let (pos, fa, fb) = pair_on_a_line(ea, eb, ta, tb, len, turn, scale, at);
+                let what = format!("place {k}, edge of {ea:?} {eb:?}");
+                for (x, y) in [(&fa, &fb), (&fb, &fa)] {
+                    assert!(!in_one_plane(x, y, &pos), "{what}");
+                    for (p, q) in [(pos[0], pos[1]), (pos[1], pos[0])] {
+                        assert!(!covered_by_both(p, q, x, y), "{what}");
+                    }
+                    assert!(!cross_along_shared_line(x, y, &pos), "{what}");
+                }
+                // Each face's own edge, from either end: `within` rules out all of it.
+                for (f, e) in [(&fa, ea), (&fb, eb)] {
+                    if e.is_none() {
+                        continue;
+                    }
+                    let ring = &f.rings2[0];
+                    let (a, b) = (ring[0], ring[1]);
+                    for (o, d) in [(a, b - a), (b, a - b)] {
+                        let (t0, t1) = within(o, d, a, b, POINT_MERGE).expect("near");
+                        assert!(t0 <= 0.0 && t1 >= 1.0, "{what}: {t0} {t1}");
+                    }
+                }
+                tried[n] += 1;
+            }
+            // Not vacuous: the same two faces each covering the line cross along it.
+            let (pos, fa, fb) = pair_on_a_line(None, None, ta, tb, len, turn, scale, at);
+            assert!(covered_by_both(pos[0], pos[1], &fa, &fb), "place {k}");
+            assert!(cross_along_shared_line(&fa, &fb, &pos), "place {k}");
+        }
+        // 65 turns (square, and 64 drawn), 3 scales, 2 offsets.
+        assert_eq!(places.len(), 390);
+        assert_eq!(tried, [390, 390, 390]);
+    }
+
     /// #165: the folded board's faces ([`folded_board`]) on a solid shaped so that the slope
     /// (face 1) crosses the front (face 3) at `angle` radians. The front is the square
     /// y = 0 from (0, 0, 0) to (2, 0, 2); the slope's plane holds the front's diagonal from
