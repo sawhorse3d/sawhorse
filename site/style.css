@@ -77,6 +77,13 @@ h3{font-family:var(--display);font-weight:600;font-size:21px;letter-spacing:.02e
 .notice{margin-top:14px;border:1px solid color-mix(in srgb,var(--warn) 55%,var(--line));border-radius:8px;padding:12px 16px;background:color-mix(in srgb,var(--warn) 9%,var(--panel));font-size:14.5px}
 .notice b{color:var(--fg)}
 
+/* Release news: two cards in the Download cards' look, the buttons level at the foot. */
+.news{display:flex;flex-wrap:wrap;gap:14px}
+.news .dl{flex:1 1 300px;max-width:460px}
+.news .dl p{margin:0;color:var(--muted);font-size:15px}
+.news .dl .btn{margin-top:auto}
+.news-note{color:var(--muted);font-size:13px;margin:12px 0 0}
+
 /* How it is built + second screenshot */
 .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:start}
 .split p{margin:0 0 12px}

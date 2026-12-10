@@ -5,7 +5,8 @@
 //   - no scripts at all on the site pages, and the only outside resource is the Google
 //     Fonts stylesheet (no analytics, no cookies, no trackers);
 //   - the words that must be there are there (the pitch, the licence, the trademark
-//     notice, the unsigned-builds note, the maintainer's handle);
+//     notice, the unsigned-builds note, the maintainer's handle, the Release news section
+//     with its repository and releases-feed links);
 //   - screenshots under 400 KB; CNAME says sawhorse3d.com; .nojekyll present;
 //   - the demo video (lane 15): a WebM under 4 MB with a poster (under 400 KB), or an
 //     animated WebP under 3 MB, above the fold on the home page; the comparison table with
@@ -116,6 +117,12 @@ for (const must of [
   if (!home.includes(must)) bad(`index.html: missing "${must}"`);
 }
 for (const os of ["Windows", "macOS (Apple Silicon)", "Linux"]) if (!home.includes(`<h3>${os}</h3>`)) bad(`index.html: no ${os} download`);
+// Lane 117: the Release news section, with the repository to watch and the releases feed.
+const news = /<section id="news"[^>]*>([\s\S]*?)<\/section>/.exec(home)?.[1] ?? "";
+if (!news) bad('index.html: no Release news section (id="news")');
+for (const must of ['href="https://github.com/sawhorse3d/sawhorse"', 'href="https://github.com/sawhorse3d/sawhorse/releases.atom"']) {
+  if (news && !news.includes(must)) bad(`index.html: the Release news section lacks ${must}`);
+}
 // Lane 15: the comparison, dated, with the trademark footnote; the other free options.
 for (const must of ["How it compares", "as of 13 October 2026", "SketchUp is a trademark of Trimble Inc.", "OpenCutList is the work and the name of its authors", "Other free options", "Not yet"]) {
   if (!home.includes(must)) bad(`index.html: missing "${must}"`);
