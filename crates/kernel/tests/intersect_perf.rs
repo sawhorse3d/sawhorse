@@ -337,9 +337,9 @@ fn self_intersection_timings() {
     );
 }
 
-/// Round solids, where nearly every face's normal is its own, so the normal bins would save
-/// nothing. A sphere of few bands, its poles full, still makes the bins. Compare the fastest
-/// runs.
+/// Round solids, where nearly every face's normal is its own (#164's normal bins, since
+/// taken out, saved nothing on them; a sphere of few bands, its poles full, made them).
+/// Compare the fastest runs.
 #[test]
 #[ignore = "a timing, run on demand in release"]
 fn self_intersection_timings_round() {

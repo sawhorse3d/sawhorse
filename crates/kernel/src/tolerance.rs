@@ -49,10 +49,6 @@ pub const PARALLEL_EPS: f64 = 1e-9;
 /// about 4.5e-5 radians apart, the sine's 1e-9 radians.
 pub const PLANES_PARALLEL: f64 = 1e-9;
 
-/// How far from unit length a face's normal may be for the self-intersection check to find
-/// its parallel faces by direction (#164); past it every face is tried.
-pub const UNIT_NORMAL: f64 = 1e-9;
-
 /// Shortest push/pull or extrude distance (same as the merge distance: anything
 /// shorter would create edges the kernel then refuses).
 pub const MIN_EXTRUDE: f64 = POINT_MERGE;
