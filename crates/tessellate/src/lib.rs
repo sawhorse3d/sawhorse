@@ -11,7 +11,7 @@
 //!   still fails is a typed [`TessellateError`], never a silent repair (ADR-0001). Then the
 //!   triangles are made to meet the rings edge for edge, so a closed solid's faces give a
 //!   closed mesh (lane 104: a triangle edge earcut ran through corners other triangles use
-//!   is split there, `split_edges_through_vertices`; lane 105: where corners are in line
+//!   is split there, `split_edges`; lane 105: where corners are in line
 //!   only to rounding, a flat triangle along the line is dropped first,
 //!   `drop_flat_and_mend`).
 //! - [`overlay`]: thin wrappers over `i_overlay` for coplanar merge / imprint tests.
@@ -101,14 +101,19 @@ pub fn triangulate(
         |(lo, hi), p| (lo.min(*p), hi.max(*p)),
     );
     let scale = (hi - lo).max_element().max(1e-300);
-    if polygon_area2(&data, &hole_indices) * 0.5 <= scale * scale * 1e-15 {
+    // The net area and each ring's turn are worked out once (lane 116) and read by the
+    // zero-area test, both area checks and the count in `meets_rings`, which each worked them
+    // out again before: the same values, so the same answers.
+    let mut ccw: Vec<bool> = Vec::with_capacity(holes.len() + 1);
+    let polygon = polygon_area2_turns(&data, &hole_indices, &mut ccw);
+    if polygon * 0.5 <= scale * scale * 1e-15 {
         return Err(TessellateError::ZeroArea);
     }
 
     let mut out: Vec<u32> = Vec::new();
     earcut::Earcut::new().earcut(data.iter().copied(), &hole_indices, &mut out);
     let bad = |out: &[u32]| -> Option<f64> {
-        let deviation = area_deviation(&data, &hole_indices, out);
+        let deviation = area_deviation_of(polygon, &data, out);
         (deviation.is_nan() || deviation > MAX_AREA_DEVIATION || out.is_empty())
             .then_some(deviation)
     };
@@ -146,7 +151,7 @@ pub fn triangulate(
         .map(|t| if turn { [t[0], t[2], t[1]] } else { *t })
         .collect();
     cover_all_vertices(&data, &mut tris);
-    split_edges_through_vertices(&data, &hole_indices, &mut tris);
+    split_edges(&data, &hole_indices, &ccw, &mut tris);
     Ok(tris)
 }
 
@@ -172,8 +177,11 @@ pub fn triangulate(
 /// counter-clockwise. Where that is not enough, [`drop_flat_and_mend`] (lane 105) tries again
 /// from what it left, and its result is kept only if it meets the rings; otherwise the
 /// triangles are left as the passes left them.
-fn split_edges_through_vertices(data: &[[f64; 2]], hole_indices: &[u32], tris: &mut Vec<[u32; 3]>) {
-    if meets_rings_as_given(data, hole_indices, tris) {
+///
+/// `ccw` holds each ring's turn, whether [`ring_area2`] of it is at least zero; [`triangulate`]
+/// has it from [`polygon_area2_turns`] (lane 116).
+fn split_edges(data: &[[f64; 2]], hole_indices: &[u32], ccw: &[bool], tris: &mut Vec<[u32; 3]>) {
+    if meets_rings(data, hole_indices, ccw, tris) {
         return;
     }
     let canon = canonical_points(data);
@@ -184,6 +192,12 @@ fn split_edges_through_vertices(data: &[[f64; 2]], hole_indices: &[u32], tris: &
     if let Some(mended) = drop_flat_and_mend(data, hole_indices, &canon, &rings, tris) {
         *tris = mended;
     }
+}
+
+/// [`split_edges`], working out each ring's turn itself; for the tests.
+#[cfg(test)]
+fn split_edges_through_vertices(data: &[[f64; 2]], hole_indices: &[u32], tris: &mut Vec<[u32; 3]>) {
+    split_edges(data, hole_indices, &ring_turns(data, hole_indices), tris);
 }
 
 /// Lane 104's mend: [`fan_pass`] until nothing is left over by the net count or a pass cuts
@@ -416,19 +430,76 @@ fn counts_meet(n: [u32; 4]) -> bool {
     }
 }
 
-/// The exact count of [`edge_counts`] on the indices as given, in one list and no other
-/// allocation: the check every face goes through, so it is kept as cheap as lane 104's.
-/// `true` returns the face as it is, as lane 104's count did whenever this is `true`;
-/// `false` sends it to the full count by place, which returns a face that meets its rings
-/// there unchanged too. Exact since lane 105: lane 104 counted each pair's edges one way less
-/// the other, which a flat triangle given both ways round passes.
+/// [`meets_rings`], working out each ring's turn itself; for the tests.
+#[cfg(test)]
 fn meets_rings_as_given(data: &[[f64; 2]], hole_indices: &[u32], tris: &[[u32; 3]]) -> bool {
-    // A pair packed low index first, with what it is, as in `edge_counts`.
-    let mut edges: Vec<(u64, u8)> = Vec::with_capacity(3 * tris.len() + data.len());
+    meets_rings(data, hole_indices, &ring_turns(data, hole_indices), tris)
+}
+
+/// Each ring's turn, as [`triangulate`] has it from [`polygon_area2_turns`]: whether
+/// [`ring_area2`] of the ring is at least zero (counter-clockwise), for every ring of `data`
+/// as `hole_indices` divides it; for the tests.
+#[cfg(test)]
+fn ring_turns(data: &[[f64; 2]], hole_indices: &[u32]) -> Vec<bool> {
+    ring_bounds(data, hole_indices)
+        .map(|(start, end)| ring_area2(&data[start..end]) >= 0.0)
+        .collect()
+}
+
+/// Each ring of `data` as `hole_indices` divides it: its first index and one past its last.
+fn ring_bounds(data: &[[f64; 2]], hole_indices: &[u32]) -> impl Iterator<Item = (usize, usize)> {
+    let ends = hole_indices
+        .iter()
+        .map(|&h| h as usize)
+        .chain(std::iter::once(data.len()));
+    std::iter::once(0)
+        .chain(hole_indices.iter().map(|&h| h as usize))
+        .zip(ends)
+}
+
+/// The exact count of [`edge_counts`] on the indices as given, in one list (an array on the
+/// stack when there are at most 16 edges, lane 116) and no other allocation: the check every
+/// face goes through, so it is kept as cheap as lane 104's. `true` returns the face as it is,
+/// as lane 104's count did whenever this is `true`; `false` sends it to the full count by
+/// place, which returns a face that meets its rings there unchanged too. Exact since lane 105:
+/// lane 104 counted each pair's edges one way less the other, which a flat triangle given
+/// both ways round passes. `ccw` holds each ring's turn, whether [`ring_area2`] of it is at
+/// least zero, as [`triangulate`] has it from [`polygon_area2_turns`] (lane 116); before, this
+/// worked it out again.
+fn meets_rings(data: &[[f64; 2]], hole_indices: &[u32], ccw: &[bool], tris: &[[u32; 3]]) -> bool {
+    // A face with few edges (a four-cornered one has ten) counts them in an array on the
+    // stack instead of a list made for it (lane 116); the same edges in the same order.
+    const ON_STACK: usize = 16;
+    let most = 3 * tris.len() + data.len();
+    if most <= ON_STACK {
+        let mut edges = [(0u64, 0u8); ON_STACK];
+        let mut n = 0;
+        ring_and_triangle_edges(data, hole_indices, ccw, tris, |e| {
+            edges[n] = e;
+            n += 1;
+        });
+        edges_meet(&mut edges[..n])
+    } else {
+        let mut edges: Vec<(u64, u8)> = Vec::with_capacity(most);
+        ring_and_triangle_edges(data, hole_indices, ccw, tris, |e| edges.push(e));
+        edges_meet(&mut edges)
+    }
+}
+
+/// The edges [`meets_rings`] counts, given to `push` in order: each triangle's three, then
+/// each ring's, the polygon on their left; each as a pair packed low index first, with what
+/// it is, as in `edge_counts`. At most `3 * tris.len() + data.len()` of them.
+fn ring_and_triangle_edges(
+    data: &[[f64; 2]],
+    hole_indices: &[u32],
+    ccw: &[bool],
+    tris: &[[u32; 3]],
+    mut push: impl FnMut((u64, u8)),
+) {
     let mut add = |p: u32, q: u32, ring: u8| {
         if p != q {
             let (lo, hi, back) = if p < q { (p, q, 0) } else { (q, p, 1) };
-            edges.push((u64::from(lo) << 32 | u64::from(hi), 2 * ring + back));
+            push((u64::from(lo) << 32 | u64::from(hi), 2 * ring + back));
         }
     };
     for t in tris {
@@ -446,7 +517,7 @@ fn meets_rings_as_given(data: &[[f64; 2]], hole_indices: &[u32], tris: &[[u32; 3
         let n = end - start;
         if n >= 2 {
             // The polygon on the left: the outer ring counter-clockwise, the holes clockwise.
-            let forward = (k == 0) == (ring_area2(&data[start..end]) >= 0.0);
+            let forward = (k == 0) == ccw[k];
             for i in 0..n {
                 let (p, q) = ((start + i) as u32, (start + (i + 1) % n) as u32);
                 if forward {
@@ -458,6 +529,10 @@ fn meets_rings_as_given(data: &[[f64; 2]], hole_indices: &[u32], tris: &[[u32; 3
         }
         start = end;
     }
+}
+
+/// Whether the edges of [`ring_and_triangle_edges`] meet, pair by pair ([`meets_rings`]).
+fn edges_meet(edges: &mut [(u64, u8)]) -> bool {
     edges.sort_unstable_by_key(|e| e.0);
     // One walk, as cheap as lane 104's sum, since every face comes here: a pair's four counts
     // packed 16 bits each (a pair with more than four edges is a "no" here, so no count
@@ -645,28 +720,99 @@ fn add_shoelace(sum: &mut Neumaier, ring: &[[f64; 2]], sign: f64) {
 /// m2 off, 5.9e-9 of the band. earcut's 30 triangles were right (their areas sum to the
 /// band's exactly, in rational arithmetic) and the area check refused them.
 fn polygon_area2(data: &[[f64; 2]], hole_indices: &[u32]) -> f64 {
-    let bounds: Vec<usize> = std::iter::once(0)
-        .chain(hole_indices.iter().map(|&h| h as usize))
-        .chain(std::iter::once(data.len()))
-        .collect();
-    let mut sum = Neumaier::default();
-    for (k, w) in bounds.windows(2).enumerate() {
-        let ring = &data[w[0]..w[1]];
+    polygon_area2_turns(data, hole_indices, &mut Vec::new())
+}
+
+/// [`polygon_area2`], and each ring's turn pushed to `ccw`: whether its own sum
+/// ([`ring_area2`]) is at least zero, for every ring (lane 116).
+///
+/// Each ring's orientation is its own sum ([`ring_area2`]) and its terms then go into the net
+/// sum with the sign it gives. The first ring summed (the outer ring, unless it has fewer
+/// than 3 points) starts the net sum from nothing, so the net sum after it is the ring's own
+/// sum, or that sum with every term negated: rounding to nearest is symmetric, and Neumaier's
+/// sum of the negated terms is its sum of the terms negated, step by step (the same values,
+/// at most a zero's sign apart, which no later step and no caller tells apart: `==`, `<=` and
+/// `abs`). So that ring's terms are worked out and summed once, not twice; the holes' still
+/// twice. Every result is the value the two passes gave.
+fn polygon_area2_turns(data: &[[f64; 2]], hole_indices: &[u32], ccw: &mut Vec<bool>) -> f64 {
+    let mut sum: Option<Neumaier> = None;
+    for (k, (start, end)) in ring_bounds(data, hole_indices).enumerate() {
+        let ring = &data[start..end];
+        // The ring's own orientation (its sign is right: the value is accurate to its size).
+        let mut own = Neumaier::default();
+        add_shoelace(&mut own, ring, 1.0);
+        ccw.push(own.value() >= 0.0);
         if ring.len() < 3 {
             continue;
         }
-        // The ring's own orientation (its sign is right: the value is accurate to its size).
-        let own = ring_area2(ring);
-        let positive = if k == 0 { own >= 0.0 } else { own < 0.0 };
-        add_shoelace(&mut sum, ring, if positive { 1.0 } else { -1.0 });
+        let positive = if k == 0 {
+            own.value() >= 0.0
+        } else {
+            own.value() < 0.0
+        };
+        match sum.as_mut() {
+            Some(sum) => add_shoelace(sum, ring, if positive { 1.0 } else { -1.0 }),
+            None => sum = Some(if positive { own } else { own.negated() }),
+        }
     }
-    sum.value()
+    sum.unwrap_or_default().value()
 }
 
 /// `a * b` as `p + e` exactly (`p` the rounded product, `e` its error), for finite products.
+///
+/// `e` is the fused multiply-add `a * b - p`, rounded once ([`two_product_fused`]). A
+/// WebAssembly build has no fused multiply-add instruction, and its software one cost about
+/// 8 ns a call in Node, against well under 1 ns for a product, so there the same value is
+/// worked out by [`two_product_halves`] (lane 116); natively the instruction is faster.
 fn two_product(a: f64, b: f64) -> (f64, f64) {
+    #[cfg(test)]
+    probe::PRODUCTS.set(probe::PRODUCTS.get() + 1);
+    if cfg!(target_family = "wasm") || probe::halves() {
+        two_product_halves(a, b)
+    } else {
+        two_product_fused(a, b)
+    }
+}
+
+/// [`two_product`] by a fused multiply-add.
+fn two_product_fused(a: f64, b: f64) -> (f64, f64) {
     let p = a * b;
     (p, a.mul_add(b, -p))
+}
+
+/// [`two_product_fused`]'s value, bit for bit, without a fused multiply-add where that gives
+/// the same value (lane 116). Where both factors lie between 1e-140 and 1e140 in size, the
+/// error is exactly representable and Dekker's product (Veltkamp's split of each factor into
+/// two halves of at most 26 significant bits, whose four partial products are then exact)
+/// works it out exactly: nothing overflows, and every partial product has its lowest bit at
+/// or above 2^-1036, so none loses a bit to the subnormal range. The fused multiply-add gives
+/// that exact value too. Where a factor is zero and the other finite, `a * b` is exactly zero
+/// and so is the error: the fused multiply-add gives +0 (a zero and its negation sum to +0),
+/// and so does this. Anywhere else (a factor below 1e-140 or above 1e140 in size, infinite or
+/// NaN) it is the fused multiply-add.
+fn two_product_halves(a: f64, b: f64) -> (f64, f64) {
+    const LO: f64 = 1e-140;
+    const HI: f64 = 1e140;
+    let p = a * b;
+    let (x, y) = (a.abs(), b.abs());
+    if (LO..=HI).contains(&x) && (LO..=HI).contains(&y) {
+        let (ah, al) = veltkamp(a);
+        let (bh, bl) = veltkamp(b);
+        (p, ((ah * bh - p) + ah * bl + al * bh) + al * bl)
+    } else if (x == 0.0 && y <= f64::MAX) || (y == 0.0 && x <= f64::MAX) {
+        (p, 0.0)
+    } else {
+        two_product_fused(a, b)
+    }
+}
+
+/// Veltkamp's split of `a` (at most 1e140 in size) into `hi + lo` exactly, each of at most 26
+/// significant bits, for [`two_product_halves`].
+fn veltkamp(a: f64) -> (f64, f64) {
+    // 2^27 + 1.
+    let c = 134_217_729.0 * a;
+    let hi = c - (c - a);
+    (hi, a - hi)
 }
 
 /// Neumaier's compensated sum (Kahan-Babuska): the running sum and the low-order parts it
@@ -691,6 +837,14 @@ impl Neumaier {
     fn value(&self) -> f64 {
         self.sum + self.lost
     }
+
+    /// The sum of the same terms negated ([`polygon_area2_turns`]).
+    fn negated(self) -> Self {
+        Self {
+            sum: -self.sum,
+            lost: -self.lost,
+        }
+    }
 }
 
 /// `earcut::deviation`'s measure, |polygon area - triangles' area| / polygon area, with
@@ -701,7 +855,12 @@ impl Neumaier {
 /// Here each term is accurate to its own size, so the check stays as strict and measures
 /// the triangulation, not the arithmetic.
 fn area_deviation(data: &[[f64; 2]], hole_indices: &[u32], tris: &[u32]) -> f64 {
-    let polygon = polygon_area2(data, hole_indices);
+    area_deviation_of(polygon_area2(data, hole_indices), data, tris)
+}
+
+/// [`area_deviation`] given the polygon's net area ([`polygon_area2`]), which [`triangulate`]
+/// works out once for both its checks (lane 116).
+fn area_deviation_of(polygon: f64, data: &[[f64; 2]], tris: &[u32]) -> f64 {
     let mut triangles = Neumaier::default();
     for t in tris.as_chunks::<3>().0 {
         triangles.add(
@@ -738,6 +897,13 @@ fn cover_all_vertices(data: &[[f64; 2]], tris: &mut Vec<[u32; 3]>) {
             used[i as usize] = true;
         }
     }
+    // Nearly every face uses every point: then there is nothing to put back, and no set of
+    // places to make for it (lane 116).
+    if !used.contains(&false) {
+        return;
+    }
+    #[cfg(test)]
+    probe::PLACE_SETS.set(probe::PLACE_SETS.get() + 1);
     // + 0.0 makes -0.0 the same key as 0.0, as `==` has it.
     let key = |q: [f64; 2]| ((q[0] + 0.0).to_bits(), (q[1] + 0.0).to_bits());
     let at_used: std::collections::HashSet<(u64, u64)> = used
@@ -1259,6 +1425,299 @@ pub fn interior_point(outer: &[DVec2], holes: &[Vec<DVec2>]) -> Option<DVec2> {
         }
     }
     best.map(|(_, p)| p)
+}
+
+/// Test-only probes (lane 116): how many products [`two_product`] has split and how many sets
+/// of places [`cover_all_vertices`] has made, on this thread, and a switch that makes
+/// [`two_product`] work as it does in a WebAssembly build, so that the tests run that
+/// arithmetic natively too.
+#[cfg(test)]
+mod probe {
+    use std::cell::Cell;
+    thread_local! {
+        pub(crate) static PRODUCTS: Cell<u64> = const { Cell::new(0) };
+        pub(crate) static PLACE_SETS: Cell<u64> = const { Cell::new(0) };
+        pub(crate) static HALVES: Cell<bool> = const { Cell::new(false) };
+    }
+    pub(crate) fn halves() -> bool {
+        HALVES.get()
+    }
+}
+
+#[cfg(not(test))]
+mod probe {
+    pub(crate) const fn halves() -> bool {
+        false
+    }
+}
+
+/// The functions lane 116 changed, as they were before it (98fe63b), for the tests'
+/// comparison of old against new: `triangulate` and what it calls that changed, with the
+/// fused multiply-add always, their comments left out. What did not change (earcut,
+/// [`ear_clip`], the mend) is shared.
+#[cfg(test)]
+mod before {
+    use super::*;
+
+    pub(super) fn triangulate(
+        outer: &[DVec2],
+        holes: &[Vec<DVec2>],
+    ) -> Result<Vec<[u32; 3]>, TessellateError> {
+        for ring in std::iter::once(outer).chain(holes.iter().map(Vec::as_slice)) {
+            if ring.len() < 3 {
+                return Err(TessellateError::TooFewPoints(ring.len()));
+            }
+            if ring.iter().any(|p| !p.is_finite()) {
+                return Err(TessellateError::NonFinite);
+            }
+        }
+        let total: usize = outer.len() + holes.iter().map(Vec::len).sum::<usize>();
+        if total > u32::MAX as usize {
+            return Err(TessellateError::TooLarge);
+        }
+        let mut data: Vec<[f64; 2]> = Vec::with_capacity(total);
+        let mut hole_indices: Vec<u32> = Vec::with_capacity(holes.len());
+        data.extend(outer.iter().map(|p| [p.x, p.y]));
+        for h in holes {
+            hole_indices.push(data.len() as u32);
+            data.extend(h.iter().map(|p| [p.x, p.y]));
+        }
+        let (lo, hi) = outer.iter().fold(
+            (DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)),
+            |(lo, hi), p| (lo.min(*p), hi.max(*p)),
+        );
+        let scale = (hi - lo).max_element().max(1e-300);
+        if polygon_area2(&data, &hole_indices) * 0.5 <= scale * scale * 1e-15 {
+            return Err(TessellateError::ZeroArea);
+        }
+
+        let mut out: Vec<u32> = Vec::new();
+        earcut::Earcut::new().earcut(data.iter().copied(), &hole_indices, &mut out);
+        let bad = |out: &[u32]| -> Option<f64> {
+            let deviation = area_deviation(&data, &hole_indices, out);
+            (deviation.is_nan() || deviation > MAX_AREA_DEVIATION || out.is_empty())
+                .then_some(deviation)
+        };
+        if let Some(deviation) = bad(&out) {
+            let pts: Vec<DVec2> = data.iter().map(|&p| DVec2::from(p)).collect();
+            out = ear_clip(&pts, outer.len(), &hole_indices)
+                .map(|t| t.into_iter().flatten().collect())
+                .unwrap_or_default();
+            if bad(&out).is_some() {
+                return Err(TessellateError::AreaDeviation { deviation });
+            }
+        }
+        let cross = |t: &[u32; 3]| {
+            let (a, b, c) = (
+                data[t[0] as usize],
+                data[t[1] as usize],
+                data[t[2] as usize],
+            );
+            (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        };
+        let chunks = out.as_chunks::<3>().0;
+        let turn = chunks.iter().map(cross).sum::<f64>() < 0.0;
+        let mut tris: Vec<[u32; 3]> = chunks
+            .iter()
+            .map(|t| if turn { [t[0], t[2], t[1]] } else { *t })
+            .collect();
+        cover_all_vertices(&data, &mut tris);
+        split_edges_through_vertices(&data, &hole_indices, &mut tris);
+        Ok(tris)
+    }
+
+    fn split_edges_through_vertices(
+        data: &[[f64; 2]],
+        hole_indices: &[u32],
+        tris: &mut Vec<[u32; 3]>,
+    ) {
+        if meets_rings_as_given(data, hole_indices, tris) {
+            return;
+        }
+        let canon = canonical_points(data);
+        let rings = ring_edges(data, hole_indices, &canon);
+        if fan_passes(data, &canon, &rings, tris).is_empty() {
+            return;
+        }
+        if let Some(mended) = drop_flat_and_mend(data, hole_indices, &canon, &rings, tris) {
+            *tris = mended;
+        }
+    }
+
+    pub(super) fn meets_rings_as_given(
+        data: &[[f64; 2]],
+        hole_indices: &[u32],
+        tris: &[[u32; 3]],
+    ) -> bool {
+        let mut edges: Vec<(u64, u8)> = Vec::with_capacity(3 * tris.len() + data.len());
+        let mut add = |p: u32, q: u32, ring: u8| {
+            if p != q {
+                let (lo, hi, back) = if p < q { (p, q, 0) } else { (q, p, 1) };
+                edges.push((u64::from(lo) << 32 | u64::from(hi), 2 * ring + back));
+            }
+        };
+        for t in tris {
+            add(t[0], t[1], 0);
+            add(t[1], t[2], 0);
+            add(t[2], t[0], 0);
+        }
+        let mut start = 0usize;
+        for (k, end) in hole_indices
+            .iter()
+            .map(|&h| h as usize)
+            .chain(std::iter::once(data.len()))
+            .enumerate()
+        {
+            let n = end - start;
+            if n >= 2 {
+                let forward = (k == 0) == (ring_area2(&data[start..end]) >= 0.0);
+                for i in 0..n {
+                    let (p, q) = ((start + i) as u32, (start + (i + 1) % n) as u32);
+                    if forward {
+                        add(p, q, 1);
+                    } else {
+                        add(q, p, 1);
+                    }
+                }
+            }
+            start = end;
+        }
+        edges.sort_unstable_by_key(|e| e.0);
+        let mut i = 0;
+        while i < edges.len() {
+            let (key, start) = (edges[i].0, i);
+            let mut packed = 0u64;
+            while i < edges.len() && edges[i].0 == key {
+                packed += 1u64 << (16 * u32::from(edges[i].1 & 3));
+                i += 1;
+            }
+            let meets = if packed >> 32 != 0 {
+                (packed & 0xffff_ffff) == packed >> 32
+            } else {
+                packed == 1 | (1 << 16)
+            };
+            if i - start > 4 || !meets {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub(super) fn polygon_area2(data: &[[f64; 2]], hole_indices: &[u32]) -> f64 {
+        let bounds: Vec<usize> = std::iter::once(0)
+            .chain(hole_indices.iter().map(|&h| h as usize))
+            .chain(std::iter::once(data.len()))
+            .collect();
+        let mut sum = Neumaier::default();
+        for (k, w) in bounds.windows(2).enumerate() {
+            let ring = &data[w[0]..w[1]];
+            if ring.len() < 3 {
+                continue;
+            }
+            let own = ring_area2(ring);
+            let positive = if k == 0 { own >= 0.0 } else { own < 0.0 };
+            add_shoelace(&mut sum, ring, if positive { 1.0 } else { -1.0 });
+        }
+        sum.value()
+    }
+
+    pub(super) fn two_product(a: f64, b: f64) -> (f64, f64) {
+        let p = a * b;
+        (p, a.mul_add(b, -p))
+    }
+
+    fn area2(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> f64 {
+        ring_area2(&[a, b, c])
+    }
+
+    pub(super) fn ring_area2(ring: &[[f64; 2]]) -> f64 {
+        let mut sum = Neumaier::default();
+        add_shoelace(&mut sum, ring, 1.0);
+        sum.value()
+    }
+
+    fn add_shoelace(sum: &mut Neumaier, ring: &[[f64; 2]], sign: f64) {
+        let n = ring.len();
+        for i in 0..n {
+            let (a, b) = (ring[i], ring[(i + 1) % n]);
+            let (p, e) = two_product(a[0], b[1]);
+            let (q, f) = two_product(a[1], b[0]);
+            sum.add(sign * p);
+            sum.add(sign * e);
+            sum.add(-sign * q);
+            sum.add(-sign * f);
+        }
+    }
+
+    pub(super) fn area_deviation(data: &[[f64; 2]], hole_indices: &[u32], tris: &[u32]) -> f64 {
+        let polygon = polygon_area2(data, hole_indices);
+        let mut triangles = Neumaier::default();
+        for t in tris.as_chunks::<3>().0 {
+            triangles.add(
+                area2(
+                    data[t[0] as usize],
+                    data[t[1] as usize],
+                    data[t[2] as usize],
+                )
+                .abs(),
+            );
+        }
+        let triangles = triangles.value();
+        if polygon == 0.0 && triangles == 0.0 {
+            return 0.0;
+        }
+        (polygon - triangles).abs() / polygon.abs()
+    }
+
+    pub(super) fn cover_all_vertices(data: &[[f64; 2]], tris: &mut Vec<[u32; 3]>) {
+        let mut used = vec![false; data.len()];
+        for t in tris.iter() {
+            for &i in t {
+                used[i as usize] = true;
+            }
+        }
+        let key = |q: [f64; 2]| ((q[0] + 0.0).to_bits(), (q[1] + 0.0).to_bits());
+        let at_used: std::collections::HashSet<(u64, u64)> = used
+            .iter()
+            .enumerate()
+            .filter(|(_, u)| **u)
+            .map(|(i, _)| key(data[i]))
+            .collect();
+        for (v, _) in used.iter().enumerate().filter(|(_, u)| !**u) {
+            if at_used.contains(&key(data[v])) {
+                continue;
+            }
+            let p = DVec2::from(data[v]);
+            let mut best: Option<(f64, usize, usize)> = None;
+            for (ti, t) in tris.iter().enumerate() {
+                for k in 0..3 {
+                    let (a, b) = (
+                        DVec2::from(data[t[k] as usize]),
+                        DVec2::from(data[t[(k + 1) % 3] as usize]),
+                    );
+                    let ab = b - a;
+                    let len2 = ab.length_squared();
+                    if len2 == 0.0 {
+                        continue;
+                    }
+                    let s = (p - a).dot(ab) / len2;
+                    if s <= 0.0 || s >= 1.0 {
+                        continue;
+                    }
+                    let d = (a + ab * s).distance(p);
+                    if best.is_none_or(|(bd, _, _)| d < bd) {
+                        best = Some((d, ti, k));
+                    }
+                }
+            }
+            if let Some((_, ti, k)) = best {
+                let t = tris[ti];
+                let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+                tris[ti] = [a, v as u32, c];
+                tris.push([v as u32, b, c]);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -2846,5 +3305,514 @@ mod tests {
             let area: f64 = t.iter().map(|t| tri_area(&r, t)).sum();
             prop_assert!((area - w * h).abs() <= 1e-9 * (w * h).max(1.0));
         }
+    }
+
+    /// A small fixed-seed generator (splitmix64), so the cases are the same on every run.
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^ (z >> 31)
+        }
+
+        fn below(&mut self, n: u64) -> u64 {
+            self.next() % n
+        }
+
+        fn unit(&mut self) -> f64 {
+            (self.next() >> 11) as f64 / (1u64 << 53) as f64
+        }
+
+        fn range(&mut self, lo: f64, hi: f64) -> f64 {
+            lo + (hi - lo) * self.unit()
+        }
+    }
+
+    /// A count of corners: mostly a few, sometimes some hundreds, now and then up to `most`.
+    fn corners(r: &mut Rng, most: u64) -> usize {
+        (match r.below(100) {
+            0..70 => 3 + r.below(14),
+            70..95 => 17 + r.below(184),
+            _ => 201 + r.below(most.max(202) - 200),
+        }) as usize
+    }
+
+    /// A ring of `n` corners at sorted random angles round `c`, each at a radius between
+    /// `inner` and 1 times `radius` (1 and 1: convex), counter-clockwise.
+    fn round_ring(r: &mut Rng, c: DVec2, radius: f64, n: usize, inner: f64) -> Vec<DVec2> {
+        let mut a: Vec<f64> = (0..n)
+            .map(|_| r.range(0.0, std::f64::consts::TAU))
+            .collect();
+        a.sort_by(f64::total_cmp);
+        a.into_iter()
+            .map(|t| c + radius * r.range(inner, 1.0) * DVec2::new(t.cos(), t.sin()))
+            .collect()
+    }
+
+    /// A regular ring of `n` corners round `c`, turned by `turn`, counter-clockwise.
+    fn regular(c: DVec2, radius: f64, n: usize, turn: f64) -> Vec<DVec2> {
+        (0..n)
+            .map(|k| {
+                let t = turn + std::f64::consts::TAU * k as f64 / n as f64;
+                c + radius * DVec2::new(t.cos(), t.sin())
+            })
+            .collect()
+    }
+
+    /// One face of kind `kind` for the comparison of old against new (lane 116), at most
+    /// `most` corners a ring: convex (0) and concave (1) rings; holes, 1 to 50 of them, some
+    /// in line (2); holes touching the outer ring or each other at a corner (3); corners in
+    /// line (4) and in line only to rounding (5); slivers (6); spikes and repeated corners (7);
+    /// refused and degenerate input (8); sizes near and past the limits of the exact product
+    /// split (9). Then, but for kind 9, a size of 1e-3, 1 or 1e3, a place near the origin or
+    /// kilometres from it, either winding of every ring and any first corner.
+    fn lane116_face(r: &mut Rng, kind: u64, most: u64) -> (Vec<DVec2>, Vec<Vec<DVec2>>) {
+        let p = DVec2::new;
+        let (mut outer, mut holes): (Vec<DVec2>, Vec<Vec<DVec2>>) = match kind {
+            0 | 1 => {
+                let n = corners(r, most);
+                let inner = if kind == 0 { 1.0 } else { 0.2 };
+                (round_ring(r, DVec2::ZERO, 1.0, n, inner), vec![])
+            }
+            2 => {
+                let k = 1 + r.below(50) as usize;
+                let g = (k as f64).sqrt().ceil() as usize;
+                let cell = 8.0 / g as f64;
+                let outer = if r.below(2) == 0 {
+                    rect(-5.0, -5.0, 10.0, 10.0)
+                } else {
+                    regular(DVec2::ZERO, 7.5, 4 + r.below(60) as usize, r.unit())
+                };
+                let square = r.below(2) == 0;
+                let holes = (0..k)
+                    .map(|i| {
+                        let c = p(
+                            -4.0 + cell * ((i % g) as f64 + 0.5),
+                            -4.0 + cell * ((i / g) as f64 + 0.5),
+                        );
+                        if square {
+                            // In a row, their bottom edges on one line (#166).
+                            rect(c.x - cell / 4.0, c.y - cell / 4.0, cell / 2.0, cell / 3.0)
+                        } else {
+                            let n = [3, 4, 6, 8, 12, 24][r.below(6) as usize];
+                            regular(c, cell * r.range(0.1, 0.35), n, r.unit())
+                        }
+                    })
+                    .collect();
+                (outer, holes)
+            }
+            3 => {
+                let t = p(r.range(-0.5, 0.5), r.range(-0.5, 0.5));
+                match r.below(3) {
+                    // A hole touching the outer ring at its corner.
+                    0 => (
+                        rect(0.0, 0.0, 4.0, 4.0),
+                        vec![vec![
+                            p(0.0, 0.0),
+                            p(1.0, r.range(1.5, 2.5)),
+                            p(r.range(1.5, 2.5), 1.0),
+                        ]],
+                    ),
+                    // Two holes touching each other at a corner (#168's rings).
+                    1 => (
+                        rect(-3.0, -3.0, 6.0, 6.0),
+                        vec![
+                            vec![
+                                t,
+                                t + p(1.0, r.range(0.2, 1.0)),
+                                t + p(r.range(0.2, 1.0), 1.0),
+                            ],
+                            vec![
+                                t,
+                                t - p(1.0, r.range(0.2, 1.0)),
+                                t - p(r.range(0.2, 1.0), 1.0),
+                            ],
+                        ],
+                    ),
+                    // A fan of holes round one corner they all share.
+                    _ => {
+                        let n = 3 + r.below(5) as usize;
+                        let holes = (0..n)
+                            .map(|i| {
+                                let a = std::f64::consts::TAU * i as f64 / n as f64;
+                                let b = a + std::f64::consts::TAU / n as f64 * 0.6;
+                                vec![
+                                    t,
+                                    t + 2.0 * p(a.cos(), a.sin()),
+                                    t + 2.0 * p(b.cos(), b.sin()),
+                                ]
+                            })
+                            .collect();
+                        (rect(-3.0, -3.0, 6.0, 6.0), holes)
+                    }
+                }
+            }
+            4 | 5 => {
+                // A board with points on its edges (an edge split where a neighbour meets
+                // it) and two or more holes with their bottom edges in line.
+                let mut outer = vec![p(0.0, 0.0)];
+                for (a, b) in [
+                    (p(0.0, 0.0), p(24.0, 0.0)),
+                    (p(24.0, 0.0), p(24.0, 12.0)),
+                    (p(24.0, 12.0), p(0.0, 12.0)),
+                    (p(0.0, 12.0), p(0.0, 0.0)),
+                ] {
+                    let k = r.below(4);
+                    let mut f: Vec<f64> = (0..k).map(|_| (1 + r.below(15)) as f64 / 16.0).collect();
+                    f.sort_by(f64::total_cmp);
+                    f.dedup();
+                    outer.extend(f.iter().map(|&s| a + (b - a) * s));
+                    outer.push(b);
+                }
+                outer.pop();
+                let n = 2 + r.below(4) as usize;
+                let holes = (0..n)
+                    .map(|i| rect(2.0 + 4.0 * i as f64, 2.0, 3.0, 2.0 + i as f64))
+                    .collect();
+                let (mut outer, mut holes): (Vec<DVec2>, Vec<Vec<DVec2>>) = (outer, holes);
+                if kind == 5 {
+                    // Turned by an angle that is not a quarter turn: in line only to rounding.
+                    let (s, c) = r.range(0.01, 1.5).sin_cos();
+                    let turn = |q: DVec2| p(c * q.x - s * q.y, s * q.x + c * q.y);
+                    outer = outer.into_iter().map(turn).collect();
+                    holes = holes
+                        .into_iter()
+                        .map(|h| h.into_iter().map(turn).collect())
+                        .collect();
+                }
+                (outer, holes)
+            }
+            6 => {
+                let w = 10f64.powi(-(3 + r.below(10) as i32));
+                let l = r.range(1.0, 10.0);
+                if r.below(2) == 0 {
+                    (vec![p(0.0, 0.0), p(l, w * r.unit()), p(0.0, w)], vec![])
+                } else {
+                    (
+                        vec![
+                            p(0.0, 0.0),
+                            p(l, 0.0),
+                            p(l, w),
+                            p(l * r.unit(), w * 0.5),
+                            p(0.0, w),
+                        ],
+                        vec![],
+                    )
+                }
+            }
+            7 => {
+                let n = 5 + r.below(40) as usize;
+                let mut o = round_ring(r, DVec2::ZERO, 1.0, n, 0.5);
+                let at = r.below(o.len() as u64) as usize;
+                if r.below(2) == 0 {
+                    // A spike: a corner pulled far out over a narrow base.
+                    o[at] *= r.range(50.0, 5000.0);
+                } else {
+                    // Repeated corners, next to each other or not.
+                    let q = o[at];
+                    o.insert(at, q);
+                    if r.below(2) == 0 {
+                        let k = r.below(o.len() as u64) as usize;
+                        o.insert(k, q);
+                    }
+                }
+                (o, vec![])
+            }
+            8 => match r.below(8) {
+                0 => ((0..r.below(3)).map(|i| p(i as f64, 0.0)).collect(), vec![]),
+                1 => (
+                    rect(0.0, 0.0, 4.0, 4.0),
+                    vec![(0..r.below(3)).map(|i| p(1.0 + i as f64, 1.0)).collect()],
+                ),
+                2 => (
+                    (0..3 + r.below(5))
+                        .map(|i| p(i as f64, 2.0 * i as f64))
+                        .collect(),
+                    vec![],
+                ),
+                3 => (vec![p(0.0, 0.0), p(1.0, f64::NAN), p(0.0, 1.0)], vec![]),
+                4 => (
+                    vec![p(0.0, 0.0), p(f64::INFINITY, 0.0), p(0.0, 1.0)],
+                    vec![],
+                ),
+                5 => (
+                    vec![p(0.0, 0.0), p(2.0, 2.0), p(2.0, 0.0), p(0.0, 2.0)],
+                    vec![],
+                ),
+                6 => (
+                    regular(DVec2::ZERO, 1.0, 5, 0.0)
+                        .into_iter()
+                        .cycle()
+                        .step_by(2)
+                        .take(5)
+                        .collect(),
+                    vec![],
+                ),
+                _ => (vec![p(1.0, 1.0); 3 + r.below(3) as usize], vec![]),
+            },
+            _ => {
+                let s = [
+                    1e-150, 1e-141, 1e-140, 1e-139, 1e139, 1e140, 1e141, 1e150, 1e300,
+                ][r.below(9) as usize];
+                let n = 3 + r.below(20) as usize;
+                let o = round_ring(r, DVec2::ZERO, s, n, 0.3);
+                let h = if r.below(2) == 0 {
+                    vec![regular(DVec2::ZERO, 0.1 * s, 6, 0.3)]
+                } else {
+                    vec![]
+                };
+                return (o, h);
+            }
+        };
+        let scale = [1.0, 1e-3, 1e3][r.below(3) as usize];
+        let at = [
+            p(0.0, 0.0),
+            p(5000.0, -5000.0),
+            p(7123.25, 3101.5),
+            p(-1.0e5, 2.0e4),
+        ][r.below(4) as usize];
+        let place = |q: DVec2| q * scale + at;
+        outer = outer.into_iter().map(place).collect();
+        holes = holes
+            .into_iter()
+            .map(|h| h.into_iter().map(place).collect())
+            .collect();
+        for ring in std::iter::once(&mut outer).chain(holes.iter_mut()) {
+            if r.below(2) == 0 {
+                ring.reverse();
+            }
+            if !ring.is_empty() {
+                let k = r.below(ring.len() as u64) as usize;
+                ring.rotate_left(k);
+            }
+        }
+        (outer, holes)
+    }
+
+    /// An answer of `triangulate` to compare bit for bit: the error's deviation by its bits.
+    fn bits_of(a: Result<Vec<[u32; 3]>, TessellateError>) -> Result<Vec<[u32; 3]>, String> {
+        a.map_err(|e| match e {
+            TessellateError::AreaDeviation { deviation } => {
+                format!("deviation {:x}", deviation.to_bits())
+            }
+            e => format!("{e:?}"),
+        })
+    }
+
+    /// Lane 116: `triangulate` answers what it answered before (98fe63b, `before`), on 4,000
+    /// faces of every kind `lane116_face` makes, with the products split as natively and as
+    /// in a WebAssembly build; and so do the parts it changed: the net area (to a zero's
+    /// sign) and the rings' turns, the count of where the triangles meet the rings on earcut's
+    /// own triangles and on triangles spoiled four ways, the corners put back, and `ear_clip`.
+    #[test]
+    fn triangulate_answers_what_it_answered_before_lane_116() {
+        let mut r = Rng(116);
+        let mut refused = 0;
+        for i in 0..4000u64 {
+            let (outer, holes) = lane116_face(&mut r, i % 10, 300);
+            let old = bits_of(before::triangulate(&outer, &holes));
+            refused += usize::from(old.is_err());
+            for halves in [false, true] {
+                probe::HALVES.set(halves);
+                assert_eq!(
+                    bits_of(triangulate(&outer, &holes)),
+                    old,
+                    "face {i}, halves {halves}"
+                );
+                if outer.len() < 3 || holes.iter().any(|h| h.len() < 3) {
+                    continue;
+                }
+                let (data, starts) = flat_of(&outer, &holes);
+                let mut ccw = Vec::new();
+                let (a, b) = (
+                    polygon_area2_turns(&data, &starts, &mut ccw),
+                    before::polygon_area2(&data, &starts),
+                );
+                assert!(
+                    a.to_bits() == b.to_bits() || a == b || (a.is_nan() && b.is_nan()),
+                    "face {i}: {a} {b}"
+                );
+                assert_eq!(ccw, ring_turns(&data, &starts));
+                assert_eq!(ccw.len(), holes.len() + 1);
+                if data.iter().any(|q| !q[0].is_finite() || !q[1].is_finite()) {
+                    continue;
+                }
+                let raw = earcut_alone(&data, &starts);
+                let mut spoiled = vec![raw.clone()];
+                if !raw.is_empty() {
+                    let mut t = raw.clone();
+                    t[0] = [t[0][0], t[0][2], t[0][1]];
+                    spoiled.push(t);
+                    spoiled.push(raw[1..].to_vec());
+                    let mut t = raw.clone();
+                    t.push(raw[raw.len() - 1]);
+                    spoiled.push(t);
+                    let mut t = raw.clone();
+                    let [a0, b0, c0] = raw[0];
+                    t.push([a0, b0, a0.max(b0).max(c0)]);
+                    spoiled.push(t);
+                }
+                for t in &spoiled {
+                    assert_eq!(
+                        meets_rings_as_given(&data, &starts, t),
+                        before::meets_rings_as_given(&data, &starts, t),
+                        "face {i}"
+                    );
+                    let (mut x, mut y) = (t.clone(), t.clone());
+                    cover_all_vertices(&data, &mut x);
+                    before::cover_all_vertices(&data, &mut y);
+                    assert_eq!(x, y, "face {i}");
+                }
+                if data.len() > 64 {
+                    continue;
+                }
+                let pts: Vec<DVec2> = data.iter().map(|&q| DVec2::from(q)).collect();
+                let clipped = ear_clip(&pts, outer.len(), &starts);
+                probe::HALVES.set(!halves);
+                assert_eq!(clipped, ear_clip(&pts, outer.len(), &starts), "face {i}");
+            }
+            probe::HALVES.set(false);
+        }
+        // Every kind of answer is there: triangles, and each refusal.
+        assert!((400..2000).contains(&refused), "{refused}");
+    }
+
+    /// Lane 116: the count of where triangles meet their rings is the same whether its edges
+    /// fit on the stack (at most 16: a triangle, a four- or five-cornered face) or go in a list
+    /// (from six corners up), on either side of that line.
+    #[test]
+    fn the_count_on_the_stack_is_the_count_in_a_list() {
+        for n in 3..=8 {
+            for turn in [0.0, 0.3] {
+                let ring = regular(DVec2::ZERO, 1.0, n, turn);
+                let (data, starts) = flat_of(&ring, &[]);
+                let raw = earcut_alone(&data, &starts);
+                assert_eq!(3 * raw.len() + n <= 16, n <= 5);
+                assert!(meets_rings_as_given(&data, &starts, &raw));
+                let mut back = raw.clone();
+                back[0] = [back[0][0], back[0][2], back[0][1]];
+                assert!(!meets_rings_as_given(&data, &starts, &back));
+                assert!(!meets_rings_as_given(&data, &starts, &raw[1..]));
+                for t in [&raw, &back, &raw[1..].to_vec()] {
+                    assert_eq!(
+                        meets_rings_as_given(&data, &starts, t),
+                        before::meets_rings_as_given(&data, &starts, t)
+                    );
+                }
+            }
+        }
+    }
+
+    /// Lane 116: [`two_product_halves`] gives the fused multiply-add's value bit for bit, on
+    /// every pair of a list of values at the edges (zeros, the smallest and largest numbers,
+    /// infinities, NaN, the limits 1e-140 and 1e140 and the numbers next to them, all
+    /// significant bits set, sizes past the limits whose products the split could not give
+    /// exactly), on one pair a wrong split constant gets wrong, and on 1,500,000 pairs: any
+    /// bit pattern, sizes inside the limits and sizes near them and past them. Two NaN match
+    /// whatever their sign and payload (which NaN a fused multiply-add of 0 x infinity or of
+    /// a NaN gives can depend on how the compiler orders its operands); all else by bits.
+    #[test]
+    fn two_product_halves_is_the_fused_value_bit_for_bit() {
+        let bits = |x: f64| if x.is_nan() { None } else { Some(x.to_bits()) };
+        let same = |a: f64, b: f64| {
+            let (h, f) = (two_product_halves(a, b), two_product_fused(a, b));
+            assert_eq!(
+                (bits(h.0), bits(h.1)),
+                (bits(f.0), bits(f.1)),
+                "{a:e} x {b:e}"
+            );
+        };
+        // A pair whose error a split constant of 2^27 + 5 gets wrong (2^27 + 1 is right).
+        let (a, b) = (1.2024537934212235e111, -2.7635738964497613e-76);
+        same(a, b);
+        assert_eq!(two_product_halves(a, b).1, -824633724928.0);
+        assert_eq!(two_product_fused(a, b).1, -824633724928.0);
+        let mut edge = vec![
+            0.0,
+            f64::MIN_POSITIVE,
+            f64::MIN_POSITIVE / 3.0,
+            f64::from_bits(1),
+            f64::MAX,
+            f64::INFINITY,
+            f64::NAN,
+            1.0,
+            1.0 + f64::EPSILON,
+            2.0 - f64::EPSILON,
+            f64::from_bits(0x3fff_ffff_ffff_ffff),
+            134_217_729.0,
+            1.0 / 3.0,
+            0.1,
+            7.0e7,
+        ];
+        for x in [1e-140f64, 1e140] {
+            edge.extend([x, x.next_up(), x.next_down(), x * 3.0, x / 3.0]);
+        }
+        // Past the limits, where the split would not be exact: the products of two such
+        // numbers under the smallest normal number or past the largest.
+        edge.extend([1e-160, 1e-156, 1e-150, 1e150, 1e156, 1e160]);
+        let all: Vec<f64> = edge.iter().flat_map(|&x| [x, -x]).collect();
+        for &a in &all {
+            for &b in &all {
+                same(a, b);
+            }
+        }
+        let mut r = Rng(1_116);
+        for i in 0..1_500_000u64 {
+            let pick = |r: &mut Rng| match i % 3 {
+                0 => f64::from_bits(r.next()),
+                1 => f64::from_bits(
+                    r.next() & 0x800f_ffff_ffff_ffff | (1023 - 470 + r.below(941)) << 52,
+                ),
+                _ => {
+                    let e = [-466i64, -465, -464, 464, 465, 466, -480, 480, -520, 520]
+                        [r.below(10) as usize];
+                    f64::from_bits(r.next() & 0x800f_ffff_ffff_ffff | ((1023 + e) as u64) << 52)
+                }
+            };
+            let (a, b) = (pick(&mut r), pick(&mut r));
+            same(a, b);
+        }
+    }
+
+    /// Lane 116: a face's products are split once for the net area (its outer ring; a hole's
+    /// twice) and once for each triangle's area, not ten times a corner as before: a 24-sided
+    /// face 2 x 24 + 6 x 22 = 180 (before 372), a square with a square hole 2 x 4 + 4 x 4 +
+    /// 6 x 8 = 72 (before 128).
+    #[test]
+    fn a_face_splits_each_product_once() {
+        let count = |outer: &[DVec2], holes: &[Vec<DVec2>]| {
+            probe::PRODUCTS.set(0);
+            let t = triangulate(outer, holes).unwrap();
+            (probe::PRODUCTS.get(), t.len())
+        };
+        assert_eq!(count(&regular(DVec2::ZERO, 0.05, 24, 0.0), &[]), (180, 22));
+        let mut hole = rect(1.0, 1.0, 2.0, 2.0);
+        hole.reverse();
+        assert_eq!(count(&rect(0.0, 0.0, 4.0, 4.0), &[hole]), (72, 8));
+    }
+
+    /// Lane 116: the set of places used is made only for a face with a point earcut leaves
+    /// out (here a corner given twice: earcut uses one copy), not for every face.
+    #[test]
+    fn the_set_of_places_is_made_only_for_a_point_left_out() {
+        let made = |outer: &[DVec2]| {
+            probe::PLACE_SETS.set(0);
+            let t = triangulate(outer, &[]).unwrap();
+            (probe::PLACE_SETS.get(), t.len())
+        };
+        assert_eq!(made(&rect(0.0, 0.0, 2.0, 1.0)), (0, 2));
+        let p = DVec2::new;
+        let twice = [
+            p(0.0, 0.0),
+            p(2.0, 0.0),
+            p(2.0, 0.0),
+            p(2.0, 1.0),
+            p(0.0, 1.0),
+        ];
+        assert_eq!(made(&twice), (1, 2));
     }
 }
