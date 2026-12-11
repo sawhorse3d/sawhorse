@@ -71,8 +71,10 @@ const quarter = (r) => {
  * quarter, in front of its carcass, over its width and height) when that one is not blind at that
  * end, or its blind width is less than the neighbour's depth plus how far the neighbour's fronts
  * stand out. `c` is the one in front of which it stands, `o` the one that stands there, `side` the
- * end of `c`, `need` the least blind width, `give` the width to make it: the neighbour's depth plus
- * the gap between them (the corner filler), and not less than the least.
+ * end of `c`, `need` the least blind width, `give` the width to make it. The neighbour's box clears the
+ * door from where it stands: its near edge across `c` (c.width - lo[0] at the right end, hi[0] at the
+ * left), plus the corner filler (the gap in front of `c`) for `give`. `need` adds how far the neighbour's
+ * fronts stand out (they are what the door must clear), and `give` is not less than the least.
  * @param {Checked[]} row the row, left to right @param {Checked[]} all every cabinet of ours
  * @returns {{ c: Checked, o: Checked, side: "left" | "right", need: number, give: number }[]}
  */
@@ -96,9 +98,11 @@ function blindGaps(row, all) {
       // A cabinet standing further off than the corner's reach is across the room, not round the corner.
       if (-hi[1] > CORNER_REACH + E) continue;
       const side = (lo[0] + hi[0]) / 2 > c.width / 2 ? "right" : "left";
-      const need = o.depth + frontProud(o.sizes);
+      // The box's edge across c, from the end the blind width starts at; the fronts stand proud of the box toward c's door.
+      const box = side === "right" ? c.width - lo[0] : hi[0];
+      const need = box + frontProud(o.sizes);
       if (c.sizes.blind === side && c.sizes.blindWidth >= need - E) continue;
-      out.push({ c, o, side, need, give: Math.max(o.depth - hi[1], need) });
+      out.push({ c, o, side, need, give: Math.max(box + Math.max(0, -hi[1]), need) });
     }
   }
   return out;

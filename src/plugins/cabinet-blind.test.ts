@@ -525,6 +525,82 @@ describe("a cabinet across the room is not round the corner of another", () => {
   });
 });
 
+describe("the blind width a corner needs is read from where the neighbour stands", () => {
+  const base = applyPreset(defaults(false), "base", false);
+  const base42 = { ...base, width: 42 * IN };
+  /** Base 1 at the origin; Base 2 round its right (or left) end, its box `gap` in front of Base 1's carcass front, moved `shift` along Base 1's width. */
+  const corner = (end: "cornerRight" | "cornerLeft", anchor: Sizes, gap = 3 * IN, shift = 0) => {
+    const a = cab(1, "Base 1", anchor);
+    const next = applyPreset(defaults(false), "base", false);
+    const placed = placeNext(a, { ...next, ends: trimEnds(next) }, end, gap);
+    const world = shift ? { ...placed, translation: placed.translation.map((v, k) => (k === 0 ? v + shift : v)) as V3 } : placed;
+    const o = cab(2, "Base 2", next, world);
+    return { a, o, all: [a, o] };
+  };
+  it("flush with the corner: the need and the give are the old formula's", () => {
+    const { a, o, all } = corner("cornerRight", base);
+    const oldNeed = o.depth + frontProud(o.sizes); // the old blindGaps: depth plus the fronts' proud
+    const oldGive = o.depth + 3 * IN; // the old blindGaps: depth minus the front's y (the 3 in filler)
+    expect(oldNeed).toBeCloseTo(23.96875 * IN, 12);
+    const [fix] = blindFixes([a], all);
+    expect(fix.width).toBeCloseTo(oldGive, 12);
+    expect(fix.width).toBeCloseTo(26.25 * IN, 12);
+    // The need itself: a blind width of exactly the old need is fine, a hair less is not.
+    expect(blindChecks([cab(1, "Base 1", { ...base, blind: "right", blindWidth: oldNeed })], all, false)).toEqual([]);
+    const short = blindChecks([cab(1, "Base 1", { ...base, blind: "right", blindWidth: oldNeed - 0.001 * IN })], all, false);
+    expect(short[0]).toMatch(/less than the 23\.969 in that Base 2's depth and fronts take/);
+  });
+  it("flush on the left: the same numbers at the left end", () => {
+    const { a, o, all } = corner("cornerLeft", base);
+    const oldNeed = o.depth + frontProud(o.sizes);
+    const [fix] = blindFixes([a], all);
+    expect(fix).toMatchObject({ side: "left" });
+    expect(fix.width).toBeCloseTo(o.depth + 3 * IN, 12);
+    expect(blindChecks([cab(1, "Base 1", { ...base, blind: "left", blindWidth: oldNeed })], all, false)).toEqual([]);
+    expect(blindChecks([cab(1, "Base 1", { ...base, blind: "left", blindWidth: oldNeed - 0.001 * IN })], all, false)[0]).toMatch(/less than the 23\.969 in/);
+  });
+  it("pulled 5 in off the corner wall: the need and the give are 5 in more (the box covers more of the door)", () => {
+    const flush = corner("cornerRight", base42);
+    const pulled = corner("cornerRight", base42, 3 * IN, -5 * IN);
+    const [fixFlush] = blindFixes([flush.a], flush.all);
+    const [fix] = blindFixes([pulled.a], pulled.all);
+    expect(fix.width - fixFlush.width).toBeCloseTo(5 * IN, 12);
+    expect(fix.width).toBeCloseTo(31.25 * IN, 12);
+    const w = blindChecks([cab(1, "Base 1", { ...base42, blind: "right", blindWidth: 26.25 * IN })], pulled.all, false);
+    expect(w[0]).toMatch(/less than the 28\.969 in that Base 2's depth and fronts take/);
+    expect(w[0]).toMatch(/at least 31\.25 in \(/);
+  });
+  it("standing 2 in past the end: the need and the give are 2 in less, so a 23 in blind width is enough", () => {
+    const flush = corner("cornerRight", base42);
+    const past = corner("cornerRight", base42, 3 * IN, 2 * IN);
+    const [fixFlush] = blindFixes([flush.a], flush.all);
+    const [fix] = blindFixes([past.a], past.all);
+    expect(fixFlush.width - fix.width).toBeCloseTo(2 * IN, 12);
+    expect(fix.width).toBeCloseTo(24.25 * IN, 12);
+    expect(blindChecks([cab(1, "Base 1", { ...base42, blind: "right", blindWidth: 23 * IN })], past.all, false)).toEqual([]);
+  });
+  it("the owner's kitchen (2026-12-11): D1 · Blind base 60 and the sink 2 in clear of its fronts need 24 in, give 26 in, and are fine at 26 1/4 in", () => {
+    type Fixture = { cabinets: { id: number; name: string; stand: { origin: [number, number, number]; turnDegrees: number }; settings: Sizes }[] };
+    const all = (fixture as unknown as Fixture).cabinets.map((c) => {
+      const t = (c.stand.turnDegrees * Math.PI) / 180;
+      const [cs, sn] = [Math.cos(t), Math.sin(t)].map((v) => Math.round(v));
+      return cab(c.id, c.name, c.settings, { linear: [[cs, -sn, 0], [sn, cs, 0], [0, 0, 1]], translation: c.stand.origin });
+    });
+    const d1 = all.find((c) => c.name === "D1 · Blind base 60");
+    if (!d1) throw new Error("no D1 · Blind base 60");
+    expect(d1.sizes).toMatchObject({ blind: "right" });
+    expect(d1.sizes.blindWidth).toBeCloseTo(26.25 * IN, 9);
+    expect(blindChecks([d1], all, false)).toEqual([]);
+    expect(blindFixes([d1], all)).toEqual([]);
+    // The same kitchen with D1's blind width at 23 1/2 in: the sink's need and give show.
+    const narrow = blindChecks([{ ...d1, sizes: { ...d1.sizes, blindWidth: 23.5 * IN } }], all, false);
+    expect(narrow).toHaveLength(1);
+    expect(narrow[0]).toMatch(/^Sink base 59 stands round the corner in front of D1 · Blind base 60's fronts/);
+    expect(narrow[0]).toMatch(/less than the 24\.002 in that Sink base 59's depth and fronts take/);
+    expect(narrow[0]).toMatch(/at least 26 in \(/);
+  });
+});
+
 describe("geometry helper", () => {
   it("left is the exact mirror of right about W/2", () => {
     const s = blindBase(false);
