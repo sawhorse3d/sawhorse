@@ -4,13 +4,14 @@
 import { describe, expect, it } from "vitest";
 import { applyPreset, bandClash, defaults, normalize, plan, PRESETS, type Part, type Sizes } from "../../plugins/cabinet-generator/cabinet.js";
 import { blindIssue, blindLayout, blindStile } from "../../plugins/cabinet-generator/blind.js";
-import { blindChecks, blindFixes, checksAround, cornerPlace, stripDefault } from "../../plugins/cabinet-generator/blindrow.js";
+import { blindChecks, blindFixes, checksAround, CORNER_REACH, cornerPlace, stripDefault } from "../../plugins/cabinet-generator/blindrow.js";
 import { BASELINE } from "../../plugins/cabinet-generator/baseline.js";
 import { pack, unpack } from "../../plugins/cabinet-generator/keep.js";
 import { apply, IDENTITY, placeNext, type Cab } from "../../plugins/cabinet-generator/row.js";
 import { frontProud, planCabinet, trimEnds } from "../../plugins/cabinet-generator/trim.js";
 import { withUnit } from "../../plugins/cabinet-generator/filloffers.js";
 import { formatLength } from "../lib/units";
+import fixture from "./fixtures/owner-kitchen-2026-12-11.json";
 
 const IN = 0.0254;
 const MM = 0.001;
@@ -481,6 +482,46 @@ describe("the fix for a neighbour in front of a cabinet that is not blind enough
     expect(fix).toMatchObject({ id: 1, side: "right" });
     const planned = planCabinet({ ...drawers, blind: fix.side, blindWidth: fix.width }, false);
     expect(planned.error).toMatch(/A blind corner base takes the Doors layout/);
+  });
+});
+
+describe("a cabinet across the room is not round the corner of another", () => {
+  const base = applyPreset(defaults(false), "base", false);
+  /** Base 1, not blind; Base 2 turned at its right end, its box `gap` in front of Base 1's carcass front. */
+  const beyond = (gap: number) => {
+    const a = cab(1, "Base 1", base);
+    const next = applyPreset(defaults(false), "base", false);
+    const o = cab(2, "Base 2", next, placeNext(a, { ...next, ends: trimEnds(next) }, "cornerRight", gap));
+    return { a, o, all: [a, o] };
+  };
+  it("33.5 in clear of the fronts: no warning", () => {
+    const { a, all } = beyond(33.5 * IN);
+    expect(blindChecks([a], all, false)).toEqual([]);
+  });
+  it("2 in clear still warns", () => {
+    const { a, all } = beyond(2 * IN);
+    expect(blindChecks([a], all, false)).toHaveLength(1);
+    expect(blindChecks([a], all, false)[0]).toMatch(/^Base 2 stands round the corner in front of Base 1's fronts/);
+  });
+  it("exactly the reach still warns; the reach plus 1 mm does not", () => {
+    expect(CORNER_REACH).toBeCloseTo(6 * IN, 12);
+    const at = beyond(CORNER_REACH);
+    expect(blindChecks([at.a], at.all, false)).toHaveLength(1);
+    const past = beyond(CORNER_REACH + 1 * MM);
+    expect(blindChecks([past.a], past.all, false)).toEqual([]);
+  });
+  it("the owner's kitchen (2026-12-11): the trash cabinet across the walkway and Base 65 are not round A1 · Pantry 47's corner", () => {
+    type Fixture = { cabinets: { id: number; name: string; stand: { origin: [number, number, number]; turnDegrees: number }; settings: Sizes }[] };
+    const all = (fixture as unknown as Fixture).cabinets.map((c) => {
+      const t = (c.stand.turnDegrees * Math.PI) / 180;
+      const [cs, sn] = [Math.cos(t), Math.sin(t)].map((v) => Math.round(v));
+      return cab(c.id, c.name, c.settings, { linear: [[cs, -sn, 0], [sn, cs, 0], [0, 0, 1]], translation: c.stand.origin });
+    });
+    const pantry = all.find((c) => c.name === "A1 · Pantry 47");
+    if (!pantry) throw new Error("no A1 · Pantry 47");
+    const warnings = all.flatMap((c) => blindChecks([c], all, false));
+    expect(warnings.filter((w) => w.startsWith("B1 · Trash 55 stands round the corner in front of A1 · Pantry 47") || w.startsWith("Base 65 stands round the corner in front of A1 · Pantry 47"))).toEqual([]);
+    expect(warnings).toEqual([]);
   });
 });
 

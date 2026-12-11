@@ -11,6 +11,11 @@ const IN = 0.0254;
 const MM = 0.001;
 const E = 1e-6;
 
+/**
+ * The widest corner filler a read source names: JLC, "Setting Kitchen Cabinets": fillers come "in 3-inch and 6-inch widths". A starting value for how far a neighbour may stand off the fronts and still be round the corner, not a standard.
+ */
+export const CORNER_REACH = 6 * IN;
+
 /** @typedef {import("./cabinet.js").Sizes} Sizes */
 /** @typedef {import("./trim.js").Checked} Checked */
 /** @typedef {import("./row.js").Place} Place */
@@ -88,6 +93,8 @@ function blindGaps(row, all) {
       const hi = [0, 1, 2].map((k) => Math.max(...pts.map((p) => p[k])));
       const inFront = hi[1] <= TOUCH && Math.min(hi[0], c.width) - Math.max(lo[0], 0) > TOUCH && Math.min(hi[2], c.height) - Math.max(lo[2], 0) > TOUCH;
       if (!inFront) continue;
+      // A cabinet standing further off than the corner's reach is across the room, not round the corner.
+      if (-hi[1] > CORNER_REACH + E) continue;
       const side = (lo[0] + hi[0]) / 2 > c.width / 2 ? "right" : "left";
       const need = o.depth + frontProud(o.sizes);
       if (c.sizes.blind === side && c.sizes.blindWidth >= need - E) continue;
