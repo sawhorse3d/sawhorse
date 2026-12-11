@@ -259,6 +259,20 @@ pub const LOOKUP_MIN_SEGMENTS: usize = 48;
 /// s with the scans).
 pub const LOOKUP_CELL_MAX: usize = 256;
 
+/// #182: a segment whose chain (its ends and the vertices it is cut at) has at least this
+/// many vertices asks which of its pieces are already edges from one pass over the edges
+/// ([`Sketch::chain_pairs`]) when there is no lookup, instead of a scan for each piece.
+const CHAIN_PAIRS_MIN: usize = 8;
+
+#[cfg(test)]
+thread_local! {
+    /// #182, tests only: when set, [`Sketch::chain_pairs`] answers `None` on this thread, so
+    /// [`Sketch::add_segment_with`] asks [`Sketch::edge_between_with`] for every piece of its
+    /// chain, as the code before this change did: the reference the tests hold the new way
+    /// to.
+    static BEFORE_182: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Lane 53 (#65): most entries a [`Lookup`] for a sketch of `size` vertices and edges and a
 /// stroke of `segs` segments may hold: four for each of them, and 65,536 more. An entry is a
 /// key of 8 bytes in a cell's list, a cell (at most one per entry) a slot of about 48 bytes
@@ -1870,6 +1884,37 @@ impl Sketch {
         }
     }
 
+    /// #182: the vertex pairs (smaller id first) of every edge joining two of `chain`'s
+    /// vertices, from one pass over the edges, for [`Self::add_segment_with`] to ask whether
+    /// an edge joins two neighbours of a long chain when there is no lookup: asked of
+    /// [`Self::edge_between`], each of the chain's pieces read the edges, so a segment
+    /// crossing thousands of edges read the whole sketch thousands of times. `None` (ask
+    /// [`Self::edge_between_with`] for each piece) with a lookup, which answers from its
+    /// table of pairs, or for a chain of under [`CHAIN_PAIRS_MIN`] vertices. Only whether
+    /// such an edge exists is asked, never which, so the pieces drawn are the same.
+    fn chain_pairs(
+        &self,
+        chain: &[SVertexId],
+        look: &Option<Lookup>,
+    ) -> Option<std::collections::HashSet<(SVertexId, SVertexId)>> {
+        #[cfg(test)]
+        if BEFORE_182.with(std::cell::Cell::get) {
+            return None;
+        }
+        if look.is_some() || chain.len() < CHAIN_PAIRS_MIN {
+            return None;
+        }
+        let on: std::collections::HashSet<SVertexId> = chain.iter().copied().collect();
+        visit(self.edges.len());
+        Some(
+            self.edges
+                .values()
+                .filter(|[a, b]| on.contains(a) && on.contains(b))
+                .map(|&[a, b]| (a.min(b), a.max(b)))
+                .collect(),
+        )
+    }
+
     /// Resolve a segment endpoint: merge into a vertex, split an edge, or make a new vertex.
     fn snap_with(&mut self, p: DVec2, look: &mut Option<Lookup>) -> SVertexId {
         let near = match self.vertex_candidates(p, p, look) {
@@ -2007,12 +2052,27 @@ impl Sketch {
             .chain(std::iter::once(q))
             .collect();
         let mut created = Vec::new();
+        // #182: without a lookup, a long chain's pieces are asked of one set of the pairs
+        // joined among its vertices (each piece drawn here goes into it as it is drawn; a
+        // lookup can be dropped on the way but never gained, so the set holds while there
+        // is none).
+        let mut joined = self.chain_pairs(&chain, look);
         for w in chain.windows(2) {
             let (u, v) = (w[0], w[1]);
-            if u == v || self.edge_between_with(u, v, look).is_some() {
+            if u == v {
+                continue;
+            }
+            let there = match &joined {
+                Some(j) => j.contains(&(u.min(v), u.max(v))),
+                None => self.edge_between_with(u, v, look).is_some(),
+            };
+            if there {
                 continue;
             }
             let f = self.edges.insert([u, v]);
+            if let Some(j) = &mut joined {
+                j.insert((u.min(v), u.max(v)));
+            }
             self.looked_up(look, &[], &[f]);
             created.push((u, v));
         }
@@ -4658,6 +4718,204 @@ mod lookup_tests {
         let mut few = pairs[..64].to_vec();
         s.retain_live(&mut few);
         assert_eq!(few, scanned(&pairs[..64]), "64 pairs");
+    }
+
+    /// #182: case `seed` of [`moving_case`], as the property test above draws it from a run
+    /// seeded with `seed` (`RngSeed::Fixed`; proptest 1.12, as `Cargo.lock` pins it).
+    fn seeded_moving_case(seed: u64) -> (Sketch, u8, (f64, f64, f64, f64)) {
+        use proptest::strategy::ValueTree;
+        use proptest::test_runner::{Config, RngSeed, TestRunner};
+        let mut runner = TestRunner::new(Config {
+            rng_seed: RngSeed::Fixed(seed),
+            ..Config::default()
+        });
+        moving_case().new_tree(&mut runner).unwrap().current()
+    }
+
+    /// #182: what [`a_move_through_the_lookup_is_the_move_scanned`] checks, for one case:
+    /// the move through a lookup and by the scans leave the same sketch, keys and bits
+    /// included, or the same error. Returns the outcome's fingerprint (or error) and the
+    /// visits the scans counted ([`visits`]).
+    fn moved_both_ways(
+        s: &Sketch,
+        to: &BTreeMap<SVertexId, DVec2>,
+        anchor: &dyn Fn(DVec2) -> DVec2,
+        round: &dyn Fn(&Round) -> Option<(DVec2, f64)>,
+    ) -> (String, u64) {
+        let show = |r: Result<MovedSketch, SketchError>| match r {
+            Ok((a, t, p)) => format!("{}\n{t:?}\n{p:?}", fingerprint(&a)),
+            Err(e) => format!("{e:?}"),
+        };
+        let fast = show(s.with_moved_vertices_by(to, anchor, round, Some(true)));
+        let v = visits();
+        let slow = show(s.with_moved_vertices_by(to, anchor, round, Some(false)));
+        let read = visits() - v;
+        assert_eq!(fast, slow);
+        (slow, read)
+    }
+
+    /// [`moving_case`]'s move of case `seed`, as the property test makes it.
+    fn moved_case(seed: u64) -> (String, u64, usize) {
+        let (s, pick, map) = seeded_moving_case(seed);
+        let o = s.vertices.values().next().copied().unwrap_or(DVec2::ZERO);
+        let to: BTreeMap<SVertexId, DVec2> = s
+            .vertices
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| pick == 0 || i % (pick as usize + 1) == 0)
+            .map(|(_, (k, &p))| (k, mapped(p, o, map)))
+            .collect();
+        let anchor = |q: DVec2| mapped(q, o, map);
+        let round = |c: &Round| Some((mapped(c.centre, o, map), c.radius * map.3));
+        let (out, read) = moved_both_ways(&s, &to, &anchor, &round);
+        (out, read, s.edges.len())
+    }
+
+    /// #182: `n` lines 1 m long, 1 cm apart, and each one's right end moved to between the
+    /// lines' heights in another order (line `i`'s to just above line `37 i mod n`'s), so the
+    /// moved lines cross one another about `n * n / 4` times and each, drawn again, is cut
+    /// at up to `n` points: the case the random sketch of the issue was, by hand.
+    fn crossed_bundle(n: usize) -> (Sketch, BTreeMap<SVertexId, DVec2>) {
+        let mut s = Sketch::new(Plane::GROUND);
+        let lines: Vec<(Vec<DVec2>, bool)> = (0..n)
+            .map(|i| {
+                let y = 0.01 * i as f64;
+                (vec![DVec2::new(0.0, y), DVec2::new(1.0, y)], false)
+            })
+            .collect();
+        s.insert_polylines(&lines).unwrap();
+        let to = s
+            .vertices
+            .iter()
+            .filter(|(_, p)| p.x == 1.0)
+            .map(|(k, p)| {
+                let i = (p.y / 0.01).round() as usize;
+                (k, DVec2::new(1.0, 0.01 * ((37 * i) % n) as f64 + 0.003))
+            })
+            .collect();
+        (s, to)
+    }
+
+    /// #182: a move whose edges, drawn again, cross one another thousands of times leaves
+    /// the same sketch through a lookup, by the scans, and by the scans as the code before
+    /// this change asked for each piece of a chain (about 2,800 edges after it); the scans
+    /// count under a fifth of the visits they counted (about 400,000 against 2.6 million:
+    /// each piece of a long chain asked a scan of the edges of its own, so the redraw grew
+    /// with the crossings times the edges).
+    #[test]
+    fn a_bundle_moved_across_itself_is_the_same_every_way() {
+        let (s, to) = crossed_bundle(101);
+        let same = |q: DVec2| q;
+        let round = |_: &Round| None;
+        let (now, read) = moved_both_ways(&s, &to, &same, &round);
+        BEFORE_182.with(|b| b.set(true));
+        let v = visits();
+        let before = s.with_moved_vertices_by(&to, &same, &round, Some(false));
+        let read_before = visits() - v;
+        BEFORE_182.with(|b| b.set(false));
+        let (a, _, _) = before.as_ref().unwrap();
+        assert!(a.edges.len() > 2500, "{} edges", a.edges.len());
+        let before = match before {
+            Ok((a, t, p)) => format!("{}\n{t:?}\n{p:?}", fingerprint(&a)),
+            Err(e) => format!("{e:?}"),
+        };
+        assert_eq!(now, before);
+        assert!(
+            read <= 500_000 && read_before >= 5 * read,
+            "{read} visits by the scans, {read_before} before"
+        );
+    }
+
+    /// #182: the smaller of the slow sketches the generator makes, kept in every run (case
+    /// 1120: 979 edges, a turn of one vertex in four of them; the move is refused as
+    /// degenerate after the repair's last round). Both ways give the same refusal; the
+    /// scans count about 92 million visits, where the code before this change counted
+    /// about 2.1 billion.
+    #[test]
+    fn a_slow_random_move_is_the_same_both_ways() {
+        let (out, read, edges) = moved_case(1120);
+        assert_eq!(edges, 979);
+        assert_eq!(out, "Degenerate");
+        assert!(read <= 100_000_000, "{read}");
+    }
+
+    /// #182: cases 0 to 99 of [`moving_case`] with at most 400 edges, each moved and
+    /// copied (as the property tests above move and copy them) by the scans, and by the
+    /// scans as the code before this change asked for each piece of a chain: the same
+    /// sketch or the same error every time, and fewer visits in all.
+    #[test]
+    fn random_moves_and_copies_are_drawn_as_before() {
+        let both = |f: &dyn Fn() -> String| {
+            let v = visits();
+            let now = f();
+            let read = visits() - v;
+            BEFORE_182.with(|b| b.set(true));
+            let v = visits();
+            let before = f();
+            let read_before = visits() - v;
+            BEFORE_182.with(|b| b.set(false));
+            assert_eq!(now, before);
+            (read, read_before)
+        };
+        let (mut cases, mut read, mut read_before) = (0, 0, 0);
+        for seed in 0..100 {
+            let (s, pick, map) = seeded_moving_case(seed);
+            if s.edges.len() > 400 {
+                continue;
+            }
+            cases += 1;
+            let o = s.vertices.values().next().copied().unwrap_or(DVec2::ZERO);
+            let chosen = |i: usize| pick == 0 || i.is_multiple_of(pick as usize + 1);
+            let to: BTreeMap<SVertexId, DVec2> = s
+                .vertices
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| chosen(*i))
+                .map(|(_, (k, &p))| (k, mapped(p, o, map)))
+                .collect();
+            let anchor = |q: DVec2| mapped(q, o, map);
+            let round = |c: &Round| Some((mapped(c.centre, o, map), c.radius * map.3));
+            let at = |v: SVertexId| mapped(s.vertices[v], o, map);
+            let segs: Vec<(DVec2, DVec2)> = s
+                .edges
+                .values()
+                .enumerate()
+                .filter(|(i, _)| chosen(*i))
+                .map(|(_, &[a, b])| (at(a), at(b)))
+                .collect();
+            let moved = || match s.with_moved_vertices_by(&to, &anchor, &round, Some(false)) {
+                Ok((a, t, p)) => format!("{}\n{t:?}\n{p:?}", fingerprint(&a)),
+                Err(e) => format!("{e:?}"),
+            };
+            let copied = || match s.with_segments_by(&segs, Some(false)) {
+                Ok(Some((a, t))) => format!("{}\n{t:?}", fingerprint(&a)),
+                other => format!("{:?}", other.map(|x| x.is_some())),
+            };
+            for (r, b) in [both(&moved), both(&copied)] {
+                read += r;
+                read_before += b;
+            }
+        }
+        assert!(cases > 70, "{cases} cases");
+        assert!(read < read_before, "{read} visits, {read_before} before");
+    }
+
+    /// #182: the slowest moves the generator was seen to make, kept but not run by default
+    /// (each a turn about the sketch's first point, refused as degenerate after the repair's
+    /// last round), both ways. In a debug build in WSL, measured once, on one desktop
+    /// machine: case 19458 (4,700 edges, one vertex in two turned, 602,042 edges once drawn
+    /// again) took about 720 s before this change and about 140 s now, most of it in the
+    /// scans of every edge for each segment drawn again, for its crossings and for the
+    /// crossings it merges; case 2968 (1,780 edges) took about 35 s and 26 s, most of it now
+    /// in the repair's rounds. Run with
+    /// `cargo test -p sawhorse-kernel --lib slowest -- --ignored`.
+    #[test]
+    #[ignore]
+    fn the_slowest_random_moves_are_the_same_both_ways() {
+        for seed in [19458, 2968] {
+            let (out, _, _) = moved_case(seed);
+            assert_eq!(out, "Degenerate", "case {seed}");
+        }
     }
 }
 
