@@ -632,11 +632,13 @@ export const PRESETS = [
   { id: "mixed", label: "Base · drawer over 2 doors", name: "Base", layout: "mixed", shelves: 1, drawers: 1, base: "toekick", in: [24, 34.5, 23.25], mm: [600, 870, 560], doorPullFrom: "top", top: "stretchers", doors: "two" },
   // One bin: two Rev-A-Shelf bins need 27 in side by side, and front to back more depth than
   // a 21 in runner's box (their own double units ride 22 in slides).
-  { id: "trash", label: "Trash pull-out · one 50 qt bin", name: "Trash", layout: "trash", shelves: 0, drawers: 1, base: "toekick", in: [18, 34.5, 23.25], mm: [450, 870, 560], drawerPull: "top", top: "stretchers", trashBins: "one", bin: "rv50" },
-  // Rev-A-Shelf's kit takes an 11-3/4 to 15 in opening, 21-3/4 in deep inside: a 15 in box is 13 1/2
-  // inside (400 mm: 364). 560 mm deep leaves 542 inside, short of 552.45; an inset front takes
-  // its 18 mm more, so 590 (23 1/4 in leaves 21 13/16 with an inset front).
-  { id: "trash-kit", label: "Trash pull-out · Rev-A-Shelf 50 qt kit", name: "Trash", layout: "trash", shelves: 0, drawers: 1, base: "toekick", in: [15, 34.5, 23.25], mm: [400, 870, 590], drawerPull: "top", top: "stretchers", trashBins: "one", bin: "rv50", trashUnit: "rv-4vlwcsc" },
+  { id: "trash", label: "Trash pull-out · built here, Blum runners", name: "Trash", layout: "trash", shelves: 0, drawers: 1, base: "toekick", in: [18, 34.5, 23.25], mm: [450, 870, 560], drawerPull: "top", top: "stretchers", trashBins: "one", bin: "rv50" },
+  // The slim trash base: Rev-A-Shelf's 4WCSC takes a 12 in opening, 22-1/8 in deep inside. The
+  // least is 12 in plus both sides (13.504 on the owner's 0.752 in sheet), rounded up to a clean
+  // 13 3/4 in at the owner's word: 12.25 inside on 3/4 in sides, 12.03 even with 0.86 in. 350 mm is
+  // 314 inside on 18 mm. 24 in deep (the owner's): 23.28 inside on 23/32 in, 22.56 with an inset
+  // front; 23 1/4 in would leave 21.81 with one. 610 mm: 592 inside, 574 inset.
+  { id: "trash-kit", label: "Trash pull-out · slim, Rev-A-Shelf 4WCSC", name: "Trash", layout: "trash", shelves: 0, drawers: 1, base: "toekick", in: [13.75, 34.5, 24], mm: [350, 870, 610], drawerPull: "top", top: "stretchers", trashBins: "one", bin: "rv50", trashUnit: "rv-4wcsc" },
   { id: "wall", label: "Wall cabinet · doors, nailers", name: "Wall", layout: "doors", shelves: 2, drawers: 0, base: "none", in: [30, 30, 12], mm: [600, 720, 300], doorPullFrom: "bottom", doorPullEnd: [2.5, 64], nailers: "both", hingeInset: [3.5, 50] },
   { id: "tall", label: "Tall pantry · needs sheets over 4 ft", name: "Pantry", layout: "doors", shelves: 4, drawers: 0, base: "toekick", in: [24, 84, 23.25], mm: [600, 2100, 560], doorPullFrom: "bottom", doorPullEnd: [30, 760], nailers: "top" },
   { id: "pantry", label: "Pull-out pantry · trays below, shelves above", name: "Pantry", layout: "sections", shelves: 0, drawers: 0, base: "toekick", in: [24, 84, 23.25], mm: [600, 2100, 560], nailers: "top" },

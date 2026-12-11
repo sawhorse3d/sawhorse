@@ -5,7 +5,9 @@ import { describe, expect, it } from "vitest";
 import { applyPreset, defaults, normalize, plan, TRASH_KITS, type Sizes } from "../../plugins/cabinet-generator/cabinet.js";
 
 const IN = 0.0254;
-const kit = (over: Partial<Sizes> = {}, m = false): Sizes => normalize({ ...applyPreset(defaults(m), "trash-kit", m), ...over }, m);
+// The 4VLWCSC cabinet as the preset made it before the preset moved to the 4WCSC: 15 in (400 mm), 23 1/4 in (590 mm) deep.
+const kit = (over: Partial<Sizes> = {}, m = false): Sizes =>
+  normalize({ ...applyPreset(defaults(m), "trash-kit", m), trashUnit: "rv-4vlwcsc", width: m ? 0.4 : 15 * IN, depth: m ? 0.59 : 23.25 * IN, ...over }, m);
 const names = (s: Sizes, m = false) => plan(s, m).parts.flatMap((p) => p.copies.map((c) => c.name ?? p.name));
 
 describe("Rev-A-Shelf 4VLWCSC-1550DM-1", () => {
@@ -16,7 +18,7 @@ describe("Rev-A-Shelf 4VLWCSC-1550DM-1", () => {
     expect(K.sku).toBe("4VLWCSC-1550DM-1");
   });
 
-  it("the preset builds: a 15 in box, one front carrying the kit, no drawer box and no runner holes", () => {
+  it("a 15 in box builds: one front carrying the kit, no drawer box and no runner holes", () => {
     const s = kit();
     expect(s.width).toBeCloseTo(15 * IN, 12);
     const p = plan(s, false);
@@ -57,7 +59,7 @@ describe("Rev-A-Shelf 4VLWCSC-1550DM-1", () => {
     expect(plan(kit(), false).rows.some((r) => /listed for openings/.test(r[1]))).toBe(false);
   });
 
-  it("metric: the preset is 590 deep, enough with an inset front", () => {
+  it("metric: 590 deep is enough with an inset front", () => {
     expect(plan(kit({}, true), true).error).toBeNull();
     expect(plan(kit({ front: "inset" }, true), true).error).toBeNull();
     expect(plan(kit({ depth: 0.56 }, true), true).error).toMatch(/of depth inside/);
@@ -104,6 +106,20 @@ describe("Rev-A-Shelf 4WCSC-1550DM-1", () => {
     // 34 1/2 tall less two 0.752 rails is 32.996; a 9.371 in kick leaves 23.625.
     expect(plan(slim({ toeKick: 9.37 * IN }), false).error).toBeNull();
     expect(plan(slim({ toeKick: 9.4 * IN }), false).error).toMatch(/of height inside/);
+  });
+
+  it("the slim preset is 13 3/4 x 24 in (350 x 610 mm), and builds with an overlay or an inset front", () => {
+    const pre = (m: boolean, over: Partial<Sizes> = {}) => normalize({ ...applyPreset(defaults(m), "trash-kit", m), ...over }, m);
+    const s = pre(false);
+    expect(s.trashUnit).toBe("rv-4wcsc");
+    expect(s.width).toBeCloseTo(13.75 * IN, 12);
+    expect(s.depth).toBeCloseTo(24 * IN, 12);
+    for (const m of [false, true]) {
+      expect(plan(pre(m), m).error).toBeNull();
+      expect(plan(pre(m, { front: "inset" }), m).error).toBeNull();
+    }
+    // On the owner's sheet: 13.75 - 1.504 = 12.246 in inside.
+    expect(plan(pre(false, { thickness: t, frontThickness: t }), false).rows.find((r) => r[0] === "Trash pull-out")![1]).toMatch(/this box is 311 mm \(12\.246 in\) x/);
   });
 
   it("the 4VLWCSC cabinet already saved is the same with the 4WCSC beside it", () => {

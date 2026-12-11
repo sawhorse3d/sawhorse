@@ -159,7 +159,8 @@ It keeps everything else you have set: the thicknesses and the grain, the joiner
 | Drawer base · 3 drawers | Three drawers on Blum runners |
 | Sink base · 2 doors, open top | Two doors, stretchers, no shelf |
 | Base · drawer over 2 doors | A drawer front 6 in (150 mm) tall over a pair of doors |
-| Trash pull-out · one 50 qt bin | A full-height pull-out with a bin frame cut for one Rev-A-Shelf 50 qt bin |
+| Trash pull-out · built here, Blum runners | A full-height pull-out with a bin frame cut for one Rev-A-Shelf 50 qt bin |
+| Trash pull-out · slim, Rev-A-Shelf 4WCSC | A plain 13 3/4 x 24 in box with one front, for the bought 4WCSC-1550DM-1 |
 | Wall cabinet · doors, nailers | Doors, shelves and rear nailers to screw it to the wall |
 | Tall pantry · needs sheets over 4 ft | Doors and shelves, 84 in tall: its sides, its door and its back need a sheet over 4 ft (see the track saw) |
 | Open shelves · no doors | No doors |

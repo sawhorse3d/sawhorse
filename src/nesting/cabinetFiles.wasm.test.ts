@@ -6,7 +6,10 @@
 // cabinetFiles.snapshot.json. Taken on 2026-12-05 before the upstream 0.1.0-alpha.7 merge and
 // unchanged by it. A change that moves one of these says why in its commit and updates the
 // snapshot with UPDATE_SNAPSHOT=1. The same cabinets saved by the kernel before that merge
-// (tests/fixtures/cabinets-alpha6) must open to exactly the same files. Needs `npm run wasm`.
+// (tests/fixtures/cabinets-alpha6) must open to exactly the files they made then
+// (the snapshot, with cabinetFiles.saved.snapshot.json over it: the files of a preset that has
+// changed since, as trash-kit did on 2026-12-11, as the saved cabinet made them. Never updated:
+// a later preset does not change a cabinet already saved). Needs `npm run wasm`.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -28,6 +31,7 @@ import { cncDxfOptions } from "./tool-layers";
 const built = existsSync(path.join(pkg, "sawhorse_wasm_bg.wasm"));
 const run = built || process.env.REQUIRE_KERNEL ? describe : describe.skip;
 const file = path.resolve(__dirname, "cabinetFiles.snapshot.json");
+const savedFile = path.resolve(__dirname, "cabinetFiles.saved.snapshot.json");
 /** The same cabinets, each saved as .shz by 0.1.0-alpha.6 (the kernel before the upstream merge). */
 const fixtures = path.resolve(__dirname, "../../tests/fixtures/cabinets-alpha6");
 const sha = (s: string | Uint8Array) => createHash("sha256").update(s).digest("hex").slice(0, 16);
@@ -99,7 +103,7 @@ run("every starting cabinet's cut files", () => {
   }, 300_000);
 
   it("and the same cabinets saved by 0.1.0-alpha.6 open to exactly those files", async () => {
-    const want = JSON.parse(readFileSync(file, "utf8")) as Record<string, string>;
+    const want = { ...JSON.parse(readFileSync(file, "utf8")), ...JSON.parse(readFileSync(savedFile, "utf8")) } as Record<string, string>;
     const keys = [...new Set(Object.keys(want).map((k) => k.split("/")[0]))];
     expect(keys.length).toBe(PRESETS.length * 4);
     for (const key of keys) {

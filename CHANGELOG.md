@@ -8,6 +8,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - **Rev-A-Shelf 4WCSC-1550DM-1 as a bought pull-out.** Pull-out now offers the full-line unit (Blum slides, one 50 qt bin) beside the Value Line 4VLWCSC. The box is refused under 12 x 22 1/8 x 23 5/8 in inside, with the width that works: on 0.752 in sheet, 13 1/2 in is 11.996 in inside and is refused; 13 9/16 in builds. Each choice shows the opening it needs. A cabinet saved with the 4VLWCSC is unchanged. Sources: `docs/research/hardware-sources.md`.
 
+### Changed (Slim trash pull-out, 2026-12-11)
+
+- **The two trash starting points say which is which.** "Trash pull-out · one 50 qt bin" is now **built here, Blum runners** (18 in), and "Rev-A-Shelf 50 qt kit" is now **slim, Rev-A-Shelf 4WCSC**: 13 3/4 x 24 in (350 x 610 mm), the 4WCSC's 12 in opening plus the sides, rounded up to a clean size, and deep enough for an inset front. A cabinet already made from the old kit preset (the 4VLWCSC, 15 in) opens and cuts exactly as before, and a test opens the cabinets saved by 0.1.0-alpha.6 against their files as they were.
+
 ### Fixed (Blind corner reach, 2026-12-11)
 
 - **A cabinet across the room is not round the corner.** A cabinet turned a quarter in front of another's fronts counted as round the corner however far off it stood: the owner's kitchen warned that the trash cabinet across the walkway, 33 1/2 in clear of A1 · Pantry 47's fronts, needed a 57.5 in blind width, and that Base 65 needed 119.75 in. Now a cabinet counts only within 6 in of the fronts (`CORNER_REACH`, a starting value: JLC's widest filler). Sources: `docs/research/blind-corner-sources.md`.

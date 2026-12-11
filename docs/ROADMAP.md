@@ -144,7 +144,7 @@ Ordered in December 2026: 70 Blum 71B3550 hinges and 70 173L8100 plates, 18 pair
 | The planner's hardware is the order's | In an inch document every door takes 71B3550 hinges on 173L8100 plates, bored for them, and every drawer on a 23 1/4 in deep base takes the 21 in 563H5330B with T51.1901 devices. Checked by running the planner on the starting cabinets. | Already so |
 | The ordered runner, not the longest that fits | Project setup's **Apply** starts new inch cabinets on the 21 in runner; a drawer cabinet too shallow for it is refused. A cabinet already made keeps its own. | Built |
 | What the kitchen needs against what was ordered | The shopping list has the order on hand and says what is short. | Built |
-| The bought waste pull-out | **Trash pull-out · Rev-A-Shelf 50 qt kit**: a plain box with one front on the unit's own brackets. Refused under 11 3/4 in inside, a retailer's frameless figure (`docs/research/hardware-sources.md`); another lists 11 1/2. Measure the unit before cutting. | Built |
+| The bought waste pull-out | **Trash pull-out · slim, Rev-A-Shelf 4WCSC**: a plain 13 3/4 x 24 in box with one front on the unit's own brackets, refused under 12 x 22 1/8 x 23 5/8 in inside. The ordered 4VLWCSC stays under Pull-out (11 3/4 in inside). Retailers' figures (`docs/research/hardware-sources.md`): measure the unit before cutting. | Built |
 
 ## 2d. Sinks and mixed cabinets
 

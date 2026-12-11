@@ -468,12 +468,12 @@ describe("the defaults are unchanged", () => {
     "in/trash/inset": "bd0456deb59a0d96",
     "in/trash/band": "e54cd5371901c848",
     "in/trash/nohw": "f5d9d28f63fb939a",
-    "in/trash-kit/plain": "bd6fe9f395e216b2",
-    "in/trash-kit/butt": "06ff0dd0ef925ccf",
-    "in/trash-kit/fixed": "bd6fe9f395e216b2",
-    "in/trash-kit/inset": "0876cd87a092cea8",
-    "in/trash-kit/band": "294d829c807e4429",
-    "in/trash-kit/nohw": "844d1f219772679e",
+    "in/trash-kit/plain": "0c52f02bcc39d803",
+    "in/trash-kit/butt": "c7710f433341b35e",
+    "in/trash-kit/fixed": "0c52f02bcc39d803",
+    "in/trash-kit/inset": "c5866b4eacdfadac",
+    "in/trash-kit/band": "9ca9e56f3e52ff18",
+    "in/trash-kit/nohw": "50550d00145fc0ff",
     "in/wall/plain": "9b237d0e67ac2716",
     "in/wall/butt": "ab81fcb49a08f8e4",
     "in/wall/fixed": "aeb9594bc5ab03df",
@@ -522,12 +522,12 @@ describe("the defaults are unchanged", () => {
     "mm/trash/inset": "86a087050c604a14",
     "mm/trash/band": "40d5b091390c0e9d",
     "mm/trash/nohw": "ddb2589d865f1892",
-    "mm/trash-kit/plain": "9e34622a825e7efc",
-    "mm/trash-kit/butt": "494687da7b1daf2f",
-    "mm/trash-kit/fixed": "9e34622a825e7efc",
-    "mm/trash-kit/inset": "41c97e36d694a578",
-    "mm/trash-kit/band": "6e6a5822a567181c",
-    "mm/trash-kit/nohw": "fbf994ddf4c55a9f",
+    "mm/trash-kit/plain": "2fb042729977e2a6",
+    "mm/trash-kit/butt": "3804ea301f6a7a27",
+    "mm/trash-kit/fixed": "2fb042729977e2a6",
+    "mm/trash-kit/inset": "43b195b5c748f3a0",
+    "mm/trash-kit/band": "b581bfa44b37d035",
+    "mm/trash-kit/nohw": "fc253dcbffeaac41",
     "mm/wall/plain": "5c2976679e0e6b4e",
     "mm/wall/butt": "c1da0a99b89cdd86",
     "mm/wall/fixed": "423b9d381fbc2243",
@@ -563,7 +563,8 @@ describe("the defaults are unchanged", () => {
     // nailers' dados and the rail notch moved with it, and the shop sheet gained its outline rows.
     // The nailers' dados and the groove ends (clamped to 3 mm of wood) and the Hand rows moved with the audit fixes.
     // What the cabinets' geometry is now is checked by cabinet-assembly-verify.test.ts.
-    // trash-kit (Rev-A-Shelf's bought pull-out) was added with every other plan unchanged.
+    // trash-kit (Rev-A-Shelf's bought pull-out) was added with every other plan unchanged; it moved
+    // to the 4WCSC, 13 3/4 x 24 in, on 2026-12-11, again with every other plan unchanged.
     expect(got).toEqual(PINNED);
     for (const metric of [false, true]) expect(defaults(metric)).toMatchObject({ dados: true, fastener: "none", lineBoring: "shelves", confirmatLength: 50 });
   });
