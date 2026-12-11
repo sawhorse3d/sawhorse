@@ -97,7 +97,8 @@ function blindGaps(row, all) {
       if (!inFront) continue;
       // A cabinet standing further off than the corner's reach is across the room, not round the corner.
       if (-hi[1] > CORNER_REACH + E) continue;
-      const side = (lo[0] + hi[0]) / 2 > c.width / 2 ? "right" : "left";
+      // The end is the one the neighbour's back points to: its depth axis (y) in c's axes, column 1 of r.
+      const side = r.linear[0][1] > 0 ? "right" : "left";
       // The box's edge across c, from the end the blind width starts at; the fronts stand proud of the box toward c's door.
       const box = side === "right" ? c.width - lo[0] : hi[0];
       const need = box + frontProud(o.sizes);

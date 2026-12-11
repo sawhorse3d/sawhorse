@@ -579,6 +579,16 @@ describe("the blind width a corner needs is read from where the neighbour stands
     expect(fix.width).toBeCloseTo(24.25 * IN, 12);
     expect(blindChecks([cab(1, "Base 1", { ...base42, blind: "right", blindWidth: 23 * IN })], past.all, false)).toEqual([]);
   });
+  it("the end is the one the neighbour's back points to: 24 in base, pulled 5 in off the right wall is right, its mirror left", () => {
+    const pulledRight = corner("cornerRight", base, 3 * IN, -5 * IN);
+    const [r] = blindFixes([pulledRight.a], pulledRight.all);
+    expect(r.side).toBe("right");
+    expect(r.width).toBeCloseTo(31.25 * IN, 12);
+    const pulledLeft = corner("cornerLeft", base, 3 * IN, 5 * IN);
+    const [l] = blindFixes([pulledLeft.a], pulledLeft.all);
+    expect(l.side).toBe("left");
+    expect(l.width).toBeCloseTo(31.25 * IN, 12);
+  });
   it("the owner's kitchen (2026-12-11): D1 · Blind base 60 and the sink 2 in clear of its fronts need 24 in, give 26 in, and are fine at 26 1/4 in", () => {
     type Fixture = { cabinets: { id: number; name: string; stand: { origin: [number, number, number]; turnDegrees: number }; settings: Sizes }[] };
     const all = (fixture as unknown as Fixture).cabinets.map((c) => {
