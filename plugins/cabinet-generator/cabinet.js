@@ -36,7 +36,7 @@ const MM = 0.001;
 /** @typedef {"one" | "side" | "deep"} TrashBins */
 /** @typedef {"rv35" | "rv50" | "rv27" | "custom"} Bin */
 /** A trash pull-out built here (a Blum-runner tray with a bin frame), or a bought unit that screws
- * to the cabinet's floor and carries the front (TRASH_KITS). @typedef {"built" | "rv-4vlwcsc"} TrashUnit */
+ * to the cabinet's floor and carries the front (TRASH_KITS). @typedef {"built" | "rv-4vlwcsc" | "rv-4wcsc"} TrashUnit */
 /** @typedef {"overlay" | "inset"} Front */
 /** @typedef {"toekick" | "none"} Base */
 /** @typedef {"tandem" | "movento"} Slides */
@@ -471,8 +471,9 @@ export const BINS = {
  * quoted in docs/research/hardware-sources.md.
  * - `open`: the least opening, frameless (W&W Hardware: 11-3/4 in frameless, 11-1/2 face frame;
  *   Ferguson and Woodworker Express: 21-3/4 deep, 24 high).
- * - `widest`: the widest opening the maker lists it for (Ferguson: 11-1/2 to 15 in), a check.
- * @type {Record<Exclude<TrashUnit, "built">, { label: string, sku: string, item: string, open: { width: number, depth: number, height: number }, widest: number, unit: [number, number, number] }>}
+ * - `widest`: the widest opening the maker lists it for (Ferguson: 11-1/2 to 15 in), a check;
+ *   null when no read page gives one.
+ * @type {Record<Exclude<TrashUnit, "built">, { label: string, sku: string, item: string, open: { width: number, depth: number, height: number }, widest: number | null, unit: [number, number, number] }>}
  */
 export const TRASH_KITS = {
   "rv-4vlwcsc": {
@@ -482,6 +483,17 @@ export const TRASH_KITS = {
     open: { width: 11.75, depth: 21.75, height: 24 },
     widest: 15,
     unit: [11.5, 21.5, 23 + 17 / 32],
+  },
+  // The full line (Blum slides), not the Value Line: a 12 in opening. BeyondStyle's listing (read):
+  // "Minimum Cabinet Opening for a face frame/ frameless cabinet is 12"W x 22.125"D x 23.625"H";
+  // the unit "12"W x 22.03"D x 23.38"H". No widest opening was found.
+  "rv-4wcsc": {
+    label: "Rev-A-Shelf 4WCSC-1550DM-1",
+    sku: "4WCSC-1550DM-1",
+    item: "Rev-A-Shelf bottom-mount pull-out: one 50 qt bin, Blum soft-close slides, door-mount brackets",
+    open: { width: 12, depth: 22.125, height: 23.625 },
+    widest: null,
+    unit: [12, 22.03, 23.38],
   },
 };
 /** A cutout is the bin's minimum opening plus this all round (a rim overhangs it by about 0.45 in). A starting value: no maker's or standard's figure was found (audit 2026-12-05). */
@@ -880,7 +892,7 @@ export function normalize(saved, metric) {
     nailers: pick("nailers", /** @type {const} */ (["none", "top", "both"])),
     nailerHeight: num("nailerHeight"),
     trashBins: pick("trashBins", /** @type {const} */ (["one", "side", "deep"])),
-    trashUnit: pick("trashUnit", /** @type {const} */ (["built", "rv-4vlwcsc"])),
+    trashUnit: pick("trashUnit", /** @type {const} */ (["built", "rv-4vlwcsc", "rv-4wcsc"])),
     bin: pick("bin", /** @type {const} */ (["rv35", "rv50", "rv27", "custom"])),
     shelfType: pick("shelfType", /** @type {const} */ (["fixed", "adjustable", "slots"])),
     // Only a cabinet with slots keeps their spacing: every other cabinet is stored as before.
@@ -2454,7 +2466,7 @@ function build(s, metric) {
     if (depthIn < need(kit.open.depth) - 1e-9) throw new Error(`The ${kit.label} needs ${both(need(kit.open.depth))} of depth inside; this one has ${both(depthIn)}. Make the cabinet deeper.`);
     if (highIn < need(kit.open.height) - 1e-9) throw new Error(`The ${kit.label} needs ${both(need(kit.open.height))} of height inside; this one has ${both(highIn)}. Make the cabinet taller or the toe kick lower.`);
     note("Trash pull-out", `${kit.label}: screws to the bottom, the front on its door-mount brackets. Needs ${kit.open.width} x ${kit.open.depth} x ${kit.open.height} in inside (W x D x H); this box is ${both(innerW)} x ${both(depthIn)} x ${both(highIn)}. Nothing drilled for it`, "-", "-", "Hardware");
-    if (innerW > need(kit.widest) + 1e-9) note("Trash pull-out", `${both(innerW)} inside: the ${kit.label} is listed for openings up to ${kit.widest} in, and is ${kit.unit[0]} in wide. Center it, or make the cabinet narrower`, "-", "-", "Check");
+    if (kit.widest !== null && innerW > need(kit.widest) + 1e-9) note("Trash pull-out", `${both(innerW)} inside: the ${kit.label} is listed for openings up to ${kit.widest} in, and is ${kit.unit[0]} in wide. Center it, or make the cabinet narrower`, "-", "-", "Check");
     const fb = shopBox(frontBox(bands.indexOf(band), tf), step, true, frontCut);
     const fw = fb.x1 - fb.x0;
     const fh = fb.z1 - fb.z0;

@@ -8,7 +8,7 @@ export type DoorCount = "auto" | "one" | "two";
 export type HingeSide = "left" | "right";
 export type Nailers = "none" | "top" | "both";
 export type TrashBins = "one" | "side" | "deep";
-export type TrashUnit = "built" | "rv-4vlwcsc";
+export type TrashUnit = "built" | "rv-4vlwcsc" | "rv-4wcsc";
 /** A Rev-A-Shelf bin (sized from its drawing), or one measured by hand. */
 export type Bin = "rv35" | "rv50" | "rv27" | "custom";
 export type Front = "overlay" | "inset";
@@ -245,7 +245,7 @@ export interface Runner {
   extra?: string;
 }
 export const RUNNERS: Record<Slides, Runner>;
-export const TRASH_KITS: Record<Exclude<TrashUnit, "built">, { label: string; sku: string; item: string; open: { width: number; depth: number; height: number }; widest: number; unit: [number, number, number] }>;
+export const TRASH_KITS: Record<Exclude<TrashUnit, "built">, { label: string; sku: string; item: string; open: { width: number; depth: number; height: number }; widest: number | null; unit: [number, number, number] }>;
 export const BINS: Record<Exclude<Bin, "custom">, { label: string; rim: [number, number]; height: number; drop: number; cut: [number, number] }>;
 export const RUNNERS_EU: Record<Slides, Runner>;
 export function runnerLine(s: { slides: Slides; catalog: Catalog }): Runner;

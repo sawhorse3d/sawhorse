@@ -571,7 +571,7 @@ function details() {
       if (s.doors !== "two") out.push(pick("hingeSide", "Hinge side", s.hingeSide, [["left", "Left"], ["right", "Right"]]));
     }
     if (s.layout === "doors" && (s.top === "stretchers" || apronOn(s))) out.push(...sinkFields(s));
-    if (isTrash()) out.push(pick("trashUnit", "Pull-out", s.trashUnit, [["built", "Built here · Blum runners"], ...Object.entries(TRASH_KITS).map(([k, x]) => /** @type {[string, string]} */ ([k, `${x.label} · bought`]))]));
+    if (isTrash()) out.push(pick("trashUnit", "Pull-out", s.trashUnit, [["built", "Built here · Blum runners"], ...Object.entries(TRASH_KITS).map(([k, x]) => /** @type {[string, string]} */ ([k, `${x.label} · bought, ${x.open.width} in inside`]))]));
     if (isKit()) {
       const k = TRASH_KITS[/** @type {keyof typeof TRASH_KITS} */ (s.trashUnit)];
       out.push(help(`Needs ${k.open.width} × ${k.open.depth} × ${k.open.height} in inside. One 50 qt bin; screws to the bottom, front on its brackets.`));

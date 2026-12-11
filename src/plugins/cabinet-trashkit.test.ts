@@ -69,6 +69,50 @@ describe("Rev-A-Shelf 4VLWCSC-1550DM-1", () => {
   });
 });
 
+describe("Rev-A-Shelf 4WCSC-1550DM-1", () => {
+  const K = TRASH_KITS["rv-4wcsc"];
+  // The owner's carcass sheet, as measured: 0.752 in.
+  const t = 0.752 * IN;
+  const slim = (over: Partial<Sizes> = {}) => normalize({ ...applyPreset(defaults(false), "trash", false), trashUnit: "rv-4wcsc", thickness: t, frontThickness: t, width: 13.5625 * IN, ...over }, false);
+
+  it("the sizes are BeyondStyle's (12 x 22-1/8 x 23-5/8 in inside, face frame or frameless)", () => {
+    expect(K.open).toEqual({ width: 12, depth: 22.125, height: 23.625 });
+    expect(K.sku).toBe("4WCSC-1550DM-1");
+    expect(K.widest).toBeNull();
+  });
+
+  it("13 1/2 in on 0.752 in sides is 11.996 in inside: refused, with the width that works", () => {
+    // 13.5 - 2 x 0.752 = 11.996 < 12. Least: 12 + 1.504 = 13.504 in (343.0 mm).
+    expect(plan(slim({ width: 13.5 * IN }), false).error).toMatch(/needs 304\.8 mm \(12\.000 in\) inside a frameless box; this one is 304\.7 mm \(11\.996 in\) inside\. Make the cabinet at least 343 mm \(13\.504 in\) wide/);
+    expect(plan(slim({ width: 13.504 * IN }), false).error).toBeNull();
+  });
+
+  it("13 9/16 in by 23 1/4 in deep builds: one front carrying the kit, no runners, no widest-opening check", () => {
+    const s = slim();
+    const p = plan(s, false);
+    expect(p.error).toBeNull();
+    expect(p.runner).toBeNull();
+    const front = p.parts.find((x) => x.name === "Drawer front")!;
+    expect(front.bom).toEqual(expect.arrayContaining([expect.objectContaining({ sku: "4WCSC-1550DM-1", qty: 1 })]));
+    expect(p.rows.some((r) => /listed for openings/.test(r[1]))).toBe(false);
+    // Inside 13.5625 - 1.504 = 12.0585 in wide.
+    expect(p.rows.find((r) => r[0] === "Trash pull-out")![1]).toMatch(/Needs 12 x 22\.125 x 23\.625 in inside .* this box is 306\.3 mm \(12\.059 in\) x/);
+  });
+
+  it("needs 22-1/8 in of depth and 23-5/8 in of height inside", () => {
+    expect(plan(slim({ depth: 22.5 * IN }), false).error).toMatch(/needs 562 mm \(22\.125 in\) of depth inside/);
+    // 34 1/2 tall less two 0.752 rails is 32.996; a 9.371 in kick leaves 23.625.
+    expect(plan(slim({ toeKick: 9.37 * IN }), false).error).toBeNull();
+    expect(plan(slim({ toeKick: 9.4 * IN }), false).error).toMatch(/of height inside/);
+  });
+
+  it("the 4VLWCSC cabinet already saved is the same with the 4WCSC beside it", () => {
+    const old = normalize({ ...slim(), trashUnit: "rv-4vlwcsc", width: 15 * IN }, false);
+    expect(old.trashUnit).toBe("rv-4vlwcsc");
+    expect(plan(old, false).rows.find((r) => r[0] === "Trash pull-out")![1]).toMatch(/^Rev-A-Shelf 4VLWCSC-1550DM-1: .* Needs 11\.75 x 21\.75 x 24 in inside/);
+  });
+});
+
 describe("the kit on a project sheet", () => {
   it("cuts its front from the sheet the cabinet names, or the doors' own", () => {
     const front = (over: Partial<Sizes>) => plan(kit(over), false).parts.find((p) => p.name === "Drawer front")!.material;

@@ -37,6 +37,7 @@ You also need one drilling template for the shop, **Blum T65.1600.01**: [WW Hard
 | Part | Number | What it needs | Buy |
 |---|---|---|---|
 | Waste pull-out, one 50 qt bin | Rev-A-Shelf 4VLWCSC-1550DM-1 | Inside the box: 11 3/4 W x 21 3/4 D x 24 H in. One shop says 11 1/2 wide: measure the unit before cutting | [Woodworker Express](https://www.woodworkerexpress.com/4vlwcsc-single-50-quart-bottom-mount-waste-container-maple-white-rev-a-shelf-4vlwcsc-1550dm-1.html) · [WW Hardware](https://www.wwhardware.com/rev-a-shelf-11-1-2-wide-50qt-single-waste-bin-unit-4vlwcsc-1550dm-1-value-line) |
+| Waste pull-out, one 50 qt bin, slim | Rev-A-Shelf 4WCSC-1550DM-1 | Inside the box: 12 W x 22 1/8 D x 23 5/8 H in. On 0.752 in sides, 13 9/16 in outside is the narrowest | [BeyondStyle](https://www.beyondstyle.us/prod/revashelf-single-pullout-trash-can-softclose-slides-4wcsc1550dm1?id=macys_27296226) |
 | Bin for a pull-out you build, 35 qt | Rev-A-Shelf RV-35 | The app cuts the frame for it | [Walmart](https://www.walmart.com/ip/35831040) |
 | Bin for a pull-out you build, 50 qt | Rev-A-Shelf RV-50 | The app cuts the frame for it | [Rockler](https://www.rockler.com/rev-a-shelf-replacement-waste-containers-for-pullouts-50-quart-containers) |
 | Farmhouse sink, full apron | Kohler Whitehaven K-6489 | A 36 in base. The app builds its rails and posts | [Spec sheet](https://techcomm.kohler.com/techcomm/pdf/K-6489_spec_US-CA_Kohler_en.pdf) |
