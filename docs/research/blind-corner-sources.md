@@ -63,6 +63,7 @@ Confidence, as in the house file:
 - **3 in filler**: supported as the filler KraftMaid ships with a blind base (medium), and as the width contributors used at corners (medium-low).
 - **2 1/2 in each direction at an inside corner** (JLC) is a larger figure than the 1 in Sutherland gives. The two disagree on the minimum; the 3 in KraftMaid filler is the one maker's figure.
 - **Where the filler goes**: beside the blind base, against the neighbour. KraftMaid's note on junctions and Decor's on the handle both support a filler in that place. Nothing gives a filler for the gap of 3 in in front of the carcass (our neighbour offset).
+- **Corner reach, 6 in** (`CORNER_REACH`, `plugins/cabinet-generator/blindrow.js`): the widest filler JLC names ("3-inch and 6-inch widths"), taken as the starting value for how far a neighbour may stand off the fronts and still count as round the corner. Not a standard.
 
 ---
 

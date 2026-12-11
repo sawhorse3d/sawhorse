@@ -2,6 +2,7 @@ import type { Sizes } from "./cabinet.js";
 import type { Cab, Frame, Place } from "./row.js";
 import type { Checked } from "./trim.js";
 
+export const CORNER_REACH: number;
 export function stripDefault(end: { blind: string }, place: Place | "apart"): boolean;
 export function cornerPlace(
   end: Cab & { sizes: Sizes; name: string },

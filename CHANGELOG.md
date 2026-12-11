@@ -4,6 +4,12 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Blind corner reach, 2026-12-11)
+
+- **A cabinet across the room is not round the corner.** A cabinet turned a quarter in front of another's fronts counted as round the corner however far off it stood: the owner's kitchen warned that the trash cabinet across the walkway, 33 1/2 in clear of A1 · Pantry 47's fronts, needed a 57.5 in blind width, and that Base 65 needed 119.75 in. Now a cabinet counts only within 6 in of the fronts (`CORNER_REACH`, a starting value: JLC's widest filler). Sources: `docs/research/blind-corner-sources.md`.
+- **The blind width a corner needs is read from where the neighbour stands.** The need assumed its back was on the corner wall: one pulled off the wall, or standing past the end, was measured as if it were flush. A neighbour flush with the corner gets the same numbers as before (23.969 in need, 26 1/4 in give for a 23 1/4 in base with a 3 in filler).
+- **The end is the one the neighbour's back points to.** A neighbour pulled off the wall in a 24 in base was called the left end, because its box centre was left of the middle. Now the end follows the direction of its back: pulled 5 in off the right wall it is the right end, as a flush one is.
+
 ### Changed (Room layout: a fill leaves room to scribe at a wall, 2026-12-07)
 
 - **A fill against a wall keeps 1/2 in there.** **Fill with** split a run's whole length, wall to wall: a 96 1/2 in run made three cabinets 32.1667 in wide with nothing to scribe, and a wall 3/8 in out of plumb (NAHB, as quoted by WoodWorks) stops the last one going in. Now each end that meets a wall or a half wall keeps 1/2 in (12 mm metric, the Cabinet generator's scribe allowance: a starting value), and the note says so: "Run A is empty · 96 1/2 in (1/2 in kept at each wall)".
