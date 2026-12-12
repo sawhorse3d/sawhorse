@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { drawRoom, empty, fld, generate, hint, placeAt, roomPanel, selectCabinet, start, tops } from "./kitchen";
+import { action, drawRoom, empty, fld, generate, hint, panel, placeAt, roomPanel, selectCabinet, start, tops } from "./kitchen";
 import { at, solids, type V3 } from "./helpers";
 
 // Right-click a face and the selected cabinet goes against it: a wall's face (its back on it, at the clicked place) or the side of
@@ -72,8 +72,12 @@ test("right-click the side of a cabinet on a run: the selected cabinet stands be
   await placeAt(page, 36, 3);
   await expect.poll(() => names(page)).toContain("A1 · Cabinet 1");
   await empty(page);
-  await generate(page, "Cabinet 2");
-  await expect.poll(async () => (await names(page)).some((n) => /^A\d · Cabinet 2$/.test(n))).toBe(true);
+  // The room can replace the generator's message with its own in the same frame.
+  // Wait for both labelled cabinets and the fitted top before picking a face.
+  await action(page, panel, "generate").click();
+  await expect.poll(async () => (await names(page)).sort()).toEqual(["A1 · Cabinet 1", "A2 · Cabinet 2"]);
+  await expect.poll(async () => (await top(page))?.min[0]).toBeCloseTo(0, 2);
+  await expect.poll(async () => (await top(page))?.max[0]).toBeCloseTo(48, 2);
   // With the walls hidden Cabinet 1's side is in sight from the right (+x).
   await fld(page, roomPanel, "walls").selectOption("hidden");
   await page.getByRole("button", { name: "Right", exact: true }).click();
