@@ -41,7 +41,7 @@ import { sayArea, topAreas, topCost, topFinish, topsStale } from "./countertops.
 import { planLights, STRIPS, TIED_WHY } from "./lights.js";
 import { afterRun, NO_WALL, NO_WALL_TO_PLACE, noRoomLine, onlyLeftLine, overlapLine, placeLabel, placeMore, placeNo, roomStatus, spanStatus, topSetLine, uppersMadeLine } from "./words.js";
 import { createFill } from "./fillblock.js";
-import { emptyLine, emptySpans, runNeeds, withUnit } from "./fillrun.js";
+import { emptyLine, emptySpans, runNeeds, spanFree, withUnit } from "./fillrun.js";
 import { against } from "./against.js";
 import { tallButton, toTallRun } from "./tallrun.js";
 import { spotFor as placeSpotFor } from "./placespot.js";
@@ -459,9 +459,22 @@ async function putOnFloor(id) {
  * shallower than the cabinets just made on it (a wall cabinet is its box and its door, and a laminated door is thicker than a bare
  * one) is made as deep as they are; the countertops are fitted to the cabinets as they stand now; and the run's cabinets are
  * labelled by their place again (cabinets made in free space stand before others). Nothing is done when all three are right.
- * @param {string} id the run @returns {Promise<string>} the sentence about the depth, or ""
+ * @param {string} id the run @param {Room} [paired] the layout for both rows or uppers alone
+ * @returns {Promise<string>} the sentence about the depth, or ""
  */
-async function settleRun(id) {
+async function settleRun(id, paired) {
+  if (paired) {
+    const cabs = await cabinets();
+    const runs = paired.runs.map((r) => {
+      if (r.id !== id && room.runs.includes(r)) return r;
+      const depth = runNeeds(paired, r, cabs);
+      return depth == null ? r : { ...r, depth };
+    });
+    const next = { ...paired, runs };
+    if (!await build(next, "Fit the room to the new rows", (b) => void relabel(b, cabs, next), cabs))
+      throw new Error("The cabinets were built. Undo the cabinets before trying this run again.");
+    return "";
+  }
   const r = room.runs.find((x) => x.id === id);
   if (!r) return "";
   const cabs = await cabinets();
@@ -479,6 +492,7 @@ async function addUppers(under) {
   const ups = uppersOver(room, under, settings.wall);
   if (!ups.length) return ui.notify(`No uppers fit: each base run's free span is under ${fmtU(MIN_RUN)}, or a window or tall run is there.`);
   // One new run asks what to fill it with at the top of the panel, as a drawn one does; and what was made is said, with the sizes it was given.
+  editRun = "";
   if (ups.length === 1) fill.drawn(ups[0].id);
   const sz = settings.wall;
   if (await rebuild({ ...room, runs: [...room.runs, ...ups] }, `Uppers ${ups.map((r) => r.id).join(", ")}`))
@@ -613,7 +627,7 @@ let picking = false;
 let open = /** @type {"room" | "runs" | "appliances" | "openings" | "cabinets" | "tops" | "lights" | null} */ ("room");
 let editRun = "";
 /** The block at the top of the panel that asks what to fill an empty run with (fillblock.js). */
-const fill = createFill({ ask: (id, request, data) => plugin.ask(id, request, data), notify: (text, kind) => ui.notify(text, kind ? { kind } : undefined), fmt: fmtU, redraw: () => refresh(), metric, after: (id) => settleRun(id), uppers: { can: (rm, run) => uppersOver(rm, rm.runs.filter((r) => r.id === run), settings.wall).length > 0, add: (run) => addUppers(room.runs.filter((r) => r.id === run)) } });
+const fill = createFill({ ask: (id, request, data) => plugin.ask(id, request, data), notify: (text, kind) => ui.notify(text, kind ? { kind } : undefined), fmt: fmtU, redraw: () => refresh(), metric, wall: () => settings.wall, after: settleRun, uppers: { can: (rm, run) => uppersOver(rm, rm.runs.filter((r) => r.id === run), settings.wall).length > 0, add: (run) => addUppers(room.runs.filter((r) => r.id === run)) } });
 /** What the Walls control says, as the model has it (refresh reads it back): Full is the walls' tag shown, Low the tag hidden
  * with short stand-ins (lowwall.js) shown in their place, Hidden neither. @typedef {"full" | "low" | "hidden"} WallsMode
  * @type {WallsMode} */
@@ -706,6 +720,7 @@ function body() {
   const errors = findings.filter((f) => f.tone === "error").length;
   const warnings = findings.filter((f) => f.tone === "warning").length;
   out.push({ type: "note", id: "status", text: roomStatus({ planned: hasPlan(), errors, warnings, placed: lastCabs.length - loose.length, runs: room.runs.length }), tone: errors ? "error" : "info" });
+  out.unshift(...fill.fields(room, lastCabs, editRun));
   if (fitAvailable) out.push({ type: "button", id: "fitRuns", label: "Fit runs and tops to cabinets", primary: true });
   // A cabinet on no run: a button to put it on one, here where the eye lands (the Cabinets group may be shut).
   if (loose.length && !faces(room).length) out.push({ type: "note", id: "placeNoWall", text: NO_WALL_TO_PLACE, tone: "info" });
@@ -713,7 +728,6 @@ function body() {
     loose.slice(0, 3).forEach((c, k) => out.push({ type: "button", id: `placeIt_${c.id}`, label: placeLabel(bareName(c.name)), primary: k === 0 }));
     if (loose.length > 3) out.push({ type: "note", id: "placeMore", text: placeMore(loose.length - 3), tone: "info" });
   }
-  out.push(...fill.fields(room, lastCabs, editRun));
   out.push(...besideSection(besideNow));
   out.push({ type: "checkbox", id: "tips", label: "Tips", value: settings.tipsOn }, help("Tips from kitchen guidelines, woodwork standards and makers; Why? says who. Off: nothing changes.", undefined, "tipsNote"));
   if (planNow) out.push({ type: "image", id: "plan", src: planNow, alt: "The room from above: walls solid, half walls dotted, invisible walls dashed, runs filled", width: 276 });
@@ -1222,6 +1236,7 @@ panel = await ui.registerPanel({
       const k = settings.runKind;
       const { runs, why } = runsAlong(room, g.i, k, settings[k]);
       if (!runs.length) return ui.notify(`${faceLabel(g)}: ${why}`, { kind: "error" });
+      editRun = "";
       if (runs.length === 1) fill.drawn(runs[0].id);
       if (await rebuild({ ...room, runs: [...room.runs, ...runs] }, `Run ${runs.map((r) => r.id).join(", ")}`)) await ui.notify(`Run ${runs.map((r) => `${r.id} ${fmtU(r.to - r.from)}`).join(", ")} on ${faceLabel(g).split(" · ")[0].toLowerCase()}. ${afterRun(runs.length > 1)}`);
       return;
@@ -1239,7 +1254,7 @@ panel = await ui.registerPanel({
       if (filling) return;
       filling = true;
       try {
-        return await fill.press(id, room, lastCabs, editRun, { frames: lastFrames, ladder: !!proj && typeof proj === "object" && /** @type {{ base?: unknown }} */ (proj).base === "frame" });
+        return await fill.press(id, room, await cabinets(), editRun, { frames: lastFrames, ladder: !!proj && typeof proj === "object" && /** @type {{ base?: unknown }} */ (proj).base === "frame" });
       } finally {
         filling = false;
       }
@@ -1249,6 +1264,7 @@ panel = await ui.registerPanel({
       // The same question as for an empty run, for this free space: it is asked at the top of the panel.
       const g = findings[Number(gapOf[1])]?.fill;
       // The whole of an empty run is asked for as a run just drawn is; free space on a run by where it is.
+      editRun = "";
       if (g?.where) fill.gap(g.run, g.a, g.b, g.where);
       else if (g) fill.drawn(g.run);
       return refresh();
@@ -1503,6 +1519,22 @@ async function addSpan(which, wall, a, b, keep) {
     const r = clearOfDoors(room, draftRun(wall, a, b), keep);
     if (!r) return ui.notify("Start the run past the door or walkway: base and tall runs stop at them.", { kind: "error" });
     const cut = r.to - r.from < b - a - TOL;
+    // Re-measuring inside a run should fill that stretch, never stack two runs.
+    const existing = room.runs.find((x) => x.wall === wall && x.kind === r.kind && x.from <= r.from + TOL && x.to >= r.to - TOL);
+    if (existing) {
+      const forward = runEnds(room, existing).forward;
+      const start = forward ? r.from - existing.from : existing.to - r.to;
+      const end = start + r.to - r.from;
+      if (!spanFree(room, existing, await cabinets(), start, end))
+        return ui.notify(`Run ${existing.id} already has cabinets or an appliance there. Measure the free space beside them.`, { kind: "warning" });
+      editRun = "";
+      if (start <= TOL && end >= existing.to - existing.from - TOL) fill.drawn(existing.id);
+      else fill.gap(existing.id, start, end, "in the measured stretch");
+      await refresh();
+      await ui.notify(`Run ${existing.id} · ${fmtU(end - start)} free. Choose cabinets in Room.`);
+      return;
+    }
+    editRun = "";
     fill.drawn(r.id);
     if (await rebuild({ ...room, runs: [...room.runs, r] }, `Run ${r.id}`)) await ui.notify(`Run ${r.id}: ${fmtU(r.to - r.from)} on wall ${wallName(wall)}${cut ? ", stopped at the door" : ""}. ${afterRun()}`);
     return;
@@ -2129,6 +2161,8 @@ events.on("documentOpened", () => {
   // Walls half drawn belong to the document that closed.
   chain = [];
   kinds = [];
+  fill.reset();
+  editRun = "";
   // And so do the cabinets last seen: nothing was deleted from this one, and none of its cabinets is new.
   seen = null;
   stood = null;

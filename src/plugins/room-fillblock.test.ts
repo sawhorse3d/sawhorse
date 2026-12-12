@@ -53,7 +53,7 @@ describe("which run the block is for", () => {
     await settle();
     expect(redraw).toHaveBeenCalledTimes(1);
     const f = fill.fields(r, [], "");
-    expect(f[0]).toEqual({ type: "note", id: "fillRun", text: "Run B is empty · 57 in. Fill with:", tone: "info" });
+    expect(f[0]).toEqual({ type: "note", id: "fillRun", text: "Run B · 57 in", tone: "info" });
     expect(f.slice(1)).toEqual([
       { type: "button", id: "fillRun_1", label: "1 × 57 in" },
       { type: "button", id: "fillRun_2", label: "2 × 28 1/2 in" },
@@ -127,7 +127,7 @@ describe("which run the block is for", () => {
     fill.sync(r, [], "");
     expect(asks).toHaveLength(2);
     await settle();
-    expect(fill.fields(r, [], "")[0]).toMatchObject({ text: "Run B is empty · 57 in. Fill with:" });
+    expect(fill.fields(r, [], "")[0]).toMatchObject({ text: "Run B · 57 in" });
     clock.t += 10 * ASK_AGAIN_MS;
     fill.sync(r, [], "");
     expect(asks).toHaveLength(2);
@@ -273,7 +273,7 @@ describe("free space on a run with cabinets on it", () => {
     await settle();
     expect(s.asks.map((a) => [a.request, (a.data as { kind: string }).kind, Math.round((a.data as { length: number }).length / IN)])).toEqual([["run-offers", "base", 33]]);
     const f = s.fill.fields(r, cabs, "");
-    expect(f[0]).toEqual({ type: "note", id: "fillRun", text: "Run B: 33 in free at its right end. Fill with:", tone: "info" });
+    expect(f[0]).toEqual({ type: "note", id: "fillRun", text: "Run B · 33 in free at its right end", tone: "info" });
     expect(ids(f)).toEqual(["fillRun", "fillRun_1", "fillRun_2", "fillRun_3", "fillRun_0"]);
   });
   it("a press makes them in the space, labelled after B1, and the block goes once the space is taken", async () => {
@@ -310,7 +310,7 @@ describe("free space on a run with cabinets on it", () => {
     s.fill.drawn("C");
     s.fill.sync(r, cabs, "");
     await settle();
-    expect(s.fill.fields(r, cabs, "")[0]).toMatchObject({ text: "Run C is empty · 40 in. Fill with:" });
+    expect(s.fill.fields(r, cabs, "")[0]).toMatchObject({ text: "Run C · 40 in" });
   });
 });
 
@@ -439,12 +439,52 @@ describe("the shop's standard widths in the block", () => {
   it("only packs fit (no equal width does): the block still offers them, and does not say no cabinet fits", async () => {
     const { fill, r } = await ready((request) => (request === "run-offers" ? { offers: [], packs, why: "A 57 in door sags." } : {}));
     const f = fill.fields(r, [], "");
-    expect(f[0]).toMatchObject({ text: "Run B is empty · 57 in. Fill with:" });
+    expect(f[0]).toMatchObject({ text: "Run B · 57 in" });
     expect(ids(f)).toEqual(["fillRun", "fillRun_p0", "fillRun_p1", "fillRun_0"]);
   });
   it("a pack that was not offered does nothing", async () => {
     const { fill, r, asks } = await ready();
     await fill.press("fillRun_p5", r, [], "");
     expect(asks.map((a) => a.request)).toEqual(["run-offers"]);
+  });
+});
+
+describe("measuring a stretch for both rows", () => {
+  const setup = async () => {
+    const r = room(run("A", 10, 106));
+    const ask = vi.fn(async (_plugin: string, request: string, data: unknown) => {
+      if (request !== "run-offers") return { ids: [1, 2, 3, 4] };
+      const upper = (data as { kind: string }).kind === "wall";
+      return { offers: offers(56).offers.map(o => upper ? { ...o, depth: 12 * IN, height: 30 * IN } : o) };
+    });
+    const after = vi.fn(async (_id: string, _rm?: Room) => "");
+    const fill = createFill({ ask, after, fmt: say, notify: vi.fn(), redraw: vi.fn(), wall: () => ({ bottom: 54 * IN, height: 30 * IN, depth: 12 * IN }) });
+    fill.gap("A", 10 * IN, 66 * IN, "in the measured stretch");
+    fill.sync(r, [], "");
+    await settle();
+    return { r, fill, ask, after };
+  };
+  it("keeps the long run and puts the matching row directly over the measured gap", async () => {
+    const { r, fill, ask, after } = await setup();
+    await fill.press("fillRun_mode_both", r, [], "");
+    expect(fill.fields(r, [], "")).toContainEqual(expect.objectContaining({ id: "fillRun_2", primary: true }));
+    await fill.press("fillRun_2", r, [], "");
+    const [base, upper] = after.mock.calls[0][1]!.runs;
+    expect(base).toEqual(r.runs[0]);
+    // Left facing wall 1 is x=106. 106−10=96 and 106−66=40.
+    expect([upper.from, upper.to]).toEqual([expect.closeTo(40 * IN), expect.closeTo(96 * IN)]);
+    const data = ask.mock.calls.at(-1)![2];
+    expect(data).toMatchObject({ labels: ["A1", "A2"], uppers: { labels: ["B1", "B2"], width: expect.closeTo(28 * IN) } });
+    fill.reset();
+    expect(fill.fields(r, [], "")).toEqual([]);
+  });
+  it("makes neither row when a window blocks an already selected pair", async () => {
+    const { r, fill, ask, after } = await setup();
+    await fill.press("fillRun_mode_both", r, [], "");
+    r.openings.push({ kind: "window", id: 1, wall: 0, from: 50 * IN, to: 66 * IN, sill: 40 * IN, head: 80 * IN });
+    await fill.press("fillRun_2", r, [], "");
+    expect(ask.mock.calls.map(c => c[1])).toEqual(["run-offers", "run-offers"]);
+    expect(after).not.toHaveBeenCalled();
+    expect(ids(fill.fields(r, [], ""))).not.toContain("fillRun_mode_both");
   });
 });

@@ -145,9 +145,23 @@ export function readMake(data) {
  * each is named `<label> · <free bare name>`; none may stand in a cabinet already in the model, nor in each other. `ladder`: the
  * project stands cabinets on a ladder base and the kind is one that does (never an upper). Throws the one line when nothing may be made.
  * @param {unknown} data @param {{ draft: Sizes, project: import("./project.js").Project | null, metric: boolean, others: import("./row.js").Cab[], taken: Set<string> }} at
- * @returns {{ title: string, kind: Kind, ladder: boolean, made: { sizes: Sizes, planned: ReturnType<typeof planCabinet>, frame: Frame, name: string }[] }}
+ * @returns {{ title: string, kind: Kind, ladder: boolean, lowerCount?: number, made: { sizes: Sizes, planned: ReturnType<typeof planCabinet>, frame: Frame, name: string }[] }}
  */
 export function planMake(data, at) {
+  const row = planRow(data, at);
+  if (!plain(data) || data.uppers === undefined) return row;
+  // Plan both rows before a single part enters the batch. Only the floor row
+  // is selected for the existing ladder operation.
+  const bases = row.made.map((m, i) => ({ id: -i - 1, name: m.name, width: m.sizes.width, depth: m.sizes.depth, height: m.sizes.height, world: m.frame }));
+  const upper = planRow(data.uppers, { ...at, others: [...at.others, ...bases] });
+  if (row.kind !== "base" || upper.kind !== "wall" || upper.made.length !== bases.length ||
+    upper.made.some((m, i) => Math.abs(m.sizes.width - bases[i].width) > 1e-6))
+    return refuse("Match each upper to the width of its lower cabinet.");
+  return { ...row, title: "Build matching lowers and uppers", made: [...row.made, ...upper.made], lowerCount: bases.length };
+}
+
+/** @param {unknown} data @param {{ draft: Sizes, project: import("./project.js").Project | null, metric: boolean, others: import("./row.js").Cab[], taken: Set<string> }} at */
+function planRow(data, at) {
   const { kind, count, widths, frames, labels, title } = readMake(data);
   const names = new Set(at.taken);
   /** @type {{ sizes: Sizes, planned: ReturnType<typeof planCabinet>, frame: Frame, name: string }[]} */

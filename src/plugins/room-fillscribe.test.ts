@@ -87,8 +87,8 @@ describe("the widths and where they go", () => {
 
   it("the note says what is kept", () => {
     const o = [{ count: 1, width: 1, depth: 1, height: 1 }];
-    expect(fillNote("A", "96 1/2 in", o, "", "", " (1/2 in kept at each wall)").text).toBe("Run A is empty · 96 1/2 in (1/2 in kept at each wall). Fill with:");
-    expect(fillNote("A", "57 in", o).text).toBe("Run A is empty · 57 in. Fill with:");
+    expect(fillNote("A", "96 1/2 in", o, "", "", " (1/2 in kept at each wall)").text).toBe("Run A · 96 1/2 in (1/2 in kept at each wall)");
+    expect(fillNote("A", "57 in", o).text).toBe("Run A · 57 in");
   });
 });
 
@@ -103,7 +103,7 @@ describe("a fill pressed in the Room panel", () => {
     expect(asked).toHaveLength(1);
     expect(asked[0] / IN).toBeCloseTo(95.5, 9);
     const f = fill.fields(rm, [], "");
-    expect(f[0]).toMatchObject({ text: "Run A is empty · 96.5 in (1/2 in kept at each wall). Fill with:" });
+    expect(f[0]).toMatchObject({ text: "Run A · 96.5 in (1/2 in kept at each wall)" });
     expect(f.find((x) => x.id === "fillRun_3")).toMatchObject({ label: "3 × 31.8125 in" });
     await fill.press("fillRun_3", rm, [], "");
     expect(made).toHaveLength(1);

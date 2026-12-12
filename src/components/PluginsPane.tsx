@@ -16,6 +16,8 @@ import type { ToolId } from "../lib/tools";
 import type { PanelField } from "../plugins/panel";
 
 const CabinetEditor = lazy(() => import("./CabinetEditor"));
+const RunBuilder = lazy(() => import("./RunBuilder"));
+export const DRAW_RUN = `plugin:${ROOM_PLUGIN}/run`;
 const PLACE = `plugin:${ROOM_PLUGIN}/place`;
 
 export interface PluginsPaneProps {
@@ -223,6 +225,23 @@ export function PluginsPane(props: PluginsPaneProps) {
     go(tasks.room.key);
   };
   const { focusManage = 0, shown = true } = props;
+  const run = room?.fields[0];
+  const offer = run?.type === "note" && (run.id === "fillRun" || run.id === "fillNext") ? run.text : null;
+  const roomBody = useRef<HTMLDivElement>(null);
+  // Reveal each new measurement once. Redraws and visits to Cabinet keep their scroll position.
+  const lastOffer = useRef<string | null>(null);
+  useEffect(() => {
+    if (!shown || lastOffer.current === offer) return;
+    lastOffer.current = offer;
+    if (!offer || (props.toolId !== DRAW_RUN && here !== tasks.room.key)) return;
+    setAppliances(false);
+    go(tasks.room.key, false);
+    if (roomBody.current) roomBody.current.scrollTop = 0;
+  }, [offer, shown, here, go, props.toolId]);
+  const retry = room?.fields.some(f => f.id === "fillRun_retry");
+  useEffect(() => {
+    if (retry && cabinet) void manager.panelEvent(tasks.room.key, "action", "fillRun_retry");
+  }, [manager, retry, !!cabinet]);
   const managed = useRef(focusManage);
   const firstVisit = useRef(true);
   const visited = useRef<PluginsPaneProps["request"]>();
@@ -266,6 +285,12 @@ export function PluginsPane(props: PluginsPaneProps) {
                   <svg viewBox="0 0 24 24" aria-hidden="true">{TOOL_GLYPHS.select}</svg>Edit
                 </button>
               )}
+              {manager.tools.has(DRAW_RUN) && (
+                <button type="button" title="Measure along a wall and build cabinets" aria-pressed={props.toolId === DRAW_RUN}
+                  onClick={() => { jump(tasks.room.key); props.onTool?.(DRAW_RUN); }}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h20v16H2zM2 8h20M9 8v12m6-12v12" /></svg>Run
+                </button>
+              )}
               <button type="button" title="Place the selected cabinet or pick one in the model" aria-pressed={props.toolId === PLACE} onClick={() => props.onTool?.(PLACE)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true">{TOOL_GLYPHS.move}</svg>Place
               </button>
@@ -288,6 +313,7 @@ export function PluginsPane(props: PluginsPaneProps) {
             onChange: (id, v) => void manager.panelEvent(p.key, "change", id, v),
             onAction: (id) => manager.panelEvent(p.key, "action", id),
           } : null;
+          const split = p.key === room?.key && offer && !picker ? editor?.fields.findIndex(f => f.id === "status") ?? 0 : 0;
           const pluginName = "panel" in p ? p.panel.pluginName : p.setup.name;
           return (
             <details className="plugin-section" key={p.key} open data-panel={"panel" in p ? p.key : undefined} data-jump={p.key} ref={place(p.key)}>
@@ -306,8 +332,14 @@ export function PluginsPane(props: PluginsPaneProps) {
                   <CabinetEditor {...editor} />
                 </Deferred>
               ) : editor && (
-                <div className="kitchen-body" key={picker ? "appliances" : "panel"}>
-                  <PluginPanel {...editor} />
+                <div className="kitchen-body" key={picker ? "appliances" : "panel"} ref={p.key === room?.key ? roomBody : undefined}>
+                  {split > 0 && (
+                    <Deferred what="Run builder" fallback={<p className="note">Checking cabinet widths…</p>} fail={text => props.onStatus(text, "error")}>
+                      <RunBuilder fields={editor.fields.slice(0, split)} onAction={editor.onAction}
+                        enable={bundled(CABINET_PLUGIN)?.status === "disabled" ? () => props.onEnable(CABINET_PLUGIN) : undefined} />
+                    </Deferred>
+                  )}
+                  <PluginPanel {...editor} fields={split > 0 ? editor.fields.slice(split) : editor.fields} />
                 </div>
               )}
             </details>
