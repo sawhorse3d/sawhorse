@@ -3,6 +3,9 @@
 // drawers, and has a door of its own, shares the door of the section under it, or has none. A fixed shelf (a divider)
 // stands between two sections. The top section takes the height that is left. Only layout: "sections" uses this.
 //
+// Stacked (stack: "boxes"): each section is a box of its own. Where a divider stood there is a seam: the lower box's top
+// and the upper box's bottom, two thicknesses in all, and the fronts' line is the seam itself.
+//
 // Heights are the cabinet's (cabinet.js): z up from the floor.
 const IN = 0.0254;
 const MM = 0.001;
@@ -17,6 +20,13 @@ export const MOST_SECTIONS = 4;
 const INSIDE = ["trays", "shelves", "drawers"];
 /** @type {("door" | "shared" | "open")[]} */
 const FRONT = ["door", "shared", "open"];
+/** @type {("one" | "boxes")[]} */
+const STACK = ["one", "boxes"];
+
+/** Whether each section is a box of its own, stacked on the one under it. @param {Sizes} s */
+export const stacked = (s) => s.layout === "sections" && s.stack === "boxes";
+/** What stands between two sections: a fixed shelf, or a stacked box's top and the next one's bottom. @param {Sizes} s */
+const between = (s) => (stacked(s) ? 2 : 1) * s.thickness;
 
 /** Two sections to start: pull-outs with shelves over them. The tray's 4 in is a 2015 dealer spec book's roll-out tray
  * (docs/research/pullout-pantry-sources.md); the heights and counts are starting values. @param {boolean} metric @returns {SectionSizes} */
@@ -27,6 +37,7 @@ export const sectionDefaults = (metric) => ({
   sec3In: "shelves", sec3Count: 1, sec3High: metric ? 400 * MM : 16 * IN, sec3Front: "door",
   sec4In: "shelves", sec4Count: 1, sec4High: metric ? 400 * MM : 16 * IN, sec4Front: "door",
   trayHigh: metric ? 100 * MM : 4 * IN,
+  stack: "one",
 });
 
 /** Saved settings, checked. @param {Record<string, unknown>} s @param {boolean} metric @returns {SectionSizes} */
@@ -37,7 +48,7 @@ export function normalizeSections(s, metric) {
   for (const [k, v] of Object.entries(d)) {
     const x = s[k];
     if (typeof v === "number") out[k] = typeof x === "number" && Number.isFinite(x) ? (/Count$|^sections$/.test(k) ? Math.round(x) : x) : v;
-    else out[k] = /** @type {string[]} */ (/In$/.test(k) ? INSIDE : FRONT).includes(/** @type {string} */ (x)) ? x : v;
+    else out[k] = /** @type {string[]} */ (k === "stack" ? STACK : /In$/.test(k) ? INSIDE : FRONT).includes(/** @type {string} */ (x)) ? x : v;
   }
   return /** @type {SectionSizes} */ (/** @type {unknown} */ (out));
 }
@@ -65,6 +76,7 @@ export function sectionsIssue(s) {
   if (s.layout !== "sections") return null;
   if (!(s.sections >= 2 && s.sections <= MOST_SECTIONS)) return `Sections: 2 to ${MOST_SECTIONS}. For one, pick another style.`;
   if (s.front !== "overlay" || (s.blind ?? "none") !== "none") return "A cabinet in sections has full overlay fronts and no blind corner: set Mounting to Full overlay and Blind corner to None.";
+  if (stacked(s) && s.top === "stretchers") return "Stacked boxes each have a full top: set Top to Full panel.";
   const all = sectionsOf(s);
   for (const [i, x] of all.entries()) {
     const who = `Section ${i + 1}`;
@@ -81,11 +93,15 @@ export function sectionsIssue(s) {
  * Where everything goes between the bottom (`floor`) and the top (`ceiling`): the sections' spaces, the dividers'
  * undersides, and the fronts as cabinet.js's bands (`f0`, `f1`: where a front's line is, when not the opening's).
  * Two closed fronts meet at the middle of the divider between them; beside an open section, the front covers it.
+ * Stacked: `dividers` are the undersides of the lower boxes' tops, `seams` the planes the boxes meet at (a thickness
+ * higher), and every front's line is its box's seam.
  * @param {Sizes} s @param {number} kick @param {number} floor @param {number} ceiling
- * @returns {string | { zones: { z0: number, z1: number, inside: string, count: number, door: boolean }[], dividers: number[], bands: Band[] }}
+ * @returns {string | { zones: { z0: number, z1: number, inside: string, count: number, door: boolean }[], dividers: number[], seams: number[], bands: Band[] }}
  */
 export function sectionLayout(s, kick, floor, ceiling) {
   const t = s.thickness;
+  const boxes = stacked(s);
+  const d = between(s);
   const all = sectionsOf(s);
   /** @type {{ z0: number, z1: number, inside: string, count: number, door: boolean }[]} */
   const zones = [];
@@ -99,14 +115,14 @@ export function sectionLayout(s, kick, floor, ceiling) {
     if (top > ceiling + 1e-9 || !(top - z > 2 * t)) return "The sections do not fit in the cabinet's height: make them shorter, or the cabinet taller.";
     zones.push({ z0: z, z1: top, inside: x.inside, count: x.count, door });
     if (i < all.length - 1) dividers.push(top);
-    z = top + t;
+    z = top + d;
   }
   /** One front can stand before several sections: the first and the last of them. @type {{ a: number, b: number }[]} */
   const groups = [];
   all.forEach((x, i) => (x.front === "shared" && x.inside !== "drawers" ? (groups[groups.length - 1].b = i) : groups.push({ a: i, b: i })));
   const closed = (/** @type {number} */ i) => zones[i].inside === "drawers" || zones[i].door;
   /** The line between section i and the next one's fronts. @param {number} i */
-  const line = (i) => dividers[i] + (closed(i) && closed(i + 1) ? t / 2 : closed(i) ? t : 0);
+  const line = (i) => dividers[i] + (boxes ? t : closed(i) && closed(i + 1) ? t / 2 : closed(i) ? t : 0);
   /** @type {Band[]} */
   const bands = [];
   for (const { a, b } of groups) {
@@ -120,7 +136,7 @@ export function sectionLayout(s, kick, floor, ceiling) {
       bands.push({ z0: k ? at(k) : z0, z1: k < n - 1 ? at(k + 1) : z1, f0: at(k), f1: at(k + 1), kind: "drawer" });
     }
   }
-  return { zones, dividers, bands };
+  return { zones, dividers, seams: boxes ? dividers.map((z) => z + t) : [], bands };
 }
 
 /** Room for one tray or drawer, to start: 8 in, a starting value. */
@@ -132,9 +148,9 @@ export function fitSections(s) {
   const inside = s.height - kick - 2 * s.thickness;
   const all = sectionsOf(s);
   const n = all.length;
-  const used = all.slice(0, -1).reduce((z, x) => z + x.high + s.thickness, 0);
+  const used = all.slice(0, -1).reduce((z, x) => z + x.high + between(s), 0);
   if (n < 2 || inside - used >= ROOM) return s;
-  const high = Math.floor((inside - (n - 1) * s.thickness) / n / (5 * MM)) * 5 * MM;
+  const high = Math.floor((inside - (n - 1) * between(s)) / n / (5 * MM)) * 5 * MM;
   /** @type {Record<string, number>} */
   const out = {};
   all.forEach((x, i) => {
@@ -146,4 +162,4 @@ export function fitSections(s) {
 
 const WORDS = { trays: ["pull-out tray", "pull-out trays"], shelves: ["shelf", "shelves"], drawers: ["drawer", "drawers"] };
 /** "4 pull-out trays, then 2 shelves", bottom to top. @param {Sizes} s */
-export const sectionsText = (s) => sectionsOf(s).map((x) => (x.count ? `${x.count} ${WORDS[x.inside][x.count === 1 ? 0 : 1]}` : "open space")).join(", then ");
+export const sectionsText = (s) => sectionsOf(s).map((x) => (x.count ? `${x.count} ${WORDS[x.inside][x.count === 1 ? 0 : 1]}` : "open space")).join(", then ") + (stacked(s) ? `, as ${sectionsOf(s).length} stacked boxes` : "");
