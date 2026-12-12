@@ -41,7 +41,7 @@ import { sayArea, topAreas, topCost, topFinish, topsStale } from "./countertops.
 import { planLights, STRIPS, TIED_WHY } from "./lights.js";
 import { afterRun, NO_WALL, NO_WALL_TO_PLACE, noRoomLine, onlyLeftLine, overlapLine, placeLabel, placeMore, placeNo, roomStatus, spanStatus, topSetLine, uppersMadeLine } from "./words.js";
 import { createFill } from "./fillblock.js";
-import { emptyLine, emptySpans, runNeeds, spanFree, withUnit } from "./fillrun.js";
+import { emptyLine, emptySpans, filledRuns, runNeeds, spanFree, withUnit } from "./fillrun.js";
 import { against } from "./against.js";
 import { tallButton, toTallRun } from "./tallrun.js";
 import { spotFor as placeSpotFor } from "./placespot.js";
@@ -465,12 +465,7 @@ async function putOnFloor(id) {
 async function settleRun(id, paired) {
   if (paired) {
     const cabs = await cabinets();
-    const runs = paired.runs.map((r) => {
-      if (r.id !== id && room.runs.includes(r)) return r;
-      const depth = runNeeds(paired, r, cabs);
-      return depth == null ? r : { ...r, depth };
-    });
-    const next = { ...paired, runs };
+    const next = { ...paired, runs: filledRuns(paired, room, id, cabs) };
     if (!await build(next, "Fit the room to the new rows", (b) => void relabel(b, cabs, next), cabs))
       throw new Error("The cabinets were built. Undo the cabinets before trying this run again.");
     return "";

@@ -38,6 +38,7 @@ export function doneLine(id: string, count: number, width: string, ladder: strin
 export function emptySpans(room: Room, cabs: Cab[]): { run: string; a: number; b: number; where: string }[];
 export function emptyLine(s: { run: string; a: number; b: number; where: string }, fmt: (m: number) => string): string;
 export function runNeeds(room: Room, r: Run, cabs: Cab[]): number | null;
+export function filledRuns(next: Room, room: Room, id: string, cabs: Cab[]): Run[];
 export function fillPlan(
   room: Room,
   r: Run,

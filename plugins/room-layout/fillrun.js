@@ -204,6 +204,19 @@ export function runNeeds(room, r, cabs) {
   return deepest > r.depth + TOL ? deepest : null;
 }
 
+/**
+ * The runs of `next` (the layout a fill was planned on) as deep as the cabinets just made need: run `id` and the runs the fill
+ * added (those `room`, the layout as it is read now, does not have). Every other run keeps the depth it was given.
+ * @param {Room} next @param {Room} room @param {string} id @param {Cab[]} cabs every cabinet in the model @returns {Run[]}
+ */
+export function filledRuns(next, room, id, cabs) {
+  const had = new Set(room.runs.map((r) => r.id));
+  return next.runs.map((r) => {
+    const depth = r.id !== id && had.has(r.id) ? null : runNeeds(next, r, cabs);
+    return depth == null ? r : { ...r, depth };
+  });
+}
+
 /** Why the room refuses a cabinet where it would stand, as one line. @param {string} label @param {string} why as `whyNot` says it */
 const refusal = (label, why) => (why.startsWith("past ") ? `${label} would stick ${why}: pick a narrower fill.` : `${label} would be ${why}: move it off the run first.`);
 

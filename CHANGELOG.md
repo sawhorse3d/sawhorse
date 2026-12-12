@@ -8,6 +8,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 - The **Parts checklist** and the **Assembly sheets** name the right piece for every part. In drawer bases a part could carry another drawer's label, left for right, or none. Print them again if you printed them before this.
 - A base with a stretcher top is a base whatever nailers it has, and a tall cabinet with nailers top and bottom is tall: Room layout now reads a cabinet's kind as Cabinet generator does, so Place offers the right run.
+- Building **Uppers** or **Both** on one run no longer changes the depth of other runs.
 
 ### Fixed (Peninsula corners, 2026-12-12)
 

@@ -3,7 +3,7 @@
 // is the bottom, wall 2 the right, wall 3 the top, wall 4 the left) and checked again by reading each cabinet back with
 // alongRun, the way the room finds a cabinet on a run.
 import { describe, expect, it } from "vitest";
-import { COUNTS, doneLine, emptyLine, emptySpans, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, offersAsk, packDoneLine, packId, packLabel, readOffers, runNeeds, spanFree, withUnit, type Offer } from "../../plugins/room-layout/fillrun.js";
+import { COUNTS, doneLine, emptyLine, emptySpans, fillButtons, fillNote, fillPlan, ladderOf, LEAVE_ID, offersAsk, packDoneLine, packId, packLabel, filledRuns, readOffers, runNeeds, spanFree, withUnit, type Offer } from "../../plugins/room-layout/fillrun.js";
 import { alongRun, apply, emptyRoom, frameOnRun, membership, runEnds, type Cab, type FrameBox, type Room, type Run } from "../../plugins/room-layout/room.js";
 
 const IN = 0.0254;
@@ -418,6 +418,23 @@ describe("how deep a run must be for the cabinets made on it", () => {
     expect(runNeeds(r, uppers, [...onBase, a, b])).toBeCloseTo(12.75 * IN, 9);
     expect(runNeeds(r, uppers, [...onBase, a, deeper])).toBeCloseTo(13.5 * IN, 9);
     expect(runNeeds(r, base, [...onBase, a, b])).toBeCloseTo(30 * IN, 9);
+  });
+});
+
+describe("the runs after both rows are built", () => {
+  it("only the run filled and the run added are made as deep as their cabinets: another run keeps the depth it was given", () => {
+    const lower = { ...run(2, 10, 67), id: "A" };
+    const upper = { ...run(2, 10, 67, "wall", { depth: 12 * IN }), id: "C" };
+    // Run B was drawn 24 in deep, and the cabinet on it is 26 3/4 in.
+    const other = run(0, 10, 67);
+    const now = room({ runs: [lower, other] });
+    const next = { ...now, runs: [...now.runs, upper] };
+    const ids = (cabs: Cab[], from: number) => cabs.map((c, i) => ({ ...c, id: from + i }));
+    const cabs = [...ids(planned(room(), lower, offer(2, 57, 24.75)).cabs, 1), ...ids(planned(room(), upper, offer(2, 57, 12.75, 30)).cabs, 3), ...ids(planned(room(), other, offer(2, 57, 26.75)).cabs, 5)];
+    // The room read again since (every refresh does): the same runs, other objects.
+    const read = structuredClone(now);
+    expect(filledRuns(next, read, "A", cabs).map((r) => [r.id, inch(r.depth)])).toEqual([["A", 24.75], ["B", 24], ["C", 12.75]]);
+    expect(next.runs.map((r) => inch(r.depth))).toEqual([24, 24, 12]);
   });
 });
 
