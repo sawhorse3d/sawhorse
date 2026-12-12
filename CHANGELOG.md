@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Kitchen review, 2026-12-12)
+
+- The **Parts checklist** and the **Assembly sheets** name the right piece for every part. In drawer bases a part could carry another drawer's label, left for right, or none. Print them again if you printed them before this.
+
 ### Fixed (Peninsula corners, 2026-12-12)
 
 - Extend a shallow shelf row with a deep cabinet. **Place** lines up the fronts and shows how far the back crosses the invisible wall.

@@ -1,31 +1,38 @@
 // The nest's pieces matched to a cabinet's planner parts. The kernel names a placement by its PART
-// ("Shelf", not "Shelf 1"), and its `row` is one cut-list row for one part's pieces (0-based), its
-// `copy` the piece within that row (1-based). A cabinet's parts are built in plan order (the
-// generator's import makes definition i from parts[i], each copy an instance of it), so a cabinet's
-// rows of one name follow the planner's parts of that name in order. Read from cabinet.js
-// (flatImportOp, the copies per part) and crates/kernel/src/cutlist.rs (rows per part, by first
-// piece; the sort by sheet kind is stable). Not run against a real nest here.
+// ("Drawer side"), and several parts of a cabinet can share that name (a drawer base's sides, each
+// drawer height its own part). The cut list's rows are in the Outliner's order, which need not be the
+// planner's (a saved kitchen had every cabinet's parts last to first), so a row's place does not say which part it is. What does: the model object a piece was cut
+// from keeps its copy's own name ("Drawer 2 right"), and a piece is as big as its part.
 import type { Placement } from "../kernel/types";
 import { assemblyIndex } from "../lib/assembly";
 import type { ReviewInput } from "../review/packet";
 
-/** One nest placement, its sheet label ("S3", "B2") and the model object that owns it (null: none). */
+/** One nest placement, its sheet label ("S3", "B2"), the model object that owns it (null: none) and the name of the
+ * model part it was cut from ("Drawer 2 right"; none for a solid in no component). */
 export interface NestPiece {
   p: Placement;
   sheet: string;
   owner: { id: number; name: string } | null;
+  copy?: string;
+}
+/** A planner part as the matching reads it. `blank`: its size, in any order of the axes. */
+export interface MatchPart {
+  name: string;
+  blank?: readonly number[];
+  copies: readonly { name?: string }[];
 }
 
 /** Every placement by the owner it belongs to, and the ones no owner holds. */
 export function nestPieces(input: ReviewInput): { byOwner: Map<number, NestPiece[]>; orphans: NestPiece[] } {
   const ownerOf = assemblyIndex({ nodes: input.nodes, objects: input.objects ?? [] });
+  const names = new Map(input.nodes.map((n) => [n.id, n.name ?? n.label]));
   const byOwner = new Map<number, NestPiece[]>();
   const orphans: NestPiece[] = [];
   for (const pc of input.nesting?.pieces ?? []) {
     const sheet = `${pc.kind === "sheet" ? "S" : "B"}${pc.index}`;
     for (const p of pc.placements) {
       const owner = ownerOf(p.item);
-      const q: NestPiece = { p, sheet, owner: owner ? { id: owner.id, name: owner.name } : null };
+      const q: NestPiece = { p, sheet, owner: owner ? { id: owner.id, name: owner.name } : null, ...("node" in p.item ? { copy: names.get(p.item.node) } : {}) };
       if (!owner) orphans.push(q);
       else {
         const list = byOwner.get(owner.id);
@@ -40,43 +47,49 @@ export function nestPieces(input: ReviewInput): { byOwner: Map<number, NestPiece
 /** A strip of a glue-up comes after its copy's first strip; a copy's pieces read in strip order, then by tag. */
 const inCopy = (a: NestPiece, b: NestPiece) => (a.p.strip?.n ?? 1) - (b.p.strip?.n ?? 1) || a.p.tag.localeCompare(b.p.tag, undefined, { numeric: true });
 
+/** Two sizes this close are read as one: 0.2 mm (a reading tolerance, not a cut). */
+const SAME = 2e-4;
+const bySize = (v: readonly number[]) => [...v].sort((x, y) => x - y);
+const sameSize = (part: MatchPart, q: NestPiece) => {
+  if (!part.blank) return true;
+  const a = bySize(part.blank);
+  const b = bySize(q.p.size);
+  return a.every((v, k) => Math.abs(v - b[k]) <= SAME);
+};
+
 /**
- * Each planner part's copies given their pieces. A part takes the rows of its own name in row order: the
- * k-th part of a name (in plan order) takes the k-th row of that name. Within a row, the piece numbers
- * (`copy`) in order go to the part's copies in order. A copy with strips has all of them; a copy the nest
- * does not place has none. Anything not given to a copy is `leftover`.
+ * Each planner part's copies given their pieces: first the piece cut from the model part of that copy's own name, then, for a
+ * copy with none, the next piece of the part's name and size (in the cut list's order). A piece of another size is never given:
+ * a copy with no piece reads "-", and what no copy takes is `leftover`. A glue-up's strips are one piece of work, given together.
  */
-export function matchPieces(parts: { name: string; copies: unknown[] }[], placed: NestPiece[]): { copies: NestPiece[][][]; leftover: NestPiece[] } {
+export function matchPieces(parts: readonly MatchPart[], placed: NestPiece[]): { copies: NestPiece[][][]; leftover: NestPiece[] } {
   const copies = parts.map((p) => p.copies.map((): NestPiece[] => []));
-  const names = new Set(parts.map((p) => p.name));
-  // name -> row -> piece number -> pieces
-  const rows = new Map<string, Map<number, Map<number, NestPiece[]>>>();
+  // What is cut as one (a piece, or every strip of a glue-up), by part name, in the cut list's order.
+  const groups = new Map<string, NestPiece[]>();
   for (const q of placed) {
-    if (!names.has(q.p.name)) continue;
-    const byRow = rows.get(q.p.name) ?? new Map<number, Map<number, NestPiece[]>>();
-    rows.set(q.p.name, byRow);
-    const byCopy = byRow.get(q.p.row) ?? new Map<number, NestPiece[]>();
-    byRow.set(q.p.row, byCopy);
-    const list = byCopy.get(q.p.copy) ?? [];
-    byCopy.set(q.p.copy, list);
-    list.push(q);
+    const k = JSON.stringify([q.p.name, q.p.row, q.p.copy]);
+    const g = groups.get(k);
+    if (g) g.push(q);
+    else groups.set(k, [q]);
   }
-  const taken = new Set<NestPiece>();
-  for (const name of names) {
-    const mine = parts.flatMap((p, i) => (p.name === name ? [i] : []));
-    const ordered = [...(rows.get(name) ?? new Map()).entries()].sort(([a], [b]) => a - b).map(([, byCopy]) => byCopy);
-    mine.forEach((i, k) => {
-      const byCopy = ordered[k];
-      if (!byCopy) return;
-      const numbers = [...byCopy.keys()].sort((a, b) => a - b);
-      numbers.forEach((n, j) => {
-        if (j >= copies[i].length) return;
-        const pieces = [...byCopy.get(n)!].sort(inCopy);
-        copies[i][j] = pieces;
-        pieces.forEach((q) => taken.add(q));
-      });
-    });
+  const free = new Map<string, NestPiece[][]>();
+  for (const g of [...groups.values()].sort(([a], [b]) => a.p.row - b.p.row || a.p.copy - b.p.copy)) {
+    const list = free.get(g[0].p.name);
+    if (list) list.push(g.sort(inCopy));
+    else free.set(g[0].p.name, [g.sort(inCopy)]);
   }
+  const give = (fits: (part: MatchPart, copy: string, q: NestPiece) => boolean) =>
+    parts.forEach((part, i) =>
+      part.copies.forEach((c, j) => {
+        if (copies[i][j].length) return;
+        const list = free.get(part.name) ?? [];
+        const k = list.findIndex(([q]) => sameSize(part, q) && fits(part, c.name ?? part.name, q));
+        if (k >= 0) copies[i][j] = list.splice(k, 1)[0];
+      }),
+    );
+  give((_, copy, q) => q.copy === copy);
+  give(() => true);
+  const taken = new Set(copies.flat(2));
   return { copies, leftover: placed.filter((q) => !taken.has(q)) };
 }
 
@@ -84,7 +97,7 @@ export function matchPieces(parts: { name: string; copies: unknown[] }[], placed
 export const labelsOf = (pieces: NestPiece[]): string => pieces.map((q) => q.p.tag).join(", ") || "-";
 
 /** Each planner part's label: the tags of its copies' pieces, in copy order ("28a, 28b"); "-" for a part the nest does not place. */
-export function partLabels(parts: { name: string; copies: unknown[] }[], placed: NestPiece[]): string[] {
+export function partLabels(parts: readonly MatchPart[], placed: NestPiece[]): string[] {
   const { copies } = matchPieces(parts, placed);
   return copies.map((c) => labelsOf(c.flat()));
 }
