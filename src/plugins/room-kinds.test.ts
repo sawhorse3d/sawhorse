@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { heightKind } from "../../plugins/cabinet-generator/project.js";
 import { spotFor } from "../../plugins/room-layout/placespot.js";
+import { applyPreset, defaults, normalize, plan, PRESETS } from "../../plugins/cabinet-generator/cabinet.js";
 import { kindByPlace, kindFromParts, kindOf, type Cab } from "../../plugins/room-layout/room.js";
 import { IN, ownerCabNamed, ownerKitchen } from "./ownerKitchen.testkit";
 
@@ -22,6 +23,29 @@ describe("kindFromParts", () => {
   it("is a base with a bottom nailer alone, or with none", () => {
     expect(kindFromParts(["Left side", "Bottom nailer"], 0.8)).toBe("base");
     expect(kindFromParts(["Left side", "Right side"], 0.8)).toBe("base");
+  });
+  it("is a base with a stretcher top, whatever nailers or height it has", () => {
+    expect(kindFromParts(["Left side", "Front stretcher", "Rear stretcher", "Top nailer", "Bottom nailer"], 0.88)).toBe("base");
+    expect(kindFromParts(["Left side", "Front stretcher", "Rear stretcher", "Top nailer"], 0.88)).toBe("base");
+    expect(kindFromParts(["Left side", "Front stretcher", "Rear stretcher"], 1.6)).toBe("base");
+  });
+  it("is a tall cabinet over 1.5 m high with nailers top and bottom too", () => {
+    expect(kindFromParts(["Left side", "Top nailer", "Bottom nailer"], 2.13)).toBe("tall");
+  });
+  it("is the generator's own kind (heightKind) for every preset, top, nailers and height it builds", () => {
+    let built = 0;
+    for (const preset of PRESETS)
+      for (const top of ["stretchers", "full"] as const)
+        for (const nailers of ["none", "top", "both"] as const)
+          for (const height of [34.5, 48, 59, 59.1, 84]) {
+            const s = normalize({ ...applyPreset(defaults(false), preset.id, false), top, nailers, height: height * IN }, false);
+            const made = plan(s, false);
+            if (made.error) continue; // a cabinet that cannot be built has no parts to read
+            const { parts } = made;
+            built++;
+            expect(kindFromParts(parts.map((p) => p.name), s.height), `${preset.id}, ${top}, nailers ${nailers}, ${height} in`).toBe(heightKind(s));
+          }
+    expect(built).toBeGreaterThan(200);
   });
   it("is null when there is no left side: not a cabinet the generator made", () => {
     expect(kindFromParts(["Shelf 1", "Top nailer", "Bottom nailer"], 0.9)).toBeNull();
