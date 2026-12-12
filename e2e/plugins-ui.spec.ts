@@ -88,7 +88,7 @@ test("install from .zip, enable, use every field, prompt and confirm, reload, di
 
   // The panel: every field type, drawn by the app.
   const panel = page.locator(`[data-panel="${ID}/main"]`);
-  await expect(panel.locator("summary")).toHaveText(/Everything\s*All fields/);
+  await expect(panel.locator("summary")).toHaveText(/All fields\s*Everything/);
   await expect(panel.locator('[data-field="name"]')).toHaveValue("Shelf");
   await expect(panel.locator('[data-field="len"]')).toHaveValue("12");
   await expect(panel.locator('table[data-table="t"] tbody tr')).toHaveCount(2);

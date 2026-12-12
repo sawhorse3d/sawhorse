@@ -2573,11 +2573,13 @@ function rowsBody() {
     out.push({ type: "button", id: "selectBase", label: `Select ${v.base.node.name ?? "its base frame"}` });
     return out;
   }
-  out.push(heading("Ladder base"), ...baseFields(baseSizes));
+  // The button and what it makes first, the sizes to change under them: the button was under fifteen fields.
+  out.push(heading("Ladder base"));
   if (v.kind === "row") out.push({ type: "button", id: "makeBase", label: "Put the row on a ladder base", primary: true });
   else out.push({ type: "button", id: "refit", label: "Fit to the row again" });
   out.push({ type: "button", id: "previewBase", label: "Show it in the model" });
   out.push({ type: "note", id: "baseStatus", text: "" });
+  out.push(...baseFields(baseSizes));
   if (typeof OffscreenCanvas !== "undefined") out.push({ type: "image", id: "ladderPic", src: BLANK_PNG, alt: "The base frame from above, dimensioned", width: 320 });
   out.push({ type: "table", id: "ladderLayout", columns: ["Ladder", "Length", "Sleeper centres from its left end"], rows: [], align: ["left", "right", "left"] });
   out.push(heading("Cut list"), { type: "table", id: "baseCuts", columns: ["Part", "Qty", "Length", "Width", "Thick"], rows: [], align: ["left", "right", "right", "right", "right"] });

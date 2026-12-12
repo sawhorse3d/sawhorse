@@ -2,11 +2,12 @@
 // plugin's name, then every plugin the app knows (bundled samples, installed, loaded) with
 // its state, permissions and last error, and Enable / Disable, Reload, Open folder
 // (desktop), Uninstall and the developer console (the plugin's log lines).
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { pluginsItems } from "../../packages/plugin-api/src/asks.ts";
 import { PERMISSION_TEXT, type Permission } from "../../packages/plugin-api/src/manifest.ts";
 import type { PluginEntry, PluginManager, PluginStatus } from "../plugins/manager";
 import type { UnitSystem } from "../lib/units";
+import { JumpBar, useJumps } from "./JumpBar";
 import { PluginPanel } from "./PluginPanel";
 
 export interface PluginsPaneProps {
@@ -20,6 +21,10 @@ export interface PluginsPaneProps {
   onInstall: (session: boolean) => void;
   onLoadFolder: () => void;
   onStatus: (text: string, kind: "info" | "warning" | "error") => void;
+  /** Bumped to bring the plugin list up (Manage Plugins…, an install): it sits under the panels. */
+  focusManage?: number;
+  /** The tab is shown: the list is brought up once it can be scrolled to. */
+  shown?: boolean;
 }
 
 const STATUS_WORDS: Record<PluginStatus, string> = {
@@ -64,19 +69,23 @@ function Row({ e, props }: { e: PluginEntry; props: PluginsPaneProps }) {
         {SOURCE_WORDS[e.source]}
         {m ? ` · ${m.author} · ${m.license}` : ""}
       </div>
-      {m?.description ? <p className="plugin-desc">{m.description}</p> : null}
       {m ? (
-        <ul className="plugin-chips" aria-label="Permissions">
-          {m.permissions.length ? (
-            m.permissions.map((p) => (
-              <li key={p} title={`${PERMISSION_TEXT[p as Permission].title}: ${PERMISSION_TEXT[p as Permission].detail}${p === "net" ? ` (${m.net.join(", ")})` : p === "plugins" ? ` (${pluginsItems(m).join("; ")})` : ""}`}>
-                {p}
-              </li>
-            ))
-          ) : (
-            <li>no permissions</li>
-          )}
-        </ul>
+        // What it does and may do, folded: the Enable dialog shows both in full before it starts.
+        <details className="plugin-about">
+          <summary>About</summary>
+          {m.description ? <p className="plugin-desc">{m.description}</p> : null}
+          <ul className="plugin-chips" aria-label="Permissions">
+            {m.permissions.length ? (
+              m.permissions.map((p) => (
+                <li key={p} title={`${PERMISSION_TEXT[p as Permission].title}: ${PERMISSION_TEXT[p as Permission].detail}${p === "net" ? ` (${m.net.join(", ")})` : p === "plugins" ? ` (${pluginsItems(m).join("; ")})` : ""}`}>
+                  {p}
+                </li>
+              ))
+            ) : (
+              <li>no permissions</li>
+            )}
+          </ul>
+        </details>
       ) : null}
       {e.errors.length ? (
         <ul className="plugin-errors">
@@ -122,7 +131,7 @@ function Row({ e, props }: { e: PluginEntry; props: PluginsPaneProps }) {
           </button>
         ) : null}
         <button type="button" className="btn" data-do="console" aria-expanded={consoleOpen} onClick={() => setConsoleOpen((o) => !o)}>
-          Developer: console{e.logs.length ? ` (${e.logs.length})` : ""}
+          Console{e.logs.length ? ` (${e.logs.length})` : ""}
         </button>
       </div>
       {consoleOpen ? (
@@ -134,21 +143,38 @@ function Row({ e, props }: { e: PluginEntry; props: PluginsPaneProps }) {
   );
 }
 
+/** The plugin list's place in the jump bar. */
+export const MANAGE = "manage";
+
 export function PluginsPane(props: PluginsPaneProps) {
   const { manager, units } = props;
   const entries = manager.list();
   const panels = [...manager.panels.values()];
+  const { bar, place, go, here } = useJumps([...panels.map((p) => p.key), MANAGE]);
+  const { focusManage = 0, shown = true } = props;
+  const managed = useRef(focusManage);
+  useEffect(() => {
+    if (!shown || focusManage === managed.current) return;
+    managed.current = focusManage;
+    go(MANAGE);
+  }, [focusManage, shown, go]);
   return (
     <div className="plugins">
+      {panels.length ? (
+        <JumpBar bar={bar} go={go} here={here} jumps={[...panels.map((p) => ({ key: p.key, title: p.title })), { key: MANAGE, title: "Plugins" }]} />
+      ) : (
+        <h3>Plugins</h3>
+      )}
       {panels.map((p) => (
-        <details className="plugin-section" key={p.key} open data-panel={p.key}>
+        <details className="plugin-section" key={p.key} open data-panel={p.key} data-jump={p.key} ref={place(p.key)}>
           <summary>
-            <b>{p.pluginName}</b> <small>{p.title}</small>
+            {/* The panel's own name first; the plugin's after it, unless it is the same words. */}
+            <b>{p.title}</b> {p.pluginName !== p.title ? <small>{p.pluginName}</small> : null}
           </summary>
           <PluginPanel panelKey={p.key} fields={p.fields} units={units} onChange={(id, v) => void manager.panelEvent(p.key, "change", id, v)} onAction={(id) => manager.panelEvent(p.key, "action", id)} />
         </details>
       ))}
-      <div className="plugin-manage">
+      <div className="plugin-manage" data-jump={MANAGE} ref={place(MANAGE)}>
         <h4>Installed</h4>
         {manager.samplesPending() ? <p className="note">Loading the sample plugins…</p> : null}
         <ul className="plugin-list">

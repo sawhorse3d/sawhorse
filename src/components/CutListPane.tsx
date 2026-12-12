@@ -10,6 +10,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import type { CutList, CutRow, Grain, Item, Nesting, Rounding } from "../kernel/types";
 import { glueNote } from "../nesting/format";
 import { FoldedNote } from "./FoldedNote";
+import { JumpBar, useJumps } from "./JumpBar";
 import { anyBanded, BOARD_FEET_NOTE, formatSteps, geometryNote, listStyle, materialText, nominalText, rowNotes, ROUNDINGS, scopeNote, sizeUnit, summary, UNCOUNTED_NOTES, type RoundingChoice } from "../cutlist/format";
 import { nameRuns, sizeChars, sizePieces } from "../cutlist/wrap";
 
@@ -547,193 +548,236 @@ export function CutListPane(p: CutListPaneProps) {
   const entries: Entry[] = groups ? groups.flatMap((g, i) => [{ kind: "head" as const, owner: g.owner, gk: `${i}:${g.key ?? ""}|`, pieces: g.rows.reduce((n, x) => n + counted(x), 0) }, ...g.rows.map((row) => ({ kind: "row" as const, row, gk: `${i}:${g.key ?? ""}|` }))]) : (list?.rows ?? []).map((row) => ({ kind: "row" as const, row, gk: "" }));
   const visible = upTo(entries, shown);
 
+  // The tab's jump bar: Parts, Nesting, Shopping list. A section that is closed is opened, then
+  // brought up once it is drawn; Nesting › and Shopping list › bring up what they open too.
+  const { bar, place, go, here } = useJumps(["parts", ...(p.nesting ? ["nesting"] : []), ...(p.shopping ? ["shopping"] : [])]);
+  const pendingJump = useRef<"nesting" | "shopping" | null>(null);
+  useEffect(() => {
+    const k = pendingJump.current;
+    if (k && (k === "nesting" ? p.nesting : p.shopping)) {
+      pendingJump.current = null;
+      go(k);
+    }
+  }, [p.nesting, p.shopping, go]);
+  const nestDisabled = !p.onNest || (!p.nestOpen && (!list || empty));
+  const shopDisabled = !p.shopOpen && (!list || empty);
+  const toggleNest = () => {
+    pendingJump.current = p.nestOpen ? null : "nesting";
+    p.onNest?.();
+  };
+  const toggleShop = () => {
+    pendingJump.current = p.shopOpen ? null : "shopping";
+    p.onShop?.();
+  };
+  const jump = (k: string) => {
+    if (k === "nesting" && !p.nesting) toggleNest();
+    else if (k === "shopping" && !p.shopping) toggleShop();
+    else go(k);
+  };
+
   return (
     <div className="cutlist" data-testid="cutlist" ref={rootRef}>
-      <div className="cut-controls">
-        <label title="How finished sizes are rounded">
-          <span>Round to</span>
-          <select aria-label="Round sizes to" value={p.rounding} onChange={(e) => p.onRounding(e.currentTarget.value as RoundingChoice)}>
-            {ROUNDINGS.map((x) => (
-              <option key={x.id} value={x.id} title={x.title}>
-                {x.id === "follow" && p.follows ? `${x.label} (${ROUNDINGS.find((y) => y.id === p.follows)?.label})` : x.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        {p.onPin ? (
-          <button
-            type="button"
-            className={`pin${p.pinned ? " on" : ""}`}
-            aria-pressed={!!p.pinned}
-            disabled={p.rounding === "follow" && !p.pinned}
-            onClick={() => p.onPin?.(!p.pinned)}
-            title={p.pinned ? "Kept for next time. Click to keep it for this session only." : "Keep this rounding next time (otherwise it lasts for this session)"}
-          >
-            Pin
-          </button>
-        ) : null}
-        <label className="check" title="Leave out hidden items, hidden tags and hidden groups">
-          <input type="checkbox" checked={p.visibleOnly} onChange={(e) => p.onVisibleOnly(e.currentTarget.checked)} />
-          <span>Visible only</span>
-        </label>
-        {p.onByAssembly ? (
-          <label className="check" title="A heading for each cabinet and ladder base, with its parts under it">
-            <input type="checkbox" checked={!!p.byAssembly} onChange={(e) => p.onByAssembly?.(e.currentTarget.checked)} data-field="byAssembly" />
-            <span>By assembly</span>
+      <JumpBar
+        bar={bar}
+        go={jump}
+        here={here}
+        jumps={[{ key: "parts", title: "Parts" }, { key: "nesting", title: "Nesting", disabled: nestDisabled }, ...(p.onShop ? [{ key: "shopping", title: "Shopping list", disabled: shopDisabled }] : [])]}
+      />
+      <div className="cut-parts" data-jump="parts" ref={place("parts")}>
+        <div className="cut-controls">
+          <label title="How finished sizes are rounded">
+            <span>Round to</span>
+            <select aria-label="Round sizes to" value={p.rounding} onChange={(e) => p.onRounding(e.currentTarget.value as RoundingChoice)}>
+              {ROUNDINGS.map((x) => (
+                <option key={x.id} value={x.id} title={x.title}>
+                  {x.id === "follow" && p.follows ? `${x.label} (${ROUNDINGS.find((y) => y.id === p.follows)?.label})` : x.label}
+                </option>
+              ))}
+            </select>
           </label>
-        ) : null}
-        {p.onWide ? (
-          <button
-            type="button"
-            className={`pin wide${p.wide ? " on" : ""}`}
-            aria-pressed={!!p.wide}
-            onClick={() => p.onWide?.(!p.wide)}
-            title={p.wide ? "Back to the narrow panel (or drag the panel's left edge)" : "Widen the panel for long part names and notes (or drag the panel's left edge)"}
-          >
-            Wide
-          </button>
-        ) : null}
-      </div>
-      {p.problem ? <p className="note err">{p.problem}</p> : null}
-      {list && geometryNote(list) ? (
-        <p className="note geom" data-testid="cutlist-geometry">
-          <span>{geometryNote(list)}.</span>
-          {list.totals.loose_here > 0 && p.onGroupLoose ? (
-            <button type="button" className="link" onClick={p.onGroupLoose} title="Put each connected piece of the loose faces here into a group of its own, so each becomes a part (one undo step; nothing moves)">
-              Make parts from loose faces
-            </button>
-          ) : null}
-          {list.totals.loose_here === 0 && list.totals.loose_places?.length && p.onOpenPlace ? (
+          {p.onPin ? (
             <button
               type="button"
-              className="link"
-              onClick={() => p.onOpenPlace?.(list.totals.loose_places[0].node)}
-              title={`The faces outside parts are in ${list.totals.loose_places.map((x) => `${x.node === null ? "the top level" : x.name} (${x.faces})`).join(", ")}. Open it, then Make parts from loose faces there.`}
+              className={`pin${p.pinned ? " on" : ""}`}
+              aria-pressed={!!p.pinned}
+              disabled={p.rounding === "follow" && !p.pinned}
+              onClick={() => p.onPin?.(!p.pinned)}
+              title={p.pinned ? "Kept for next time. Click to keep it for this session only." : "Keep this rounding next time (otherwise it lasts for this session)"}
             >
-              {list.totals.loose_places[0].node === null ? "Go to the top level" : `Open ${list.totals.loose_places[0].name}`}
+              Pin
             </button>
           ) : null}
-        </p>
-      ) : null}
-      {!list ? (
-        p.problem ? null : <p className="note">Working out the cut list…</p>
-      ) : empty ? (
-        <p className="placeholder" data-testid="cutlist-empty">
-          {list.visible_only && list.totals.hidden
-            ? "Everything is hidden. Untick Visible only to list the hidden parts too."
-            : list.totals.loose_faces
-              ? `No parts yet: the model's ${list.totals.loose_faces} face${list.totals.loose_faces === 1 ? " is" : "s are"} loose, outside any group or component, and only a solid, a group or a component is a part. Make parts from loose faces puts each connected piece into a group of its own; to list each board on its own, select a board's faces and Make Group.`
-              : "No parts yet. Every solid is a part; make the parts you repeat components (select, then Make Component) and each becomes one row with its quantity."}
-        </p>
-      ) : (
-        <>
-          <div className="tablewrap">
-            <table aria-label="Cut list" role="table" className={fit.stack ? "fit stack" : "fit"} data-layout={fit.stack ? "two-line" : "one-line"} ref={tableRef} style={tableStyle}>
-              <colgroup>
-                <col className="c-part" />
-                {widths.map((w, k) => (
-                  <col key={k} style={{ width: w }} />
-                ))}
-                <col className="c-mat" style={fit.mat === null ? undefined : { width: `${fit.mat}px` }} />
-              </colgroup>
-              {/* Explicit roles: the two-line layout lays rows out as flex boxes, and the table
-                  stays a table to a screen reader whatever its CSS display. */}
-              <thead role="rowgroup">
-                <tr role="row">
-                  <th role="columnheader" className="part">
-                    Part
-                  </th>
-                  <th role="columnheader" className="n">
-                    Qty
-                  </th>
-                  <th role="columnheader" className="n">
-                    T
-                  </th>
-                  <th role="columnheader" className="n">
-                    W
-                  </th>
-                  <th role="columnheader" className="n">
-                    L
-                  </th>
-                  <th role="columnheader" className="mat">
-                    Material
-                  </th>
-                </tr>
-              </thead>
-              <tbody role="rowgroup">
-                {visible.map((e) =>
-                  e.kind === "head" ? (
-                    <tr key={`group:${e.gk}`} role="row" className="group" data-group={e.owner ?? ""}>
-                      <td role="cell" colSpan={6}>
-                        <b>{e.owner ?? "Not in an assembly"}</b> <small>· {e.pieces} {e.pieces === 1 ? "piece" : "pieces"}</small>
-                      </td>
-                    </tr>
-                  ) : (
-                    renderRow(e.row, e.gk)
-                  ),
-                )}
-              </tbody>
-            </table>
-            {rowCount > shown ? (
-              <p className="note more" data-testid="cutlist-more">
-                {`${rowCount - shown} more rows not drawn here (the totals, CSV, PDF and Print include them). `}
-                <button type="button" className="link" onClick={() => setShown((n) => n + CUT_ROWS_SHOWN)}>
-                  {`Show ${Math.min(CUT_ROWS_SHOWN, rowCount - shown)} more`}
-                </button>
-              </p>
+          <label className="check" title="Leave out hidden items, hidden tags and hidden groups">
+            <input type="checkbox" checked={p.visibleOnly} onChange={(e) => p.onVisibleOnly(e.currentTarget.checked)} />
+            <span>Visible only</span>
+          </label>
+          {p.onByAssembly ? (
+            <label className="check" title="A heading for each cabinet and ladder base, with its parts under it">
+              <input type="checkbox" checked={!!p.byAssembly} onChange={(e) => p.onByAssembly?.(e.currentTarget.checked)} data-field="byAssembly" />
+              <span>By assembly</span>
+            </label>
+          ) : null}
+          {p.onWide ? (
+            <button
+              type="button"
+              className={`pin wide${p.wide ? " on" : ""}`}
+              aria-pressed={!!p.wide}
+              onClick={() => p.onWide?.(!p.wide)}
+              title={p.wide ? "Back to the narrow panel (or drag the panel's left edge)" : "Widen the panel for long part names and notes (or drag the panel's left edge)"}
+            >
+              Wide
+            </button>
+          ) : null}
+        </div>
+        {p.problem ? <p className="note err">{p.problem}</p> : null}
+        {list && geometryNote(list) ? (
+          <p className="note geom" data-testid="cutlist-geometry">
+            <span>{geometryNote(list)}.</span>
+            {list.totals.loose_here > 0 && p.onGroupLoose ? (
+              <button type="button" className="link" onClick={p.onGroupLoose} title="Put each connected piece of the loose faces here into a group of its own, so each becomes a part (one undo step; nothing moves)">
+                Make parts from loose faces
+              </button>
             ) : null}
-          </div>
-          <div className="sum">
-            <div data-testid="tile-board-feet" title={BOARD_FEET_NOTE}>
-              <b>{s!.boardFeet}</b>
-              <span>{s!.boardFeetLabel}</span>
+            {list.totals.loose_here === 0 && list.totals.loose_places?.length && p.onOpenPlace ? (
+              <button
+                type="button"
+                className="link"
+                onClick={() => p.onOpenPlace?.(list.totals.loose_places[0].node)}
+                title={`The faces outside parts are in ${list.totals.loose_places.map((x) => `${x.node === null ? "the top level" : x.name} (${x.faces})`).join(", ")}. Open it, then Make parts from loose faces there.`}
+              >
+                {list.totals.loose_places[0].node === null ? "Go to the top level" : `Open ${list.totals.loose_places[0].name}`}
+              </button>
+            ) : null}
+          </p>
+        ) : null}
+        {!list ? (
+          p.problem ? null : <p className="note">Working out the cut list…</p>
+        ) : empty ? (
+          <p className="placeholder" data-testid="cutlist-empty">
+            {list.visible_only && list.totals.hidden
+              ? "Everything is hidden. Untick Visible only to list the hidden parts too."
+              : list.totals.loose_faces
+                ? `No parts yet: the model's ${list.totals.loose_faces} face${list.totals.loose_faces === 1 ? " is" : "s are"} loose, outside any group or component, and only a solid, a group or a component is a part. Make parts from loose faces puts each connected piece into a group of its own; to list each board on its own, select a board's faces and Make Group.`
+                : "No parts yet. Every solid is a part; make the parts you repeat components (select, then Make Component) and each becomes one row with its quantity."}
+          </p>
+        ) : (
+          <>
+            <div className="tablewrap">
+              <table aria-label="Cut list" role="table" className={fit.stack ? "fit stack" : "fit"} data-layout={fit.stack ? "two-line" : "one-line"} ref={tableRef} style={tableStyle}>
+                <colgroup>
+                  <col className="c-part" />
+                  {widths.map((w, k) => (
+                    <col key={k} style={{ width: w }} />
+                  ))}
+                  <col className="c-mat" style={fit.mat === null ? undefined : { width: `${fit.mat}px` }} />
+                </colgroup>
+                {/* Explicit roles: the two-line layout lays rows out as flex boxes, and the table
+                    stays a table to a screen reader whatever its CSS display. */}
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" className="part">
+                      Part
+                    </th>
+                    <th role="columnheader" className="n">
+                      Qty
+                    </th>
+                    <th role="columnheader" className="n">
+                      T
+                    </th>
+                    <th role="columnheader" className="n">
+                      W
+                    </th>
+                    <th role="columnheader" className="n">
+                      L
+                    </th>
+                    <th role="columnheader" className="mat">
+                      Material
+                    </th>
+                  </tr>
+                </thead>
+                <tbody role="rowgroup">
+                  {visible.map((e) =>
+                    e.kind === "head" ? (
+                      <tr key={`group:${e.gk}`} role="row" className="group" data-group={e.owner ?? ""}>
+                        <td role="cell" colSpan={6}>
+                          <b>{e.owner ?? "Not in an assembly"}</b> <small>· {e.pieces} {e.pieces === 1 ? "piece" : "pieces"}</small>
+                        </td>
+                      </tr>
+                    ) : (
+                      renderRow(e.row, e.gk)
+                    ),
+                  )}
+                </tbody>
+              </table>
+              {rowCount > shown ? (
+                <p className="note more" data-testid="cutlist-more">
+                  {`${rowCount - shown} more rows not drawn here (the totals, CSV, PDF and Print include them). `}
+                  <button type="button" className="link" onClick={() => setShown((n) => n + CUT_ROWS_SHOWN)}>
+                    {`Show ${Math.min(CUT_ROWS_SHOWN, rowCount - shown)} more`}
+                  </button>
+                </p>
+              ) : null}
             </div>
-            <div data-testid="tile-sheets">
-              <b>{s!.sheets}</b>
-              <span>{s!.sheetsLabel}</span>
+            <div className="sum">
+              <div data-testid="tile-board-feet" title={BOARD_FEET_NOTE}>
+                <b>{s!.boardFeet}</b>
+                <span>{s!.boardFeetLabel}</span>
+              </div>
+              <div data-testid="tile-sheets">
+                <b>{s!.sheets}</b>
+                <span>{s!.sheetsLabel}</span>
+              </div>
             </div>
-          </div>
-        </>
-      )}
-      <div className="btnrow">
-        <button type="button" className="btn" disabled={!list || empty} onClick={p.onCsv} title="Save the cut list as a spreadsheet (CSV)">
-          CSV
-        </button>
-        <button type="button" className="btn" disabled={!list || empty} onClick={p.onPdf} title="Save the cut list report as a PDF">
-          PDF
-        </button>
-        <button type="button" className="btn" disabled={!list || empty} onClick={p.onPrint} title="Print the cut list report">
-          Print
-        </button>
-        <button type="button" className="btn" disabled={!list || empty} onClick={p.onLabels} title="Save a sheet of part labels (Avery 5160 size) as a PDF">
-          Labels
-        </button>
-        <button
-          type="button"
-          className="btn"
-          aria-pressed={!!p.nestOpen}
-          disabled={!p.onNest || (!p.nestOpen && (!list || empty))}
-          onClick={p.onNest}
-          title="Lay the parts out on sheets and boards: cutting diagrams, the cut order, SVG, DXF and a PDF booklet"
-        >
-          {p.nestOpen ? "Nesting ‹" : "Nesting ›"}
-        </button>
-        {p.onShop ? (
+          </>
+        )}
+        <div className="btnrow">
+          <button type="button" className="btn" disabled={!list || empty} onClick={p.onCsv} title="Save the cut list as a spreadsheet (CSV)">
+            CSV
+          </button>
+          <button type="button" className="btn" disabled={!list || empty} onClick={p.onPdf} title="Save the cut list report as a PDF">
+            PDF
+          </button>
+          <button type="button" className="btn" disabled={!list || empty} onClick={p.onPrint} title="Print the cut list report">
+            Print
+          </button>
+          <button type="button" className="btn" disabled={!list || empty} onClick={p.onLabels} title="Save a sheet of part labels (Avery 5160 size) as a PDF">
+            Labels
+          </button>
           <button
             type="button"
             className="btn"
-            aria-pressed={!!p.shopOpen}
-            disabled={!p.shopOpen && (!list || empty)}
-            onClick={p.onShop}
-            title="What to buy: the sheets and boards the nesting uses, and the hardware the parts carry, with your prices and overage"
+            aria-pressed={!!p.nestOpen}
+            disabled={nestDisabled}
+            onClick={toggleNest}
+            title="Lay the parts out on sheets and boards: cutting diagrams, the cut order, SVG, DXF and a PDF booklet"
           >
-            {p.shopOpen ? "Shopping list ‹" : "Shopping list ›"}
+            {p.nestOpen ? "Nesting ‹" : "Nesting ›"}
           </button>
-        ) : null}
+          {p.onShop ? (
+            <button
+              type="button"
+              className="btn"
+              aria-pressed={!!p.shopOpen}
+              disabled={shopDisabled}
+              onClick={toggleShop}
+              title="What to buy: the sheets and boards the nesting uses, and the hardware the parts carry, with your prices and overage"
+            >
+              {p.shopOpen ? "Shopping list ‹" : "Shopping list ›"}
+            </button>
+          ) : null}
+        </div>
+        <FoldedNote testid="cutlist-note" text={scopeNote(r, anyBanded(list), "Cabinets panel")} after={`Sizes in ${sizeUnit(r)}.`} />
       </div>
-      <FoldedNote testid="cutlist-note" text={scopeNote(r, anyBanded(list), "Cabinets panel")} after={`Sizes in ${sizeUnit(r)}.`} />
-      {p.nesting}
-      {p.shopping}
+      {p.nesting ? (
+        <div data-jump="nesting" ref={place("nesting")}>
+          {p.nesting}
+        </div>
+      ) : null}
+      {p.shopping ? (
+        <div data-jump="shopping" ref={place("shopping")}>
+          {p.shopping}
+        </div>
+      ) : null}
       {menu ? (
         <div className="ctxmenu" ref={menuRef} role="menu" aria-label={`Cut list: ${partsLabel(menu.rows)}`} style={{ left: menu.x, top: menu.y }}>
           <div className="ctxtitle" title={menu.rows.map((r) => r.name).join(", ")}>

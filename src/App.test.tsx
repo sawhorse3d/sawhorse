@@ -3,11 +3,13 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { App, describeImport, plural } from "./App";
 import { RENDER_URL_KEY } from "./credits/gate";
 import { TOOLS } from "./lib/tools";
+import { SIDE_PANE_KEY } from "./components/SidePanel";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   localStorage.removeItem(RENDER_URL_KEY);
+  localStorage.removeItem(SIDE_PANE_KEY);
 });
 
 /** Lane 15: a render service set in Settings that answers its health check (and nothing else). */
@@ -235,12 +237,12 @@ describe("App shell", () => {
     expect(pressed("select")).toBe(true);
   });
 
-  it("has the right-panel tabs: a live Outliner, Tags, Cut list, Materials, Styles, Render (with a render service), and the Kitchen tab (Room layout and Cabinets)", async () => {
+  it("has the right-panel tabs in the order of the work: Kitchen (Room layout and Cabinets), Cut list, a live Outliner, Materials, Tags, Styles, Render (with a render service)", async () => {
     renderServiceUp();
     render(<App />);
     await screen.findByRole("tab", { name: "Render" });
     const tabs = screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label") ?? t.textContent);
-    expect(tabs).toEqual(["Outliner", "Tags", "Cut list", "Materials", "Styles", "Render", "Kitchen"]);
+    expect(tabs).toEqual(["Kitchen", "Cut list", "Outliner", "Materials", "Tags", "Styles", "Render"]);
     expect(screen.getByText("Credits")).toBeTruthy();
     // No example content: an empty model has an empty Outliner, and Tags has its default.
     expect(screen.queryByText("Side L")).toBeNull();
@@ -257,7 +259,7 @@ describe("App shell", () => {
     expect(screen.getByText(/worked out by the kernel/)).toBeTruthy();
     expect(screen.queryByText("board feet, solid oak")).toBeNull();
     expect((screen.getByRole("button", { name: "CSV" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: /Nesting/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /^Nesting/ }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId("cutlist-note").textContent).toContain("rough area estimate (Nesting lays the parts out");
     fireEvent.click(screen.getByRole("tab", { name: "Render" }));
     fireEvent.click(screen.getByRole("button", { name: /Kitchen/ }));
@@ -275,7 +277,7 @@ describe("App shell", () => {
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
     render(<App />);
     expect(screen.queryByText("Credits")).toBeNull();
-    expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label") ?? t.textContent)).toEqual(["Outliner", "Tags", "Cut list", "Materials", "Styles", "Kitchen"]);
+    expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label") ?? t.textContent)).toEqual(["Kitchen", "Cut list", "Outliner", "Materials", "Tags", "Styles"]);
     // Edit > Settings…
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Settings/ }));

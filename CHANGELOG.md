@@ -4,6 +4,25 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Side panel: fewer steps, 2026-12-11)
+
+- **The Kitchen tab has a jump bar.** Chips at its top (Room, Cabinet, Rows, Plugins) bring that panel up, opened, in one click, and the chip of the panel you are reading is lit. The tab was one long scroll of about 4,000 px: the Cabinet panel sat under the Room panel, and the plugin list under both. The bar stays at the top while the panels scroll. Nothing else in the panels moved.
+  How: `src/components/PluginsPane.tsx` (`useJumps`, `jumpLabel`), styles in `src/styles/app.css` (`.jumps`). Tests: `src/components/PluginsPane.test.tsx`.
+- **The plugin list is short.** Each plugin is its name, its state and its buttons; what it does and the permissions it has are folded under **About** (the Enable dialog still shows both before it starts). **Developer: console** is now **Console**. A row was about 230 px of text each.
+  How: `src/components/PluginsPane.tsx` (`Row`). Tests: `src/components/PluginsPane.test.tsx`.
+- **The tabs are in the order of the work, and the app opens on the one you used last.** Kitchen, Cut list, Outliner, Materials, Tags, Styles (Render last, when a render service is set). The tab picked last is kept on this device; with none kept, the app opens on the Outliner as before.
+  How: `src/components/SidePanel.tsx` (`TABS`, `storedPane`, `SIDE_PANE_KEY`). Tests: `src/components/SidePanel.test.ts`, `src/App.test.tsx`.
+- **Plugins › Manage Plugins… and an install show the plugin list.** They opened the Kitchen tab with the list out of sight under the panels; now the list is brought up.
+  How: `src/components/PluginsPane.tsx` (`focusManage`, `shown`). Tests: `src/components/PluginsPane.test.tsx`.
+- **A folded section is one line.** "1 · Size", its summary cut to fit (whole when you point at it), and the arrow, on one row: the Cabinet panel's eleven sections take about half the height they did, so the whole panel fits on a laptop screen. An open section is as it was.
+  How: `src/components/PluginPanel.tsx` (the `section` field), `src/styles/app.css` (`.pf-section`). Tests: `src/components/PluginPanel.test.tsx`.
+- **A panel is headed by its own name.** "Room layout Room layout" is "Room layout"; "Cabinet generator Cabinet" is "Cabinet", with the plugin's name after it in small type.
+  How: `src/components/PluginsPane.tsx`. Tests: `src/components/PluginsPane.test.tsx`, `e2e/plugins-ui.spec.ts`.
+- **The Cut list tab has a jump bar too: Parts, Nesting, Shopping.** Nesting and the Shopping list were opened by buttons under the whole parts list and drawn under it, out of sight. Now one click on **Nesting** at the top opens it and brings it up; **Nesting ›** and **Shopping list ›** bring up what they open as well, and **Parts** goes back. The chips wait for parts, as the buttons do.
+  How: `src/components/CutListPane.tsx`, the bar shared with the Kitchen tab in `src/components/JumpBar.tsx`. Tests: `src/components/CutListPane.test.tsx`; `e2e/cutlist.spec.ts` still finds nothing wider than the 300 px pane.
+- **Rows: Put the row on a ladder base comes first.** The button, Show it in the model and what it makes ("1 ladder, 3 sleepers, 4 in tall…") are under the Ladder base heading; the fifteen sizes to change follow. The button was under all of them. The base frame it makes is the same.
+  How: `plugins/cabinet-generator/main.js` (`rowsBody`).
+
 ### Changed (Room kinds and runs: one button for loose cabinets, 2026-12-11)
 
 - **Cabinets on no run get one button, first in the list.** A file as opened said "2 cabinets on wall 1 have no run. [Make run E for them]" and "1 cabinet on wall 3 has no run. [Make run E for them]", two buttons naming one run, and "Not on a run: ... Place puts one on a run." with no button. Now the first line is "4 cabinets stand on no run: no countertop, not in the install plan.", with **Put them on runs**: the runs that can take them are made or lengthened in one step, and their countertops are fitted in the same step. The cabinets it does not cover keep their own line, which says why.

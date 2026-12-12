@@ -230,13 +230,14 @@ function PluginPanelView({ panelKey, fields, units, onChange, onAction }: Plugin
             disabled={f.disabled}
             onClick={() => onChange(f.id, !f.value)}
           >
-            <span className="pf-section-head">
+            {/* One line when folded: the label, its summary cut to fit (whole on hover), the arrow. */}
+            <span className="pf-section-head" title={f.summary && !f.value ? f.summary : undefined}>
               <span className="pf-section-label">{f.label}</span>
+              {f.summary ? <span className="pf-section-summary">{f.summary}</span> : null}
               <span className="pf-chevron" aria-hidden="true">
                 {f.value ? "\u25BE" : "\u25B8"}
               </span>
             </span>
-            {f.summary ? <span className="pf-section-summary">{f.summary}</span> : null}
           </button>,
         );
         return;

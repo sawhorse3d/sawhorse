@@ -26,7 +26,7 @@ test("shell matches the approved mock's structure", async ({ page }) => {
   // The mock's tabs, plus Materials and Styles (lane 10) and the Kitchen tab (lane 11).
   // Render (and the Credits chip) only with a render service set and answering (lane 15):
   // none here, so neither is shown (e2e/render.spec.ts covers both states).
-  await expect(page.getByRole("tab")).toHaveText(["Outliner", "Tags", "Cut list", "Materials", "Styles", "Kitchen"]);
+  await expect(page.getByRole("tab")).toHaveText(["Kitchen", "Cut list", "Outliner", "Materials", "Tags", "Styles"]);
   // (the machine chip is always there: it opens Project setup)
   await expect(page.locator("header.top .chip:not(.machine)")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Kitchen" })).toBeVisible();

@@ -267,13 +267,13 @@ button.chip:hover{border-color:var(--accent)}
 .scenes input.rename{font:12px var(--mono);width:110px;padding:2px 5px;border:1px solid var(--accent);border-radius:4px;background:var(--bg);color:var(--fg)}
 .name-dialog{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);z-index:45;width:min(340px,calc(100vw - 32px));background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-pop);padding:10px 12px;font-size:13px}
 .name-dialog header{margin-bottom:8px}
-.pf-section{display:flex;flex-direction:column;align-items:stretch;gap:1px;width:100%;margin:4px 0 0;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit;text-align:left;cursor:pointer}
+.pf-section{display:block;width:100%;margin:2px 0 0;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit;text-align:left;cursor:pointer}
 .pf-section:hover{border-color:var(--accent)}
 .pf-section.open{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent);border-bottom-left-radius:0;border-bottom-right-radius:0}
-.pf-section-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-.pf-section-label{font-weight:600;font-size:12px}
-.pf-chevron{color:var(--muted);font-size:11px}
-.pf-section-summary{color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pf-section-head{display:flex;align-items:baseline;gap:8px;min-width:0}
+.pf-section-label{flex:none;font-weight:600;font-size:12px}
+.pf-chevron{flex:none;margin-left:auto;color:var(--muted);font-size:11px}
+.pf-section-summary{flex:1 1 auto;min-width:0;text-align:right;color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pf-section.open .pf-section-summary{display:none}
 .nest-pick{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:4px 0 6px;padding:5px 8px;border:1px solid var(--accent);border-radius:6px;font-size:12px}
 .nest-pick label{display:flex;align-items:center;gap:6px;color:var(--muted)}
@@ -626,6 +626,16 @@ dialog.name-dialog::backdrop{background:#0003}
 .slider input{width:100%}
 .vp .vlabel.uvlabel{font:11px var(--mono);background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:1px 4px;transform:translate(8px,-50%)}
 /* ---- Lane 11: plugins (the Plugins pane, plugin panels, the plugin dialogs, the rail's plugin group) ---- */
+/* A tab's jump bar (Kitchen, Cut list): stays at the top while the tab scrolls under it. */
+/* Its strips over the pane's side padding are shadows: a margin past the edges would widen what holds it. */
+.jumps{position:sticky;top:-12px;z-index:2;display:flex;gap:4px;margin:0 0 8px;padding:8px 0;background:var(--panel);box-shadow:-12px 0 0 var(--panel),12px 0 0 var(--panel),0 1px 0 var(--line),-12px 1px 0 var(--line),12px 1px 0 var(--line)}
+.jump{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 9px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--muted);font:600 12px var(--body)}
+.jump:hover{color:var(--fg);background:var(--hover)}
+.jump[aria-current="true"]{color:var(--fg);border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
+.plugins>.jumps:first-child{margin-top:-12px}
+.pane [data-jump]{scroll-margin-top:44px}
+/* The last section opened can come to the top even while it loads (Nesting is short until its diagrams are drawn). */
+.cutlist>[data-jump="nesting"]:last-child,.cutlist>[data-jump="shopping"]{min-height:calc(100vh - 140px)}
 .plugins h4{font-family:var(--display);font-weight:600;font-size:13px;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px}
 .plugin-section{border:1px solid var(--line);border-radius:4px;background:var(--bg);margin-bottom:8px}
 .plugin-section>summary{cursor:pointer;padding:7px 9px;font-size:13px;list-style-position:inside}
@@ -665,6 +675,7 @@ dialog.name-dialog::backdrop{background:#0003}
 .plugin-state.s-starting{color:var(--accent);border-color:var(--accent)}
 .plugin-state.s-unresponsive,.plugin-state.s-crashed,.plugin-state.s-failed,.plugin-state.s-invalid,.plugin-state.s-stopped{color:var(--warn-ink);border-color:var(--warn)}
 .plugin-meta{color:var(--muted);font-size:11px;margin-top:2px}
+.plugin-about>summary{cursor:pointer;margin-top:3px;font-size:11px;color:var(--muted);width:max-content}
 .plugin-desc{margin:5px 0 0;line-height:1.4;color:var(--fg)}
 .plugin-chips{list-style:none;display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 0;padding:0}
 .plugin-chips li{font:11px var(--mono);padding:1px 5px;border-radius:4px;background:var(--panel);border:1px solid var(--line);color:var(--muted)}

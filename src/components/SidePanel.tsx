@@ -59,16 +59,39 @@ function saveSideWidth(w: number): void {
 
 const windowWidth = () => (typeof window === "undefined" ? 1440 : window.innerWidth);
 
-// The last tab holds the Room layout and Cabinets panels (and the plugin list): named for what a person goes there for.
+// In the order of the shop's work: the Kitchen tab (Room layout and Cabinet panels, and the plugin
+// list), then the Cut list it makes; the model's own panes after.
 const TABS: { id: PaneId; label: string }[] = [
-  { id: "outliner", label: "Outliner" },
-  { id: "tags", label: "Tags" },
+  { id: "plugins", label: "Kitchen" },
   { id: "cutlist", label: "Cut list" },
+  { id: "outliner", label: "Outliner" },
   { id: "materials", label: "Materials" },
+  { id: "tags", label: "Tags" },
   { id: "styles", label: "Styles" },
   { id: "render", label: "Render" },
-  { id: "plugins", label: "Kitchen" },
 ];
+
+/** Where the last tab picked is kept (this browser or this desktop app only). */
+export const SIDE_PANE_KEY = "sawhorse.sidePane";
+
+/** The tab picked last, if it is one of the tabs; the Outliner otherwise. */
+export function storedPane(): PaneId {
+  try {
+    const v = localStorage.getItem(SIDE_PANE_KEY);
+    const tab = TABS.find((t) => t.id === v);
+    return tab ? tab.id : "outliner";
+  } catch {
+    return "outliner";
+  }
+}
+
+function savePane(pane: PaneId): void {
+  try {
+    localStorage.setItem(SIDE_PANE_KEY, pane);
+  } catch {
+    /* storage blocked: the tab is the Outliner at the next start */
+  }
+}
 
 export interface SidePanelProps {
   credits: CreditsHandle;
@@ -95,7 +118,7 @@ export interface SidePanelProps {
 }
 
 export function SidePanel({ credits, renderOn = true, capture, focusRender = 0, outliner, tags, focusTags = 0, cutlist, materials, styles, focusMaterials = 0, plugins, focusPlugins = 0, onPane }: SidePanelProps) {
-  const [pane, setPane] = useState<PaneId>("outliner");
+  const [pane, setPane] = useState<PaneId>(storedPane);
   // Lane 20: the panel's width, dragged on its left edge or set by the Cut list's Wide.
   const [width, setWidthState] = useState(() => clampSideWidth(storedSideWidth(), windowWidth()));
   const setWidth = useCallback((w: number) => {
@@ -218,7 +241,10 @@ export function SidePanel({ credits, renderOn = true, capture, focusRender = 0, 
             aria-selected={pane === t.id}
             aria-controls={`pane-${t.id}`}
             data-pane={t.id}
-            onClick={() => setPane(t.id)}
+            onClick={() => {
+              setPane(t.id);
+              savePane(t.id);
+            }}
           >
             {t.label}
           </button>
@@ -267,8 +293,7 @@ export function SidePanel({ credits, renderOn = true, capture, focusRender = 0, 
       ) : null}
 
       <section className="pane" id="pane-plugins" role="tabpanel" aria-labelledby="tab-plugins" hidden={pane !== "plugins"}>
-        <h3>Plugins</h3>
-        <PluginsPane {...plugins} />
+        <PluginsPane {...plugins} focusManage={focusPlugins} shown={pane === "plugins"} />
       </section>
     </aside>
   );

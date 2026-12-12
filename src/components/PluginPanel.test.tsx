@@ -150,3 +150,19 @@ describe("plugin panel buttons", () => {
     }
   });
 });
+
+describe("a plugin panel's section head", () => {
+  it("is one line when folded: label, summary (whole on hover), arrow; open, the summary is not offered", () => {
+    const onChange = vi.fn();
+    const fields: PanelField[] = [{ type: "section", id: "secSize", label: "1 · Size", summary: "24 × 34 1/2 × 23 1/4 in · 4 in toe kick", value: false }];
+    const { container, rerender } = render(<PluginPanel panelKey="p" fields={fields} units="frac-in" onChange={onChange} onAction={() => {}} />);
+    const head = container.querySelector('[data-section="secSize"] .pf-section-head')!;
+    expect([...head.children].map((c) => c.className)).toEqual(["pf-section-label", "pf-section-summary", "pf-chevron"]);
+    expect(head.getAttribute("title")).toBe("24 × 34 1/2 × 23 1/4 in · 4 in toe kick");
+    fireEvent.click(container.querySelector('[data-section="secSize"]')!);
+    expect(onChange).toHaveBeenCalledWith("secSize", true);
+    rerender(<PluginPanel panelKey="p" fields={[{ ...fields[0], value: true } as PanelField]} units="frac-in" onChange={onChange} onAction={() => {}} />);
+    expect(container.querySelector('[data-section="secSize"] .pf-section-head')!.getAttribute("title")).toBeNull();
+    cleanup();
+  });
+});
