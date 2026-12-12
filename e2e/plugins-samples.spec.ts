@@ -98,7 +98,7 @@ test("cabinet generator: a 30 x 72 x 12 in cabinet with 3 shelves; the Outliner 
   await start(page);
   await enable(page, CABINET, "Cabinet generator", CABINET_PERMS);
   const panel = `${CABINET}/cabinet`;
-  await expect(page.locator(`[data-panel="${panel}"] summary`)).toContainText("Cabinet generator");
+  await expect(page.locator(`[data-panel="${panel}"] > summary`)).toContainText("Cabinet generator");
   await field(page, panel, "width", "30");
   await field(page, panel, "height", "72");
   await field(page, panel, "depth", "12");

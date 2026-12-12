@@ -74,6 +74,7 @@ test("a cabinet over the refrigerator fills the space between two pantries, and 
 
   // Nothing of ours selected: the fridge's button is offered. Its depth is the panel's, 24 in to start.
   await empty(page);
+  await page.locator(".cabinet-fridge > summary").click();
   await expect(action(page, panel, "overFridge")).toBeVisible();
   await expect(fld(page, panel, "overDepth")).toHaveValue(/^24\b/);
   const beforeOver = await topNumber(page);

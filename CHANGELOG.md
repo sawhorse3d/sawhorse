@@ -4,6 +4,12 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Kitchen workspace, 2026-12-12)
+
+- **Room**, **Cabinet**, **Rows** and **Plugins** each have their own view. **Place** works from the cabinet editor. **Appliances** opens the appliance controls directly. Press **Edit** to return to the cabinet you were working on.
+- **Overview** shows the cabinet's size, layout and materials. Pick a setting from the grid to edit it. The build and copy buttons stay at the bottom as the settings scroll. The controls for a cabinet over the fridge are under **Above a refrigerator**.
+- The placement tests now check the finished cabinet labels and countertop span after the room updates.
+
 ### Changed (Kitchen shortcuts, 2026-12-12)
 
 - **Draw the room** and **Make cabinets** open the matching Kitchen section, even if you folded it. On first use, enable the tool there after reviewing its permissions. Room and Cabinet stay in the same order whichever you enable first.

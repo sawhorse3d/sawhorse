@@ -16,7 +16,7 @@ async function label(page: Page) {
   await openRoomSection(page, "cabinets");
   await roomAction(page, "relabel").click();
 }
-/** Every solid's bounds to a ten-thousandth, sorted: ids change when a cabinet is rebuilt. */
+/** Every solid's bounds to a thousandth, sorted: ids change when a cabinet is rebuilt. */
 async function shape(page: Page) {
   return (await solidsNow(page)).map((s) => [...s.min, ...s.max].map((v) => Math.round(v * 1e3 + 1e-4) / 1e3).join(",")).sort(); // 1e-4: a sixteenth (12.0625) is a tie, and float noise tips it
 }
@@ -53,8 +53,13 @@ test("a cabinet made Right of one on a wall is read by its parts: on its run, la
   const before = await shape(page);
   await placeAt(page, 18, 12);
   await expect.poll(async () => await topNames(page)).toEqual(["A1 · Base 1", "A2 · Base 2"]);
-  // Polled: the names match before Place's step as well as after it, so one read at once can be of the model before it has settled.
-  await expect.poll(() => shape(page)).toEqual(before);
+  // Generating beside a cabinet leaves the old top. Place fits it across
+  // both 12 in boxes (36 - 2 × 12 = 12), with every other solid unchanged.
+  // Waiting for the new span prevents a read before the placement commits.
+  const oldTop = "24,0,34.5,36,25,36";
+  expect(before).toContain(oldTop);
+  const fitted = before.map((bounds) => bounds === oldTop ? "12,0,34.5,36,25,36" : bounds).sort();
+  await expect.poll(() => shape(page)).toEqual(fitted);
   // Its parts stretch from the wall (y = 0) out to its doors, 23/32 in past the carcass front (y = 23 1/4): not the other way round.
   const mine = (await solidsNow(page)).filter((x) => x.min[0] >= 11.99 && x.max[0] <= 24.01 && x.max[2] > 1);
   expect(Math.min(...mine.map((x) => x.min[1]))).toBeCloseTo(0, 3);
