@@ -6,6 +6,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ### Changed (Cabinet placement and fit, 2026-12-12)
 
+- **Uppers over it** keeps each upper aligned with its base. The browser check now verifies the finished rows even when the status message changes immediately.
 - Close gaps keeps the drawn run length, leaving space for the next cabinet at the free end.
 - Place tries the adjoining wall at a blocked corner. The preview marks the cabinet front and names the wall.
 - Cabinet edits update the ladder, occupied run ends and countertop. Use **Fit runs and tops to cabinets** to repair a saved layout.

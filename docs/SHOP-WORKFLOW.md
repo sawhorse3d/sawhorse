@@ -17,6 +17,7 @@ Enable **Room layout** and **Cabinet generator** in Kitchen → Plugins. If you 
 
 - **Place** previews the front with a heavy line. With Snap on, move into the corner. If the first wall is blocked, look for the neighbouring wall and a green outline. Check the wall name before clicking.
 - Type a width or depth in **Cabinet**. An existing ladder changes with the box. Occupied run ends and countertops follow in a separate Room undo step when needed. Undo the Room step first and the cabinet edit second. An allowance drawn past the row stays available. **Close gaps** moves that space to the free end of the run.
+- Use **Uppers over it** in **Rows** to line up one upper with each base cabinet. Room labels the new row when it finishes fitting.
 - Set the appliance dimensions and clearances in **Appliances** from your model's installation instructions. **Right of** and **Left of** allow for the appliance beside the end cabinet. **Above a refrigerator** uses its side and top clearances. A linked upper follows the appliance. If there is too little space, move or resize the upper first.
 - In an existing file, press **Fit runs and tops to cabinets** in Room. This changes the runs and tops while keeping cabinet positions. Rows lists any cabinet opening that differs from the appliance. When ladders overlap, select the row and choose which ladder settings to keep before fitting the opening. The opening repair moves the row and uppers that match its bases exactly. Check the remaining door and drawer clearances in Rows before cutting.
 
