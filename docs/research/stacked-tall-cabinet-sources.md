@@ -1,8 +1,8 @@
 # Stacked (two- and three-box) tall pantry / utility cabinets: where the seam goes, how boxes join, how the seam is hidden
 
-Researched 2026-12-12 for the owner's sink base and stacked pantries. Page fetching was down that day, so unless a row says otherwise a figure here was seen only in a search summary: re-read the linked document before the app, or a saw, cuts from it. The summary of all six files is [sink-fit-and-stacked-pantries-2026-12-12.md](sink-fit-and-stacked-pantries-2026-12-12.md).
+Researched 2026-12-12. Page fetching was down that day, so unless a row says otherwise a figure here was seen only in a search summary: re-read the linked document before the app, or a saw, cuts from it. This file holds what sources say. It holds no design: arithmetic, readings and recommendations were taken out.
 
-Researched 2026-12-12 for a frameless, 3/4 in laminated-plywood, CNC (47 in max part) shop. Existing repository notes (refrigerator-enclosure, joinery, assembly-order, kitchen-heights, pullout-pantry) were skimmed and not repeated.
+Existing repository notes (refrigerator-enclosure, joinery, assembly-order, kitchen-heights, pullout-pantry) were skimmed and not repeated.
 
 ## READ THIS FIRST: how far these notes can be trusted
 
@@ -28,11 +28,6 @@ No maker's printed statement was found that sells a 84-96 in frameless pantry as
 - Custom-shop practice: Fine Homebuilding article text, "I built the tall cabinets in two parts so that they would be easier to assemble and to move to where they'd be installed" (search summary only; author not identified) — [Fine Homebuilding project guide](https://www.finehomebuilding.com/project-guides/finish-trim-carpentry/custom-built-ins-with-job-site-tools). Low-Medium (trade magazine, practice not standard).
 - WoodWeb / Thermwood forum replies (search summary only): "Cut it in half and make a transition molding, copying door edge detail top and bottom. Make it look like it was meant to be."; "Makes it easier for me to carry/install and hides the seam."; "Two cabs allows you to slide the top cab into place with a snug fit to the ceiling line. Also, a break line with trim (for me, usually at rolling ladder height) makes the cab more interesting visually"; one shop "make[s] the side in two pieces and glue[s] them together and we use corrigated staples." — [WoodWeb Oops! Can't Stand Up that Too-Tall Cabinet](https://woodweb.com/knowledge_base/Oops_Cant_Stand_Up_that_TooTall_Cabinet.html), [Thermwood forum](https://www.thermwood.com/forums/viewtopic.php?p=52551). Low.
 
-### Inferences
-- The industry's own answer to "too tall to stand up" is a loose or notched base under a 4 in shorter box, not an upper/lower pair. The owner's 3 1/2 in 2x4 ladder base is already that "separate base", so the box itself is about 85-86 in with a 96 in room. (My arithmetic, not a source.)
-- A split is therefore needed here for a different reason: **sheet length**. A side panel for an 85-86 in box is far over the 47 in CNC limit. Two boxes each about 42-43 in tall would keep every side under 47 in; a 30 in lower plus a 55-56 in upper would leave the upper's sides over 47 in (track saw needed). This is my arithmetic from the owner's figures, not from a source.
-- None of the sources gives a seam height by maker. The only height rationale found is Low-confidence forum text (a trim break at "rolling ladder height", or a door-edge transition moulding).
-
 ### Gaps
 - No Conestoga, Barker, Cabinotch, CabParts, KraftMaid, Merillat, Wellborn, Nobilia or IKEA statement of a split height, or "ships in two pieces over N in", was found. Pages not opened (network down). KraftMaid search returned nothing on the point.
 - No IKEA SEKTION document was read. A search summary says IKEA's kitchen installation guide gives suspension-rail heights for total heights of 84 1/2 in and 94 1/2 in (rail underside 82 3/16 in and 92 3/16 in above the reference point) — Medium (search summary only) — [IKEA kitchen installation guide](https://www.ikea.com/us/en/files/pdf/49/6f/496ff2f6/kitchen_installation_guide_mar_2026.pdf) — but no "stack a top cabinet on a high cabinet" step was confirmed.
@@ -52,10 +47,6 @@ Two maker-style tables were found by search summary only (Hampton Bay / Home Dep
 - WoodWeb example: a 27 in deep, 103.5 in tall cabinet under a 9 ft ceiling had a 107 in diagonal. (search summary only) — [WoodWeb Full Height Cabinets: Figuring Ceiling Clearance](https://woodweb.com/knowledge_base/Full_Height_Cabinets_Figuring_Ceiling_Clearance.html). Low.
 - Fine Homebuilding forum reply (2002, search summary): "95" cabinets often are shipped with a loose toekick" and the main box is "about 91 inches," tiltable in an eight-foot ceiling room. — [Fine Homebuilding forum](https://finehomebuilding.com/forum/is-this-even-physically-possible). Low.
 
-### Inferences
-- Plain diagonal check, computed here: sqrt(90^2 + 24^2) = 93.1 in, which is larger than Hampton Bay's 92 3/8 in for the same 90 x 24 in cabinet. So Hampton Bay's table is not the plain diagonal of the whole box (reason not stated in what was read).
-- For the owner's pantry, 89.5 in tall x 26 in deep gives a diagonal of sqrt(89.5^2 + 26^2) = 93.2 in; a 96 in ceiling is above that, so tilt-up is not the limiting reason to split. (My arithmetic.) A ceiling-to-box tilt also depends on drywall, crown, or soffit, none of which is known.
-
 ### Gaps
 - No Conestoga, Barker or KraftMaid ceiling table was found. The Hampton Bay PDFs were not opened, so the table cannot be tied to a stated assumption (toe kick loose or not).
 
@@ -71,9 +62,6 @@ No standard or maker states a seam height. What is available is Low-confidence p
 - Hampton Bay guide, general: tall cabinets should be checked against how they "will line up with surrounding cabinets" (Medium-Low, above).
 - The 84/90/96 in tall heights are said to be chosen so their tops line up with 30/36/42 in wall cabinets over the 54 in line — [doublebuilding.com](https://doublebuilding.com/news/Cabinet_Guides/2026-11/tall-pantry-cabinet-sizes.html). Low.
 - Fine Homebuilding thread (search summary): a reply notes builders "run an end panel out to conceal the edge of the door," and a Chief Architect forum reply says to split sides and back horizontally to set the top section's height. — [FHB finish the exposed cabinet end](https://finehomebuilding.com/forum/finish-the-exposed-cabinet-end), [Chief Architect forum](https://chieftalk.chiefarchitect.com/topic/32869-cabinet-back-adjustment-for-ceiling-beam-and-wall-skirting). Low.
-
-### Inferences
-- The owner's candidate seams (36 in counter height, 54 in uppers line, 71 in fridge-cabinet bottom) have no source either way. Only the geometry argues: a seam at 54 or 71 in puts the upper box's sides near 35 or 18 in (under 47 in) but the lower box's sides at 54 or 71 in (over 47 in). A seam at 36 in leaves the upper box's sides about 53 in (over 47 in). A three-box stack, or a seam near the middle, is the way to keep every side under 47 in. (Arithmetic from the owner's figures.)
 
 ### Gaps
 - No printed advice on "aligning tall-cabinet door breaks with adjacent uppers/bases" was found. A seam placed so the cabinet over the refrigerator and the pantry doors share a line was not addressed by any source read.
@@ -95,11 +83,6 @@ The only printed fastener instructions found are for **framed** cabinets (screws
 - Hettich VHS-32 connecting screw, "for drilling diameter of 5 mm" (retailer search summary; "32 mm reference not confirmed") — [Hettich VHS](https://shop.hettich.com/lu_FR/Further-products/Connecting-technology/Connecting-brackets%2C-connecting-screws%2C-Direkta-2/Connecting-screws-VS/Connecting-screw-VHS-32/p/1058986). Medium-Low.
 - Wall-cabinet/tall guidance in a search summary of AWI-adjacent installer sheets: "Tall storage cabinets are not cleat mounted, and adjacent cabinets should use a shared wall cleat"; metal casework instructions use self-tapping screws or spring clips between cabinets. Source pages not identified from the summary; do not use without re-reading. Low.
 - Retail furniture: Crosley stackable pantries come with a "metal plate for stacking two units together" (search summary only) — [Target Crosley Savannah pantry](https://www.target.com/p/savannah-tall-pantry-crosley/-/A-83491119). Low (consumer furniture).
-
-### Inferences
-- The framed instructions (screws through the face frame) have no direct frameless equivalent; the closest are screws through the lower box's top stretcher and the upper box's bottom stretcher, which is the Reddit advice and has no printed source here.
-- No source was found on whether the lower box needs a full top panel, on dowels/Lamello/Domino registration, or on a 1 1/2 in double thickness at the seam showing at the front edge. A frameless pair shows its two 3/4 in panels (bottom of the upper, top of the lower) stacked; the printed reveal would be 1 1/2 in if both are full panels, or the thickness of the front stretcher if not. (Arithmetic only.)
-- A shared reference face (flush front and side) is what both framed and bolt-stacking guides stress; the shop's CNC-cut dados or a registration dowel pair would deliver it. No source was found for this.
 
 ### Gaps
 - No Blum, Häfele or FastCap planning guide sentence on joining stacked tall boxes was read. No Blum part-number hole diameter for the cabinet connection bolt found.
@@ -123,11 +106,6 @@ The trade covers an exposed pantry side with a **one-piece, full-height applied 
 - WoodWeb thread (search summary): a Formica representative is reported saying the substrate, not the laminate, drives the movement. — [WoodWeb Laminate and Substrate Movement](https://www.woodweb.com/knowledge_base/Laminate_and_Substrate_Movement.html). Low.
 - Wilsonart Quartz fabrication manual: a seam over a dishwasher needs "a full underlayment with a 1/8" gap on both sides ... in the substrate." Quartz (not laminate); noted only as the one substrate-gap statement found. — [Wilsonart quartz fabrication manual](https://issuu.com/wilsonart/docs/quartz_fabrication_manual_1/22). Low (wrong product).
 
-### Inferences
-- Both Formica and Wilsonart text read point the same way for the owner's laminate-faced plywood: do not run one sheet of HPL across a place where two substrates meet and can move; face each box (or a full-height one-piece end panel) separately. But no maker sentence was found that says so. This is an inference from the "clearance for movement" and "perimeter bond" language only.
-- Formica says to avoid plywood substrate under HPL where possible (Medium); the owner's plywood is a departure from that, so a movement allowance and PVAc at inside corners are the nearest printed mitigation.
-- A one-piece end panel the full height of both boxes, fastened from inside, hides the seam without bridging it; the retail panel sizes (0.625-0.75 in thick, 90/96 in tall) show makers sell exactly that. Hampton Bay's panel is 23.7 in deep and the Cambridge 24 in; neither is 26 in, so the owner's panel would be cut to its own depth.
-
 ### Gaps
 - No Conestoga/Cabinet Joint "finished end panel" text, no Barker "applied end panel" text, no Semihandmade text was read. No Wilsonart or Formica sentence on bridging a joint in the substrate or on a 0.9 mm HPL-faced panel seam was read; the Formica and Wilsonart fabrication guides themselves were not opened.
 - No printed advice on 1/4 in skins versus a deliberate reveal or shadow line.
@@ -145,10 +123,6 @@ No maker's sizing rule for full-overlay fronts across a stack was found. The onl
 - Decore-ative: "A warp or twist of 3/16 of an inch or less is not considered a defect." Kokeena: warp "greater than 1/4" ... will be straightened, repaired, or replaced." MasterBrand: "A door must be warped at least 1/4" before it can be considered for replacement." (search summaries only) — [Decore warranty](https://decore.com/downloads/wood-warranty-2), [Kokeena](https://kokeena.squarespace.com/standard-warranty), [Thomasville warping guidelines](https://www.thomasvillecabinetry.com/cabinet-information-resources/warping-disclaimer-and-guidelines). Medium.
 - WoodWeb: "Even on full overlay cabinetry, we held the top door down for a batten mold or scribe to finish off any ceiling variances." (search summary only) — [WoodWeb](https://woodweb.com/knowledge_base/Oops_Cant_Stand_Up_that_TooTall_Cabinet.html). Low.
 
-### Inferences
-- A door spanning the stack would be about 85 in high, far past the 48 in band printed in the only table seen; a laminate-faced plywood door is not a maker door, so these tolerances are only a comparison. Separate doors at the seam, with the gap between them landing on the seam, avoids both the length and the warp question.
-- In full overlay each door covers half of the 1/8 in-ish reveal at its edges; the seam gap between the two doors can sit on the box joint so the doubled 1 1/2 in panel is never visible. No source was found for the reveal figure.
-
 ### Gaps
 - No Barker door-warp limit by height found (Barker terms page: nothing on warp). No Conestoga row for single-panel doors taller than 48 in was read. No maker rule on drawer-front sizing across a stacked joint was found.
 
@@ -163,9 +137,6 @@ The only maker statements located concern retail pantry end panels (sizes above)
 - Hampton Bay: "Be sure to consider soffits, and how the tall cabinets will line up with surrounding cabinets." (Medium-Low; see section 2).
 - Retail refrigerator end panel: Kunal Kitchens Jamestown Recessed 0.75 in W x 96 in H x 30 in D Refrigerator End Panel (title only). — [Home Depot Kunal Kitchens](https://www.homedepot.com/p/Kunal-Kitchens-Jamestown-Recessed-0-75-in-W-x-96-in-H-x-30-in-D-in-Espresso-Refrigerator-End-Panel-in-Assembled-Pantry-UREP96-JAMESTOWN-ESPRESSO/333140438). Medium (retailer title).
 - Conestoga's tall refrigerator cabinets and the Fridge cabinet details were not opened. WoodWeb "Full Height Refrigerator Cabinet Construction" was returned in search but not read — [WoodWeb](https://woodweb.com/knowledge_base/Full_Height_Refrigerator_Cabinet_Construction.html).
-
-### Inferences
-- Samsung's fridge clearances are already in the repository's refrigerator-enclosure note; they are not repeated here.
 
 ### Gaps
 - No maker guidance on the depth or height of a fridge end panel, or on the over-fridge cabinet's front aligning with the pantries.
@@ -203,7 +174,3 @@ Not read. The standard text on joining adjacent or stacked casework was not foun
 | https://static.richelieu.com/documents/docsGr/122/503/4/1225034/1568633.pdf | Full Conestoga warranty table |
 | https://woodworkinstitute.com/wp-content/uploads/2014/09/WI_AWS_sec10NM.pdf | AWS section 10 |
 | Barker Cabinets pages, Cabinotch, CabParts, KraftMaid, Nobilia, Semihandmade, Blum/Häfele/FastCap planning guides | No stacked-box statement surfaced in search; not opened |
-
-## Method note for the report writer
-
-Everything above should be re-verified by opening the named source before a number goes into the app. The most useful pages to open first: the AOK tall cabinet catalog (loose toe kick / 86 in box / skin), the Hampton Bay installation guide's "Ceiling Height Requirements for Tall Cabinets" table, the full Conestoga warranty door table, the Formica stress-crack brief, and Woodwork Institute section 10.

@@ -1,12 +1,11 @@
 # Sink base width rule for undermount sinks, framed vs frameless (general rule and installation practice)
 
-Researched 2026-12-12 for the owner's sink base and stacked pantries. Page fetching was down that day, so unless a row says otherwise a figure here was seen only in a search summary: re-read the linked document before the app, or a saw, cuts from it. The summary of all six files is [sink-fit-and-stacked-pantries-2026-12-12.md](sink-fit-and-stacked-pantries-2026-12-12.md).
+Researched 2026-12-12. Page fetching was down that day, so unless a row says otherwise a figure here was seen only in a search summary: re-read the linked document before the app, or a saw, cuts from it. This file holds what sources say. It holds no design: arithmetic, readings and recommendations were taken out.
 
 **READ THIS FIRST: how these notes were gathered.** During this session every page fetch failed (WebFetch and curl both returned "could not resolve host" / ENOTFOUND for kohler.com, kraususa.com, thdstatic.com, houzz.com, jlconline.com, woodweb.com, and example.com). Only WebSearch worked. So **no PDF or page was opened.** Every quote below is text that appeared inside a search-result summary. Under the repository's rules, each such item is marked "search summary only". The confidence is at most Medium for a retailer listing or a maker's sheet quoted through a search summary, and Low for forums. None of it is "High" because nothing was read in full from the source. The URLs are the ones the search returned for that statement. The text of each URL should be re-read before any number is built into the app. Search summaries are written by a model and can mis-assign a quote to a model number, so the model-to-number pairings below are the weakest part and each is flagged.
 
 Nothing here repeats /docs/research/sink-base-sources.md (apron-front sinks; no undermount side clearance found). That file already lists a Kohler K-3086 "33 in clearance for sink basin" snippet. It is not repeated below.
 
-Frameless arithmetic used throughout (this is computation, not a source): inside width = outside width - 1.504 in. 30 in box = 28.496 in inside. 33 in box = 31.496 in. 36 in box = 34.496 in. 39 in box = 37.496 in.
 
 ---
 
@@ -54,11 +53,6 @@ Other retail and forum colour
 
 Gap sizes seen in the above (sink overall length to maker's minimum cabinet): Kraus 23 3/8 to 27 (3 5/8); Kraus 32 3/4 to 36 (3 1/4); Ruvati 32 to 36 (4); Ruvati 30 to 33 (3); Elkay 33 to 36 (3); Kraus Kore 30 to 33 (3); Kraus 29 to 33 (4); Kraus 32 to 33 (1, KWT300-32, a drop-in/undermount); Blanco 30 to 33 (3). These are my subtractions of printed figures.
 
-### Inferences
-- The "3 in" Reddit rule is the usual printed gap but not universal: 1 to 4 in appear. Nothing found says "3 in" is a standard; it is each maker's choice per model.
-- For the two sinks being considered (30 to 36 in long): by the 3 in pattern a 33 in long sink would be listed at 36, a 36 in long sink at 39 (not a stock size). Both need the actual spec-sheet line.
-- Retailers disagree with makers on some models (Elkay 33 vs 36; Kraus 32 in 33 vs 36). The maker's sheet, not a retail listing, should govern.
-
 ### Gaps
 - No maker's sheet text was opened. Every figure needs a re-read of the linked sheet.
 - Franke, Zuhne, Ruvati's own spec PDF, Elkay's PDF and Kraus's PDFs were not read.
@@ -69,7 +63,7 @@ Gap sizes seen in the above (sink overall length to maker's minimum cabinet): Kr
 ## (b) Does "minimum cabinet size" mean nominal outside width or inside clear width? Framed vs frameless
 
 ### Takeaway
-Most makers print a nominal box width (30, 33, 36), which in a framed cabinet is the face-frame width, and say nothing about framed versus frameless. One Kohler guide (preparation sink, 1095326-2) was reported to print an INSIDE width ("a cabinet with a minimum inside width of 36 in is needed ... a minimum 38 in base cabinet is recommended"), the only maker statement found that separates inside from nominal. Cabinet makers' printed "largest sink" figures for a 33 in sink base cluster at 30 to 31 in of sink width, which is about the frameless inside width (31.496 in), not 33 in.
+Most makers print a nominal box width (30, 33, 36), which in a framed cabinet is the face-frame width, and say nothing about framed versus frameless. One Kohler guide (preparation sink, 1095326-2) was reported to print an INSIDE width ("a cabinet with a minimum inside width of 36 in is needed ... a minimum 38 in base cabinet is recommended"), the only maker statement found that separates inside from nominal. Cabinet makers' printed "largest sink" figures for a 33 in sink base cluster at 30 to 31 in of sink width, not 33 in.
 
 ### Cited Findings
 - Kohler "Installation Guide Preparation Sink" 1095326-2: "a cabinet with a minimum inside width of 36 in (91.4 cm) is needed to accommodate this sink, and adds that a minimum 38 in (96.5 cm) base cabinet is recommended". [Medium, search summary only; sink model not identified, the sink is a prep sink, not necessarily comparable] — https://techcomm.kohler.com/techcomm/pdf/1095326-2.pdf
@@ -84,11 +78,6 @@ Most makers print a nominal box width (30, 33, 36), which in a framed cabinet is
 - Forum: "the amount of space available inside is 1.5" less than the width of the exterior" (assuming 3/4 in sides). [Low] — https://www.houzz.com/discussions/ (thread via search; not opened)
 - A sink-sizing blog (farmhouse sinks) says "interior cabinet width, not nominal cabinet size, determines fit", and says a 30 in sink needs interior width of at least 31.5 in. [Low, retail blog] — https://thesinkboutique.com/blogs/news/farmhouse-sink-cabinet-size-guide
 - Searches for KraftMaid, Barker, Conestoga, Cabinet Joint, Shaker and CliqStudios interior sink-base widths returned nothing usable. No printed interior width or "largest sink" from those cabinet makers was found.
-
-### Inferences
-- Frameless inside width of a 33 in box is 31.496 in, 36 in is 34.496 in. A 30 in sink body (about 29 to 30 in over its flange or bowl top) fits between the sides of a 33 in frameless box. A 32 to 33 in long undermount does not, if its widest part must sit between the sides, until the box is 36 in (34.496 in inside).
-- A framed 33 in sink base has a face-frame opening of roughly 33 minus two stile widths and a box inside slightly wider than the opening. No cabinet maker's printed figure was found, so no numbers are given for it.
-- If a maker's "minimum cabinet size" is a nominal width tied to a framed box, a frameless box of the same nominal width has a wider front opening but a similar or slightly wider inside; the nominal figure is the safest number to compare to the box width, but only the sink's template and mounting method decide the inside need. This is inference, not a statement from a source.
 
 ### Gaps
 - No maker was found that says "minimum cabinet" means framed or frameless. No printed statement was found for what a cabinet maker's "33 in sink base" measures inside.
@@ -115,11 +104,6 @@ Undermount sinks are held by clips, studs, rails or a harness that bolt to the u
 - Kraus on laminate: "the material usually is not capable of supporting the weight of the sink when installing an undermount sink into laminate" (summary of a Kraus Home Depot answer). [Medium] — https://www.homedepot.com/p/questions/KRAUS-Standart-PRO-Undermount-Stainless-Steel-16-Gauge-32-in-60-40-Double-Bowl-Kitchen-Sink-KHU103-32/307848591/3
 - One horow.com guide: "a 30-inch undermount sink won't fit a 30-inch cabinet because it will be 32 inches wide with the flanges"; and a 30 to 31 in sink fits a 33 in cabinet "as long as the flanges don't exceed 1 inch". [Low, retail blog] — https://horow.com/blogs/guide/farmhouse-sink-dimensions-will-it-fit
 
-### Inferences
-- The extra width a maker asks for appears to cover both the sink's rim or flange overhang (rim wider than the bowl) and room for clips, rails or cleats on the box sides. No source gives an inch figure for the clip hardware per side.
-- A rim that rests on the side tops, with the bowl between the sides, is plausible for a rim sheet-metal flange, but stone-mounted undermounts are normally hung from the stone, not rested on the box, so the sides mostly serve as the bearing surface for rails and cleats. Whether the box's 0.752 in side tops may carry a rim directly is undocumented in what was found.
-- Notching frameless sides is a field fix, warned against by one forum voice; no maker's or fabricator's document was found on it.
-
 ### Gaps
 - No clip, stud, setter or harness maker's printed dimension for clearance beside the bowl was found.
 - No maker states the rim may rest on the side panels. No structural caution from a standards body was found.
@@ -143,11 +127,6 @@ No maker or fabricator document was read that sets the stone strip in front of t
 - Kohler spec sheet (Whitehaven family): the distance from the top edge of the cabinet to the top of the doors must be at least 6-7/8 in (apron-front item, not undermount) — already in the repo note. Not repeated.
 - NKBA Kitchen Planning Guidelines: "Include at least a 24″ (610 mm) wide landing area to one side of the sink and at least an 18″ (457 mm) wide landing area on the other side." The 5th edition errata corrects a figure from "25 in by 18 in" to "24 in by 18 in". Prep space: "continuous countertop at least 36″ wide x 24″ deep immediately next to a sink". [Medium, NKBA document via search summary; wording is the summary's quotation] — https://media.nkba.org/uploads/2022/05/Kitchen-Planning-Guidelines.pdf ; https://kb-media.nkba.org/wp-content/uploads/2026/06/Summary-of-Changes-Errata-2.pdf
 - Natural Stone Institute page found is membership marketing and states no cutout margin: https://www.naturalstoneinstitute.org/about/membership-overview/countertop-fabricators-membership-benefits/installation-standards/ [Medium, only the summary was seen]
-
-### Inferences
-- On a 25 in top with a 19 in sink: 25 - 19 = 6 in for front plus back; on 25.5 in, 6.5 in. At 20 in, 5 in and 5.5 in. If the front strip is 3 in (the fabricators' preferred minimum), 3 to 3.5 in remains for the faucet deck. These are arithmetic on printed figures, not a maker's rule. The "2 1/4 to 2 1/2 in" front setback leaves 3.5 to 4 in behind.
-- The 24 in box depth against a 25 to 25.5 in top gives an overhang of about 1 to 1.5 in at the front, so the front rail or stretcher sits behind the stone's front edge by that much; the sink's front edge is at least the setback (2 1/4 to 3 in) from the stone's edge, so it lies about 1 to 2 in back of the box front. Whether a frameless front stretcher can stay in front of the bowl depends on the sink; no source discusses it.
-- NKBA landing area figures do not constrain base-cabinet width; they constrain counter space beside the sink.
 
 ### Gaps
 - No printed maker or fabricator rule found for the faucet deck behind the sink or for the position of the front top stretcher in a frameless sink base.

@@ -1,6 +1,6 @@
 # Tall pantry: LED strip lighting, and the Shapeoko 5 Pro 4x4's real work area
 
-Researched 2026-12-12 for the owner's sink base and stacked pantries. Page fetching was down that day, so unless a row says otherwise a figure here was seen only in a search summary: re-read the linked document before the app, or a saw, cuts from it. The summary of all six files is [sink-fit-and-stacked-pantries-2026-12-12.md](sink-fit-and-stacked-pantries-2026-12-12.md).
+Researched 2026-12-12. Page fetching was down that day, so unless a row says otherwise a figure here was seen only in a search summary: re-read the linked document before the app, or a saw, cuts from it. This file holds what sources say. It holds no design: arithmetic, readings and recommendations were taken out.
 
 Researched 2026-12-12. **Access limit that shapes every confidence mark below:** in this session only `carbide3d.com` (and its CDN images) could be opened. Every other host (Häfele, Richelieu, Tresco/cabinetparts.com, Task Lighting, Kichler, Superbrightleds, Wired4Signs, ECM, IAEI, community.carbide3d.com, shop.carbide3d.com, guides.carbide3d.com, matterhackers, archive.org) failed with "getaddrinfo ENOTFOUND" or a fetch block. So only Carbide's own pages are High. Everything else is a **web-search summary only** (the search tool's paraphrase of a page, not text I read), which is marked "search summary only" and counts as Medium at best; forum content is Low. Nothing below was filled in from memory.
 
@@ -24,11 +24,6 @@ Carbide's own spec page prints no numbers in text (labels only); the 48.7 x 48.7
 - Carbide community, user posts: Carbide Motion limits jog to the configured travel but "when executing gcode there is no limit or safety"; one 4x4 owner kept the bit centre "3/4" inside the surface" when resurfacing "thus keeping the gantry within the travel limits"; a user said the 4x4 reaches the very front edge only by moving the gantry to the forward holes (~3.2 in), and then an equal area cannot be cut at the back. Low (forum), search summary only — [Shapeoko 5 Cutting Area](https://community.carbide3d.com/t/shapeoko-5-cutting-area/66493), [search: Y- not enough travel?](https://community.carbide3d.com/t/y-not-enough-travel/86211). A staff post (William Adams, Carbide 3D) was reported to say the user "ran out of travel" and to mention the 3.2 in gantry shift (Medium, search summary only; staff role).
 - Dimension labelling: **no Carbide statement was found** on whether 48.7 in is the bit-centre travel or the area the cutter edge can reach, nor on a safe margin from the Y-rails at the extremes.
 
-### Inferences
-- A 48 in sheet is inside 48.7 in travel in each axis (0.7 in total slack, about 0.35 in a side if centred), but that slack is smaller than the shop's own 1/2 in edge margin plus an out-of-square sheet. A full-width cut to the edge of a 48 in sheet on both axes is not documented by Carbide; treat a part nest as fitting inside the sheet minus the shop's margin, not at the sheet edge.
-- Travel is normally the tool-centre range, so a bit could in principle cut beyond the 48.7 in by its radius, but Carbide does not print that; do not rely on it. Labelled inference.
-- Floor space: plan 62 x 65 in (Carbide's drawing), not 60 x 59 in.
-
 ### Gaps
 - Carbide's own printed X/Y travel and footprint text: the spec page prints blanks; no readable Carbide document with the 48.7 figure was found (the manual/guides site and community were unreachable).
 - Carbide's answer to the "total travel" FAQ and any edge-clearance statement.
@@ -47,12 +42,8 @@ Carbide's own pages say the 5 Pro is open front to back and that the Hybrid Tabl
 - Carbide's tutorial hub and Carbide Create manual search found **no official tiling documentation**; the Carbide hub page (read) lists Carbide Create guides but "Tiling: Not mentioned". High for "not on the hub page" — [Carbide hub](https://carbide3d.com/hub/). The manual PDF [carbide-create-v5.pdf](https://my.carbide3d.com/pdf/carbide-create-v5.pdf) could not be opened (host unreachable); search excerpts did not cover tiling.
 - Community thread "Toolpath Tiling in Carbide Create Pro" (staff announcement of the beta, build 752): tiling is enabled on the Toolpath pane; staff said indexing is supported "only on the Y axis" because they cannot think of a commercial machine that would need X indexing; tile size is set manually (CC shows the tile and the overlap); toolpaths in the overlap are cut again for the next tile. A user asked whether the software helps with perfect alignment; the reply was "Correct." [it does not], "this is something we can work on if the feature gets a lot of use". Staff also said that if you can accurately index your stock you "should be able to get a fairly clean cut". Medium (staff posts, as summarised by search), search summary only — [Toolpath Tiling in Carbide Create Pro](https://community.carbide3d.com/t/toolpath-tiling-in-carbide-create-pro/59334).
 - Users' registration practice (Low, forum, search summary only): physical pins in holes cut by the first pass are "the only way I've really come 'close enough'"; place the second pin exactly "Tile Height" from the first; a cabinet maker drills a reference hole in the overlap and starts the next tile by plunging into it, re-zeroing on the hole if the bit misses; a user suggested a Y tolerance "of .015 [0.4mm] or less" (a user's proposal, not a Carbide spec). Sources: [Tiling w/index pins](https://community.carbide3d.com/t/tiling-w-index-pins/69229), [Tiling - Index pin location](https://community.carbide3d.com/t/tiling-index-pin-location/66704), [Noob Tiling Question](https://community.carbide3d.com/t/noob-tiling-question/92471), [first tiling project advice](https://community.carbide3d.com/t/first-tiling-project-advice/101462).
-- Closest to this job (Low, forum, search summary only): one user tiling a 4 x 8 x 3/4 in melamine sheet drilled shelf-pin holes first and then hit an out-of-bounds error on Y partway through; a cabinet maker reported cutting 8 ft sides with dados, shelf-pin holes and back rabbets by tiling in VCarve. Another reported a tiled cut coming out shorter than designed and only three of several tabs used. — [Noob Tiling Question](https://community.carbide3d.com/t/noob-tiling-question/92471), [Notes on using Vectric Desktop doing tiling](https://community.carbide3d.com/t/notes-on-using-vectric-desktop-doing-tiling/38556), [Problem with Toolpath Tiling](https://community.carbide3d.com/t/problem-with-toolpath-tiling/63127).
+- Forum reports (Low, forum, search summary only): one user tiling a 4 x 8 x 3/4 in melamine sheet drilled shelf-pin holes first and then hit an out-of-bounds error on Y partway through; a cabinet maker reported cutting 8 ft sides with dados, shelf-pin holes and back rabbets by tiling in VCarve. Another reported a tiled cut coming out shorter than designed and only three of several tabs used. — [Noob Tiling Question](https://community.carbide3d.com/t/noob-tiling-question/92471), [Notes on using Vectric Desktop doing tiling](https://community.carbide3d.com/t/notes-on-using-vectric-desktop-doing-tiling/38556), [Problem with Toolpath Tiling](https://community.carbide3d.com/t/problem-with-toolpath-tiling/63127).
 - The wording "Carbide Motion takes G-code from other programs" is in the repo notes, so a CAM that writes tiled G-code could still be run.
-
-### Inferences
-- An 89 in side exceeds the 48.7 in Y travel, so it can be cut only by indexing in Y: two (or more) tiles with an overlap, which fits Carbide's Y-only indexing and the open front/back. The alignment between tiles rests on the shop's own pins or reference holes; Carbide documents no accuracy figure. A shelf-pin hole pattern that crosses the tile seam inherits the tile-to-tile error, so the sensible design is to keep one hole row's spacing within a single tile or to cut the holes from a single registration reference (inference).
-- A track saw plus a drilling jig for the shelf-pin holes on the long panels avoids tile error entirely; this is an option, not a Carbide statement.
 
 ### Gaps
 - Carbide's own tiling documentation (limits, edition numbers, accuracy cautions): none found; community.carbide3d.com and guides.carbide3d.com could not be opened, so every forum quote is search summary only and unverified against the page text.
@@ -70,9 +61,6 @@ No maker guide found gives setbacks for vertical strips in a pantry. The best ma
 - A lighting design document (an issuu PDF, title not read) was reported as saying overhead light rarely reaches the back of a cabinet and that fully integrated vertical placement is preferred for frameless cabinets. Low, search summary only — [issuu document](https://issuu.com/docs/524823e69619891c3f2856e6abb5e948).
 - Alternatives reported: a strip around the inside of the door frame (DIY retailer project) and a strip on each shelf (needs more wiring). Low, search summary only — [Home Depot pantry project](https://www.homedepot.com/p/332644908), [Livingetc, where to put LED lighting in kitchen cabinets](https://www.livingetc.com/us/advice/where-to-put-led-lighting-in-kitchen-cabinets).
 - Searches for Häfele, Hettich, Richelieu, Tresco, Task Lighting, Diode LED, Kichler or WAC placement and setback guidance for vertical pantry strips returned none.
-
-### Inferences
-- With adjustable shelves on pins, a strip on the shelf undersides moves with each shelf and needs a flexible lead; a fixed vertical strip in the side near the front avoids that. Labelled inference, no maker support.
 
 ### Gaps
 - Maker-printed setback from the front edge for a vertical recessed strip: not found.
@@ -93,10 +81,6 @@ Makers' printed routing sizes found (all search summary only) are 18 mm wide x 1
 - Heat: LEDCO says a well-conducting aluminium profile can extend a 10 W/m strip's lifespan "by 30-50%" over an insulating surface; the source calls it a vendor estimate. Medium (vendor, not a test), search summary only — [LEDCO](https://ledco.ca/en/category/why-choose-aluminum-profiles-for-your-led-strips). Several channel vendors say plastic channels "are not recommended for high-output LED strips" ([Wired4Signs aluminium vs plastic](https://www.wired4signsusa.com/blogs/led-projects-blog/aluminum-vs-plastic-led-channels), search summary only). The search found **no strip maker's datasheet** stating a channel is required.
 - Not found: Klus MICRO-K and PDS-O groove dimensions, Diode LED CHROMAPATH recessed dimensions, and any maker caution on groove depth in 3/4 in material. (The repo notes already say Klus MICRO-NK is a 10 mm-wide strip channel.)
 
-### Inferences
-- Panel left behind a groove in 3/4 in (19.05 mm, arithmetic): 19.05 - 11 = 8.05 mm; 19.05 - 6.5 = 12.55 mm; 19.05 - 15.88 = 3.17 mm. Laminated or real-thickness plywood may be thinner than nominal; measure. An 8 mm web behind an 11 mm groove is thin where shelf-pin holes (5 mm holes, about 12 mm deep in common practice) also go in the same side: keep the groove clear of the pin column and check, since no maker was found that cautions on this. Marked inference; the 5 mm hole size is not sourced here.
-- The numbers differ between makers, so the groove must be sized to the channel actually bought (measure the body), as the Superlighting listing also says.
-
 ### Gaps
 - Klus, Diode LED, Hettich, Tresco/Task Lighting printed groove sizes; the Häfele installation sheet itself (listing pages were search summaries; the Häfele catalogue PDF https://files.hafele.co.uk/CatalogFiles/www/25L1-56.pdf could not be downloaded here).
 
@@ -111,10 +95,6 @@ Häfele Loox IR door sensors are listed (retailers, search summary only) with a 
 - Häfele Loox LED door sensor switch (soft on/off): "drill hole 12 mm", "sensor range 0-100 mm", "12V & 24V", "about 0.30 W". The adjustable model **833.89.334** (door sensor or touch-free dimmer): "sensor range 0-75 mm". Mechanical door switch **833.89.059**: 12 mm or 13 mm hole depending on the listing, 12/24 V, "350 mA / 700 mA" rating. Medium, search summary only — [hwt-pro](https://www.hwt-pro.com/en/lighting/switches-dimmers/646/haefele-loox-led-door-sensor-switch-gentle-on-and-off-for-all-lights-in-system-12-v-24), [Hardware Hut, 833.89.059](https://hardwarehut.com/products/hafele-loox-led-door-contact-switch-each-black-833-89-059), [DK Hardware, 833.89.334](https://dkhardware.com/hafele-83389334-sensor-switch-hfele-loox-adjustable-modular-design-switching-function-on-off-soft-touchless-or-d-product-8094345.html), [Häfele 833.89.059 manual](https://electrical4less.co.uk/wp-content/uploads/2023/04/83389059-Instruction-Manual.pdf) (could not be opened).
 - Task Lighting **T-DSS-30W-IR** (IR door/drawer switch): "1-1/2" detection area", body "3/8" x 1" x 1-1/4"", 12-24 V DC, mount "on the face frame of cabinet, facing outward", place it "as close to the light source as possible" and not exposed to light when meant to be inactive; no hole diameter given. Medium, search summary only — [cabinetparts.com T-DSS-30W-IR](https://www.cabinetparts.com/p/task-lighting-lighting-for-cabinets-and-furniture-led-cabinet-lighting-HRTDSS30WIR-p68662), manual at [lightbulbs.com PDF](https://www.lightbulbs.com/catalog/product_pdfs/task%20lighting/tzuzubhfm8fhqn1j50ii.pdf) (could not be opened).
 - Tresco **PowerSync wired double door sensor** (12/24 V, recess or surface): "recessed diameter 5/16"", "sensor range 7"", door open = light on. Tresco round single door sensor (discontinued): 1/2 in (13 mm), range 1/16-2 in (2-50 mm). Tresco **FREEDiM** wireless door sensor: magnet-activated, 3 V CR2025 battery. Medium, search summary only — [PowerSync double](https://www.cabinetparts.com/p/tresco-revashelf-lighting-for-cabinets-and-furniture-led-cabinet-lighting-TRSLPSCTLDS2NI1-p142556), [round single](https://www.cabinetparts.com/p/tresco-revashelf-lighting-for-cabinets-and-furniture-led-cabinet-lighting-TRLRSDSNI1-p119702), [FREEDiM](https://build.com/tresco-l-wlds-1/s1769926).
-
-### Inferences
-- "Double door" in the Tresco name suggests one sensor for a pair of doors, but the listing text found does not say how it senses two doors; unconfirmed.
-- Hole sizes (12 mm, 5/16 in, 13 mm) are retailer figures; confirm against the sheet in the box before routing.
 
 ### Gaps
 - Wiring diagrams, one-sensor-for-two-doors behaviour, and the maker's sheets themselves.
@@ -133,9 +113,6 @@ What was found is secondary: the 30 V ac / 60 V dc limit (15 V ac / 30 V dc wher
 - Superbrightleds has a Class 2 / UL / NEC strip power supply guide that was returned but not opened — [What is Class 2](https://www.superbrightleds.com/blog/what-is-class-2-a-guide-to-ul-nec-power-supplies-strip-lights.html).
 - Already covered in the repo (do not restate): 5 A/100 VA Class 2 limits, wire gauge, drop, CL2 cable types, keeping the driver reachable, not on a small-appliance receptacle circuit.
 
-### Inferences
-- For a DIY cabinet job the safe reading is: listed Class 2 driver, listed strips, CL2/CL3 where cable leaves the cabinet, and ask the local inspector, since the sources found disagree on which wiring chapter applies.
-
 ### Gaps
 - NEC 411, 725 and UL 2108/8750 text: not read. Driver-accessibility provision: not found. Maker voltage-drop run lengths for a named strip: not searched beyond the repo notes.
 
@@ -148,9 +125,6 @@ Nothing was found. No search was made that returned a maker's guidance on gromme
 
 ### Cited Findings
 - None. (The repo's led-lighting-sources.md already quotes Fine Homebuilding on a 1/2 in hole through a cabinet side and a mini-chase in a bottom panel.)
-
-### Inferences
-- A two-pin plug-in connection at each box joint would let a box come off; no maker source seen supports a specific part.
 
 ### Gaps
 - Häfele Loox plug-in leads/connectors, Hettich, Richelieu routing guidance: not found (host unreachable).
@@ -166,9 +140,6 @@ No maker printed a pantry recommendation. Product data seen: Häfele tape light 
 - A Häfele-branded tape light is listed at "2700K Warm White ... ideal for cabinet interior and ambient lighting"; Häfele lists "Luminous Flux per Meter: 440 lm" (arithmetic: 440 / 3.281 = about 134 lm/ft). Medium, search summary only — [Häfele HAF83374336 via cabinetparts](https://www.cabinetparts.com/p/hafele-lighting-for-cabinets-and-furniture-led-cabinet-lighting-HAF83374336-p134353).
 - Kichler cabinet lights are offered at 3000 K (285 lm) and a 2700 K model of 177 lm at 93 CRI. Medium, search summary only — [Kichler 12 in, Rexel](https://rexelusa.com/p/968985/kichler/12-led-cabinet-light-3000k-285-lumen-120v-white/783927493352/4u30k12wht), [Kichler 8 in, Gexpro](https://www.gexpro.com/p/965017/kichler/8-led-cabinet-light-2700k-177-lumen-120v-white/783927493321/4u27k08wht).
 - A vendor lists "175 to 525 lumens per foot" for under-cabinet and 100-350 for accent; "great lighting starts at a CRI of 90". Medium (vendor), search summary only — [Flexfire LEDs](https://flexfireleds.com/top-4-considerations-before-buying-flexible-led-strip-lights/).
-
-### Inferences
-- Not a maker recommendation for pantries; any 2700-3000 K, CRI 90+ choice is the shop's decision.
 
 ### Gaps
 - A maker-printed pantry or cabinet-interior recommendation.

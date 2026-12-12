@@ -1,6 +1,6 @@
 # Sink product specs: Ruvati RVG2080 and Kraus Kore 36 in (base cabinet fit)
 
-Researched 2026-12-12 for the owner's sink base and stacked pantries. Page fetching was down that day, so unless a row says otherwise a figure here was seen only in a search summary: re-read the linked document before the app, or a saw, cuts from it. The summary of all six files is [sink-fit-and-stacked-pantries-2026-12-12.md](sink-fit-and-stacked-pantries-2026-12-12.md).
+Researched 2026-12-12. Page fetching was down that day, so unless a row says otherwise a figure here was seen only in a search summary: re-read the linked document before the app, or a saw, cuts from it. This file holds what sources say. It holds no design: arithmetic, readings and recommendations were taken out.
 
 ## READ THIS FIRST: how solid these numbers are
 
@@ -9,14 +9,6 @@ In this session every page fetch failed: Ferguson and Lowe's gave HTTP 403, and 
 - Every row is "search summary only". Under the house rules that is **Medium at best**, and none is rated High.
 - Text in quotation marks is a string the search tool showed as quoted from the named document. I could not check it against the document, so it may not be character-for-character.
 - The documents that would settle each point are listed under "Documents to open". A person or an agent with working network access should read them before anything is cut.
-
-## Result in one paragraph
-
-- **Ruvati RVG2080**: the maker's spec sheet (seen via search summary) gives the exterior as 32 in wide x 19-1/4 in front to back and a **Minimum Cabinet Size of 36 in wide**.
-- **Kraus Kore 36 in**: Lowe's item 5013254567 is, per search results, the **KWU110-36**. Kraus's installation manual, Kraus's product page and retailers all give **Min Cabinet Size 39 in**. The Kraus spec sheet is said to add 24 in front to back, but I did not see that text myself.
-- **Judgement against the frameless rule (36 in cabinet = 34.496 in inside, 39 in = 37.496 in inside; my arithmetic)**: the 32 in Ruvati fits inside a 36 in cabinet's sides. The 36 in Kraus does not (36 > 34.496), so it needs the 39 in cabinet it asks for. See Inferences.
-
----
 
 ## Sink 1: Ruvati RVG2080
 
@@ -44,11 +36,6 @@ RVG2080 is a 32 in x 19-1/4 in granite-composite (epiGranite) undermount, single
 | R15 | Accessories needing room | Ferguson title: "with Basket Strainer". Ledge accessories not included (R4). Nothing about a bottom grid | https://www.fergusonhome.com/ruvati-rvg2080/s1797475 (403, not read; title only from search result) | Medium, search summary only |
 | R16 | Corner radius, rim/flange width, faucet deck | Not seen in any summary | n/a | Gap |
 | R17 | Siblings / other lengths | Not found for the RVG2080 line in the results. Only unrelated Ruvati models seen: RVG2027 (27 in, minimum base cabinet 30 in per a retailer; exterior about 27 1/8 x 17 1/2) and RVG1080 (topmount, 36 in minimum cabinet width per its sheet). Not siblings of this sink | https://www.kbauthority.com/ruvati-rvg2027wh-epigranite-27-inch-granite-composite-undermount-single-bowl-kitchen-sink-arctic-white.html ; https://www.ruvati.com/wp-content/uploads/RVG1080.pdf | Medium, search summary only; low relevance |
-
-### Inferences
-- The 32 in sink is 4 in narrower than the 36 in minimum cabinet, so the maker's minimum appears to leave about 2 in each side for the cabinet sides and clips. That 2 in per side is my arithmetic, not a maker statement.
-- A frameless 36 in cabinet has 34.496 in inside (36 - 1.504). The sink's 32 in exterior is less than 34.496 in, so it sits between the sides with about 1.25 in spare each side. Whether that spare is enough for the clips is not stated by the maker in anything I saw.
-- A 33 in cabinet (inside 31.496 in) would be narrower than the 32 in sink. Do not go below 36 in without reading the maker's text.
 
 ### Gaps
 - Whether "36 in" is framed, frameless or inside width.
@@ -98,12 +85,7 @@ Search results map the Lowe's page (title: "Kraus Kore Undermount 36-in x 19-in 
 | KWU111-17/21/23 | Smaller single-bowl Kore models; minimum cabinets not seen | KWU-IM.pdf | Gap |
 | KWU110-33 | No such single-bowl model found; the 33 in Kore is the double-bowl KWU112-33 | Ferguson length list via search summary | Medium |
 
-Note the pattern in the sizes seen: sink length + 3 in, except 32 in and 33 in sinks at 36 in (+4 and +3). The 36 in sink needs 39 in. **No Kore single-bowl longer than 32 in and shorter than 36 in was found**, so the 32 in KWU110-32 (minimum 36 in) is the nearest Kraus workstation that would suit a 36 in cabinet, if the owner wants a Kraus.
-
-### Inferences
-- A 39 in frameless cabinet has 39 - 1.504 = 37.496 in inside. The 36 in sink's outside length is under that (36 < 37.496), leaving about 0.75 in each side. Clip room is not stated in anything I saw.
-- A 36 in frameless cabinet has 34.496 in inside, narrower than the sink's 36 in outside length. Sides would be in the way of an undermount sink; this agrees with Kraus's 39 in minimum.
-- The Kraus 24 in front-to-back minimum (seen only in a summary) is less than the 24-26 in box depth the owner builds, but check it against the actual sheet.
+Note the pattern in the sizes seen: sink length + 3 in, except 32 in and 33 in sinks at 36 in (+4 and +3). The 36 in sink needs 39 in. **No Kore single-bowl longer than 32 in and shorter than 36 in was found**.
 
 ### Gaps
 - Whether Kraus's "Min Cabinet Size" is framed, frameless or an inside width.
@@ -123,7 +105,7 @@ Note the pattern in the sizes seen: sink length + 3 in, except 32 in and 33 in s
 
 ## Not read (could not open)
 
-- https://www.fergusonhome.com/ruvati-rvg2080/s1797475 : HTTP 403 Forbidden (the owner's link; only its title was seen in search results)
+- https://www.fergusonhome.com/ruvati-rvg2080/s1797475 : HTTP 403 Forbidden (only its title was seen in search results)
 - https://www.lowes.com/pd/Kraus-Kore-Undermount-36-in-x-19-in-Stainless-Steel-Single-Bowl-Workstation-Kitchen-Sink/5013254567 : HTTP 403 Forbidden
 - https://www.fergusonhome.com/kraus-kwu110-36/s1818056, https://www.lowes.com/pd/-/5000238049 : DNS failure (ENOTFOUND)
 - https://ruvati.com/wp-content/uploads/RVG2080.pdf, https://www.ruvati.com/wp-content/uploads/RVG1080.pdf : DNS failure
