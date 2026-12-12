@@ -50,8 +50,9 @@ function overAppliance(room, r, members) {
 /** Grow over a changed cabinet. Follow a retreating edge only if it was flush before
  * the edit. A drawn allowance, an empty run and an opening over an appliance stay put.
  * With no previous model this is the explicit repair for a saved room.
- * @param {Room} room @param {Cab[]} cabs @param {Cab[]} [before] */
-export function fitRuns(room, cabs, before) {
+ * @param {Room} room @param {Cab[]} cabs @param {Cab[]} [before]
+ * @param {string} [extended] the run Place just extended beyond its former end */
+export function fitRuns(room, cabs, before, extended) {
   const members = membership(room, cabs).byRun;
   const was = before && membership(room, before).byRun;
   const proposed = room.runs.map((r) => {
@@ -65,7 +66,12 @@ export function fitRuns(room, cabs, before) {
     })) return r;
     const now = occupied(room, r, members);
     if (!now || list.some((m) => r.kind === "base" && kindOf(m.cab) === "tall")) return r;
-    const old = was && occupied(room, r, was);
+    // Packing closes gaps inside the drawn run. Keep that space at the free end.
+    // Only trim a flush end after a resize or a move beyond the original span.
+    const resized = previous && previous.length === list.length && list.some((m, i) =>
+      !same(m.t1 - m.t0, previous[i].t1 - previous[i].t0));
+    const grew = r.id === extended || now.from < r.from - TOL || now.to > r.to + TOL;
+    const old = was && (resized || grew) && occupied(room, r, was);
     const from = old && same(old.from, r.from) ? now.from : Math.min(r.from, now.from);
     const to = old && same(old.to, r.to) ? now.to : Math.max(r.to, now.to);
     const boxes = list.map((m) => alongRun(room, r, m.cab));

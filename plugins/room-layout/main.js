@@ -1903,7 +1903,7 @@ async function drop(c, s) {
   if (s.made) {
     // A run started or joined here: the room and the cabinet move in one undo step.
     const moves = new Map([[c.id, s.frame]]);
-    const next = fitRuns(withRun(room, s.run), movedCabs(cabs, moves), cabs);
+    const next = fitRuns(withRun(room, s.run), movedCabs(cabs, moves), cabs, s.run.id);
     const ok = await build(next, title, (b) => {
       b.transform([{ node: c.id }], /** @type {import("sawhorse").Transform} */ (moveTo(IDENTITY, me.world, s.frame)));
       relabel(b, movedCabs(cabs, moves), next);

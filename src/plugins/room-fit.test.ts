@@ -96,6 +96,15 @@ it("follows a retreating edge and refuses to extend across a walkway", () => {
   expect(fitRuns(room,make(51),make(47))).toBe(room);
 });
 
+it("keeps the drawn length when packing a cabinet to the other end of a run", () => {
+  const { room, C } = kitchen();
+  room.runs = [C];
+  room.appliances = [];
+  const before = [cab(room, C, 3, 35, 12, 35.3125)];
+  const after = [cab(room, C, 3, 0, 12, 35.3125)];
+  expect(fitRuns(room, after, before)).toBe(room);
+});
+
 it("moves a linked upper with its appliance, refusing a move into a pantry or up through the ceiling", () => {
   const {room,cabs} = kitchen();
   const fitted = fitRuns(room,cabs);
