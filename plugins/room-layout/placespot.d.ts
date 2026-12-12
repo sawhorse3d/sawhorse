@@ -14,6 +14,7 @@ export interface Spot {
   ok: boolean;
   why: string;
   made: boolean;
+  through?: number;
   refused?: boolean;
   caught?: Caught;
 }

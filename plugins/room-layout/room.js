@@ -1101,14 +1101,20 @@ export function standingOn(room, wall, cabs) {
   const g = face(room, wall);
   /** @type {{ s0: number, s1: number, z0: number, z1: number, name: string, cab?: number }[]} */
   const out = [];
+  // A peninsula can end at this wall. The exposed back of a box crossing its
+  // line is a snap edge too, even though the box faces along the wall.
+  const ends = typeof wall === "number" ? room.halves.filter(isLine).flatMap((h) =>
+    [h.a, h.b].map((p) => project(g, p)).filter((q) => Math.abs(q.d) <= TOL).map((q) => q.s)) : [];
   for (const c of cabs) {
-    if (!squareTo(g, c)) continue;
+    const across = !squareTo(g, c);
+    if (across && (!ends.length || Math.abs(dot([c.world.linear[0][0], c.world.linear[1][0]], g.u)) > 1e-6)) continue;
     const fp = footprint(c);
     const q = fp.corners.map((p) => project(g, p));
     const back = Math.min(...q.map((v) => v.d));
     const s0 = Math.min(...q.map((v) => v.s));
     const s1 = Math.max(...q.map((v) => v.s));
     if (back < -TOL || back > ON_WALL || s1 < -TOL || s0 > g.len + TOL) continue;
+    if (across && (back > TOL || !ends.some((s) => s > s0 + TOL && s < s1 - TOL))) continue;
     out.push({ s0, s1, z0: fp.z0, z1: fp.z1, name: bareName(c.name), cab: c.id });
   }
   for (const a of room.appliances ?? []) {
@@ -1483,6 +1489,7 @@ export function tops(room, cabs = []) {
       out.push({ name, poly, z0: x.z, z1: x.z + th, ...opened(name, [...poly.slice(0, 3), ...gapCorners(g, gaps, front).reverse(), poly[3]], gaps) });
     });
   }
+  const wallTops = out.slice();
   for (const h of room.halves) {
     const on = base.filter((r) => r.wall === `h${h.id}a` || r.wall === `h${h.id}b`);
     if (!on.length) continue;
@@ -1505,16 +1512,34 @@ export function tops(room, cabs = []) {
     };
     const fa = halfFace(h, "a");
     const fb = halfFace(h, "b");
+    const da = out1("a");
+    const db = out1("b");
     const z = Math.max(...reaches.map((x) => x.z));
     const { stop, over } = applianceCuts(room, on);
     const tall = tallCuts(room, on, byRun ?? new Map());
     cutTop(s0, s1, [...stop, ...tall], over).forEach(([p0, p1], k) => {
       const name = k ? `Top H${h.id} (${k + 1})` : `Top H${h.id}`;
-      const poly = [at(fa, p0, out1("a")), at(fa, p1, out1("a")), at(fb, p1, out1("b")), at(fb, p0, out1("b"))];
+      const poly = [at(fa, p0, da), at(fa, p1, da), at(fb, p1, db), at(fb, p0, db)];
       /** @param {"a" | "b"} side */
-      const gapsOn = (side) => sinkGaps(side === "a" ? fa : fb, on.filter((r) => r.wall === `h${h.id}${side}`).flatMap((r) => (byRun?.get(r.id) ?? []).map((m) => m.cab)), p0, p1, out1(side));
+      const gapsOn = (side) => sinkGaps(side === "a" ? fa : fb, on.filter((r) => r.wall === `h${h.id}${side}`).flatMap((r) => (byRun?.get(r.id) ?? []).map((m) => m.cab)), p0, p1, side === "a" ? da : db);
       const [ga, gb] = [gapsOn("a"), gapsOn("b")];
-      const shape = [poly[0], ...gapCorners(fa, ga, out1("a")), poly[1], poly[2], ...gapCorners(fb, gb, out1("b")).reverse(), poly[3]];
+      // Butt a square wall slab to the peninsula overhang. Only trim an end
+      // covered across its full width, never a sink cutout or a larger clash.
+      if (isLine(h) && oh > 0 && !ga.length && !gb.length) {
+        for (const slab of wallTops) {
+          if (slab.shape || Math.abs(slab.z0 - z) > TOL) continue;
+          const q = slab.poly.map((p) => project(fa, p));
+          if (q.some(({ s }) => s < p0 - TOL || s > p1 + TOL) || Math.abs(q[0].s - q[1].s) > TOL) continue;
+          for (const i of [0, 1]) {
+            const side = Math.sign(q[1 - i].d);
+            const edge = side > 0 ? da : db;
+            const overlap = edge - side * q[i].d;
+            if (!side || edge <= oh || side * q[1 - i].d <= edge + TOL || overlap <= TOL || overlap > oh + TOL) continue;
+            for (const k of [i, 3 - i]) slab.poly[k] = at(fa, q[k].s, side * edge);
+          }
+        }
+      }
+      const shape = [poly[0], ...gapCorners(fa, ga, da), poly[1], poly[2], ...gapCorners(fb, gb, db).reverse(), poly[3]];
       out.push({ name, poly, z0: z, z1: z + th, ...opened(name, shape, [...ga, ...gb]) });
     });
   }
