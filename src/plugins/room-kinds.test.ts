@@ -34,16 +34,17 @@ describe("kindFromParts", () => {
   });
   it("is the generator's own kind (heightKind) for every preset, top, nailers and height it builds", () => {
     let built = 0;
-    for (const preset of PRESETS)
+    for (const [preset, stack] of PRESETS.flatMap((x) => (["one", "boxes"] as const).filter((k) => k === "one" || x.layout === "sections").map((k) => [x, k] as const)))
       for (const top of ["stretchers", "full"] as const)
         for (const nailers of ["none", "top", "both"] as const)
           for (const height of [34.5, 48, 59, 59.1, 84]) {
-            const s = normalize({ ...applyPreset(defaults(false), preset.id, false), top, nailers, height: height * IN }, false);
+            const s = normalize({ ...applyPreset(defaults(false), preset.id, false), stack, top, nailers, height: height * IN }, false);
             const made = plan(s, false);
             if (made.error) continue; // a cabinet that cannot be built has no parts to read
             const { parts } = made;
             built++;
-            expect(kindFromParts(parts.map((p) => p.name), s.height), `${preset.id}, ${top}, nailers ${nailers}, ${height} in`).toBe(heightKind(s));
+            // The model names a part by its copy ("Box 2 left side" in a stacked cabinet).
+            expect(kindFromParts(parts.flatMap((p) => p.copies.map((c) => c.name ?? p.name)), s.height), `${preset.id}, ${stack}, ${top}, nailers ${nailers}, ${height} in`).toBe(heightKind(s));
           }
     expect(built).toBeGreaterThan(200);
   });

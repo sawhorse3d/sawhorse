@@ -48,3 +48,41 @@ test("a pull-out pantry with shelf slots: the spacing shows, and the loose shelv
     await page.screenshot({ path: `${process.env.SKETCH_SHOTS}/slots.png` });
   }
 });
+
+test("a pantry stacked as boxes: three boxes, one on the other, and one door over the upper two", async ({ page }) => {
+  test.setTimeout(120_000);
+  await start(page);
+  await fld(page, panel, "preset").selectOption("pantry");
+  await openSection(page, "secLayout");
+  await fld(page, panel, "sections").fill("3");
+  await fld(page, panel, "sections").press("Enter");
+  await fld(page, panel, "sec1In").selectOption("drawers");
+  await fld(page, panel, "sec3Front").selectOption("shared");
+  await expect(fld(page, panel, "stack")).toHaveValue("one");
+  await fld(page, panel, "stack").selectOption("boxes");
+  await expect(page.getByText("Each section is its own box: shorter sides and backs.")).toBeVisible();
+  if (process.env.SKETCH_SHOTS) await page.screenshot({ path: `${process.env.SKETCH_SHOTS}/stacked-panel.png` });
+  await generate(page, "Pantry 1");
+  const all = await solids(page);
+  // Each box's left side: at the cabinet's left face, a sheet thick, most of the depth deep. One stands on the other.
+  const lefts = all.filter((x) => x.min[0] < 0.001 && x.max[0] < 1 && x.max[1] - x.min[1] > 20).sort((p, q) => p.min[2] - q.min[2]);
+  expect(lefts).toHaveLength(3);
+  expect(lefts[0].min[2]).toBeCloseTo(0, 3);
+  expect(lefts[1].min[2]).toBeCloseTo(lefts[0].max[2], 3);
+  expect(lefts[2].min[2]).toBeCloseTo(lefts[1].max[2], 3);
+  // No side is as tall as the cabinet, and the three are.
+  const high = Math.max(...all.map((x) => x.max[2]));
+  for (const s of lefts) expect(s.max[2] - s.min[2]).toBeLessThan(high - 20);
+  expect(lefts[2].max[2]).toBeCloseTo(high, 3);
+  // One door, taller than either box it covers: it starts a gap over the lower seam and passes the upper one.
+  const doors = all.filter((x) => x.max[1] < 0.001 && x.max[2] - x.min[2] > 20);
+  expect(doors).toHaveLength(1);
+  expect(doors[0].min[2]).toBeGreaterThan(lefts[0].max[2]);
+  expect(doors[0].min[2] - lefts[0].max[2]).toBeLessThan(0.25);
+  expect(doors[0].max[2]).toBeGreaterThan(lefts[1].max[2] + 5);
+  if (process.env.SKETCH_SHOTS) {
+    await page.keyboard.press("Shift+Z");
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: `${process.env.SKETCH_SHOTS}/stacked.png` });
+  }
+});

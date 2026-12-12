@@ -721,6 +721,8 @@ function details() {
 function sectionFields(s) {
   /** @type {Field[]} */
   const out = [{ type: "number", id: "sections", label: "Sections", unit: "count", value: s.sections, min: 2, max: MOST_SECTIONS }];
+  out.push(pick("stack", "Boxes", s.stack, [["one", "One box"], ["boxes", "One per section, stacked"]]));
+  if (s.stack === "boxes") out.push(help("Each section is its own box: shorter sides and backs.", "For a cabinet taller than the sheet or the bed. Each box has its own sides, top, bottom, back and nailer; two panels meet where a fixed shelf stood. A door shared with the section below covers the seam. Stack the boxes and fasten each to the one under it and to the wall: no maker's instructions for stacked frameless boxes were found, so no screw is named."));
   const all = sectionsOf(s);
   for (let i = all.length - 1; i >= 0; i--) {
     const x = all[i];
@@ -1223,7 +1225,7 @@ const panel = await ui.registerPanel({
       // Another runner has other lengths: back to Automatic.
       if ((id === "slides" || id === "catalog") && sizes.runner && !runnerLine(sizes).lengths.some((r) => r.nl === sizes.runner)) sizes = { ...sizes, runner: 0 };
       // Fields whose label or options name another choice are rebuilt with it.
-      if (id === "layout" || id === "sections") sizes = fitSections(sizes);
+      if (id === "layout" || id === "sections" || id === "stack") sizes = fitSections(sizes);
       // A farmhouse sink fills its cabinet: no shelf, an open top, and the hinges near the ends of its short doors.
       if (id === "apron" && apronOn(sizes) && !apronOn(before)) {
         const p = applyPreset(sizes, "farmhouse", planMetric());

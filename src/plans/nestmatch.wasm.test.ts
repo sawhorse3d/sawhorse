@@ -25,9 +25,11 @@ async function doc(): Promise<Doc> {
 const bySize = (v: readonly number[]) => [...v].sort((a, b) => a - b);
 
 run("labels from the kernel's nest", () => {
-  it.each(PRESETS.flatMap((x) => [[x.id, "as planned"], [x.id, "last to first"]]))("%s, parts %s: each copy's piece is cut from the copy's own part, at its size, and every piece is given once", async (id, order) => {
+  // The pantry as stacked boxes too: a left side a box, all of one part name.
+  const cabinets = [...PRESETS.map((x) => [x.id, "one"] as const), ["pantry", "boxes"] as const];
+  it.each(cabinets.flatMap(([id, stack]) => [[id, stack, "as planned"], [id, stack, "last to first"]] as const))("%s (%s), parts %s: each copy's piece is cut from the copy's own part, at its size, and every piece is given once", async (id, stack, order) => {
     const d = await doc();
-    const s = { ...applyPreset(defaults(false), id, false), name: "Cabinet 1" };
+    const s = { ...applyPreset(defaults(false), id, false), stack, name: "Cabinet 1" };
     const p = plan(s, false);
     expect(p.error).toBeNull();
     const made = order === "as planned" ? p.parts : [...p.parts].reverse().map((x) => ({ ...x, copies: [...x.copies].reverse() }));

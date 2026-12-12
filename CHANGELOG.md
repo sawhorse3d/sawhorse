@@ -11,6 +11,12 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 - Building **Uppers** or **Both** on one run no longer changes the depth of other runs.
 - Selecting a cabinet takes the Kitchen panels less work: each cabinet's settings are read once for a click, and a drawer base is planned again only when its settings change.
 
+### Added (Stacked boxes, 2026-12-12)
+
+- A cabinet in sections can be built as stacked boxes: in **2 · Layout**, set **Boxes** to **One per section, stacked**. Each section gets its own sides, top, bottom, back and nailer, so a tall cabinet's parts are short enough for the sheet or the bed. A door shared with the section below covers the seam.
+- The cut list names each box's parts ("Box 2 left side") and gives hinge plate heights on that piece. A box too short for its nailers is refused with what to change. No fastener between boxes is named or drilled for.
+- A cabinet that is one box is cut exactly as before.
+
 ### Fixed (Peninsula corners, 2026-12-12)
 
 - Extend a shallow shelf row with a deep cabinet. **Place** lines up the fronts and shows how far the back crosses the invisible wall.

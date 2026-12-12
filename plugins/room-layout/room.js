@@ -684,10 +684,12 @@ export function kindOf(c) {
  * alone or a box 1.5 m (metres) or more high a tall one, nailers top and bottom a wall one; any other is a base. Null when there is no "Left side" (not a generator cabinet).
  * @param {string[]} names the names of the cabinet's parts @param {number} height the box's height (metres) @returns {RunKind | null} */
 export function kindFromParts(names, height) {
-  if (!names.includes("Left side")) return null;
-  if (names.includes("Rear stretcher")) return "base";
-  const top = names.includes("Top nailer");
-  const both = top && names.includes("Bottom nailer");
+  // A stacked cabinet's parts carry their box ("Box 2 left side", "Box 3 top nailer").
+  const has = (/** @type {string} */ nm) => names.some((x) => x === nm || x.replace(/^Box \d+ (.)/, (_m, /** @type {string} */ c) => c.toUpperCase()) === nm);
+  if (!has("Left side")) return null;
+  if (has("Rear stretcher")) return "base";
+  const top = has("Top nailer");
+  const both = top && has("Bottom nailer");
   if (height >= 1.5 || (top && !both)) return "tall";
   return both ? "wall" : "base";
 }
