@@ -291,10 +291,15 @@ function worldOf(byId, id) {
  * node, settings (in its own units, `metric`), kept frame, its parent's frame in the model,
  * and the entry it was read from.
  * @typedef {import("./row.js").Cab & { node: import("sawhorse").Node, sizes: Sizes, frame: Frame, parent: Frame, metric: boolean, owner: number, kept: Kept }} Placed */
-/** Every cabinet of ours in the model (copies too), and the nodes by id. @param {Snapshot} [snap] */
+/** The cabinets already read from a snapshot: one change or click asks for them several times over, and a snapshot never changes.
+ * @type {WeakMap<Snapshot, Placed[]>} */
+const placedIn = new WeakMap();
+/** Every cabinet of ours in the model (copies too), and the nodes by id. The list is shared: copy it to change it. @param {Snapshot} [snap] */
 async function placed(snap) {
   const sn = snap ?? (await snapshot());
   const { byId } = sn;
+  const known = placedIn.get(sn);
+  if (known) return { list: known, byId };
   /** @type {Placed[]} */
   const list = [];
   for (const node of sn.nodes) {
@@ -307,6 +312,7 @@ async function placed(snap) {
     const s = e.sizes;
     list.push({ id: node.id, name: s.name, width: s.width, depth: s.depth, height: s.height, world, ends: trimEnds(s), node, sizes: s, frame, parent, metric: e.metric, owner: e.owner, kept: e.kept });
   }
+  placedIn.set(sn, list);
   return { list, byId };
 }
 
@@ -2535,6 +2541,20 @@ function diffFields() {
 /** The most clashes the list names; the rest are counted. */
 const MOST_CLASHES = 8;
 
+/** The runner a cabinet's drawers take, by its settings: the whole cabinet is planned to find it, so it is planned once for each
+ * set of settings and not again at every click. @type {Map<string, ReturnType<typeof planCabinet>["runner"]>} */
+const runners = new Map();
+/** @param {Sizes} s @param {boolean} inMetric */
+function runnerOf(s, inMetric) {
+  const key = JSON.stringify([inMetric, s]);
+  let r = runners.get(key);
+  if (r === undefined) {
+    if (runners.size > 200) runners.clear();
+    runners.set(key, (r = planCabinet(s, inMetric).runner));
+  }
+  return r;
+}
+
 /** The clashes of every cabinet, from clearance.js, on the model as it stands (once per sync; nothing is written). The
  * room's walls and appliances count when the Room group stands where it was drawn (fillFor's rule); when it is moved they
  * do not, and a cabinet's front may clash with a wall the check does not see.
@@ -2555,7 +2575,7 @@ async function clashesOf(snap) {
     return list.flatMap((c) => {
       const zones = frontZones(c.sizes, c.metric);
       if (!zones) return [];
-      const runner = zones.drawers.length ? planCabinet(c.sizes, c.metric).runner : null;
+      const runner = zones.drawers.length ? runnerOf(c.sizes, c.metric) : null;
       const s = c.sizes;
       const blind = blindOn(s) ? (s.blind === "right" ? { x0: s.width - s.blindWidth, x1: s.width } : { x0: 0, x1: s.blindWidth }) : null;
       const lines = frontLines({ name: c.name, zones, travel: runner ? runner.nl * MM : 0, runner: runner ? `${runner.part}, ${runner.nl} mm` : "", blind }, obstaclesOf(c, list, solids), say);
