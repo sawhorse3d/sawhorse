@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (shelf overlap, 2026-12-12)
+
+- **Checking a shelf pushed half a millimetre into its dado now gives the overlap even at the turned, offset position in [#124](https://github.com/sawhorse3d/sawhorse/issues/124).** Both orders used to refuse the intersection, so `check_clearance` could not give the volume. When joining nearby points would pull a face off its plane, the kernel now keeps an existing corner on all the surviving faces' planes if there is one. The two orders give 2,850 mm³ in `touching_booleans`. The MCP measurement test also covers a shallower fit where the overlap was reported as 555.74 instead of 569.99 mm³.
+
 ### Changed (lane 117, 2026-12-10)
 
 - **The site's home page has a Release news section, between Download and How it is built.** Under the heading "Release news" and the line "Hear about new versions without giving an email address." are two cards in the Download cards' look. "Watch on GitHub": "On the repository page choose Watch, then Custom, then Releases. GitHub sends a notice for each new version.", with the button "Open the repository" (https://github.com/sawhorse3d/sawhorse). "Release feed": "An Atom feed with one entry for each release, for any feed reader.", with the button "Open the feed" (https://github.com/sawhorse3d/sawhorse/releases.atom). Under the cards: "Sawhorse stores nothing either way."

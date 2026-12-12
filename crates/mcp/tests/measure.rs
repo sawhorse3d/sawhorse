@@ -679,46 +679,57 @@ fn a_shelf_in_a_dado() {
     assert!(r.get("overlap_unknown").is_none(), "{r}");
     close(&r["overlap_mm3"], 6.0 * 10.0 * 1.0, 1e-3);
     assert_eq!(r["seated"], false);
-    // A shelf 1 mm into the floor of the wide dado, turned 0.83 rad about a skew axis and
-    // moved by (40, -25, 12) m: the kernel refuses side with shelf and builds shelf with
-    // side, so the other order answers. (`turn_all` takes the axis as given, 0.99995 long,
-    // so this turn is not exactly a rotation and the overlap reads 5,699.5 mm3.)
-    s.ok("new_model", json!({}));
-    let side = prism(&mut s, &side_profile, 300.0);
-    let shelf = s.ok(
-        "add_board",
-        json!({"name": "Shelf", "thickness": 19, "width": 300, "length": 462,
-            "position": [12, 0, 300], "length_axis": "x", "thickness_axis": "z"}),
-    );
-    let shelf = json!({"object": shelf["board"]["object"]});
-    let (i, j) = (
-        side["object"].as_u64().unwrap(),
-        shelf["object"].as_u64().unwrap(),
-    );
-    turn_all(
-        &mut s,
-        &[i, j],
-        [0.3, -0.7, 0.648],
-        0.83,
-        [40.0, -25.0, 12.0],
-    );
-    let r = clearance(&mut s, &side, &shelf);
-    assert!(r.get("overlap_unknown").is_none(), "{r}");
-    close(&r["overlap_mm3"], 1.0 * 19.0 * 300.0, 1.0);
-    assert_eq!(r["seated"], false);
-    s.ok("save_model", json!({"path": "one-way.shz"}));
-    let opened = sawhorse_shz::read(&std::fs::read(dir.join("one-way.shz")).unwrap()).unwrap();
-    let model = opened.document.model();
-    let (oa, ob) = (model.object(i).unwrap(), model.object(j).unwrap());
-    use sawhorse_kernel::boolean::BoolOp;
-    assert!(
-        oa.combine(ob, BoolOp::Intersection).is_err(),
-        "side with shelf"
-    );
-    assert!(
-        ob.combine(oa, BoolOp::Intersection).is_ok(),
-        "shelf with side"
-    );
+    // Turned and moved 40 m, the 1 mm overlap used to need a retry (#124). Both
+    // orders now work. At 0.1 mm, shelf first used to give 555.74 instead of 569.99
+    // mm3 without a refusal. Keep exercising the retry too: at 0.2 mm, shelf first
+    // still refuses and side first answers. `turn_all` takes the axis as given,
+    // 0.99995 long, so each volume falls just short of that for an exact rotation.
+    for (x, angle, both) in [(12.0, 0.83, true), (12.9, 0.38, true), (12.8, 0.89, false)] {
+        s.ok("new_model", json!({}));
+        let side = prism(&mut s, &side_profile, 300.0);
+        let shelf = s.ok(
+            "add_board",
+            json!({"name": "Shelf", "thickness": 19, "width": 300, "length": 462,
+                "position": [x, 0, 300], "length_axis": "x", "thickness_axis": "z"}),
+        );
+        let shelf = json!({"object": shelf["board"]["object"]});
+        let (i, j) = (
+            side["object"].as_u64().unwrap(),
+            shelf["object"].as_u64().unwrap(),
+        );
+        turn_all(
+            &mut s,
+            &[i, j],
+            [0.3, -0.7, 0.648],
+            angle,
+            [40.0, -25.0, 12.0],
+        );
+        let r = clearance(&mut s, &shelf, &side);
+        assert!(r.get("overlap_unknown").is_none(), "{r}");
+        let overlap = (13.0 - x) * 19.0 * 300.0;
+        close(&r["overlap_mm3"], overlap, 1.0);
+        assert_eq!(r["seated"], false);
+        s.ok("save_model", json!({"path": "turned.shz"}));
+        let opened = sawhorse_shz::read(&std::fs::read(dir.join("turned.shz")).unwrap()).unwrap();
+        let model = opened.document.model();
+        let (oa, ob) = (model.object(i).unwrap(), model.object(j).unwrap());
+        use sawhorse_kernel::boolean::BoolOp;
+        let side_first = oa.combine(ob, BoolOp::Intersection);
+        let shelf_first = ob.combine(oa, BoolOp::Intersection);
+        assert!(
+            side_first.is_ok_and(|o| o.is_some_and(|o| (o.volume() * 1e9 - overlap).abs() <= 1.0)),
+            "side with shelf at {x}"
+        );
+        if both {
+            assert!(
+                shelf_first
+                    .is_ok_and(|o| o.is_some_and(|o| (o.volume() * 1e9 - overlap).abs() <= 1.0)),
+                "shelf with side at {x}"
+            );
+        } else {
+            assert!(shelf_first.is_err(), "shelf with side at {x}");
+        }
+    }
 }
 
 /// Both limits sit where they say, and refuse before any work.

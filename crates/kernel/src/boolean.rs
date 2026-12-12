@@ -683,7 +683,7 @@ pub fn combine_parts(
     // Welded first (slivers closed); if the weld left the surface unusable, the engine's
     // own output as it was.
     let mut welded = raw.clone();
-    let was_welded = crate::snap::weld_output(&mut welded) > 0;
+    let was_welded = crate::snap::weld_output_on_planes(&mut welded, &planes) > 0;
     let out = if was_welded { welded } else { raw.clone() };
     let empty = Combined {
         result: None,

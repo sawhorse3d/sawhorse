@@ -240,6 +240,12 @@ pub fn snap_planes_with(solids: &mut [&mut Polys], floor: f64) -> SnapStats {
 /// surface non-manifold, re-polygonising refuses it, typed, as before. Part of the snapping
 /// pass (off with it). Returns how many vertices were merged.
 pub fn weld_output(t: &mut crate::boolean::TriSolid) -> usize {
+    weld_output_on_planes(t, &[])
+}
+
+/// Keep the lowest index, but when that point pulls a surviving triangle off its source
+/// plane, prefer a member of the weld already on *all* the planes meeting there.
+pub(crate) fn weld_output_on_planes(t: &mut crate::boolean::TriSolid, planes: &[Plane]) -> usize {
     if !plane_snapping() {
         return 0;
     }
@@ -289,6 +295,48 @@ pub fn weld_output(t: &mut crate::boolean::TriSolid) -> usize {
     }
     t.triangles = keep_tri;
     t.face_ids = keep_id;
+    if !planes.is_empty() {
+        // Only surviving triangles constrain a corner. A sliver dropped above must not
+        // get a vote. Collect the incident planes just for clusters that merged.
+        let mut incident = std::collections::BTreeMap::new();
+        for i in 0..n {
+            let r = root(&mut parent, i);
+            if r != i {
+                incident.entry(r).or_insert_with(Vec::new);
+            }
+        }
+        for (tri, &id) in t.triangles.iter().zip(&t.face_ids) {
+            let Some(plane) = planes.get(id as usize) else {
+                return merged;
+            };
+            for &v in tri {
+                if let Some(list) = incident.get_mut(&(v as usize)) {
+                    list.push(plane);
+                }
+            }
+        }
+        incident.retain(|&r, list| {
+            list.iter()
+                .any(|p| p.signed_distance(t.positions[r]).abs() > PLANARITY)
+        });
+        // Scan in index order for a deterministic tie break. A weld can be transitive:
+        // don't move farther than one merge distance or invent a new point.
+        for (i, &r) in parent.iter().enumerate() {
+            if incident.is_empty() {
+                break;
+            }
+            let point = t.positions[i];
+            if let Some(list) = incident.get(&r)
+                && point.distance(t.positions[r]) <= POINT_MERGE
+                && list
+                    .iter()
+                    .all(|p| p.signed_distance(point).abs() <= SNAP_FLOOR)
+            {
+                t.positions[r] = point;
+                incident.remove(&r);
+            }
+        }
+    }
     merged
 }
 
@@ -331,6 +379,37 @@ fn solve(planes: &[(DVec3, f64)], x0: DVec3) -> Option<DVec3> {
 mod tests {
     use super::*;
     use crate::brep::PolyFace;
+
+    #[test]
+    fn a_weld_only_moves_to_an_existing_corner_on_every_surviving_plane() {
+        let weld = |height: f64, second_height: f64| {
+            let a = height * DVec3::Z;
+            let b = second_height * DVec3::Z;
+            let mut solid = crate::boolean::TriSolid {
+                positions: vec![
+                    a,
+                    DVec3::ZERO,
+                    DVec3::X,
+                    DVec3::Y,
+                    b - DVec3::X,
+                    b - DVec3::Y,
+                ],
+                triangles: vec![[1, 2, 3], [0, 4, 5], [0, 1, 2]],
+                face_ids: vec![0, 1, 2],
+            };
+            let planes = [DVec3::ZERO, b, a].map(|p| Plane::new(p, DVec3::Z).unwrap());
+            assert_eq!(weld_output_on_planes(&mut solid, &planes), 1);
+            assert_eq!(solid.triangles, [[0, 2, 3], [0, 4, 5]]);
+            assert_eq!(solid.face_ids, [0, 1]);
+            solid.positions[0]
+        };
+        let gap = POINT_MERGE / 2.0;
+        // A collapsed triangle does not constrain the corner; a surviving one does.
+        assert_eq!(weld(gap, 0.0), DVec3::ZERO);
+        assert_eq!(weld(gap, gap), gap * DVec3::Z);
+        // The original representative wins when already within planarity.
+        assert_eq!(weld(PLANARITY, 0.0), PLANARITY * DVec3::Z);
+    }
 
     fn unit_box(origin: DVec3, size: DVec3) -> Polys {
         let p = |x: f64, y: f64, z: f64| origin + DVec3::new(x, y, z) * size;

@@ -246,11 +246,9 @@ pub fn clearance(model: &Model, a: &Item, b: &Item) -> Result<Value, String> {
     let mut hi = DVec3::splat(f64::NEG_INFINITY);
     let mut unknown: Option<String> = None;
     for ((i, oa), (j, ob)) in meeting {
-        // The kernel's intersection can fail one way round and work the other (a shelf
-        // 1 mm into its dado's floor, turned about a skew axis and moved 40 m: a.combine(b)
-        // refused, b.combine(a) right; see crates/mcp/tests/measure.rs); the
-        // volume and the box are the same either way, so the other order is tried before
-        // giving up, and the first order's reason is the one kept.
+        // The kernel's intersection can fail one way round and work the other (see
+        // a_shelf_in_a_dado in tests/measure.rs). The volume and box are the same either
+        // way, so try the other order before giving up, keeping the first order's reason.
         match oa
             .combine(ob, BoolOp::Intersection)
             .or_else(|e| ob.combine(oa, BoolOp::Intersection).map_err(|_| e))

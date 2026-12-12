@@ -24,6 +24,8 @@ You will make a board, cut a dado across it, and set a shelf in the dado. Everyt
 2. Move the cursor away from the board, level with the corner. Type `24, 11 1/4` and press Enter. The rectangle starts on a corner rather than inside a face, so its plane follows the cursor. Here that is the level plane through the corner.
 3. Press `P`, type `3/4` and press Enter. The shelf sits in the dado.
 
+If you check the fit through [MCP](MCP.md), look at `overlap_mm3` as well as the gap. A shelf that just touches the floor and one pushed half a millimetre past it both have zero gap. Only the second has an overlap.
+
 **Minute 8 to 10: measure, annotate, undo.**
 - Press `T`, click two corners, and the status line reads the distance and its x, y and z parts.
 - Press `D` (Dimension), click two corners (or one edge), then click where the dimension line goes.
