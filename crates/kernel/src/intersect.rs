@@ -3170,6 +3170,109 @@ mod tests {
         assert_eq!(found, [40, 62]);
     }
 
+    /// Two triangles sharing the edge from a = (0, 0, 0) to b = (20 mm, 0, 0), folded over
+    /// each other by `angle` about it: a b c on the ground plane, c = (10, 3, 0) mm, and the
+    /// other's far corner d at (18, 4, 0) mm turned up about the x axis by `angle`. Seen from
+    /// above, d lies outside a b c and c outside a b d, the two overlap near a b, and the edge
+    /// a d crosses the edge b c at about (11.5, 2.6) mm.
+    fn folded_triangles(angle: f64) -> Brep {
+        let poly = Polys {
+            points: vec![
+                v(0.0, 0.0, 0.0),
+                v(0.02, 0.0, 0.0),
+                v(0.01, 0.003, 0.0),
+                v(0.018, 0.004 * angle.cos(), 0.004 * angle.sin()),
+            ],
+            faces: vec![
+                PolyFace::new(vec![0, 1, 2], vec![]),
+                PolyFace::new(vec![1, 0, 3], vec![]),
+            ],
+            user_edges: Default::default(),
+        };
+        Brep::build(&poly).unwrap()
+    }
+
+    #[test]
+    fn issue_164_faces_whose_planes_are_not_parallel_are_never_taken_as_one_plane() {
+        // in_one_plane asks for parallel planes as well as every corner within POINT_MERGE of
+        // the other face's plane. Past the parallel limit (about 4.47e-5 rad) the second can
+        // still hold, on faces this small: d lies 4 um off the ground plane at 1e-3 rad. The
+        // pair is then no face overlap for check 4 to report: what is wrong with it is the
+        // two edges crossing 2.6 um apart, which check 3 reports. Taken as one plane, check 4
+        // would claim the pair first, as two faces overlapping. Up to the parallel limit the
+        // planes are parallel and check 4 rightly reports the overlap (the first loop); from
+        // 2.6e-3 rad, d is more than POINT_MERGE off the ground plane (at 2.5e-3, 9.99999 um).
+        for angle in [4e-5, 4.47e-5].into_iter().flat_map(|a| [a, -a]) {
+            let b = folded_triangles(angle);
+            let (_, _, faces) = face_data_of(&b);
+            assert!(
+                planes_parallel(faces[0].plane.normal, faces[1].plane.normal),
+                "angle {angle}"
+            );
+            let overlap = Some(SelfHit::FacesOverlap { a: 0, b: 1 });
+            assert_eq!(self_intersection_detail(&b), overlap, "angle {angle}");
+        }
+        for angle in [4.48e-5, 5e-5, 1e-4, 1e-3, 2e-3, 2.5e-3]
+            .into_iter()
+            .flat_map(|a| [a, -a])
+        {
+            let b = folded_triangles(angle);
+            assert_eq!(
+                self_intersection_detail(&b),
+                Some(SelfHit::EdgesTouch {
+                    a: (0, 3),
+                    b: (1, 2)
+                }),
+                "angle {angle}"
+            );
+            let (_, pos, faces) = face_data_of(&b);
+            for (x, y) in [(0, 1), (1, 0)] {
+                let (fa, fb) = (&faces[x], &faces[y]);
+                let what = format!("angle {angle}, face {x} first");
+                assert!(!planes_parallel(fa.plane.normal, fb.plane.normal), "{what}");
+                let reach = fb
+                    .verts
+                    .iter()
+                    .map(|&k| fa.plane.signed_distance(pos[k]).abs())
+                    .fold(0.0, f64::max);
+                assert!(reach <= POINT_MERGE, "{what}: {reach}");
+                assert!(overlap_in_area(fa, fb, &pos), "{what}");
+                assert!(!in_one_plane(fa, fb, &pos), "{what}");
+            }
+        }
+    }
+
+    #[test]
+    fn issue_164_a_corner_exactly_point_merge_off_the_other_plane_is_in_it() {
+        // in_one_plane's corner half, to the last bit: a face on the ground plane and a
+        // triangle whose third corner is `h` above it, 1 m out (about 1e-5 rad, well within
+        // the parallel limit). At h = POINT_MERGE the pair lies in one plane; one double
+        // further, it does not.
+        let pos = |h: f64| {
+            vec![
+                v(0.0, 0.0, 0.0),
+                v(1.0, 0.0, 0.0),
+                v(1.0, 1.0, 0.0),
+                v(0.0, 1.0, 0.0),
+                v(0.5, 1.0, h),
+            ]
+        };
+        let past = f64::from_bits(POINT_MERGE.to_bits() + 1);
+        for (h, want) in [(POINT_MERGE, true), (past, false)] {
+            let pos = pos(h);
+            let ground = face_on(crate::plane::Plane::GROUND, &[0, 1, 2, 3], &pos);
+            let tri = [0, 1, 4];
+            let tilted = face_on(
+                crate::plane::Plane::fit(&tri.map(|k| pos[k])).unwrap(),
+                &tri,
+                &pos,
+            );
+            assert_eq!(ground.plane.signed_distance(pos[4]), h);
+            assert!(planes_parallel(ground.plane.normal, tilted.plane.normal));
+            assert_eq!(in_one_plane(&ground, &tilted, &pos), want, "h {h:e}");
+        }
+    }
+
     /// A face for check 5 alone, with its corners' ordinals: its plane, and its ring as
     /// ordinals into `pos`.
     fn face_on(plane: crate::plane::Plane, ring: &[usize], pos: &[DVec3]) -> FaceData {
