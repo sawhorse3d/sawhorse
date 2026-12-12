@@ -6,8 +6,7 @@
 //! (`boolean::combine`), so these answer, the same whichever solid is first, square to the
 //! axes, turned and far from the origin. Volumes are worked out by hand from the profiles.
 //!
-//! What still refuses is pinned by the ignored tests at the end, with what they should
-//! answer.
+//! An overlap of exactly the merge distance is still pinned by an ignored test.
 
 use proptest::prelude::*;
 use sawhorse_kernel::boolean::BoolOp;
@@ -376,7 +375,7 @@ proptest! {
     }
 }
 
-// ---- what still refuses (#124), with what it should answer -------------------------------
+// ---- cases at and beyond the merge distance (#124) --------------------------------------
 
 /// Step 6 of #124: boards exactly the merge distance (0.01 mm) into each other. Square to
 /// the axes the overlap is empty (its faces are the same point); turned, the engine's
@@ -414,18 +413,10 @@ fn boards_exactly_the_merge_distance_into_each_other_turned() {
     }
 }
 
-/// Step 8 of #124 with the shelf 0.5 mm into the floor, turned 0.83 rad about the skew
-/// axis and moved by (40, -25, 12) m (moved by (40, -30, 20) m it answers): the engine's
-/// result is right (2,850 mm3, closed), but the weld that closes slivers
-/// (`snap::weld_output`, every vertex pair within the merge distance) joins a corner of the
-/// dado's floor with a point the engine made about 2.6 um from it on the same edge and keeps
-/// the made point, so a face comes out 1.4 um off its plane (refused as not planar one way,
-/// an edge through a face the other). It should be 2,850 mm3 both ways.
-/// A fix needs the weld to keep the corner of a cluster that lies on its source planes,
-/// which changes which point a weld keeps for every boolean, so it is left for a lane that
-/// can show what that does to every result that welds today.
+/// Step 8 of #124, with the shelf 0.5 mm into the floor, turned and translated. The
+/// weld used to keep an engine-made point 2.6 um along the same edge instead of the
+/// corner on all the source planes. The result was refused in both operand orders.
 #[test]
-#[ignore = "#124: the output weld moves a corner of the dado's floor"]
 fn a_half_millimetre_into_the_floor_turned_and_40_m_out() {
     let mut m = Model::new();
     let side = prism(&mut m, &SIDE8, 300.0);
