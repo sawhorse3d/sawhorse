@@ -4,6 +4,12 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Peninsula corners, 2026-12-12)
+
+- Extend a shallow shelf row with a deep cabinet. **Place** lines up the fronts and shows how far the back crosses the invisible wall.
+- Snap a dishwasher to that back along the adjoining wall. Rectangular tops meet at the peninsula overhang.
+- **Fit runs and tops to cabinets** now follows resized cabinets on invisible walls while keeping the two faces separate.
+
 ### Added (Build a measured run, 2026-12-12)
 
 - Click **Run**, measure a stretch and choose **Lowers**, **Uppers** or **Both**. Kitchen brings the suggested count, widths and cabinet depths into view.

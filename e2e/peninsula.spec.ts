@@ -3,7 +3,7 @@ import { at, point, type as typeKeys } from "./helpers";
 import { boxed, clickPt, drawRoom, drawRun, empty, fld, generate, openRoomSection, panel, pick, placeAt, roomAction, roomPanel, solidsNow, start, topNames, type } from "./kitchen";
 
 // The owner's peninsula: a line out from a wall with no thickness, a 24 in run on one face (from 27 in out) and a 12 in
-// run on the other (from the wall); two 24 in drawer bases and two 24 wide, 11 1/4 deep bases back to back, and a 27 in
+// run on the other (extended to the wall); two 24 in drawer bases and two 24 wide, 11 1/4 deep bases back to back, and a 27 in
 // wide, 34 1/2 in deep base at the wall end whose doors are in line with the 12 in cabinets' doors and whose box passes
 // the line into the void behind the kitchen-side corner. Room 100 x 90 in; the line at x = 50 from wall 1 (y = 0), 80 in
 // long, so face b is x > 50 (the 24 in run A, its left end 27 in out) and face a x < 50 (the 12 in run B, its left end the far end).
@@ -74,10 +74,11 @@ test("an invisible wall, back to back runs, and a deep cabinet that passes the l
   // An edit typed while the room is rebuilding can be dropped: set both again until the strips on the floor are where they should be.
   await expect(async () => {
     await setRun(page, "A", "27", "48", "24");
-    await setRun(page, "B", "0", "75", "12");
+    // Draw only the shelf row. Placing the deep box must extend it to the wall.
+    await setRun(page, "B", "27", "48", "12");
     await expect.poll(async () => {
       const strips = (await solidsNow(page)).filter((x) => x.max[2] > 0 && x.max[2] < 0.1 && x.max[0] - x.min[0] > 5);
-      return [boxed(strips, [50, 27, null, 74, 75, null]).length, boxed(strips, [38, 0, null, 50, 75, null]).length];
+      return [boxed(strips, [50, 27, null, 74, 75, null]).length, boxed(strips, [38, 27, null, 50, 75, null]).length];
     }, { timeout: 4000 }).toEqual([1, 1]);
   }).toPass({ timeout: 90_000 });
   // The walls are 96 in high and hide the floor from the camera, and the cursor snaps to them: hide them, as a person would to work inside.

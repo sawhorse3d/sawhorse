@@ -1,7 +1,7 @@
 // @ts-check
 // A cabinet edit replaces an instance. Compare the occupied edges in wall coordinates,
 // independent of instance ids. Never move an appliance when a run's left edge changes.
-import { alongRun, applianceRunSpans, face, frameOnRun, whyNot, halvesAcross, kindOf, membership, overLinked, TOL, withRun } from "./room.js";
+import { alongRun, applianceRunSpans, face, frameOnRun, whyNot, halvesAcross, kindOf, lineOf, membership, overLinked, TOL, withRun } from "./room.js";
 import { axis, inOpening, shares } from "./besidegeo.js";
 
 /** @typedef {import("./room.js").Room} Room */
@@ -57,7 +57,9 @@ export function fitRuns(room, cabs, before, extended) {
   const was = before && membership(room, before).byRun;
   const proposed = room.runs.map((r) => {
     const list = members.get(r.id) ?? [];
-    if (!list.length || r.over != null || typeof r.wall !== "number") return r;
+    if (!list.length || r.over != null) return r;
+    const line = lineOf(room, r.wall);
+    if (typeof r.wall !== "number" && !line) return r;
     const previous = was?.get(r.id);
     if (previous && previous.length === list.length && list.every((m, i) => {
       const prior = previous[i];
@@ -77,7 +79,8 @@ export function fitRuns(room, cabs, before, extended) {
     const boxes = list.map((m) => alongRun(room, r, m.cab));
     // A box on a ladder used to start a run only as high as the box itself.
     const height = r.kind !== "wall" && boxes.every((b) => same(b.z1 - b.z0, r.height) && same(b.z1, boxes[0].z1)) ? boxes[0].z1 : r.height;
-    const depth = Math.max(r.depth, ...boxes.map((b) => b.front - b.back));
+    // A back crossing an invisible wall belongs to the other side of the peninsula.
+    const depth = Math.max(r.depth, ...boxes.map((b) => b.front - (line ? Math.max(0, b.back) : b.back)));
     const run = same(from, r.from) && same(to, r.to) && same(height, r.height) && same(depth, r.depth) ? r : { ...r, from, to, height, depth };
     return overAppliance(room, run, members);
   });
