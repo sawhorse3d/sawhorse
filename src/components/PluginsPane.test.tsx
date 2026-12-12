@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CABINET_PLUGIN, ROOM_PLUGIN } from "../cam/project";
 import type { PanelState, PluginEntry, PluginManager } from "../plugins/manager";
 import { MANAGE, PluginsPane, type PluginsPaneProps } from "./PluginsPane";
 
@@ -29,6 +30,26 @@ function pane(panels: Pick<PanelState, "key" | "pluginName" | "title">[], entrie
 }
 
 describe("the Kitchen tab's jump bar", () => {
+  it("offers the bundled tools in workflow order and asks permission only on Enable", () => {
+    const onEnable = vi.fn();
+    const tools = [CABINET_PLUGIN, ROOM_PLUGIN].map((id) => ({
+      id, name: id, status: "disabled", source: "bundled", errors: [], logs: [], pkg: { manifest: { permissions: [] } },
+    } as unknown as PluginEntry));
+    const { container } = pane([], tools, { onEnable, request: { destination: "cabinet" } });
+    expect([...container.querySelectorAll(".jump")].map((b) => b.textContent)).toEqual(["Room", "Cabinet", "Plugins"]);
+    expect(document.activeElement).toBe(container.querySelector(`[data-jump="${CABINET_PLUGIN}/cabinet"] summary`));
+    expect(onEnable).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Enable Cabinet…" }));
+    expect(onEnable).toHaveBeenCalledExactlyOnceWith(CABINET_PLUGIN);
+  });
+
+  it("never presents a replacement as a built-in tool", () => {
+    const entry = { id: ROOM_PLUGIN, source: "session", name: "Replacement", status: "disabled", errors: [], logs: [], pkg: { manifest: { permissions: [] } } } as unknown as PluginEntry;
+    pane([], [entry], { request: { destination: "room" } });
+    expect(screen.queryByRole("button", { name: "Enable Room layout…" })).toBeNull();
+    expect(screen.getByText("Replacement")).toBeTruthy();
+  });
+
   it("has a chip for each panel, then Plugins, and a chip brings its panel up, opened", () => {
     const scrolled: string[] = [];
     const was = HTMLElement.prototype.scrollIntoView;

@@ -629,9 +629,17 @@ dialog.name-dialog::backdrop{background:#0003}
 /* A tab's jump bar (Kitchen, Cut list): stays at the top while the tab scrolls under it. */
 /* Its strips over the pane's side padding are shadows: a margin past the edges would widen what holds it. */
 .jumps{position:sticky;top:-12px;z-index:2;display:flex;gap:4px;margin:0 0 8px;padding:8px 0;background:var(--panel);box-shadow:-12px 0 0 var(--panel),12px 0 0 var(--panel),0 1px 0 var(--line),-12px 1px 0 var(--line),12px 1px 0 var(--line)}
-.jump{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 9px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--muted);font:600 12px var(--body)}
-.jump:hover{color:var(--fg);background:var(--hover)}
+.jump{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:5px 7px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--muted);font:600 12px var(--body)}
+.jump:disabled{opacity:.55;cursor:default}
+.jump:hover:not(:disabled){color:var(--fg);background:var(--hover)}
 .jump[aria-current="true"]{color:var(--fg);border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
+/* Use the scroll pane for the last target's height. Even a short plugin list
+   can sit just below the bar without leaving the previous chip selected. */
+.plugins{display:contents}
+.plugins>.jumps~.plugin-manage{min-height:calc(100% - 32px);display:flow-root}
+.plugin-manage>h4:first-child{margin-top:0}
+.kitchen-setup{display:flex;align-items:center;gap:10px;padding:10px;font-size:12px;color:var(--muted)}
+.kitchen-setup .btn{flex:none;margin-left:auto}
 .plugins>.jumps:first-child{margin-top:-12px}
 .pane [data-jump]{scroll-margin-top:44px}
 /* The last section opened can come to the top even while it loads (Nesting is short until its diagrams are drawn). */

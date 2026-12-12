@@ -2,10 +2,11 @@
 // plugin's name, then every plugin the app knows (bundled samples, installed, loaded) with
 // its state, permissions and last error, and Enable / Disable, Reload, Open folder
 // (desktop), Uninstall and the developer console (the plugin's log lines).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { pluginsItems } from "../../packages/plugin-api/src/asks.ts";
 import { PERMISSION_TEXT, type Permission } from "../../packages/plugin-api/src/manifest.ts";
-import type { PluginEntry, PluginManager, PluginStatus } from "../plugins/manager";
+import { CABINET_PLUGIN, ROOM_PLUGIN } from "../cam/project";
+import type { PanelState, PluginEntry, PluginManager, PluginStatus } from "../plugins/manager";
 import type { UnitSystem } from "../lib/units";
 import { JumpBar, useJumps } from "./JumpBar";
 import { PluginPanel } from "./PluginPanel";
@@ -23,6 +24,8 @@ export interface PluginsPaneProps {
   onStatus: (text: string, kind: "info" | "warning" | "error") => void;
   /** Bumped to bring the plugin list up (Manage Plugins…, an install): it sits under the panels. */
   focusManage?: number;
+  /** A new request for each click, including a second visit to the same tool. */
+  request?: { destination: "room" | "cabinet" };
   /** The tab is shown: the list is brought up once it can be scrolled to. */
   shown?: boolean;
 }
@@ -105,7 +108,7 @@ function Row({ e, props }: { e: PluginEntry; props: PluginsPaneProps }) {
               Disable
             </button>
           ) : (
-            <button type="button" className="btn primary" data-do="enable" onClick={() => props.onEnable(e.id)}>
+            <button type="button" className="btn" data-do="enable" onClick={() => props.onEnable(e.id)}>
               Enable…
             </button>
           )
@@ -146,18 +149,63 @@ function Row({ e, props }: { e: PluginEntry; props: PluginsPaneProps }) {
 /** The plugin list's place in the jump bar. */
 export const MANAGE = "manage";
 
+const tasks = {
+  room: { plugin: ROOM_PLUGIN, key: `${ROOM_PLUGIN}/room`, title: "Room layout", hint: "Draw walls, openings and cabinet runs." },
+  cabinet: { plugin: CABINET_PLUGIN, key: `${CABINET_PLUGIN}/cabinet`, title: "Cabinet", hint: "Choose a cabinet, set its size and build a row." },
+};
+
+type Section = { key: string; title: string } & (
+  | { panel: PanelState }
+  | { setup: PluginEntry; hint: string }
+);
+
+// Reserve the two shop tools' places before they start. A replacement plugin must
+// introduce itself through the plugin list and its own permissions dialog.
+function sections(panels: Map<string, PanelState>, entries: PluginEntry[]) {
+  const result: Section[] = [];
+  const rest = new Map(panels);
+  for (const task of Object.values(tasks)) {
+    const panel = rest.get(task.key);
+    if (panel) {
+      result.push({ key: panel.key, title: panel.title, panel });
+      rest.delete(panel.key);
+    } else {
+      const setup = entries.find((e) => e.id === task.plugin && e.source === "bundled" && e.pkg);
+      if (setup && (setup.status === "disabled" || setup.status === "starting")) result.push({ ...task, setup });
+    }
+  }
+  for (const panel of rest.values()) result.push({ key: panel.key, title: panel.title, panel });
+  return result;
+}
+
 export function PluginsPane(props: PluginsPaneProps) {
-  const { manager, units } = props;
-  const entries = manager.list();
-  const panels = [...manager.panels.values()];
+  const { manager, units, version } = props;
+  const { entries, panels } = useMemo(() => {
+    const entries = manager.list();
+    return { entries, panels: sections(manager.panels, entries) };
+  }, [manager, version]);
+  const loading = manager.samplesPending();
   const { bar, place, go, here } = useJumps([...panels.map((p) => p.key), MANAGE]);
   const { focusManage = 0, shown = true } = props;
   const managed = useRef(focusManage);
+  const visited = useRef<PluginsPaneProps["request"]>();
+  const { request } = props;
+  const target = request && tasks[request.destination].key;
+  const ready = target && panels.some((p) => p.key === target);
+  // On the first visit, wait for the bundled tools above the plugin list to
+  // arrive before scrolling. An ordinary tab switch keeps the scroll position.
+  const waiting = loading || (!entries.length && !panels.length);
   useEffect(() => {
-    if (!shown || focusManage === managed.current) return;
-    managed.current = focusManage;
-    go(MANAGE);
-  }, [focusManage, shown, go]);
+    if (!shown || waiting) return;
+    if (focusManage !== managed.current) {
+      managed.current = focusManage;
+      visited.current = request;
+      go(MANAGE);
+    } else if (request && request !== visited.current) {
+      visited.current = request;
+      go(ready && target ? target : MANAGE);
+    }
+  }, [focusManage, shown, waiting, request, target, ready, go]);
   return (
     <div className="plugins">
       {panels.length ? (
@@ -165,18 +213,29 @@ export function PluginsPane(props: PluginsPaneProps) {
       ) : (
         <h3>Plugins</h3>
       )}
-      {panels.map((p) => (
-        <details className="plugin-section" key={p.key} open data-panel={p.key} data-jump={p.key} ref={place(p.key)}>
-          <summary>
-            {/* The panel's own name first; the plugin's after it, unless it is the same words. */}
-            <b>{p.title}</b> {p.pluginName !== p.title ? <small>{p.pluginName}</small> : null}
-          </summary>
-          <PluginPanel panelKey={p.key} fields={p.fields} units={units} onChange={(id, v) => void manager.panelEvent(p.key, "change", id, v)} onAction={(id) => manager.panelEvent(p.key, "action", id)} />
-        </details>
-      ))}
+      {panels.map((p) => {
+        const pluginName = "panel" in p ? p.panel.pluginName : p.setup.name;
+        return (
+          <details className="plugin-section" key={p.key} open data-panel={"panel" in p ? p.key : undefined} data-jump={p.key} ref={place(p.key)}>
+            <summary>
+              <b>{p.title}</b> {pluginName !== p.title ? <small>{pluginName}</small> : null}
+            </summary>
+            {"panel" in p ? (
+              <PluginPanel panelKey={p.key} fields={p.panel.fields} units={units} onChange={(id, v) => void manager.panelEvent(p.key, "change", id, v)} onAction={(id) => manager.panelEvent(p.key, "action", id)} />
+            ) : (
+              <div className="kitchen-setup">
+                <span>{p.hint}</span>
+                <button type="button" className="btn primary" disabled={p.setup.enabled} onClick={() => props.onEnable(p.setup.id)}>
+                  {p.setup.enabled ? "Starting…" : `Enable ${p.title}…`}
+                </button>
+              </div>
+            )}
+          </details>
+        );
+      })}
       <div className="plugin-manage" data-jump={MANAGE} ref={place(MANAGE)}>
-        <h4>Installed</h4>
-        {manager.samplesPending() ? <p className="note">Loading the sample plugins…</p> : null}
+        <h4>Manage plugins</h4>
+        {loading ? <p className="note">Loading the sample plugins…</p> : null}
         <ul className="plugin-list">
           {entries.map((e) => (
             <Row key={e.id} e={e} props={props} />

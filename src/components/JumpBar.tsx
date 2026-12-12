@@ -49,7 +49,11 @@ export function useJumps(keys: string[]) {
   const go = useCallback((key: string) => {
     const el = places.current.get(key);
     if (!el) return;
-    if (el instanceof HTMLDetailsElement) el.open = true;
+    if (el instanceof HTMLDetailsElement) {
+      el.open = true;
+      // Tab continues into the chosen tool, skipping all the preceding controls.
+      el.querySelector("summary")?.focus({ preventScroll: true });
+    }
     el.scrollIntoView?.({ block: "start" });
     setHere(key);
   }, []);
