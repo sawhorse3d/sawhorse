@@ -36,6 +36,12 @@ The step-by-step guide, from a cabinet to the CAM job (shop setup, rows, base fr
    - every cabinet is lifted onto the frame's top;
    - the frame goes under them, a component named Base frame 1, selected, so the panel edits it: each change rebuilds it in place (a taller frame lifts the row with it). **Fit to the row again** when the row has changed under it (a wider cabinet, one more).
 
+## Push to open
+
+Select **Hardware → Hinges → Push to open · Blum TIP-ON** for a single full-overlay door. Choose the hinge side in **Fronts and pulls**. Press the opposite side. The door sits 2 mm farther forward, and the old pull setting stays available if you switch back. Project pulls skip these doors. Drawer pulls still follow the project.
+
+**Cuts and holes** shows the hinge cups, mounting plates and hand steps. Use the 956.1201 surface adapter with the 956.1004 magnetic opener and a 70T3550.TL free-swing hinge. Place the adapter at the press point clear of shelf pins, joints, shelves and contents. Transfer the catch with the actual parts. Test the opening and weigh the finished door before cutting a batch. Check the [mounting limits and source drawings](../../docs/research/push-open.md). Other latch models need their own instructions.
+
 ## The project
 
 Project setup (in the app) stores the project for this plugin: the carcass sheets, the base (toe kicks or a ladder base) and a laminate facing. The Cabinet panel reads it from the document, else from the app.

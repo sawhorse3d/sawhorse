@@ -11,7 +11,7 @@
 // Axes are the cabinet's (cabinet.js): x across from its left side, y back from the carcass
 // front, z up from its bottom (the floor, for a cabinet with a toe kick).
 import { hasDoors, hasFaces } from "./sections.js";
-import { bandFor, bandList, bandPart, doorThick, exactThickness, MATERIALS, plan, stockMaterial } from "./cabinet.js";
+import { bandFor, bandList, bandPart, doorStandOff, doorThick, exactThickness, MATERIALS, plan, stockMaterial } from "./cabinet.js";
 import { partMesh } from "./mesh.js";
 import { apply, invert, TOUCH } from "./row.js";
 import { LAMINATE_MAX, LAMINATE_MIN } from "./trimsizes.js";
@@ -183,7 +183,7 @@ export function trimUsed(s) {
  * (the door's own sheet when the cabinet has one; none for open shelves, or inset fronts). @param {Sizes} s */
 export function frontProud(s) {
   if (s.front !== "overlay") return 0;
-  const door = hasDoors(s) ? doorThick(s) : 0;
+  const door = hasDoors(s) ? doorThick(s) + doorStandOff(s) : 0;
   const drawer = hasFaces(s) ? s.frontThickness : 0;
   return Math.max(door, drawer);
 }

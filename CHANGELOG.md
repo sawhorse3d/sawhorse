@@ -15,6 +15,11 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 - Click **Run**, measure a stretch and choose **Lowers**, **Uppers** or **Both**. Kitchen brings the suggested count, widths and cabinet depths into view.
 - Mirror the exact widths of a newly filled lower row above it, or choose a different split. Measuring inside an existing run reuses the available space.
 
+### Added (Handleless cabinet doors, 2026-12-12)
+
+- **Hardware → Hinges → Push to open** pairs a free-swing Blum hinge with a TIP-ON magnetic opener. It removes door pull holes, accounts for the release gap and lists the latch mounting steps and hardware.
+- Unsupported doors stop before generation. Switching back restores the previous pull choice.
+
 ### Changed (Cabinet placement and fit, 2026-12-12)
 
 - **Uppers over it** keeps each upper aligned with its base. The browser check now verifies the finished rows even when the status message changes immediately.
