@@ -1810,8 +1810,7 @@ await ui.registerTool(guarded(wallsTool("line")));
 let carry = null;
 /** The cabinets read when the carry was picked up, for the moves while `lastCabs` is empty. @type {Cab[]} */
 let carryCabs = [];
-/** Where it would go. `made`: over no run, so it starts one on its wall (or joins the run it touches). `refused`: the run under the
- * cursor does not take this kind of cabinet; `why` is the whole line. @type {{ run: Run, t: number, frame: import("./room.js").Frame, ok: boolean, why: string, made: boolean, refused?: boolean, caught?: import("./room.js").Caught } | null} */
+/** @type {import("./placespot.js").Spot | null} */
 let spot = null;
 
 /** The top-level cabinet a picked thing is in. @param {import("sawhorse").SelectionItem | null | undefined} it @param {Cab[]} cabs */
@@ -1888,7 +1887,7 @@ async function showPlace(tool) {
     if (!spot.refused) pic.overlay.push({ kind: "segments", points: fp.corners.slice(0, 2).map((p) => v3(p, fp.z1)), color: spot.ok ? "ok" : "warning", width: 4 });
     const cx = fp.corners.reduce((s, p) => s + p[0], 0) / 4;
     const cy = fp.corners.reduce((s, p) => s + p[1], 0) / 4;
-    if (!spot.refused) pic.labels.push({ at: [cx, cy, fp.z1], text: `${spot.run.id} · ${wallLabel(spot.run.wall)} · ${fmtU(spot.t)} from its left${spot.ok ? "" : ` · ${spot.why}`}` });
+    if (!spot.refused) pic.labels.push({ at: [cx, cy, fp.z1], text: `${spot.run.id} · ${wallLabel(spot.run.wall)} · ${spot.through ? `Front aligned · ${fmtU(spot.through)} through line` : `${fmtU(spot.t)} from its left`}${spot.ok ? "" : ` · ${spot.why}`}` });
   }
   await tool.setView({
     ...pic,

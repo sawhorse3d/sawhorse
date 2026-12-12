@@ -184,3 +184,12 @@ describe("a cabinet that does not use the project's pulls is stored as before", 
     expect(MM).toBeGreaterThan(0);
   });
 });
+
+it("project pulls leave a push-open door alone and still set drawer pulls", () => {
+  const s = imperial({ layout: "doors", hingeClose: "push" });
+  expect(pullPatch(s, project)).toEqual({});
+  expect(pullsDiffer(s, project)).toBeNull();
+  const mixed = pullPatch({ ...s, layout: "mixed" }, project);
+  expect(mixed).toHaveProperty("drawerPull");
+  expect(mixed).not.toHaveProperty("doorPull");
+});

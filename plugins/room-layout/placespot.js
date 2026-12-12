@@ -16,7 +16,7 @@ const IN = 0.0254;
  * @typedef {{ room: Room, frames: import("./room.js").FrameBox[], reach: number, grid: number, near: number, hangAt?: number }} Ctx */
 /** Where a cabinet would go. `made`: over no run, so it starts one on its wall (or joins the run it touches). `refused`: the run under the
  * cursor does not take this kind of cabinet; `why` is the whole line.
- * @typedef {{ run: Run, t: number, frame: import("./room.js").Frame, ok: boolean, why: string, made: boolean, refused?: boolean, caught?: import("./room.js").Caught }} Spot */
+ * @typedef {{ run: Run, t: number, frame: import("./room.js").Frame, ok: boolean, why: string, made: boolean, through?: number, refused?: boolean, caught?: import("./room.js").Caught }} Spot */
 
 /** The cabinet `c` on run `r` with its left side `t` from the run's left end: its floor (the floor, or a base frame's top; a wall run's
  * bottom), its frame, and why it cannot stand there. @param {Ctx} ctx @param {Run} r @param {number} t @param {Cab} c @param {Cab[]} others
@@ -31,7 +31,7 @@ export function spotOnRun(ctx, r, t, c, others, caught) {
   const frame = frameOnRun(room, r, c, t, z0, back);
   // Fail closed: say why it would not fit before it is dropped.
   const why = whyNot(room, r, { ...c, world: frame }, others);
-  return { run: r, t, frame, ok: !why, why, made: false, ...(caught ? { caught } : {}) };
+  return { run: r, t, frame, ok: !why, why, made: false, ...(back < -TOL ? { through: -back } : {}), ...(caught ? { caught } : {}) };
 }
 
 /** Where the cabinet goes over no run: against a wall, half wall or invisible wall it starts a run there, or joins the run of its kind
@@ -42,6 +42,8 @@ export function startSpot(ctx, p, c, cabs, only) {
   const hit = startOn(room, c, p, ctx.reach, ctx.grid, ctx.near, { cabs, ...(ctx.hangAt != null ? { hangAt: ctx.hangAt } : {}) });
   if (!hit || (only != null && hit.wall !== only)) return null;
   const others = cabs.filter((x) => x.id !== c.id);
+  // Extending a row must use the same front line, ladder and collision checks as dropping inside it.
+  if (hit.joins && !hit.why) return { ...spotOnRun(ctx, hit.run, hit.t, c, others, hit.caught), made: true };
   // The same floor as a run's own cabinet: the floor or its base frame, or the wall run's bottom.
   const z0 = hit.run.kind === "wall" ? hit.run.bottom : floorFor(c, frames, frameOnRun(room, hit.run, c, hit.t, 0, 0));
   const frame = frameOnRun(room, hit.run, c, hit.t, z0, 0);

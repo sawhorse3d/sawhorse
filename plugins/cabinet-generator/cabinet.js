@@ -57,8 +57,8 @@ const MM = 0.001;
 /** @typedef {"center" | "top" | "notch" | "none"} DrawerPull */
 /** @typedef {"vertical" | "horizontal" | "none"} DoorPull */
 /** @typedef {"top" | "bottom"} DoorPullFrom */
-/** Blum CLIP top hinges with BLUMOTION (soft close) or self-closing (a spring, no damper).
- * @typedef {"soft" | "self"} HingeClose */
+/** Blum CLIP top hinges with BLUMOTION, self-closing or free swing with TIP-ON.
+ * @typedef {"soft" | "self" | "push"} HingeClose */
 /** A band's thickness: one REHAU sells (0.018 in, 1, 2, 3 mm), or measured and typed.
  * @typedef {"0.018in" | "1" | "2" | "3" | "custom"} BandSize */
 /** Which band a kind of part takes: none, or band 1 to 3 of the list. @typedef {"none" | "1" | "2" | "3"} BandPick */
@@ -289,6 +289,10 @@ export const BLUM = {
   hookIn: 7,
   hookUp: 24,
 };
+/** Blum 956.1201 surface adapter, factory gap behind the door. See docs/research/push-open.md.
+ * @param {Sizes} s */
+export const doorStandOff = (s) => s.hingeClose === "push" && s.front === "overlay" ? 2 * MM : 0;
+
 /** CLIP top: a 35 mm cup 13 mm deep; its centre is 17.5 mm plus the boring distance (3 to 7,
  * Blum's default 4.5) from the hinge edge. System 32 mounting plates sit 37 mm back with their
  * two screws 32 apart. */
@@ -876,7 +880,7 @@ export function normalize(saved, metric) {
     hardware: !!s.hardware,
     hingeInset: num("hingeInset"),
     cupDistance: num("cupDistance"),
-    hingeClose: pick("hingeClose", /** @type {const} */ (["soft", "self"])),
+    hingeClose: pick("hingeClose", /** @type {const} */ (["soft", "self", "push"])),
     drawerPull: oldPull ?? pick("drawerPull", /** @type {const} */ (["center", "top", "notch", "none"])),
     drawerPullFromTop: num("drawerPullFromTop"),
     pullSpacing: num("pullSpacing"),
@@ -1237,6 +1241,13 @@ export function validate(s, metric) {
     if (!(s.bit <= t + s.fit + 1e-9)) return `The bit (${both(s.bit)}) is wider than a shelf slot (${both(t + s.fit)}): use a smaller bit.`;
     const least = t + s.fit + WEB;
     if (!((s.slotStep ?? 0) >= least - 1e-9)) return `Shelf slots must be at least ${atLeast(least)} apart: a slot is ${both(t + s.fit)} wide and keeps 3 mm of wood to the next.`;
+  }
+  if (hasDoor && s.hingeClose === "push") {
+    if (!overlay || blindOn(s)) return "TIP-ON needs a standard full-overlay door here. Change the front or choose another hinge.";
+    if (!s.hardware) return "Turn on hardware drilling to check TIP-ON hinge spacing and plate clearances.";
+    if (td > 26 * MM + 1e-9) return "Choose a TIP-ON door no thicker than 26 mm or check a different hinge.";
+    if (t < 16 * MM - 1e-9) return "Use sides at least 16 mm thick for this TIP-ON adapter and its screws.";
+    if (t - s.gap / 2 < (OVERLAY.base - OVERLAY.side) * MM + s.cupDistance - 1e-9) return "Reduce the boring distance or gap for the TIP-ON hinge’s 0 mm plate.";
   }
   // Shelf pins are drilled whenever shelves are adjustable, hardware or not.
   if (hasShelf && s.shelfType === "adjustable" && !(t - PIN.depth * MM >= WEB - 1e-9)) return `Shelf pin holes are ${PIN.depth} mm deep: adjustable shelves need cabinet stock at least ${PIN.depth + 3} mm thick, for 3 mm of wood behind each hole. Use fixed shelves, or thicker stock.`;
@@ -1770,7 +1781,7 @@ export function frontZones(s, metric) {
     if (overlay) {
       const z0 = (i === 0 ? kick : (band.f0 ?? band.z0)) + g / 2;
       const z1 = (i === last ? s.height : (band.f1 ?? band.z1)) - g / 2;
-      return { x0: g / 2, x1: s.width - g / 2, z0, z1, y: -thick };
+      return { x0: g / 2, x1: s.width - g / 2, z0, z1, y: s.hingeClose === "push" && band.kind === "door" ? -thick - doorStandOff(s) : -thick };
     }
     return { x0: t + g / 2, x1: s.width - t - g / 2, z0: band.z0 + g / 2, z1: band.z1 - g / 2, y: 0 };
   };
@@ -2120,12 +2131,25 @@ function build(s, metric) {
    * cup to the door. @param {number} count @returns {BomItem[]}
    */
   const hingeBom = (count) => {
-    const hinge = HARDWARE.hinge[s.hingeClose][overlay ? "overlay" : "inset"];
     const screw = HARDWARE.hingeScrew[s.catalog];
+    const qty = HARDWARE.hingeScrew.perHinge * count;
+    if (s.hingeClose === "push") {
+      /** @type {BomItem[]} */
+      const set = [
+        { item: "Blum CLIP top 110° free swing, full overlay, screw-on", sku: "70T3550.TL", qty: count, unit: "each" },
+        plateBom(count),
+        { item: "Blum TIP-ON short magnetic opener with screw-on catch and catch screw", sku: "956.1004", qty: 1, unit: "each" },
+        { item: "Blum TIP-ON short in-line adapter", sku: "956.1201", qty: 1, unit: "each" },
+        { ...HARDWARE.hingeScrew.us, qty: s.catalog === "us" ? qty + 2 : 2, unit: "each" },
+      ];
+      if (s.catalog !== "us") set.push({ ...screw, qty, unit: "each" });
+      return set;
+    }
+    const hinge = HARDWARE.hinge[s.hingeClose][overlay ? "overlay" : "inset"];
     return [
       { item: hinge.item, sku: hinge.sku, qty: count, unit: "each" },
       plateBom(count),
-      { item: screw.item, sku: screw.sku, qty: HARDWARE.hingeScrew.perHinge * count, unit: "each" },
+      { item: screw.item, sku: screw.sku, qty, unit: "each" },
     ];
   };
   /**
@@ -2238,7 +2262,7 @@ function build(s, metric) {
     if (overlay) {
       const z0 = (i === 0 ? kick : (band.f0 ?? band.z0)) + g / 2;
       const z1 = (i === last ? s.height : (band.f1 ?? band.z1)) - g / 2;
-      return { x0: g / 2, x1: s.width - g / 2, z0, z1, y: -thick };
+      return { x0: g / 2, x1: s.width - g / 2, z0, z1, y: s.hingeClose === "push" && band.kind === "door" ? -thick - doorStandOff(s) : -thick };
     }
     return { x0: t + g / 2, x1: s.width - t - g / 2, z0: band.z0 + g / 2, z1: band.z1 - g / 2, y: 0 };
   };
@@ -2337,8 +2361,18 @@ function build(s, metric) {
       const kg = fw * fh * td * 600 + 0.3;
       const byWeight = kg <= 6.8 ? 2 : kg <= 13.6 ? 3 : kg <= 20.4 ? 4 : kg <= 27.2 ? 5 : 0;
       if (!byWeight) throw new Error(`The door weighs about ${Math.round(kg)} kg, more than Blum's chart takes on CLIP top hinges (27 kg on five): make it two doors.`);
-      const wide = s.catalog === "eu" && fw > 600 * MM;
-      const count = Math.max(byHeight, byWeight) + (wide ? 1 : 0);
+      const push = s.hingeClose === "push";
+      if (push) {
+        if (kg > 12) throw new Error("This TIP-ON setup covers doors up to 12 kg. Use a lighter or smaller door.");
+        if (pair) throw new Error("Choose a single door for the side-mounted TIP-ON adapter or choose another hinge.");
+        if (fh > 1300 * MM + 1e-9) throw new Error("The short TIP-ON takes doors up to 1300 mm tall. Divide the height or change hinges.");
+        if (fw > 650 * MM + 1e-9) throw new Error("Keep each TIP-ON door within 650 mm. Split this into narrower cabinets.");
+        if (innerD < 53 * MM - 1e-9) throw new Error("Leave 53 mm inside for the short TIP-ON adapter.");
+      }
+      const wide = (push || s.catalog === "eu") && fw > 600 * MM;
+      // For TIP-ON use Blum's 6 / 12 kg guide and the extra hinge over 600 mm
+      // in both catalogues. Do not extrapolate past the documented width.
+      const count = Math.max(byHeight, push && kg > 6 ? 3 : byWeight) + (wide ? 1 : 0);
       const size = /** @type {V3} */ ([fw, td, fh]);
       const name = pair ? (leaf.hinge === "left" ? "Left door" : "Right door") : "Door";
       /** Its own name, when there are doors over doors. */
@@ -2409,13 +2443,18 @@ function build(s, metric) {
           const why = [`${both(fh)} tall`, `about ${Math.round(kg * 10) / 10} kg`, ...(wide ? ["over 600 mm wide: one more"] : [])].join(", ");
           note(who, `${count} hinges (${why}; Blum's chart by height and weight)`, "-", "-", "Hardware");
           const spread = cups[cups.length - 1][1] - cups[0][1];
+          if (push && spread <= fw + 1e-9) throw new Error("TIP-ON needs the outer hinges farther apart than the door width. Reduce the hinge inset or narrow the door.");
           if (spread < fw) note(who, `The top and bottom hinges are ${both(spread)} apart, less than the door is wide (${both(fw)}): Blum asks for more. Pull the hinges toward the ends, or make two doors.`, "-", "-", "Check");
         }
         if (!overlay) note(who, "Hinge mounting plates (inset)", "-", "-", "Not drilled: inset plate position depends on the hinge, see Blum's inset tables");
         else if (leaf === leaves[0]) note("Doors", overlayText(), "-", "-", "Hardware");
 
         // The pull, on the opening edge (away from the hinges).
-        if (s.doorPull !== "none") {
+        if (push) {
+          const side = leaf.hinge === "left" ? "right" : "left";
+          note(who, `TIP-ON 956.1201 on the ${side} side at the press point, clear of shelves. Set screws 20 and 37 mm from the finished front edge.`, "606N", "Use adapter", "By hand");
+          note(who, "Transfer the screw-on catch position from the opener. Set 2 mm behind the door and test release before fixing.", "956.1004", "Use catch", "By hand");
+        } else if (s.doorPull !== "none") {
           const ox = (/** @type {number} */ d) => (leaf.hinge === "left" ? fw - d : d);
           const end = pullFrom === "top" ? fh - s.doorPullEnd : s.doorPullEnd;
           const toward = pullFrom === "top" ? -1 : 1;
@@ -2439,7 +2478,7 @@ function build(s, metric) {
           note(who, `Pull, 2 holes ${both(s.doorPullSpacing)} apart, ${s.doorPull}, the nearer ${both(s.doorPullEnd)} from the ${pullFrom} and ${both(s.doorPullEdge)} from the opening edge`, fmtMm(s.pullHole), "through", "CNC");
         }
       }
-      add(name, doorsName, size, [], holes, { at: [leaf.x0, fb.y, fb.z0], name: who }, [...hingeBom(count), ...pullBom(s.doorPull !== "none", s.doorPullSpacing, td)], edgesIn(bandFronts, FRONT_EDGES));
+      add(name, doorsName, size, [], holes, { at: [leaf.x0, fb.y, fb.z0], name: who }, [...hingeBom(count), ...pullBom(!push && s.doorPull !== "none", s.doorPullSpacing, td)], edgesIn(bandFronts, FRONT_EDGES));
     }
 
     // A blind corner base: the fixed panel in door plywood beside the door (the door's z-range,

@@ -28,7 +28,7 @@ export function pullPatch(s, pulls) {
   if (!pulls) return {};
   /** @type {Record<string, string | number>} */
   const out = {};
-  const doors = hasDoors(s);
+  const doors = hasDoors(s) && s.hingeClose !== "push";
   const drawers = hasDrawerPulls(s);
   if (!doors && !drawers) return out;
   out.pullHole = pulls.hole;

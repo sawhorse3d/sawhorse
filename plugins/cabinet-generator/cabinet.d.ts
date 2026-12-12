@@ -33,8 +33,8 @@ export type SideGrain = "vertical" | "any";
 export type HiddenGrain = "any" | "length";
 /** The cut list's grain: along a part's length or width, or none (free to turn on the sheet). */
 export type Grain = "length" | "width" | "none";
-/** Blum CLIP top hinges with BLUMOTION (soft close) or self-closing: what the shopping list names. */
-export type HingeClose = "soft" | "self";
+/** Blum CLIP top hinges with BLUMOTION, a closing spring or a free-swing TIP-ON set. */
+export type HingeClose = "soft" | "self" | "push";
 /** What is bought for each copy of a part beyond its wood (the kernel's part attribute `bom`). */
 /** A band's thickness: one REHAU sells (0.018 in, 1, 2, 3 mm), or measured and typed. */
 export type BandSize = "0.018in" | "1" | "2" | "3" | "custom";
@@ -138,7 +138,7 @@ export interface Sizes extends TrimSizes, ApronSizes, SectionSizes {
   hingeInset: number;
   /** Blum boring distance (metres, 3 to 7 mm): the cup's edge from the door's edge. */
   cupDistance: number;
-  /** Which CLIP top hinge the shopping list names (the holes are the same). */
+  /** TIP-ON replaces door pulls with a magnetic latch. */
   hingeClose: HingeClose;
   drawerPull: DrawerPull;
   drawerPullFromTop: number;
@@ -198,6 +198,8 @@ export interface Sizes extends TrimSizes, ApronSizes, SectionSizes {
   /** That sheet's name ("" none, then `stock`): the door and drawer front materials are named with it. */
   doorStock: string;
 }
+/** The operating gap behind the overlay door. */
+export function doorStandOff(s: Sizes): number;
 /** The doors' (and the blind panel's) own thickness: `doorThickness` when more than 0, else `thickness`. */
 export function doorThick(s: { thickness: number; doorThickness?: number }): number;
 export interface Part {
