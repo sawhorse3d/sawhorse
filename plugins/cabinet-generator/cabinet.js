@@ -1015,23 +1015,32 @@ export function backClearance(s) {
  * the bit's round end stays clear of the back's square corners, but never closer than 3 mm of wood
  * to the side's top or bottom edge (or nearer than it was cut). @param {Sizes} s @returns {[number, number]} */
 export function grooveEnds(s) {
-  const kick = s.base === "toekick" ? s.toeKick : 0;
-  const zb0 = kick + s.thickness - s.backGrooveDepth;
-  const zb1 = s.height - s.thickness + s.backGrooveDepth;
+  return grooveEndsIn(s, 0, s.base === "toekick" ? s.toeKick : 0, s.height);
+}
+
+/** The same for one box of a stack: its side runs from `edge` to `top`, its bottom's underside is at `base`.
+ * @param {Sizes} s @param {number} edge @param {number} base @param {number} top @returns {[number, number]} */
+export function grooveEndsIn(s, edge, base, top) {
+  const zb0 = base + s.thickness - s.backGrooveDepth;
+  const zb1 = top - s.thickness + s.backGrooveDepth;
   const c = backClearance(s);
   const ext = (s.backThickness + c) / 2;
   const lo = zb0 - c / 2;
   const hi = zb1 + c / 2;
-  return [Math.max(0, lo - ext, Math.min(lo, WEB)), Math.min(s.height, hi + ext, Math.max(hi, s.height - WEB))];
+  return [Math.max(edge, lo - ext, Math.min(lo, edge + WEB)), Math.min(top, hi + ext, Math.max(hi, top - WEB))];
 }
 
 /** How far the back's corners must be clipped for the groove's round blind ends to clear them by
  * half the groove's width (0 when they already do). @param {Sizes} s */
 export function grooveClip(s) {
-  const [z0, z1] = grooveEnds(s);
-  const kick = s.base === "toekick" ? s.toeKick : 0;
-  const zb0 = kick + s.thickness - s.backGrooveDepth;
-  const zb1 = s.height - s.thickness + s.backGrooveDepth;
+  return grooveClipIn(s, 0, s.base === "toekick" ? s.toeKick : 0, s.height);
+}
+
+/** The same for one box of a stack (as grooveEndsIn). @param {Sizes} s @param {number} edge @param {number} base @param {number} top */
+export function grooveClipIn(s, edge, base, top) {
+  const [z0, z1] = grooveEndsIn(s, edge, base, top);
+  const zb0 = base + s.thickness - s.backGrooveDepth;
+  const zb1 = top - s.thickness + s.backGrooveDepth;
   const need = (s.backThickness + backClearance(s)) / 2;
   const low = need - (zb0 + PANEL_GAP - z0);
   const high = need - (z1 - (zb1 - PANEL_GAP));
@@ -1252,7 +1261,7 @@ export function validate(s, metric) {
  * @param {Sizes} s
  * @returns {string | {
  *   t: number, kick: number, innerW: number, innerD: number, floor: number, ceiling: number,
- *   bands: import("./sections.js").Band[], zones?: { z0: number, z1: number, inside: string, count: number, door: boolean }[], dividers?: number[],
+ *   bands: import("./sections.js").Band[], zones?: { z0: number, z1: number, inside: string, count: number, door: boolean }[], dividers?: number[], seams?: number[],
  * }}
  */
 function openings(s) {
@@ -1812,7 +1821,20 @@ function build(s, metric) {
   if (wrong) throw new Error(wrong);
   const fit = openings(s);
   if (typeof fit === "string") throw new Error(fit);
-  const { t, kick, innerW, innerD, floor, ceiling, bands, zones = [], dividers = [] } = fit;
+  const { t, kick, innerW, innerD, floor, ceiling, bands, zones = [], dividers = [], seams = [] } = fit;
+  /** Stacked boxes (sections.js): each section a box of its own, and `seams` the planes they meet at. */
+  const stackOn = seams.length > 0;
+  /** Each box, bottom to top: the underside of its bottom (`z0`), the top of its top (`z1`), where its sides start (`edge`: the
+   * floor under a toe kick) and its number in a stack (0: the cabinet is one box). */
+  const boxSpans = [kick, ...seams].map((z0, i) => ({ z0, z1: seams[i] ?? s.height, edge: i ? z0 : 0, n: stackOn ? i + 1 : 0 }));
+  /** A part's name in its box: "Box 2 left side" in a stack, "Left side" in one box. @param {number} n @param {string} name */
+  const inBox = (n, name) => (n ? `Box ${n} ${name[0].toLowerCase()}${name.slice(1)}` : name);
+  /** A height on a side as a row says it: in a stack, on the box's own piece and from that piece's bottom edge.
+   * @param {string} name @param {number} z */
+  const onSide = (name, z) => {
+    const b = stackOn ? boxSpans.find((x) => z > x.edge && z < x.z1) : undefined;
+    return b ? { who: inBox(b.n, name), up: z - b.edge } : { who: name, up: z };
+  };
   // The doors' own thickness (td): their sheet's when the cabinet names one, else the carcass's (t).
   const td = doorThick(s);
   const g = s.gap;
@@ -1921,7 +1943,11 @@ function build(s, metric) {
    * cabinet's front (a shelf behind an inset door), and its dado stops that much later.
    * `rear` is where a rail ends when it does not run to the back.
    * @type {{ z: number, name: string, front?: number, rear?: number }[]} */
-  const rails = [{ z: kick, name: "Bottom" }, { z: s.height - t, name: "Top" }];
+  /** `full`: a stacked box's top or bottom, which runs front to back as the cabinet's own do.
+   * @type {{ z: number, name: string, front?: number, rear?: number, full?: boolean }[]} */
+  const rails = stackOn
+    ? [{ z: kick, name: inBox(1, "Bottom"), full: true }, { z: s.height - t, name: inBox(boxSpans.length, "Top"), full: true }]
+    : [{ z: kick, name: "Bottom" }, { z: s.height - t, name: "Top" }];
   /** A farmhouse sink: its front stretcher is under the bowl, and the rear one stops behind it. */
   const apron = apronOn(s) ? apronLayout(s, grooved ? s.depth : innerD, stretcherWidth(s, metric)) : null;
   if (apron) {
@@ -1939,7 +1965,8 @@ function build(s, metric) {
   const shelfFront = blind && shelfZs.length ? t + DOOR_ROOM : !overlay && shelfZs.length && bands.some((x) => x.kind === "door") ? td + DOOR_ROOM : 0;
   // Fixed shelves sit in dados; adjustable ones sit on pins.
   if (fixedShelves) shelfZs.forEach((z, i) => rails.push({ z, name: `Shelf ${i + 1}`, front: shelfFront }));
-  dividers.forEach((z, i) => rails.push({ z, name: `Divider ${i + 1}`, front: shelfFront }));
+  if (stackOn) dividers.forEach((z, i) => rails.push({ z, name: inBox(i + 1, "Top"), full: true }, { z: z + t, name: inBox(i + 2, "Bottom"), full: true }));
+  else dividers.forEach((z, i) => rails.push({ z, name: `Divider ${i + 1}`, front: shelfFront }));
   // Shop sizes: each part a person measures rounded down to the step, by letting a gap the planner already leaves grow (never
   // shrink), half on each side: under a rail's tongues, round a loose shelf, at a panel's groove floors. Off (0): as always.
   const step = shopStepOf(s);
@@ -1952,9 +1979,14 @@ function build(s, metric) {
   // named still clears the dado's round end (it is tangent to it otherwise).
   const notchLen = stop + s.bit + PANEL_GAP;
   /** Rear nailers (hanging rails): under the top, and over the bottom, at the rear edge. */
-  const nailers = /** @type {{ name: string, z0: number, z1: number }[]} */ ([]);
-  if (s.nailers !== "none") nailers.push({ name: "Top nailer", z0: s.height - t - s.nailerHeight, z1: s.height - t });
-  if (s.nailers === "both") nailers.push({ name: "Bottom nailer", z0: kick + t, z1: kick + t + s.nailerHeight });
+  const nailers = /** @type {{ name: string, part: string, z0: number, z1: number }[]} */ ([]);
+  // A stacked box has its own: each box is fastened to the wall by itself.
+  for (const b of boxSpans) {
+    if (s.nailers !== "none") nailers.push({ name: inBox(b.n, "Top nailer"), part: "Top nailer", z0: b.z1 - t - s.nailerHeight, z1: b.z1 - t });
+    if (s.nailers === "both") nailers.push({ name: inBox(b.n, "Bottom nailer"), part: "Bottom nailer", z0: b.z0 + t, z1: b.z0 + t + s.nailerHeight });
+    const room = b.z1 - b.z0 - 2 * t;
+    if (stackOn && !(room > (s.nailers === "both" ? 2 : s.nailers === "none" ? 0 : 1) * s.nailerHeight)) throw new Error(`Box ${b.n} is ${both(room)} tall inside, too short for its ${s.nailers === "both" ? "nailers" : "nailer"}: make its section taller, or the nailers shorter.`);
+  }
   /** The back's groove across the depth (y), the back plus the fit. */
   const backY = /** @type {[number, number]} */ ([yb0 - backClearance(s) / 2, yb0 + bT + backClearance(s) / 2]);
   /** A shelf stops at the back; with no back but nailers, at the nailers' face. */
@@ -1990,8 +2022,11 @@ function build(s, metric) {
       // The groove's blind ends are rounded by the bit, up to half the groove's width past where
       // they are cut: the back's square corners stop short of them by that much. They stay inside
       // the dados of the top and bottom rails, so nothing breaks out of the side's edges.
-      const [gz0, gz1] = grooveEnds(s);
-      out.push({ min: [x0, backY[0], gz0], max: [x1, backY[1], gz1] });
+      // A stacked box's back is its own, in its own grooves: one stretch of groove a box.
+      for (const b of boxSpans) {
+        const [gz0, gz1] = grooveEndsIn(s, b.edge, b.z0, b.z1);
+        out.push({ min: [x0, backY[0], gz0], max: [x1, backY[1], gz1] });
+      }
     }
     if (s.dados) {
       const [x0, x1] = xs(s.dadoDepth);
@@ -2047,7 +2082,7 @@ function build(s, metric) {
       if (apron && r.name === "Top") spans.push({ z: r.z, name: "Rear stretcher", ya: apron.rear[0], yb: apron.rear[1] });
       else if (apron && r.name === "Front stretcher") spans.push({ z: r.z, name: r.name, ya: 0, yb: sw });
       else if (r.name === "Top" && s.top === "stretchers") spans.push({ z: r.z, name: "Front stretcher", ya: 0, yb: sw }, { z: r.z, name: "Rear stretcher", ya: railEnd - sw, yb: railEnd });
-      else if (r.name === "Top" || r.name === "Bottom") spans.push({ z: r.z, name: r.name, ya: 0, yb: railEnd });
+      else if (r.name === "Top" || r.name === "Bottom" || r.full) spans.push({ z: r.z, name: r.name, ya: 0, yb: railEnd });
       else spans.push({ z: r.z, name: r.name, ya: shelfFront, yb: shelfDepth });
     }
     const kind = fastener === "dowels" ? { dia: DOWEL.dia, depth: DOWEL.face } : { dia: CONFIRMAT.through, depth: 0, through: true };
@@ -2225,7 +2260,7 @@ function build(s, metric) {
   };
 
   /** A rail's name as the text says it. @param {string} name */
-  const railWord = (name) => (name === "Bottom" ? "bottom" : name === "Top" ? (s.top === "stretchers" ? "front stretcher" : "top") : name.replace(/^Shelf/, "fixed shelf").replace(/^Divider/, "divider"));
+  const railWord = (name) => (name === "Bottom" ? "bottom" : name === "Top" ? (s.top === "stretchers" ? "front stretcher" : "top") : name.replace(/^Shelf/, "fixed shelf").replace(/^Divider/, "divider").replace(/^Box (\d+) (.*)$/, "$2 of box $1"));
   /**
    * What of the carcass stands behind a pull hole in an overlay front (a side, the bottom, the
    * top or a stretcher, a fixed shelf), where its screw head would land: null, or what it is and
@@ -2366,7 +2401,8 @@ function build(s, metric) {
           if (overlay) {
             for (const dz of [-CUP.plateSpacing / 2, CUP.plateSpacing / 2]) sideHole(which, CUP.plateSetback * MM, fb.z0 + cz + dz * MM, "hinge plate hole", undefined, PLATE_HOLE);
             plates[which].push(fb.z0 + cz);
-            note(which === "left" ? "Left side" : "Right side", `Hinge plate, 2 holes ${CUP.plateSpacing} mm apart, ${CUP.plateSetback} mm from front, centred ${both(fb.z0 + cz)} up`, `${PLATE_HOLE.dia} mm`, `${PLATE_HOLE.depth} mm`, "CNC");
+            const plate = onSide(which === "left" ? "Left side" : "Right side", fb.z0 + cz);
+            note(plate.who, `Hinge plate, 2 holes ${CUP.plateSpacing} mm apart, ${CUP.plateSetback} mm from front, centred ${both(plate.up)} up`, `${PLATE_HOLE.dia} mm`, `${PLATE_HOLE.depth} mm`, "CNC");
           }
         }
         if (leaf === leaves[0]) {
@@ -2886,8 +2922,24 @@ function build(s, metric) {
   }
 
   // --- carcass parts ---------------------------------------------------------------------------
-  add("Left side", carcassName, sideSize, sidePrisms(t), sideHoles.left, { at: [0, 0, 0], name: "Left side" }, [], edgesIn(bandCarcass, ["front"]));
-  add("Right side", carcassName, sideSize, sidePrisms(0), sideHoles.right, { at: [s.width - t, 0, 0], name: "Right side" }, [], edgesIn(bandCarcass, ["front"]));
+  if (!stackOn) {
+    add("Left side", carcassName, sideSize, sidePrisms(t), sideHoles.left, { at: [0, 0, 0], name: "Left side" }, [], edgesIn(bandCarcass, ["front"]));
+    add("Right side", carcassName, sideSize, sidePrisms(0), sideHoles.right, { at: [s.width - t, 0, 0], name: "Right side" }, [], edgesIn(bandCarcass, ["front"]));
+  } else {
+    // A stacked cabinet's side is cut at each seam: every box has its own pair. The whole side was laid out first (every dado,
+    // groove and hole placed and checked on it), so a piece is the side between two seams, its cuts and holes with it. A seam
+    // is the plane two rails' dados meet at, and no hole is within 3 mm of a dado: nothing but those two dados reaches a seam.
+    for (const [name, inner, holes, x] of /** @type {[string, number, Hole[], number][]} */ ([["Left side", t, sideHoles.left, 0], ["Right side", 0, sideHoles.right, s.width - t]])) {
+      const whole = sidePrisms(inner);
+      for (const b of boxSpans) {
+        const [lo, hi] = [b.edge, b.z1];
+        const cuts = whole.filter((p) => p.max[2] > lo + 1e-9 && p.min[2] < hi - 1e-9).map((p) => ({ ...p, min: /** @type {V3} */ ([p.min[0], p.min[1], Math.max(p.min[2], lo) - lo]), max: /** @type {V3} */ ([p.max[0], p.max[1], Math.min(p.max[2], hi) - lo]) }));
+        const drills = holes.filter((h) => h.center[1] - h.radius > lo - 1e-9 && h.center[1] + h.radius < hi + 1e-9).map((h) => ({ ...h, center: /** @type {[number, number]} */ ([h.center[0], h.center[1] - lo]) }));
+        add(name, carcassName, [t, s.depth, hi - lo], cuts, drills, { at: [x, 0, lo], name: inBox(b.n, name) }, [], edgesIn(bandCarcass, ["front"]));
+      }
+      if (holes.some((h) => boxSpans.every((b) => !(h.center[1] - h.radius > b.edge - 1e-9 && h.center[1] + h.radius < b.z1 + 1e-9)))) throw new Error(`${name}: a hole lands on a seam between two boxes. Change the sections' heights.`);
+    }
+  }
 
   /**
    * A rail between the sides. The top and the bottom run to the back edge and carry the back's
@@ -2933,9 +2985,11 @@ function build(s, metric) {
     if (apron) note("Stretchers", `The front one is under the sink, its top ${both(apron.under + t)} from the floor; the rear one is at the top, behind the sink`, "-", "-", "Hand");
     else note("Stretchers", `Two ${both(sw)} wide in place of a top, front and rear${s.dados ? (throughDados ? ": in the rabbet along each side's top (a dado open at the top and the front); the front one is a plain rectangle, the rear one held by the back's groove" : ": in the rabbet along each side's top (a dado open at the top), stopped at the front like the others; the front one notched to the stop, the rear one held by the back's groove") : fastener === "dowels" ? ", dowelled between the sides" : fastener === "confirmat" ? ", screwed between the sides with Confirmat screws" : ", butted between the sides"}`, "-", "-", "CNC (profile)");
     if (sw > s.stretcher + 1e-9) note("Stretchers", `Widened from ${both(s.stretcher)} to ${both(sw)}, the least that takes Häfele's ${DOWEL.upTo[0][1]} ${fastener === "dowels" ? "dowels" : "Confirmat screws"} (${DOWEL.setback} mm from each edge, one between on the ${DOWEL.pitch} mm grid). The Stretcher width setting is kept as you set it.`, "-", "-", "Check");
-  } else addRail(s.height - t, "Top", "Top", "top");
-  addRail(kick, "Bottom", "Bottom", "bottom");
-  dividers.forEach((z, i) => addRail(z, "Shelf", `Divider ${i + 1}`, "shelf"));
+  } else addRail(s.height - t, "Top", inBox(stackOn ? boxSpans.length : 0, "Top"), "top");
+  addRail(kick, "Bottom", inBox(stackOn ? 1 : 0, "Bottom"), "bottom");
+  // Stacked: the lower box's top and the upper box's bottom, each as the cabinet's own (front to back, with the back's groove).
+  if (stackOn) dividers.forEach((z, i) => (addRail(z, "Top", inBox(i + 1, "Top"), "top"), addRail(z + t, "Bottom", inBox(i + 2, "Bottom"), "bottom")));
+  else dividers.forEach((z, i) => addRail(z, "Shelf", `Divider ${i + 1}`, "shelf"));
   if (fixedShelves) shelfZs.forEach((z, i) => addRail(z, "Shelf", `Shelf ${i + 1}`, "shelf"));
   else if (slotted) {
     // Loose shelves in slots: a tongue in each side, square ends, banded on the front only.
@@ -2975,7 +3029,8 @@ function build(s, metric) {
     };
     for (const j of joints) {
       const word = jointWord(j.name);
-      note("Left and right sides", `${dowels ? "Dowel" : "Confirmat through"} holes for the ${word}: ${j.at.length} at ${places(j.at.map((y) => j.ya + y))} from the front, centred ${both(j.z + t / 2)} up`, `${dowels ? DOWEL.dia : CONFIRMAT.through} mm`, dowels ? `${DOWEL.face} mm` : "through", "CNC");
+      const row = onSide("Left and right sides", j.z + t / 2);
+      note(row.who, `${dowels ? "Dowel" : "Confirmat through"} holes for the ${word}: ${j.at.length} at ${places(j.at.map((y) => j.ya + y))} from the front, centred ${both(row.up)} up`, `${dowels ? DOWEL.dia : CONFIRMAT.through} mm`, dowels ? `${DOWEL.face} mm` : "through", "CNC");
       const off = cutIn(j.name);
       const raw = off > 1e-9 ? `; before banding, from the blank's front edge as cut: ${places(j.at.map((y) => y - off))}` : "";
       note(j.name, `${dowels ? "Dowel" : "Confirmat pilot"} holes in both ends (the edges against the sides), for a ${dowels ? "doweling " : ""}jig: ${j.at.length} at ${places(j.at)} from its front edge${raw}, centred in its thickness${dowels ? ` (Häfele's depth for its 8 mm assembly dowel)` : "; deep as the screw maker's instructions give (no maker's pilot depth was found)"}`, `${dowels ? DOWEL.dia : CONFIRMAT.pilot} mm`, dowels ? `${DOWEL.edge} mm` : "per the screw maker", "Jig");
@@ -2983,24 +3038,34 @@ function build(s, metric) {
   }
 
   for (const nl of nailers) {
-    add(nl.name, carcassName, [innerW + 2 * tongue, t, nl.z1 - nl.z0], [], [], { at: [t - tongue, s.depth - t, nl.z0], name: nl.name });
+    add(nl.part, carcassName, [innerW + 2 * tongue, t, nl.z1 - nl.z0], [], [], { at: [t - tongue, s.depth - t, nl.z0], name: nl.name });
   }
   if (s.dados && nailers.length && !nailerExtends(s)) note("Nailers", `Nailer dados: square their front corners with a chisel (the bit leaves a ${both(s.bit / 2)} radius)`, "-", "-", "Hand");
   if (nailers.length) note(nailers.length === 1 ? "Top nailer" : "Nailers", `${both(s.nailerHeight)} tall at the rear edge, behind the back${s.dados ? ", in dados in the sides" : ""}${!s.dados && fastener !== "none" ? ", butted between the sides: no dowels or Confirmat screws are drilled for them, so fasten them yourself" : ""}: screw the cabinet to the wall through ${nailers.length === 1 ? "it" : "them"}`, "-", "-", "CNC (profile)");
   if (s.back) {
     if (grooved) {
-      const [bw, bh] = [innerW + 2 * (bgd - PANEL_GAP), zb1 - zb0 - 2 * PANEL_GAP];
-      add("Back", MATERIALS.back.name, [shopDown(bw, step), bT, shopDown(bh, step)], [], [], { at: [t - bgd + PANEL_GAP + spare(bw), yb0, zb0 + PANEL_GAP + spare(bh)], name: "Back" });
-      const clip = grooveClip(s);
+      // One back a box (the cabinet's own when it is one box): between its top's and its bottom's grooves.
+      for (const b of boxSpans) {
+        const [b0, b1] = stackOn ? [b.z0 + t - bgd, b.z1 - t + bgd] : [zb0, zb1];
+        const [bw, bh] = [innerW + 2 * (bgd - PANEL_GAP), b1 - b0 - 2 * PANEL_GAP];
+        add("Back", MATERIALS.back.name, [shopDown(bw, step), bT, shopDown(bh, step)], [], [], { at: [t - bgd + PANEL_GAP + spare(bw), yb0, b0 + PANEL_GAP + spare(bh)], name: inBox(b.n, "Back") });
+      }
+      const clip = Math.max(...boxSpans.map((b) => (stackOn ? grooveClipIn(s, b.edge, b.z0, b.z1) : grooveClip(s))));
       if (clip > 1e-9) note("Back", `Clip its corners by ${both(clip)}: the groove's round blind ends need ${both((bT + backClearance(s)) / 2)} clear of the corners, and the sides keep ${both(WEB)} of wood to their edges`, "-", "-", "Hand");
       note("Sides, top, bottom", backInsetOf(s) > 1e-9 ? `Back groove ${both(bT + backClearance(s))} wide${s.wideGroove ? `, ${both(backClearance(s) / 2)} play each side` : ""}, ${both(backInsetOf(s))} in from the rear edge` : `Back rabbet ${both(bT + s.fit / 2)} wide along the rear edge`, "-", both(bgd), "CNC (pocket)");
     } else {
-      add("Back", MATERIALS.back.name, [innerW, bT, s.height - kick], [], [], { at: [t, s.depth - bT, kick], name: "Back" });
+      for (const b of boxSpans) add("Back", MATERIALS.back.name, [innerW, bT, b.z1 - b.z0], [], [], { at: [t, s.depth - bT, b.z0], name: inBox(b.n, "Back") });
     }
   }
   // Shop sizes: a kick butted between the sides, shortened to the step, half off each end.
   if (s.base === "toekick") add("Toe kick", carcassName, [shopDown(innerW, step), t, kick], [], [], { at: [t + spare(innerW), s.toeSetback, 0], name: "Toe kick" });
 
+  // Stacked boxes: what is where, and what holds them. No fastener is drilled or bought: no maker's instructions for stacking
+  // frameless boxes were read (docs/research/stacked-tall-cabinet-sources.md), so no screw is named.
+  if (stackOn) {
+    note("Boxes", `${boxSpans.length} boxes, stacked, each with its own sides, top, bottom${s.back ? ", back" : ""}${s.nailers !== "none" ? " and nailer" : ""}: ${boxSpans.map((b) => `box ${b.n} ${both(b.z1 - b.edge)} tall, its sides from ${both(b.edge)} up`).join("; ")}. A height on a box's side is from that side's bottom edge`, "-", "-", "Check");
+    note("Boxes", `Stack them and fasten each to the one under it through the two panels that meet${s.nailers !== "none" ? ", and each box to the wall through its own nailer" : ". There are no nailers: turn Rear nailers on to fasten each box to the wall"}. No screw is named or drilled for: no maker's instructions for stacked frameless boxes were found`, "-", "-", "Hand");
+  }
   // How the box comes out square.
   const squares = [s.dados ? "the bottom in its dados" : "the bottom", ...(s.back && grooved ? ["the back in its grooves"] : [])].join(" and ");
   note("Assembly", `${squares[0].toUpperCase()}${squares.slice(1)} hold the box square${s.top === "stretchers" ? "; the stretchers add little on their own" : ""}. Glue it up with the back in place and check the diagonals (equal within 1/32 in, 1 mm) before the glue sets.`, "-", "-", "Hand");

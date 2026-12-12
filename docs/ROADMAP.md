@@ -152,6 +152,7 @@ Ordered in December 2026: 70 Blum 71B3550 hinges and 70 173L8100 plates, 18 pair
 |---|---|---|
 | Farmhouse sink base | **Farmhouse sink base · apron shows**: three Kohler Whitehaven sinks, or another's five sizes typed; rails on posts carry it, doors clear the apron, and the sink is drawn in place. Sources in `docs/research/sink-base-sources.md`. No maker's frameless instructions were found. | Built |
 | Sections | One cabinet split bottom to top: pull-out trays with no faces, shelves or drawers, each with its own door, a shared one or none. | Built |
+| Stacked boxes | A cabinet in sections built as one box a section, stacked: shorter sides and backs for a cabinet taller than the sheet or the bed. A shared door covers a seam. No fastener between boxes is named: no maker's instructions were found. | Built |
 | Pull-out pantry | A tall cabinet to start from: trays below, shelves over them. Sources in `docs/research/pullout-pantry-sources.md`; Blum has no rule for a TANDEM box with no front, so cut one tray first. | Built |
 | The countertop's cut-out at a farmhouse sink | The top is drawn open over the bowl; its area for an estimate stays whole. For the eye: the stone is cut to the sink itself. | Built |
 | Fridge side panels and fillers (for other shops) | The side panels and the fillers beside a refrigerator in a run, so a fridge can be finished at its sides. The owner is not sure he will build fridge fillers; it is for other shops. | Not started |

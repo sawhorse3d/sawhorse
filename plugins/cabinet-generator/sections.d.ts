@@ -22,6 +22,8 @@ export type SectionSizes = {
   sec4Front: SectionFront;
   /** How tall a pull-out tray's sides are. */
   trayHigh: number;
+  /** One box, a fixed shelf between two sections; or each section a box of its own, stacked ("boxes"). */
+  stack: "one" | "boxes";
 };
 export interface Section {
   inside: Inside;
@@ -41,12 +43,13 @@ export const MOST_SECTIONS: number;
 export function sectionDefaults(metric: boolean): SectionSizes;
 export function normalizeSections(s: Record<string, unknown>, metric: boolean): SectionSizes;
 export function sectionsOf(s: Sizes): Section[];
+export function stacked(s: Sizes): boolean;
 export function hasDoors(s: Sizes): boolean;
 export function hasFaces(s: Sizes): boolean;
 export function hasBoxes(s: Sizes): boolean;
 export function takesShelves(s: Sizes): boolean;
 export function hasShelves(s: Sizes): boolean;
 export function sectionsIssue(s: Sizes): string | null;
-export function sectionLayout(s: Sizes, kick: number, floor: number, ceiling: number): string | { zones: { z0: number; z1: number; inside: string; count: number; door: boolean }[]; dividers: number[]; bands: Band[] };
+export function sectionLayout(s: Sizes, kick: number, floor: number, ceiling: number): string | { zones: { z0: number; z1: number; inside: string; count: number; door: boolean }[]; dividers: number[]; seams: number[]; bands: Band[] };
 export function fitSections(s: Sizes): Sizes;
 export function sectionsText(s: Sizes): string;
