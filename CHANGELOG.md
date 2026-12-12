@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Cabinet placement and fit, 2026-12-12)
+
+- Place tries the adjoining wall at a blocked corner. The preview marks the cabinet front and names the wall.
+- Cabinet edits update the ladder, occupied run ends and countertop. Use **Fit runs and tops to cabinets** to repair a saved layout.
+- Cabinet generator reads appliance openings from Room layout. Rows can correct a mismatched opening and shift matching uppers with the row. A linked upper follows its appliance and keeps its own height checks.
+- Door and drawer checks now measure obstacles from the cabinet bottom. An upper above a refrigerator no longer reports a door collision with the case below it.
+
 ### Changed (Kitchen workspace, 2026-12-12)
 
 - **Room**, **Cabinet**, **Rows** and **Plugins** each have their own view. **Place** works from the cabinet editor. **Appliances** opens the appliance controls directly. Press **Edit** to return to the cabinet you were working on.

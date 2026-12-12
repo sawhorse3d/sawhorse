@@ -1721,7 +1721,7 @@ async function anchorRebuild(snap, end, sizes) {
  * @param {number | null} [target] the cabinet to rebuild
  * @param {boolean} [force] rebuild it although its settings were never kept, or it holds what the plugin did not make
  * @param {{ frame: Frame } | null} [over] a new cabinet at this frame (over a refrigerator), not against a row
- * @param {{ rowShift: number, lift?: number } | null} [extra] a rebuilt cabinet's whole row moves this far along itself as well (filling the space left at a row's left end: the row grows left); `lift` raises the rebuilt cabinet (its toe kick taken off: the box stays where it was)
+ * @param {{ rowShift: number, lift?: number, fitOpening?: boolean } | null} [extra] a rebuilt cabinet's whole row moves this far along itself as well (filling the space left at a row's left end: the row grows left); `lift` raises the rebuilt cabinet (its toe kick taken off: the box stays where it was)
  */
 async function generateNow(mode, s, target = null, force = false, extra = null, over = null) {
   const snap = await snapshot();
@@ -1822,6 +1822,8 @@ async function generateNow(mode, s, target = null, force = false, extra = null, 
   const f = units.format;
   const label = `${name} ${f(made.width)} x ${f(made.height)} x ${f(made.depth)}`;
   const batch = model.batch(own ? "Update cabinet" : "Generate cabinet");
+  /** The new positions of neighbours that slide with the edited cabinet. @type {Map<number, Frame>} */
+  const moved = new Map();
   /** Where the cabinet's origin goes, in the coordinates the new parts are made in. @type {Frame} */
   let frame;
   /** Where a new cabinet went against another: the way its row goes on from there. @type {PlaceNew | null} */
@@ -1843,7 +1845,26 @@ async function generateNow(mode, s, target = null, force = false, extra = null, 
       if (Math.abs(dl) > 1e-9) frame = compose(frame, translation([dl, 0, 0]));
       if (Math.abs(dw) > 1e-9) {
         const me = list.find((c) => c.id === own.id);
-        if (me) for (const c of rightOf(list, own.id)) batch.transform([{ node: c.id }], slide(c.parent, applyVector(me.world, [dw, 0, 0])));
+        const shift = rightOf(list, own.id);
+        if (me && extra?.fitOpening) {
+          // Keep paired uppers exactly over the bases they matched before the shift.
+          const paired = list.filter((upper) => heightKind(upper.sizes) === "wall" && shift.some((base) => {
+            if (heightKind(base.sizes) !== "base" || Math.abs(base.width - upper.width) > TOUCH) return false;
+            const rel = compose(invert(base.world), upper.world);
+            return unturned(rel) && Math.abs(rel.translation[0]) < TOUCH && Math.abs(rel.translation[1] + upper.depth - base.depth) < TOUCH;
+          }));
+          for (const upper of paired) if (!shift.includes(upper)) shift.push(upper);
+          const group = snap.nodes.find((n) => n.kind === "group" && n.parent == null && (n.name === "Room" || n.label === "Room"));
+          const ids = shift.map((c) => c.id);
+          if (Math.abs(dl) > TOUCH) ids.push(own.id);
+          const error = await plugin.ask("com.sawhorse3d.room-layout", "openings", { group: group?.id, ids, delta: dw }).catch(() => false);
+          if (error !== null) return void (await ui.notify(typeof error === "string" ? error : "Reopen Room layout to check the opening first.", { kind: "warning" }));
+        }
+        if (me) for (const c of shift) {
+          const delta = applyVector(me.world, [dw, 0, 0]);
+          moved.set(c.id, compose(translation(delta), c.world));
+          batch.transform([{ node: c.id }], slide(c.parent, delta));
+        }
       }
     }
   } else {
@@ -1856,6 +1877,16 @@ async function generateNow(mode, s, target = null, force = false, extra = null, 
       const row = rowOf(list, at.id);
       const end = place === "right" || place === "cornerRight" || place === "deadRight" ? row[row.length - 1] : row[0];
       frame = compose(invert(await contextFrame()), dead?.frame ?? corner?.frame ?? placeNext(end, { ...made, ends: trimEnds(made) }, /** @type {import("./row.js").Place} */ (place), filler));
+      if ((place === "right" || place === "left") && heightKind(made) !== "wall") {
+        const gap = besideOpening(await openings(snap), end.id, place);
+        if (gap) {
+          // A saved opening may already reserve some or all of the same space.
+          const other = place === "right" ? "left" : "right";
+          const reserved = [...(end.ends?.[place] ?? []), ...trimEnds(made)[other]].filter((x) => x.kind === "opening").reduce((n, x) => n + x.width, 0);
+          if (reserved && Math.abs(reserved - gap.width) > TOUCH) return void (await ui.notify(`Allow ${said(gap.width)} for ${gap.name}. Fit the opening in Rows first.`, { kind: "warning" }));
+          if (!reserved) frame = compose(frame, translation([place === "right" ? gap.width : -gap.width, 0, 0]));
+        }
+      }
       if (place === "cornerRight" || place === "deadRight") turned = "right";
       else if (place === "cornerLeft" || place === "deadLeft") turned = "left";
     } else {
@@ -1882,7 +1913,6 @@ async function generateNow(mode, s, target = null, force = false, extra = null, 
     batch.rename({ node: cabinet.node }, name);
     if (own) {
       carryOver(batch, cabinet, own);
-      batch.delete({ node: own.id });
     }
   }
   // A dead corner's anchor, rebuilt with its strip in the same batch: the same cabinet, its parts and its place.
@@ -1895,6 +1925,16 @@ async function generateNow(mode, s, target = null, force = false, extra = null, 
     carryOver(batch, anchorRef, rebuild.own);
     batch.delete({ node: rebuild.own.id });
   }
+  let afterFrames = null;
+  if (own && !inside && f0?.sizes && Object.keys(snap.bases).length && (moved.size || made.width !== f0.sizes.width || made.depth !== f0.sizes.depth || JSON.stringify(trimEnds(made)) !== JSON.stringify(trimEnds(f0.sizes)))) {
+    try {
+      afterFrames = await resizeFrames(snap, list, own.id, made, frame, moved, batch, need);
+    } catch (e) {
+      await ui.notify(e instanceof Error ? e.message : String(e), { kind: "warning" });
+      return restore(own.id);
+    }
+  }
+  if (own && !inside) batch.delete({ node: own.id });
   // Rebuilt from outside, the cabinet gets a component of its own: its copies keep the old one,
   // and go on as cabinets with the settings it had.
   const adopt = own && f0?.kept && !inside && f0.owner === own.id && own.definition != null ? (snap.copies.get(own.definition) ?? []).filter((c) => c !== own.id) : [];
@@ -1936,6 +1976,7 @@ async function generateNow(mode, s, target = null, force = false, extra = null, 
     retarget(rebuild.own.id, aid);
   }
   await rememberOrWarn(name, keepList);
+  if (afterFrames) await afterFrames(result);
   if (own) {
     retarget(own.id, id);
     if (editing === own.id) {
@@ -1976,6 +2017,29 @@ async function generateNow(mode, s, target = null, force = false, extra = null, 
     // with none gets one (a second step: Ctrl+Z takes the ladder back first).
     if (!over) await ladderForNew(id, name);
   }
+}
+
+/** The Room plugin owns appliance sizes. Ignore malformed replies and answers for a different group.
+ * @param {Snapshot} snap */
+async function openings(snap) {
+  const group = snap.nodes.find((n) => n.kind === "group" && n.parent == null && (n.name === "Room" || n.label === "Room"));
+  if (!group) return [];
+  const raw = await plugin.ask("com.sawhorse3d.room-layout", "openings", group.id).catch(() => null);
+  /** @type {{ name: string, kind: string, width: number, left: number, right: number, above: number, before: number | null, after: number | null, uppers: number[] }[]} */
+  const valid = [];
+  if (Array.isArray(raw)) for (const a of raw) {
+    if (!a || typeof a.name !== "string" || typeof a.kind !== "string" || !(a.width > 0)) continue;
+    if (![a.width, a.left, a.right, a.above].every((x) => Number.isFinite(x) && x >= 0) || !Number.isFinite(a.width + a.left + a.right)) continue;
+    if (Array.isArray(a.uppers) && a.uppers.every(Number.isSafeInteger) && [a.before, a.after].every((x) => x === null || Number.isSafeInteger(x))) valid.push(a);
+  }
+  return valid;
+}
+
+/** @param {Awaited<ReturnType<typeof openings>>} all @param {number} id @param {"left" | "right"} side */
+function besideOpening(all, id, side) {
+  const match = all.filter((a) => (side === "right" ? a.before : a.after) === id);
+  const a = match[0];
+  return match.length === 1 ? { name: a.name, width: a.width + a.left + a.right, kind: a.kind } : null;
 }
 
 // --- a cabinet over the refrigerator -------------------------------------------------------
@@ -2067,8 +2131,12 @@ async function overFridgeNow(depth, s) {
       z1: c.world.translation[2] + c.height,
     }));
   const heights = heightsOf(proj.heights, proj.base, proj.grid);
-  const space = overFridgeSpace({ left, right, top, upperTop: heights.upperTop, beside, fmt: said });
+  const matching = (await openings(snap)).filter((a) => a.kind === "refrigerator" && a.name === fridge.case.name);
+  const a = matching[0];
+  if (matching.length !== 1 || Math.abs(right - left - a.width) > TOUCH) return warn("Enable Room layout and check the refrigerator dimensions before adding its upper.");
+  const space = overFridgeSpace({ left: left - a.left, right: right + a.right, top, side: 0, above: a.above, upperTop: heights.upperTop, beside, fmt: said });
   if ("error" in space) return warn(space.error);
+  if (beside.some((c) => Math.min(c.z1, heights.upperTop) - Math.max(c.z0, space.z0) > TOUCH && Math.min(c.to, space.x1) - Math.max(c.from, space.x0) > TOUCH && c.back > wallFridge - depth && c.back <= wallFridge + TOUCH)) return warn("Clear the space over the refrigerator before adding an upper.");
   const wall = (space.left ?? space.right)?.back ?? wallFridge;
   const frame = frameOver(/** @type {[number, number, number]} */ (F), space.x0, wall, depth, space.z0);
   const made = { ...applyPreset(s, "wall", metric()), width: space.width, height: space.height, depth };
@@ -2523,11 +2591,38 @@ function clashFields() {
 /** What the rows panel says for an upper, where the ladder base would be. */
 const NO_BASE = "Uppers hang on the wall: no ladder base.";
 
+/** @param {Snapshot} snap @param {Awaited<ReturnType<typeof openings>>} all */
+async function openingFixes(snap, all) {
+  if (!all.length) return [];
+  const { list } = await placed(snap);
+  const withOpening = list.filter((c) => c.sizes.openRight !== "none" || c.sizes.openLeft !== "none");
+  const frames = await placedBases(snap.byId, snap);
+  return withOpening.flatMap((c) => (/** @type {const} */ (["left", "right"])).flatMap((side) => {
+    const kind = side === "right" ? c.sizes.openRight : c.sizes.openLeft;
+    const width = side === "right" ? c.sizes.openRightWidth : c.sizes.openLeftWidth;
+    const gap = besideOpening(all, c.id, side);
+    if (kind === "none" || !gap || Math.abs(width - gap.width) <= TOUCH) return [];
+    const appliance = APPLIANCES[kind].kind;
+    if ((appliance === "fridge" ? "refrigerator" : appliance === "cooler" ? "wine" : appliance) !== gap.kind) return [];
+    const floor = floorRow(rowOf(list, c.id), c.id);
+    const overlap = floor.some((box) => frames.filter((b) => standsOn(b, box)).length > 1);
+    return [{ id: c.id, side, name: c.name, width, gap, overlap }];
+  }));
+}
+
+/** @type {Awaited<ReturnType<typeof openingFixes>>} */
+let gapFixes = [];
 /** The rows panel for what is selected. @returns {Field[]} */
 function rowsBody() {
   const v = rowView;
   /** @type {Field[]} */
   const out = [...floorFields(), ...diffFields(), ...clashFields()];
+  for (const x of gapFixes) {
+    const key = `${x.id}_${x.side}`;
+    out.unshift({ type: "note", id: `gap_${key}`, text: `${x.name} allows ${said(x.width)} on the ${x.side}. ${x.gap.name} needs ${said(x.gap.width)} including clearances.`, tone: "error" },
+      x.overlap ? { type: "button", id: `showFrames_${key}`, label: "Select row to join overlapping ladders first" }
+        : { type: "button", id: `fitOpening_${key}`, label: `Fit opening to ${x.gap.name.toLowerCase()} and shift row with matching uppers` });
+  }
   if (v.kind === "none") {
     out.push({ type: "note", id: "row", text: "Select a cabinet to see its row and plan the base frame it stands on. Select two or more to line them up.", tone: "info" });
     out.push(help("Build a row with Where it goes: each new cabinet goes against the last, backs in line."));
@@ -2784,7 +2879,7 @@ async function pictureOf(layout, length) {
 let rowsShown = "";
 async function rowsRefresh() {
   const b = rowsBody();
-  const ids = idsOf(b) + JSON.stringify(diffsNow) + JSON.stringify(clashesNow) + JSON.stringify(floorNow.map((o) => [o.base.id, o.drop, o.cabs.length]));
+  const ids = idsOf(b) + JSON.stringify(gapFixes) + JSON.stringify(diffsNow) + JSON.stringify(clashesNow) + JSON.stringify(floorNow.map((o) => [o.base.id, o.drop, o.cabs.length]));
   if (ids !== rowsShown) {
     rowsShown = ids;
     lastSent.delete("rows");
@@ -2795,11 +2890,11 @@ async function rowsRefresh() {
 }
 
 /** The cabinets in the model that differ from the project (differ.js); none without a project. @param {Snapshot} snap */
-async function projectDiffs(snap) {
+async function projectDiffs(snap, uppers = new Set()) {
   if (!snap.project) return [];
   const { list } = await placed(snap);
   return list.flatMap((c) => {
-    const lines = differences(c.sizes, snap.project, (m) => exactThickness(m, c.metric), said);
+    const lines = differences(c.sizes, snap.project, (m) => exactThickness(m, c.metric), said).filter((l) => l.fix !== "height" || !uppers.has(c.id));
     return lines.length ? [{ id: c.id, name: c.name, lines }] : [];
   });
 }
@@ -2852,7 +2947,9 @@ let editingBase = /** @type {number | null} */ (null);
 /** The selection moved or the model changed: show the row or the base frame it is in. */
 async function rowsSync(/** @type {Snapshot} */ snap) {
   if (!rowsReady) return;
-  diffsNow = await projectDiffs(snap);
+  const gaps = roomHolds === "runs" ? await openings(snap) : [];
+  gapFixes = await openingFixes(snap, gaps);
+  diffsNow = await projectDiffs(snap, new Set(gaps.flatMap((a) => a.uppers)));
   clashesNow = await clashesOf(snap);
   floorNow = Object.keys(snap.bases).length ? offFloor(await placedBases(snap.byId, snap), (await placed(snap)).list) : [];
   rowView = await rowFocus(snap);
@@ -2906,6 +3003,19 @@ const rowsPanel = await ui.registerPanel({
   onAction: (id) =>
     press(async () => {
       const v = rowView;
+      const show = gapFixes.find((x) => x.overlap && id === `showFrames_${x.id}_${x.side}`);
+      if (show) return model.select([{ kind: "instance", id: show.id }]);
+      if (id.startsWith("fitOpening_")) {
+        await flushEdit();
+        return exclusive(async () => {
+          const snap = await snapshot();
+          const x = (await openingFixes(snap, await openings(snap))).find((q) => id === `fitOpening_${q.id}_${q.side}`);
+          const cab = x && (await placed(snap)).list.find((p) => p.id === x.id);
+          if (!x || !cab) return syncOnce();
+          const sizes = { ...cab.sizes, [x.side === "right" ? "openRightWidth" : "openLeftWidth"]: x.gap.width };
+          return generateNow("update", sizes, cab.id, false, { rowShift: 0, fitOpening: true });
+        });
+      }
       const blind = /^blind_(\d+)_(left|right)$/.exec(id);
       if (blind) return fixCabinet(Number(blind[1]), "blind", /** @type {"left" | "right"} */ (blind[2]));
       // Shop sizes on every cabinet the list holds without it: one cabinet after another, each its own undo step.
@@ -3420,12 +3530,47 @@ async function followMove(move, batch) {
     const why = r.old ? reach(r.old.base) : null;
     if (why) throw new Error(why);
   }
-  const add = await materialsToAdd();
+  return rebuildLadders(batch, bases_, plan.rebuild);
+}
+
+/** Rebuild each affected ladder under the cabinets it supported BEFORE the width change.
+ * Keep neighbouring independent frames independent. Never overwrite hand work or a locked frame.
+ * @param {Snapshot} snap @param {Placed[]} list @param {number} id @param {Sizes} sizes @param {Frame} frame
+ * @param {Map<number, Frame>} moved @param {import("sawhorse").Batch} batch @param {Awaited<ReturnType<typeof materialsToAdd>>} need */
+async function resizeFrames(snap, list, id, sizes, frame, moved, batch, need) {
+  const bases = await placedBases(snap.byId, snap);
+  /** @type {ReturnType<typeof planFollow>["rebuild"]} */
+  const rebuild = [];
+  const floor = list.filter((c) => heightKind(c.sizes) !== "wall");
+  for (const base of bases) {
+    const old = floor.filter((c) => standsOn(base, c));
+    if (!old.some((c) => c.id === id || moved.has(c.id))) continue;
+    const name = base.node.name ?? base.node.label;
+    if (base.node.locked || base.node.parent !== snap.context) throw new Error(`Unlock ${name} and edit the cabinet from the same group.`);
+    if (old.some((c) => bases.some((b) => b !== base && standsOn(b, c)))) throw new Error("Overlapping base frames. Select the row and join its ladders first.");
+    const extra = await strangersIn(snap, base.kept, base.id, true);
+    if (extra.length) throw new Error(holdsText(name, extra, "move the added parts out before resizing"));
+    const after = old.map((c) => c.id === id
+      ? { ...c, width: sizes.width, depth: sizes.depth, height: sizes.height, sizes, ends: trimEnds(sizes), world: compose(c.parent, frame) }
+      : { ...c, world: moved.get(c.id) ?? c.world });
+    const row = rowOf(after, after[0].id);
+    if (row.length !== old.length) throw new Error(`Separate the rows on ${name} before resizing.`);
+    rebuild.push({ cabs: row, old: { base, world: base.world } });
+  }
+  return rebuild.length ? rebuildLadders(batch, bases, rebuild, need) : null;
+}
+
+/** Shared by Move and live cabinet edits. Frame parts and the box are committed together.
+ * @param {import("sawhorse").FollowBatch} batch @param {PlacedBase[]} bases_
+ * @param {ReturnType<typeof planFollow>["rebuild"]} rebuild @param {Awaited<ReturnType<typeof materialsToAdd>>} [add] */
+async function rebuildLadders(batch, bases_, rebuild, add) {
+  const materials = add ?? await materialsToAdd();
   const ctx = await contextFrame();
   /** @type {{ ref: import("sawhorse").Ref, name: string, frame: Frame, b: BaseSizes, p: ReturnType<typeof planBase>, row: Placed[], was: PlacedBase | null }[]} */
   const made = [];
   const taken = new Set(bases_.map((x) => x.node.name ?? ""));
-  for (const r of plan.rebuild) {
+  const replaced = new Set();
+  for (const r of rebuild) {
     const row = /** @type {Placed[]} */ (r.cabs);
     const old = r.old;
     const b = old ? old.base.sizes : baseDraft;
@@ -3449,7 +3594,7 @@ async function followMove(move, batch) {
     const baseWorld = compose(row[0].world, translation([p.at[0], p.at[1], floor]));
     const frame = compose(invert(ctx), baseWorld);
     const skin = skinOf(row, b);
-    const items = addParts(batch, p.parts, frame, add([...(b.stock === "lumber" ? [BASE_LUMBER] : [stockMaterial("carcass", row[0]?.sizes.stock)]), ...(skin ? [skin.of] : [])]));
+    const items = addParts(batch, p.parts, frame, materials([...(b.stock === "lumber" ? [BASE_LUMBER] : [stockMaterial("carcass", row[0]?.sizes.stock)]), ...(skin ? [skin.of] : [])]));
     // The first frame a frame is refit to keeps its name; the rest (a split) are numbered after the frames.
     /** @type {string} */
     let name;
@@ -3460,10 +3605,11 @@ async function followMove(move, batch) {
     batch.rename({ node: ref.node }, name);
     if (old) {
       carryOver(batch, ref, old.base.node);
-      if (!made.some((m) => m.was?.id === old.base.id)) batch.delete({ node: old.base.id });
+      replaced.add(old.base.id);
     }
     made.push({ ref, name, frame, b, p, row, was: old?.base ?? null });
   }
+  for (const id of replaced) batch.delete({ node: id });
   if (!made.length) return null;
   // What the document keeps once the step is applied: each new frame's settings, by its new id.
   return async (/** @type {import("sawhorse").BatchResult} */ result) => {
@@ -3476,7 +3622,7 @@ async function followMove(move, batch) {
         await ui.notify(`${m.name} is made, but its settings could not be kept in the document (${e instanceof Error ? e.message : String(e)}): it will not be edited as a base frame.`, { kind: "warning" });
       }
     }
-    await syncOnce();
+    if (!add) await syncOnce();
   };
 }
 await model.followTransforms(followMove);

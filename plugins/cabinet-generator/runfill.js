@@ -28,11 +28,11 @@ const lap = (/** @type {number} */ a0, /** @type {number} */ a1, /** @type {numb
  * `pieces`: the width of what stands beside its sides counts (an end panel, a filler, an opening);
  * `proud`: how far its fronts stand in front of its carcass (trim.js frontProud), which counts too
  * for a cabinet in the way: a filler strip that butts its door face has no space left to fill.
- * @param {Frame} inv @param {Cab} c @param {boolean} [pieces] @param {number} [proud] @returns {Box} */
-export function boxOf(inv, c, pieces = false, proud = 0) {
+ * @param {Frame} inv @param {Cab} c @param {boolean} [pieces] @param {number} [proud] @param {boolean} [localZ] use cabinet-relative heights for door checks @returns {Box} */
+export function boxOf(inv, c, pieces = false, proud = 0, localZ = false) {
   const xs = [-(pieces ? reach(c, "left") : 0), c.width + (pieces ? reach(c, "right") : 0)];
   const pts = xs.flatMap((x) => [-proud, c.depth].flatMap((y) => [0, c.height].map((z) => apply(c.world, [x, y, z]))));
-  const q = pts.map((p) => /** @type {[number, number, number]} */ ([...apply(inv, p).slice(0, 2), p[2]]));
+  const q = pts.map((p) => localZ ? apply(inv, p) : [...apply(inv, p).slice(0, 2), p[2]]);
   const r = (/** @type {number} */ k) => [Math.min(...q.map((p) => p[k])), Math.max(...q.map((p) => p[k]))];
   return { x0: r(0)[0], x1: r(0)[1], y0: r(1)[0], y1: r(1)[1], z0: r(2)[0], z1: r(2)[1] };
 }
@@ -91,12 +91,12 @@ export function runUnder(row, runs) {
 /**
  * A room appliance's box (a placeholder solid in the model, `min` and `max`) in the row's axes, named as the room
  * names it: what stands in a run's way, the same as a cabinet beside the row. @param {Frame} world the first cabinet's
- * @param {{ min: number[], max: number[] }} s @param {string} name @returns {RunBox & { name: string }}
+ * @param {{ min: number[], max: number[] }} s @param {string} name @param {boolean} [localZ] use cabinet-relative heights for door checks @returns {RunBox & { name: string }}
  */
-export function solidBlocker(world, s, name) {
+export function solidBlocker(world, s, name, localZ = false) {
   const inv = invert(world);
   const pts = /** @type {[number, number, number][]} */ ([0, 1].flatMap((i) => [0, 1].flatMap((j) => [0, 1].map((k) => [i ? s.max[0] : s.min[0], j ? s.max[1] : s.min[1], k ? s.max[2] : s.min[2]]))));
-  const q = pts.map((p) => /** @type {[number, number, number]} */ ([...apply(inv, p).slice(0, 2), p[2]]));
+  const q = pts.map((p) => localZ ? apply(inv, p) : [...apply(inv, p).slice(0, 2), p[2]]);
   const r = (/** @type {number} */ k) => [Math.min(...q.map((p) => p[k])), Math.max(...q.map((p) => p[k]))];
   return { name, x0: r(0)[0], x1: r(0)[1], y0: r(1)[0], y1: r(1)[1], z0: r(2)[0], z1: r(2)[1] };
 }

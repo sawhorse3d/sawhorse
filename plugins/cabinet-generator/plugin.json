@@ -8,6 +8,7 @@
   "author": "Sawhorse",
   "license": "MIT",
   "permissions": ["model.read", "model.write", "ui", "storage", "plugins"],
+  "asks": [{ "plugin": "com.sawhorse3d.room-layout", "request": "openings" }],
   "contributes": {
     "panels": [{ "id": "cabinet", "title": "Cabinet" }, { "id": "rows", "title": "Rows and base frames" }],
     "tools": [

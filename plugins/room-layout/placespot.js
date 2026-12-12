@@ -2,7 +2,7 @@
 // Where a cabinet goes in the Place tool, for a point on the floor: over a run (snapped along it) or against a wall (it starts
 // a run there, or joins the one it touches). Pure: what main.js read (the room, the base frames, how near and how fine the
 // snap is) comes in as `ctx`. The Place tool and the right-click "Put the cabinet against this face" both use it.
-import { bareName, face, floorFor, frameOnRun, frontLine, halfOf, kindOf, lineOf, membership, project, runEnds, runTakes, sideCatches, snapAlong, standingOn, startOn, TOL, whyNot, wrongKind } from "./room.js";
+import { at, bareName, face, floorFor, frameOnRun, frontLine, halfOf, kindOf, lineOf, membership, project, runEnds, runTakes, sideCatches, segs, snapAlong, standingOn, startOn, TOL, whyNot, wrongKind } from "./room.js";
 
 const IN = 0.0254;
 
@@ -46,13 +46,39 @@ export function startSpot(ctx, p, c, cabs, only) {
   const z0 = hit.run.kind === "wall" ? hit.run.bottom : floorFor(c, frames, frameOnRun(room, hit.run, c, hit.t, 0, 0));
   const frame = frameOnRun(room, hit.run, c, hit.t, z0, 0);
   const why = hit.why || whyNot(room, hit.run, { ...c, world: frame }, others);
-  return { run: hit.run, t: hit.t, frame, ok: !why, why, made: true, caught: hit.caught };
+  const run = hit.run;
+  // A new run starts at the floor. Include the ladder under the box in its finished height.
+  if (!hit.joins && run.kind !== "wall") run.height += z0;
+  return { run, t: hit.t, frame, ok: !why, why, made: true, caught: hit.caught };
 }
 
 /** Where the cabinet goes for the cursor at `p`: the run it is over (its own kind first), snapped against a neighbour, a run's end
  * or the grid. `only`: look at the runs and the face of that wall alone (a right-click on a face means that face).
  * @param {Ctx} ctx @param {V2} p @param {Cab} c @param {Cab[]} cabs @param {WallKey} [only] @returns {Spot | null} */
 export function spotFor(ctx, p, c, cabs, only) {
+  const first = aimed(ctx, p, c, cabs, only);
+  if (first?.ok || only != null || !ctx.near || c.id < 0) return first;
+  // Near a junction, both walls can be under the carried box. Try the actual ends,
+  // nearest face first. A face chosen explicitly by right-click never switches walls.
+  const half = (c.max[0] - c.min[0]) / 2;
+  const depth = c.max[1] - c.min[1];
+  const ends = segs(ctx.room.walls).flatMap((g) => {
+    const { s, d } = project(g, p);
+    if (g.len < 2 * half - TOL || d < -ctx.near || d > depth + ctx.near || Math.min(Math.abs(s), Math.abs(g.len - s)) > half + ctx.near) return [];
+    return [{ g, d: Math.abs(d), end: s < g.len / 2 ? 0 : g.len }];
+  });
+  if (ends.length < 2) return first;
+  for (const { g, end } of ends.sort((a, b) => Number(b.g.i === first?.run.wall) - Number(a.g.i === first?.run.wall) || a.d - b.d)) {
+    const corner = at(g, end);
+    if (!ends.some((e) => e.g !== g && Math.hypot(at(e.g, e.end)[0] - corner[0], at(e.g, e.end)[1] - corner[1]) < TOL)) continue;
+    const fit = startSpot(ctx, at(g, end ? end - half : half), c, cabs, g.i);
+    if (fit?.ok) return fit;
+  }
+  return first;
+}
+
+/** @param {Ctx} ctx @param {V2} p @param {Cab} c @param {Cab[]} cabs @param {WallKey} [only] @returns {Spot | null} */
+function aimed(ctx, p, c, cabs, only) {
   const { room } = ctx;
   const kind = kindOf(c);
   const w = c.max[0] - c.min[0];

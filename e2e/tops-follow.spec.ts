@@ -91,3 +91,27 @@ test("a cabinet deleted from a run: the countertop and the labels fit the ones l
   await expect.poll(names).toEqual(["A1 · Base 2"]);
   await expect.poll(() => tops(page)).toEqual(one);
 });
+
+test("resizing a placed cabinet grows its run and slab and leaves undo available", async ({ page }) => {
+  await start(page, true);
+  await drawRoom(page, 96, 48);
+  await pick(page, "preset", "base");
+  await type(page, "width", "24");
+  await generate(page, "Base 1");
+  await placeAt(page, 60, 3);
+  await expect.poll(() => topNames(page)).toEqual(["A1 · Base 1"]);
+  const before = await tops(page);
+  // 23 1/4 box + 23/32 door + 1 overhang, rounded to 0.001 in.
+  expect(before).toEqual(["48,0,34.5,72,24.969,36"]);
+  await selectCabinet(page, "Base 1");
+  await type(page, "width", "30");
+  await expect.poll(() => tops(page)).toEqual(["42,0,34.5,72,24.969,36"]);
+  await expect(room(page)).not.toContainText(/past run|short:|tops do not match/);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => tops(page)).toEqual(before);
+  await expect(room(page)).toContainText("Fit runs and tops to cabinets");
+  await page.keyboard.press("Control+z");
+  await expect(room(page)).not.toContainText("Fit runs and tops to cabinets");
+  await expect.poll(() => tops(page)).toEqual(before);
+});

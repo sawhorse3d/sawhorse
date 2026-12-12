@@ -11,6 +11,17 @@ Once both tools are on, **Room**, **Cabinet**, **Rows** and **Plugins** each fil
 - Press **Appliances**. Choose the kind, then place it in the model or add it to a run. **Edit** returns to your cabinet settings. Check the cabinet name before making another change.
 - To start the next cabinet, use **New cabinet** at the bottom. **Add another like this** makes a copy.
 
+### Editing a kitchen
+
+Enable **Room layout** and **Cabinet generator** in Kitchen → Plugins. If you enabled Cabinet generator before it could ask Room for opening sizes, review the new request and enable it again.
+
+- **Place** previews the front with a heavy line. With Snap on, move into the corner. If the first wall is blocked, look for the neighbouring wall and a green outline. Check the wall name before clicking.
+- Type a width or depth in **Cabinet**. An existing ladder changes with the box. Occupied run ends and countertops follow in a separate Room undo step when needed. Undo the Room step first and the cabinet edit second. An allowance drawn past the row stays available.
+- Set the appliance dimensions and clearances in **Appliances** from your model's installation instructions. **Right of** and **Left of** allow for the appliance beside the end cabinet. **Above a refrigerator** uses its side and top clearances. A linked upper follows the appliance. If there is too little space, move or resize the upper first.
+- In an existing file, press **Fit runs and tops to cabinets** in Room. This changes the runs and tops while keeping cabinet positions. Rows lists any cabinet opening that differs from the appliance. When ladders overlap, select the row and choose which ladder settings to keep before fitting the opening. The opening repair moves the row and uppers that match its bases exactly. Check the remaining door and drawer clearances in Rows before cutting.
+
+### Shop setup and layout
+
 1. **Project setup.** Click **Shop > Project setup…** (or the machine chip at the top right). Answer the hardware questions (the machine, the router or spindle). Under **Stock**, name each carcass sheet and type its caliper thickness. On the **Cabinets** step, under **Base**, pick **Toe kick in each cabinet** or **Ladder base, no toe kicks**. Further down, under the **Edges** heading, pick **Laminate facing** if you face edges with laminate. Click **Apply**.
    You get: the sheets, CNC setup and the new-cabinet thicknesses set once, as one undo step.
    Guide: [Set up your shop once](CNC-CABINETS.md#set-up-your-shop-once).

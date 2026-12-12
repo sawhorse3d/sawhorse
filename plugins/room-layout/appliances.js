@@ -2,7 +2,7 @@
 // Appliances in a room: placing one on a run, changing its sizes and clearances, removing it, making a cabinet run over
 // it (from above it and its clearance up to the project's upper top), and what the check says about them. Pure: main.js
 // reads the model and makes the change as one undo step. The kinds and their starting sizes are appliancekinds.js.
-import { applianceBox, appliancesNamed, downTo, footprint, freeAt, IDENTITY, membership, nextRunId, obstacles, overlaps, readHeights, runEnds, spaceAt, spansLeft, TOL, wallCount, withRun } from "./room.js";
+import { applianceBox, appliancesNamed, downTo, footprint, freeAt, IDENTITY, membership, nextRunId, obstacles, overlaps, packPlan, readHeights, runEnds, spaceAt, spansLeft, TOL, wallCount, withRun } from "./room.js";
 import { aKind, FRIDGE_LABEL, FRIDGE_STYLES, KIND_KEYS, KINDS, OPENS } from "./appliancekinds.js";
 import { lookDiff, lookError, lookFor } from "./fridge.js";
 
@@ -257,8 +257,10 @@ export function applianceFindings(room, cabs, fmt) {
       const f = footprint(c);
       if (Math.min(f.z1, b.box.z1) - Math.max(f.z0, b.box.z0) > TOL && overlaps(f.corners, b.box.poly)) {
         const onRun = (byRun.get(r.id) ?? []).some((m) => m.cab.id === c.id);
-        out.push(onRun ? { tone: "error", text: `${c.name} stands in ${a.name.toLowerCase()}: click Close gaps in run ${r.id} to clear it.`, fix: { kind: "pack", run: r.id } } : { tone: "error", text: `${c.name} stands in ${a.name.toLowerCase()}: move it (Place).`, fix: { kind: "place", cab: c.id } });
-      } else if (Math.min(f.z1, b.space.z1) - Math.max(f.z0, b.space.z0) > TOL && overlaps(f.corners, b.space.poly)) out.push({ tone: "warning", text: `${c.name} is in the space ${a.name.toLowerCase()} needs (${fmt(a.clear.left)} a side, ${fmt(a.clear.above)} above).` });
+        const plan = onRun && packPlan(room, r, cabs, byRun);
+        const canPack = plan && plan.fits && plan.moves && !plan.held.has(c.id);
+        out.push(canPack ? { tone: "error", text: `${c.name} stands in ${a.name.toLowerCase()}: click Close gaps in run ${r.id} to clear it.`, fix: { kind: "pack", run: r.id } } : { tone: "error", text: `${c.name} stands in ${a.name.toLowerCase()}: move it (Place).`, fix: { kind: "place", cab: c.id } });
+      } else if (Math.min(f.z1, b.space.z1) - Math.max(f.z0, b.space.z0) > TOL && overlaps(f.corners, b.space.poly)) out.push({ tone: "warning", text: `${c.name} is in the space ${a.name.toLowerCase()} needs (${fmt(a.clear.left)} left, ${fmt(a.clear.right)} right, ${fmt(a.clear.above)} above).`, fix: { kind: "place", cab: c.id } });
     }
   }
   for (const r of room.runs) {
