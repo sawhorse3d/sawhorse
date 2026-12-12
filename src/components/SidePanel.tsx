@@ -4,7 +4,7 @@ import type { CreditsHandle } from "../credits/useCredits";
 import type { RenderPasses } from "../render/passes";
 import { MaterialsPane, type MaterialsPaneProps } from "./MaterialsPane";
 import { Outliner, type OutlinerProps } from "./Outliner";
-import { PluginsPane, type PluginsPaneProps } from "./PluginsPane";
+import { DRAW_RUN, PluginsPane, type PluginsPaneProps } from "./PluginsPane";
 import { RenderPane } from "./RenderPane";
 import { StylesPane, type StylesPaneProps } from "./StylesPane";
 import { TagsPane, type TagsPaneProps } from "./TagsPane";
@@ -125,6 +125,12 @@ export function SidePanel({ credits, renderOn = true, capture, focusRender = 0, 
     setKitchenRequest({ destination });
     setPane("plugins");
   };
+  useEffect(() => {
+    if (plugins.toolId === DRAW_RUN) {
+      setKitchenRequest({ destination: "room" });
+      setPane("plugins");
+    }
+  }, [plugins.toolId]);
   // Lane 20: the panel's width, dragged on its left edge or set by the Cut list's Wide.
   const [width, setWidthState] = useState(() => clampSideWidth(storedSideWidth(), windowWidth()));
   const setWidth = useCallback((w: number) => {

@@ -100,11 +100,11 @@ export function fillNote(id, length, offers, why, where, kept = "") {
   if (where) {
     if (offers === null) return { text: `Run ${id}: ${length} free ${where}. Make a cabinet in the Cabinet panel, then Place it.` };
     if (!offers.length) return { text: `Run ${id}: no cabinet fits the ${length} ${where}.`, ...(why ? { more: why } : {}) };
-    return { text: `Run ${id}: ${length} free ${where}${kept}. Fill with:` };
+    return { text: `Run ${id} · ${length} free ${where}${kept}` };
   }
   if (offers === null) return { text: `Run ${id} is empty · ${length}. Make a cabinet in the Cabinet panel, then Place it.` };
   if (!offers.length) return { text: `Run ${id} is ${length}: no cabinet fits it.`, ...(why ? { more: why } : {}) };
-  return { text: `Run ${id} is empty · ${length}${kept}. Fill with:` };
+  return { text: `Run ${id} · ${length}${kept}` };
 }
 
 /** The longest line of the planner's the block shows. */

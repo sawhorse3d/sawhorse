@@ -144,7 +144,7 @@ describe("what the room refuses", () => {
 describe("the words", () => {
   const fmt = (m: number) => say(m);
   it("offers: the run is empty and these fill it", () => {
-    expect(fillNote("B", "57 in", [offer(1, 57)])).toEqual({ text: "Run B is empty · 57 in. Fill with:" });
+    expect(fillNote("B", "57 in", [offer(1, 57)])).toEqual({ text: "Run B · 57 in" });
   });
   it("the cabinet plugin did not answer: make one in its panel, then Place it", () => {
     expect(fillNote("B", "57 in", null)).toEqual({ text: "Run B is empty · 57 in. Make a cabinet in the Cabinet panel, then Place it." });
@@ -325,7 +325,7 @@ describe("free space on a run that has cabinets", () => {
     expect(fillPlan({ ...rm, appliances: [range] }, x, offer(2, 57), [])).toEqual({ error: "Run B has an appliance in that space: fill the space beside it." });
   });
   it("the words: the space and where it is", () => {
-    expect(fillNote("B", "33 in", [offer(1, 33)], "", "at its right end")).toEqual({ text: "Run B: 33 in free at its right end. Fill with:" });
+    expect(fillNote("B", "33 in", [offer(1, 33)], "", "at its right end")).toEqual({ text: "Run B · 33 in free at its right end" });
     expect(fillNote("B", "33 in", null, "", "at its right end")).toEqual({ text: "Run B: 33 in free at its right end. Make a cabinet in the Cabinet panel, then Place it." });
     expect(fillNote("B", "10 in", [], "Too narrow for a door.", "between B1 and B2")).toEqual({ text: "Run B: no cabinet fits the 10 in between B1 and B2.", more: "Too narrow for a door." });
   });

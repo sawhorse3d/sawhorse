@@ -2251,8 +2251,9 @@ function makeOnRun(data) {
     const ids = refs.map((r) => /** @type {number} */ (result.value(r.ref.node)));
     const kids = childrenOf(await model.nodes());
     await rememberOrWarn(refs.map((r) => r.m.sizes.name).join(", "), refs.map((r, i) => /** @type {[number, Kept]} */ ([ids[i], entry(r.m.sizes, metric(), r.frame, kids.get(ids[i]) ?? [])])));
-    await model.select(ids.map((id) => ({ kind: "instance", id })));
-    const ladder = run.ladder ? await ladderUnder(ids) : null;
+    const row = ids.slice(0, run.lowerCount ?? ids.length);
+    await model.select(row.map((id) => ({ kind: "instance", id })));
+    const ladder = run.ladder ? await ladderUnder(row) : null;
     await syncOnce();
     return { ids, names: refs.map((r) => r.m.name), ladder };
   });

@@ -4,7 +4,18 @@ Each step: where to click, what you get, and the section of the long guide that 
 
 On an empty model, choose **Draw the room** or **Make cabinets** in the Outliner. Each opens its section in **Kitchen**. On first use, click **Enable Room layout…** or **Enable Cabinet…**, review the permissions and choose **Enable**. Press Tab after a jump to reach the first control in that section.
 
-Once both tools are on, **Room**, **Cabinet**, **Rows** and **Plugins** each fill the sidebar. Try this sequence while building a run.
+### Build a measured run
+
+1. Draw the wall. Click **Run** in the Kitchen toolbar, click the start, point along the wall and type the length followed by Enter. You can also click both ends.
+2. Choose **Lowers**, **Uppers** or **Both**. The countertop on an empty base run previews the space. Building only uppers replaces that empty run and removes its countertop.
+3. Check the box depths and widths. A clear 56 in gives two 28 in cabinets per row. At one wall the starting 1/2 in allowance leaves 55 1/2 in, or two 27 3/4 in cabinets. The blue button builds the suggestion. The other width buttons build those layouts directly.
+4. If you build lowers first, **Mirror** copies their widths and joints above them at the upper cabinet depth. **Choose different widths** opens a separate upper run. A window, tall cabinet or existing wall run can prevent a full match.
+
+To fill just a gap, measure inside an existing run or use its **Fill** button. To change an individual box, click **Edit** and select it. Undo the Room fit, then any separate ladder, then the cabinets. Both rows of a paired build share one cabinet step.
+
+### Work one cabinet at a time
+
+**Room**, **Cabinet**, **Rows** and **Plugins** each fill the sidebar.
 
 - In **Cabinet > Overview**, pick **Start from**. Use **Size** or **Layout** to change the design. Check the name and the message by **Generate** at the bottom.
 - Press **Place** above the editor. Move the selected cabinet to the run and click to put it down. Press **Edit** to return to selection and change its settings in place.

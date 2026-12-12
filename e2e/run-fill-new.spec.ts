@@ -29,10 +29,10 @@ test("a base run asks: 1, 2 or 3 across; two make A1 and A2 on the run, backs on
   await drawRoom(page, 96, 30);
   await drawRunA(page, "57");
   // The line and the buttons, each width as the planner would make it.
-  await expect(line(page)).toHaveText("Run A is empty · 57 in (1/2 in kept at the wall). Fill with:");
+  await expect(line(page)).toHaveText("Run A · 57 in (1/2 in kept at the wall)");
   // The run's right end is at wall 4: 1/2 in is kept there to scribe, so 56 1/2 in is filled, each width on 1/16 in.
   await expect(fill(page, 1)).toHaveText("1 × 56 1/2 in");
-  await expect(fill(page, 2)).toHaveText("2 × 28 1/4 in");
+  await expect(fill(page, 2)).toHaveText("Build 2 × 28 1/4 in");
   await expect(fill(page, 3)).toHaveText("3 × 18 13/16 in");
   await expect(fill(page, 0)).toHaveText("Leave it empty");
   expect(await names(page)).toEqual([]);
@@ -55,7 +55,7 @@ test("a base run asks: 1, 2 or 3 across; two make A1 and A2 on the run, backs on
   // One undo takes both cabinets (no ladder here); the run is still there and asks again.
   await undo(page);
   await expect.poll(() => names(page)).toEqual([]);
-  await expect(line(page)).toHaveText("Run A is empty · 57 in (1/2 in kept at the wall). Fill with:");
+  await expect(line(page)).toHaveText("Run A · 57 in (1/2 in kept at the wall)");
 
   // One cabinet, the whole run.
   await fill(page, 1).click();
@@ -77,7 +77,7 @@ test("on a project with a ladder base the row is put on one: two undo steps, the
   await clearModel(page);
   await drawRoom(page, 96, 30);
   await drawRunA(page, "57");
-  await expect(line(page)).toHaveText("Run A is empty · 57 in (1/2 in kept at the wall). Fill with:");
+  await expect(line(page)).toHaveText("Run A · 57 in (1/2 in kept at the wall)");
   await fill(page, 2).click();
   await expect.poll(() => names(page)).toEqual(["A1 · Base 1", "A2 · Base 2", "Base frame 1"]);
   await expect(hint(page)).toContainText(/Run A: 2 cabinets, 28 1\/4( in)? each, on Base frame 1\./);
@@ -90,7 +90,7 @@ test("on a project with a ladder base the row is put on one: two undo steps, the
   near((await cab(page, "A1 · Base 1")).t[2], 0);
   await undo(page);
   await expect.poll(() => names(page)).toEqual([]);
-  await expect(line(page)).toHaveText("Run A is empty · 57 in (1/2 in kept at the wall). Fill with:");
+  await expect(line(page)).toHaveText("Run A · 57 in (1/2 in kept at the wall)");
 });
 
 test("an uppers run is filled at the run's bottom, with no ladder, even on a ladder project, and is made as deep as its cabinets", async ({ page }) => {
@@ -104,7 +104,7 @@ test("an uppers run is filled at the run's bottom, with no ladder, even on a lad
   await openRoomSection(page, "runs");
   await fld(page, roomPanel, "runKind").selectOption("wall");
   await drawRunA(page, "57");
-  await expect(line(page)).toHaveText("Run A is empty · 57 in (1/2 in kept at the wall). Fill with:");
+  await expect(line(page)).toHaveText("Run A · 57 in (1/2 in kept at the wall)");
   await fill(page, 2).click();
   await expect.poll(() => names(page)).toEqual(["A1 · Wall 1", "A2 · Wall 2"]);
   // Hung at the run's bottom (54 in to start), 12 in deep with their backs on the wall; nothing under them.
@@ -156,12 +156,12 @@ test("a wall of base and wall cabinets is one flow at the top of the panel: fill
   // The base run is filled: the same place asks about uppers.
   const next = note(page, roomPanel, "fillNext");
   await expect(next).toHaveText("Run A is filled. Uppers over it?");
-  await expect(action(page, roomPanel, "fillRun_uppers")).toHaveText("Add uppers over run A");
+  await expect(action(page, roomPanel, "fillRun_uppers")).toHaveText("Choose different widths");
   await action(page, roomPanel, "fillRun_uppers").click();
   await expect(hint(page)).toContainText("Uppers B 57 in:");
   // The uppers run asks what to fill it with, as a drawn run does.
   await expect(next).toHaveCount(0);
-  await expect(line(page)).toHaveText("Run B is empty · 57 in (1/2 in kept at the wall). Fill with:");
+  await expect(line(page)).toHaveText("Run B · 57 in (1/2 in kept at the wall)");
   await fill(page, 2).click();
   await expect.poll(() => names(page)).toEqual(["A1 · Base 1", "A2 · Base 2", "B1 · Wall 1", "B2 · Wall 2"]);
   await expect(note(page, roomPanel, "status")).toHaveText("No problems. 4 cabinets on 2 runs.");
@@ -190,13 +190,13 @@ test("the shop's standard widths are offered first: 36 in + 20 1/2 in makes a 36
   await start(page, true);
   await drawRoom(page, 96, 30);
   await drawRunA(page, "57");
-  await expect(line(page)).toHaveText("Run A is empty · 57 in (1/2 in kept at the wall). Fill with:");
+  await expect(line(page)).toHaveText("Run A · 57 in (1/2 in kept at the wall)");
   const pack = (k: number) => action(page, roomPanel, `fillRun_p${k}`);
   // 56 1/2 in of it, the 1/2 in at wall 4 kept to scribe.
   await expect(pack(0)).toHaveText("36 in + 20 1/2 in");
   await expect(pack(1)).toHaveText("30 in + 26 1/2 in");
   // The equal widths are still there, after them.
-  await expect(fill(page, 2)).toHaveText("2 × 28 1/4 in");
+  await expect(fill(page, 2)).toHaveText("Build 2 × 28 1/4 in");
   await pack(0).click();
   await expect.poll(() => names(page)).toEqual(["A1 · Base 1", "A2 · Base 2"]);
   await expect(hint(page)).toContainText("Run A: 2 cabinets, 36 in + 20 1/2 in.");

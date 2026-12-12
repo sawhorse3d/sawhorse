@@ -16,4 +16,4 @@ export function readMake(data: unknown): { kind: Kind; count: number; width: num
 export function planMake(
   data: unknown,
   at: { draft: Sizes; project: Project | null; metric: boolean; others: Cab[]; taken: Set<string> },
-): { title: string; kind: Kind; ladder: boolean; made: { sizes: Sizes; planned: ReturnType<typeof planCabinet>; frame: Frame; name: string }[] };
+): { title: string; kind: Kind; ladder: boolean; lowerCount?: number; made: { sizes: Sizes; planned: ReturnType<typeof planCabinet>; frame: Frame; name: string }[] };

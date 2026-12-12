@@ -45,8 +45,8 @@ test("space left on a run is filled from its own line: the cabinets stand in it,
 
   // The button asks the question an empty run asks, for that space.
   await gap(page).click();
-  await expect(line(page)).toHaveText("Run A: 28 3/4 in free at its right end (1/2 in kept at the wall). Fill with:");
-  await expect(fill(page, 1)).toHaveText("1 × 28 1/4 in");
+  await expect(line(page)).toHaveText("Run A · 28 3/4 in free at its right end (1/2 in kept at the wall)");
+  await expect(fill(page, 1)).toHaveText("Build 1 × 28 1/4 in");
   await expect(fill(page, 2)).toHaveText("2 × 14 1/8 in");
   await fill(page, 2).click();
   await expect.poll(() => names(page)).toEqual(["A1 · Base 1", "A2 · Base 2", "A3 · Base 3"]);
@@ -67,7 +67,7 @@ test("space left on a run is filled from its own line: the cabinets stand in it,
   // That end meets no wall: filled to the end, as before.
   await expect(room(page)).toContainText("Run A: 28 1/4 in left over at its left end.");
   await gap(page).click();
-  await expect(line(page)).toHaveText("Run A: 28 1/4 in free at its left end. Fill with:");
+  await expect(line(page)).toHaveText("Run A · 28 1/4 in free at its left end");
   await fill(page, 2).click();
   await expect.poll(() => names(page)).toEqual(["A1 · Base 1", "A2 · Base 4", "A3 · Base 2", "A4 · Base 3"]);
   await expect(note(page, roomPanel, "status")).toHaveText("No problems. 4 cabinets on 1 run.");
@@ -76,7 +76,7 @@ test("space left on a run is filled from its own line: the cabinets stand in it,
   // Leave it empty puts the question away; the line and its button stay.
   await remove(page, "A4 · Base 3");
   await gap(page).click();
-  await expect(line(page)).toHaveText("Run A: 14 5/8 in free at its right end (1/2 in kept at the wall). Fill with:");
+  await expect(line(page)).toHaveText("Run A · 14 5/8 in free at its right end (1/2 in kept at the wall)");
   await fill(page, 0).click();
   await expect(line(page)).toHaveCount(0);
   await expect(gap(page)).toHaveText("Fill the 14 5/8 in");
@@ -113,7 +113,7 @@ test("an empty run says so with the same button, once the question at the top is
   await drawRoom(page, 96, 30);
   await drawRunA(page, "57");
   // Just drawn: the question is at the top, and the room does not say it a second time.
-  await expect(line(page)).toHaveText("Run A is empty · 57 in (1/2 in kept at the wall). Fill with:");
+  await expect(line(page)).toHaveText("Run A · 57 in (1/2 in kept at the wall)");
   await expect(gap(page)).toHaveCount(0);
   await fill(page, 0).click();
   await expect(line(page)).toHaveCount(0);
@@ -121,7 +121,7 @@ test("an empty run says so with the same button, once the question at the top is
   await expect(gap(page)).toHaveText("Fill the 57 in");
   // The button asks again, and the fill is the one an empty run always had.
   await gap(page).click();
-  await expect(line(page)).toHaveText("Run A is empty · 57 in (1/2 in kept at the wall). Fill with:");
+  await expect(line(page)).toHaveText("Run A · 57 in (1/2 in kept at the wall)");
   await fill(page, 2).click();
   await expect.poll(() => names(page)).toEqual(["A1 · Base 1", "A2 · Base 2"]);
   await expect(room(page)).not.toContainText("is empty");

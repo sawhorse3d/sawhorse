@@ -28,6 +28,18 @@ const thrown = (f: () => unknown) => {
   return null;
 };
 
+it("checks both rows before building and keeps only the bases on the ladder", () => {
+  const uppers = ask("wall", 2, 28.5 * IN, { frames: [frame(0, 54), frame(28.5, 54)], labels: ["C1", "C2"] });
+  const options = at({ project: project("frame") });
+  const pair = planMake({ ...ask(), uppers }, options);
+  expect(pair.lowerCount).toBe(2);
+  expect(pair.ladder).toBe(true);
+  expect(pair.made.map(m => inch(m.sizes.depth))).toEqual([23.25, 23.25, 12, 12]);
+  expect(pair.made.slice(0, 2)).toEqual(planMake(ask(), options).made);
+  expect(() => planMake({ ...ask(), uppers: ask("wall") }, options)).toThrow(/already stands/);
+  expect(() => planMake({ ...ask(), uppers: { ...uppers, width: 28 * IN } }, options)).toThrow(/Match each/);
+});
+
 describe("run-offers", () => {
   it("a 57 in base run: one 57 in, two 28 1/2 in and three 19 in cabinets, each the preset's depth and the project's box", () => {
     const o = runOffers({ kind: "base", length: 57 * IN, counts: [1, 2, 3] }, at());
