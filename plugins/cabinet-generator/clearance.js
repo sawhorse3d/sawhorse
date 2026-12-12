@@ -53,12 +53,12 @@ export function obstaclesOf(own, others, solids) {
   for (const o of others) {
     if (o.id === own.id) continue;
     const proud = o.sizes ? frontProud(o.sizes) : 0;
-    const b = boxOf(inv, o, true, proud);
+    const b = boxOf(inv, o, true, proud, true);
     // Which way its front faces, in this cabinet's axes: across it when it is turned a quarter.
     const fwd = applyVector(inv, applyVector(o.world, [0, -1, 0]));
     out.push({ name: o.name, ...b, cab: true, turned: Math.abs(fwd[1]) < 0.5, proud });
   }
-  for (const x of solids) out.push({ ...solidBlocker(own.world, x, x.name), cab: false, turned: false });
+  for (const x of solids) out.push({ ...solidBlocker(own.world, x, x.name, true), cab: false, turned: false });
   return out;
 }
 

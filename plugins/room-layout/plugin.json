@@ -13,6 +13,7 @@
     { "plugin": "com.sawhorse3d.cabinet-generator", "request": "make-on-run" }
   ],
   "contributes": {
+    "requests": [{ "id": "openings", "title": "Read appliance openings and clearances" }],
     "panels": [{ "id": "room", "title": "Room layout" }],
     "commands": [{ "id": "against-face", "title": "Put the cabinet against this face" }],
     "menus": [{ "command": "against-face", "where": "view", "on": "face" }],

@@ -18,7 +18,8 @@
 // nesting: Nesting cuts every cabinet in the model and never a wall. Its sizes are kept in the
 // document by the group's id, so an undo brings back the room it undid with its sizes.
 import { events, model, plugin, storage, ui, units } from "sawhorse";
-import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frameUnder, halfOf, halvesAcross, IDENTITY, isLine, kindByPlace, kindFromParts, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, movedBox, nearestWall, nextRunId, packPlan, readHeights, runLeft, readRoom, runEnds, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallName, withProject, isPlain, looseRuns, withRun, applianceBox, withGrid } from "./room.js";
+import { addSpot, alongRun, at, bareName, cabinetFrame, chainAt, chainsOf, check, clearOfDoors, defaults, emptyRoom, face, faces, floorFor, floorMoves, footprint, frameOnRun, frameUnder, halfOf, halvesAcross, IDENTITY, isLine, kindByPlace, kindFromParts, lineOf, kindOf, KIND_WORD, labelled, LABEL, MARK, membership, MIN_RUN, moveTo, movedBox, nearestWall, nextRunId, packPlan, readHeights, runLeft, readRoom, runEnds, runFor, runRect, seg, segs, snapOnWall, snapRuns, spansLeft, tops, TOL, uppersOver, wallCount, wallLabel, wallName, withProject, isPlain, looseRuns, withRun, applianceBox, withGrid } from "./room.js";
+import { checkSlide, fitRuns, followUpper } from "./fit.js";
 import { MOST, tips } from "./tips.js";
 import { deletedFromRun, REFIT_TITLE, refitLine } from "./refit.js";
 import { aimHeight, faceLines, wallUnderRay } from "./aim.js";
@@ -369,15 +370,16 @@ const movedCabs = (cabs, moves) =>
  * @returns {Promise<boolean>} whether it was done (a refusal is said) */
 async function moveOnRuns(title, cabs, moves) {
   const after = movedCabs(cabs, moves);
+  const next = fitRuns(room, after, cabs);
   /** @param {import("sawhorse").Batch} b */
   const ops = (b) => {
     for (const c of cabs) {
       const to = moves.get(c.id);
       if (to) b.transform([{ node: c.id }], /** @type {import("sawhorse").Transform} */ (moveTo(IDENTITY, c.world, to)));
     }
-    relabel(b, after, room);
+    relabel(b, after, next);
   };
-  if (groupId != null && (await model.document()).context == null && topsStale(tops(room, after), (await model.solids()).filter((x) => x.tag === TOPS_TAG))) return build(room, title, ops, after);
+  if (groupId != null && (await model.document()).context == null && (next !== room || topsStale(tops(room, after), (await model.solids()).filter((x) => x.tag === TOPS_TAG)))) return build(next, title, ops, after);
   const b = model.batch(title);
   ops(b);
   try {
@@ -519,7 +521,8 @@ async function adoptLoose(only) {
   const x = looseRuns(room, loose, fmtU);
   if (!x.made.length || (only && !x.on.some((id) => only.has(id)))) return false;
   const ids = [...new Set(x.made.map((r) => r.id))];
-  const ok = await build(x.room, `Put ${x.on.length} ${x.on.length === 1 ? "cabinet" : "cabinets"} on ${ids.length === 1 ? `run ${ids[0]}` : "runs"}`, (b) => void relabel(b, cabs, x.room), cabs);
+  const fitted = fitRuns(x.room, cabs, cabs.filter((c) => !x.on.includes(c.id)));
+  const ok = await build(fitted, `Put ${x.on.length} ${x.on.length === 1 ? "cabinet" : "cabinets"} on ${ids.length === 1 ? `run ${ids[0]}` : "runs"}`, (b) => void relabel(b, cabs, fitted), cabs);
   if (ok && !only) await ui.notify(`${x.on.length} ${x.on.length === 1 ? "cabinet is" : "cabinets are"} on ${ids.length === 1 ? `run ${ids[0]}` : `runs ${ids.join(", ")}`} now.`);
   return ok;
 }
@@ -527,20 +530,41 @@ async function adoptLoose(only) {
 /** Where each cabinet stood at the room's last look (its place, rounded), by its id: a cabinet new since then, or moved, that stands
  * against a wall with no run is put on one at once. Null until the first look at a document. @type {Map<number, string> | null} */
 let stood = null;
+// Fill already settles depth, labels and tops after the generator adds its ladder.
+// Ignore intermediate document events until that command has finished.
+let filling = false;
 /** A cabinet's place as `stood` keeps it. @param {Cab} c */
-const placeKey = (c) => c.world.translation.map((v) => Math.round(v * 1e4)).join(",");
+const placeKey = (c) => [...c.world.translation, ...c.world.linear.flat(), ...c.min, ...c.max].map((v) => Math.round(v * 1e4)).join(",");
 
 /** After a cabinet is made or moved against a wall with no run: its run is made, or the one it touches lengthened, as a step of
  * the room's own. Never on the first look at a document (the check offers a button), never after an undo (the person could not
- * get back past it), never inside an open group. @returns {Promise<boolean>} whether the model was changed */
-async function adoptNew() {
+ * get back past it), never inside an open group.
+ * @param {Cab[]} previous @param {import("sawhorse").Solid[]} solids @returns {Promise<boolean>} whether the model was changed */
+async function adoptNew(previous, solids) {
   const before = stood;
   stood = new Map(lastCabs.map((c) => [c.id, placeKey(c)]));
-  if (!before || groupId == null || room.sketch) return false;
+  if (!before || filling || groupId == null) return false;
   const fresh = new Set(lastCabs.filter((c) => before.get(c.id) !== placeKey(c)).map((c) => c.id));
   if (!fresh.size) return false;
   const doc = await model.document();
   if (doc.canRedo || doc.context != null) return false;
+  const members = membership(room, lastCabs);
+  const changed = [...members.byRun.values()].some((list) => list.some((m) => fresh.has(m.cab.id)));
+  if (changed && !lastCabs.some((c) => fresh.has(c.id) && kindOf(c) !== "wall" && floorMoves(c, lastFrames).length)) {
+    const next = fitRuns(room, lastCabs, previous);
+    if (next !== room || topsStale(tops(room, lastCabs), solids.filter((x) => x.tag === TOPS_TAG))) {
+      if (await build(next, "Fit runs and tops to the cabinets", (b) => void relabel(b, lastCabs, next), lastCabs)) return true;
+    }
+  }
+  if (room.sketch) {
+    // Sketch walls can collect a cabinet made beside an existing row or over an appliance.
+    // A cabinet made apart at the edge of the drawing must stay loose.
+    const adjacent = members.loose.filter((c) => fresh.has(c.id) && isPlain(c.world));
+    const x = looseRuns(room, adjacent, fmtU);
+    const next = fitRuns(x.room, lastCabs, previous);
+    if (!x.made.length || !x.made.every((r) => room.runs.some((q) => q.id === r.id) || next.runs.some((q) => q.id === r.id && q.over != null))) return false;
+    return build(next, "Extend the row", (b) => void relabel(b, lastCabs, next), lastCabs);
+  }
   const done = await adoptLoose(fresh);
   if (done) stood = new Map((await cabinets()).map((c) => [c.id, placeKey(c)]));
   return done;
@@ -674,6 +698,7 @@ async function readBeside() {
   return { id: c.id, name: c.name, tall: kindOf(c) === "tall", kinds, offers: besideOffers(room, lastCabs, c.id, kinds, fmtU, settings) };
 }
 
+let fitAvailable = false;
 function body() {
   const { byRun, loose } = membership(room, lastCabs);
   /** @type {any[]} */
@@ -681,6 +706,7 @@ function body() {
   const errors = findings.filter((f) => f.tone === "error").length;
   const warnings = findings.filter((f) => f.tone === "warning").length;
   out.push({ type: "note", id: "status", text: roomStatus({ planned: hasPlan(), errors, warnings, placed: lastCabs.length - loose.length, runs: room.runs.length }), tone: errors ? "error" : "info" });
+  if (fitAvailable) out.push({ type: "button", id: "fitRuns", label: "Fit runs and tops to cabinets", primary: true });
   // A cabinet on no run: a button to put it on one, here where the eye lands (the Cabinets group may be shut).
   if (loose.length && !faces(room).length) out.push({ type: "note", id: "placeNoWall", text: NO_WALL_TO_PLACE, tone: "info" });
   else if (loose.length) {
@@ -915,14 +941,19 @@ function refresh() {
     .then(async () => {
       await syncProject();
       await load();
+      const previous = lastCabs;
       const look = await scan();
       ({ cabs: lastCabs, frames: lastFrames } = look);
       // A cabinet deleted from a run: the room fits itself to the ones left, and is read again as it then stands.
       if (await refitAfterDelete(look.ids)) ({ cabs: lastCabs, frames: lastFrames } = await scan());
       // A cabinet made or moved against a wall with no run: the room makes its run, and is read again as it then stands.
-      if (await adoptNew()) ({ cabs: lastCabs, frames: lastFrames } = await scan());
+      let solids = await model.solids();
+      if (await adoptNew(previous, solids)) {
+        ({ cabs: lastCabs, frames: lastFrames } = await scan());
+        solids = await model.solids();
+      }
+      fitAvailable = fitRuns(room, lastCabs) !== room;
       // As the model has it (an undo or the Tags pane may have changed it).
-      const solids = await model.solids();
       const walls = solids.filter((x) => x.tag === WALLS_TAG);
       wallsMode = !walls.length || walls.some((x) => x.visible) ? "full" : solids.some((x) => x.tag === LOW_TAG && x.visible) ? "low" : "hidden";
       findings = [...sketchFindings(room, fmtU), ...check(room, lastCabs, fmtU, proj, lastFrames), ...applianceFindings(room, lastCabs, fmtU)];
@@ -1015,7 +1046,7 @@ panel = await ui.registerPanel({
     }
     if (/^app[A-Z]/.test(id)) {
       const x = applianceChange(room, lastCabs, id, v, num);
-      if (x.room) return rebuild(x.room, x.title ?? "Change appliance");
+      if (x.room) return rebuildAppliance(x.room, x.title ?? "Change appliance");
       if (x.error) await ui.notify(x.error, { kind: "error" });
       return panel?.setBody(body());
     }
@@ -1114,6 +1145,12 @@ panel = await ui.registerPanel({
     return panel?.setBody(body());
   },
   async onAction(id) {
+    if (id === "fitRuns") {
+      const cabs = await cabinets();
+      const next = fitRuns(room, cabs);
+      if (next !== room) await build(next, "Fit runs and tops to cabinets", (b) => void relabel(b, cabs, next), cabs);
+      return refresh();
+    }
     const fix = /^fix(\d+)$/.exec(id);
     if (fix) {
       const f = findings[Number(fix[1])]?.fix;
@@ -1198,7 +1235,15 @@ panel = await ui.registerPanel({
       return rebuild({ ...room, halves: room.halves.filter((x) => x.id !== h.id), runs: room.runs.filter((r) => halfOf(room, r.wall)?.half.id !== h.id) }, `Remove half wall H${h.id}`);
     }
     if (id === "place") return ui.activateTool("place");
-    if (id.startsWith("fillRun_")) return fill.press(id, room, lastCabs, editRun, { frames: lastFrames, ladder: !!proj && typeof proj === "object" && /** @type {{ base?: unknown }} */ (proj).base === "frame" });
+    if (id.startsWith("fillRun_")) {
+      if (filling) return;
+      filling = true;
+      try {
+        return await fill.press(id, room, lastCabs, editRun, { frames: lastFrames, ladder: !!proj && typeof proj === "object" && /** @type {{ base?: unknown }} */ (proj).base === "frame" });
+      } finally {
+        filling = false;
+      }
+    }
     const gapOf = /^gap(\d+)$/.exec(id);
     if (gapOf) {
       // The same question as for an empty run, for this free space: it is asked at the top of the panel.
@@ -1806,9 +1851,11 @@ async function showPlace(tool) {
     const fp = footprint({ ...carry, world: spot.frame });
     pic.overlay.push({ kind: "loop", points: fp.corners.map((p) => v3(p, fp.z0 + lift)), color: spot.ok ? "ok" : "warning", width: 2 });
     pic.overlay.push({ kind: "loop", points: fp.corners.map((p) => v3(p, fp.z1)), color: spot.ok ? "ok" : "warning", width: 1, dashed: true });
+    // The first edge is the front. A bolder line makes the turn visible even on a square cabinet.
+    if (!spot.refused) pic.overlay.push({ kind: "segments", points: fp.corners.slice(0, 2).map((p) => v3(p, fp.z1)), color: spot.ok ? "ok" : "warning", width: 4 });
     const cx = fp.corners.reduce((s, p) => s + p[0], 0) / 4;
     const cy = fp.corners.reduce((s, p) => s + p[1], 0) / 4;
-    if (!spot.refused) pic.labels.push({ at: [cx, cy, fp.z1], text: `${spot.run.id} · ${fmtU(spot.t)} from its left${spot.ok ? "" : ` · ${spot.why}`}` });
+    if (!spot.refused) pic.labels.push({ at: [cx, cy, fp.z1], text: `${spot.run.id} · ${wallLabel(spot.run.wall)} · ${fmtU(spot.t)} from its left${spot.ok ? "" : ` · ${spot.why}`}` });
   }
   await tool.setView({
     ...pic,
@@ -1818,12 +1865,33 @@ async function showPlace(tool) {
   });
 }
 
+/** @param {Room} next @param {string} title */
+async function rebuildAppliance(next, title) {
+  const plan = followUpper(room, next, lastCabs);
+  if ("error" in plan) {
+    await ui.notify(plan.error, { kind: "warning" });
+    await refresh();
+    return false;
+  }
+  if (!plan.moves.size) return rebuild(plan.room, title);
+  const after = movedCabs(lastCabs, plan.moves);
+  const ok = await build(plan.room, title, (b) => {
+    for (const c of lastCabs) {
+      const to = plan.moves.get(c.id);
+      if (to) b.transform([{ node: c.id }], /** @type {import("sawhorse").Transform} */ (moveTo(IDENTITY, c.world, to)));
+    }
+    relabel(b, after, plan.room);
+  }, after);
+  await refresh();
+  return ok;
+}
+
 /** Put the carried appliance where the spot says: one undo step with the run made or lengthened for it. @param {import("./appliances.js").Carried} what @param {NonNullable<typeof spot>} s */
 async function dropAppliance(what, s) {
   const x = placeAppliance(room, await cabinets(), what, s.run, s.t);
   if ("error" in x) return void (await ui.notify(x.error, { kind: "warning" }));
   applianceState.edit = x.appliance.id;
-  if (await rebuild(x.room, `${what.id == null ? "Add" : "Move"} ${x.appliance.name}`)) await ui.notify(`${x.appliance.name} is on run ${s.run.id}, wall ${wallName(s.run.wall)}.`);
+  if (await rebuildAppliance(x.room, `${what.id == null ? "Add" : "Move"} ${x.appliance.name}`)) await ui.notify(`${x.appliance.name} is on run ${s.run.id}, wall ${wallName(s.run.wall)}.`);
 }
 
 /** @param {import("./room.js").Cab} c @param {NonNullable<typeof spot>} s */
@@ -1834,8 +1902,8 @@ async function drop(c, s) {
   const title = `Place ${bareName(c.name)} on run ${s.run.id}`;
   if (s.made) {
     // A run started or joined here: the room and the cabinet move in one undo step.
-    const next = withRun(room, s.run);
     const moves = new Map([[c.id, s.frame]]);
+    const next = fitRuns(withRun(room, s.run), movedCabs(cabs, moves), cabs, s.run.id);
     const ok = await build(next, title, (b) => {
       b.transform([{ node: c.id }], /** @type {import("sawhorse").Transform} */ (moveTo(IDENTITY, me.world, s.frame)));
       relabel(b, movedCabs(cabs, moves), next);
@@ -2019,6 +2087,31 @@ const pickTool = guarded({
   },
 });
 await ui.registerTool(pickTool);
+
+// Measurements only. Match the live room group, even between a drop and the panel refresh.
+await plugin.answer("openings", async (data, from) => {
+  if (from.id !== "com.sawhorse3d.cabinet-generator" || groupId == null) return [];
+  if (data && typeof data === "object" && "ids" in data && "delta" in data && "group" in data && data.group === groupId &&
+      Array.isArray(data.ids) && data.ids.every(Number.isSafeInteger) && typeof data.delta === "number" && Number.isFinite(data.delta)) {
+    return checkSlide(room, await cabinets(), data.ids, data.delta);
+  }
+  if (data !== groupId) return [];
+  const { byRun } = membership(room, lastCabs);
+  return (room.appliances ?? []).map((a) => {
+    const list = byRun.get(a.run) ?? [];
+    const left = a.at - a.clear.left;
+    const right = a.at + a.width + a.clear.right;
+    return {
+      name: a.name, kind: a.kind, width: a.width, ...a.clear,
+      uppers: room.runs.filter((r) => r.over === a.id).flatMap((r) => (byRun.get(r.id) ?? []).filter((m) => {
+        const b = alongRun(room, r, m.cab);
+        return Math.abs(b.z0 - a.bottom - a.height - a.clear.above) <= TOL && Math.abs(b.z1 - r.bottom - r.height) <= TOL;
+      }).map((m) => m.cab.id)),
+      before: list.find((m) => Math.abs(m.t1 - left) <= TOL)?.cab.id ?? null,
+      after: list.find((m) => Math.abs(m.t0 - right) <= TOL)?.cab.id ?? null,
+    };
+  });
+});
 
 // --- Keeping up with the model -----------------------------------------------------------
 

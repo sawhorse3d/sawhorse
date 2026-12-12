@@ -871,7 +871,7 @@ test("cabinet generator: 45 changes in a row keep the cabinet editable; a row on
   await expect(page.locator(`[data-panel="${rows}"] [data-note="row"]`)).toContainText("Row of 2: Cabinet 1, Cabinet 2");
   await expect(page.locator(`[data-panel="${rows}"] [data-note="baseStatus"]`)).toContainText("Changes apply as you make them");
   await expect(page.locator(`[data-panel="${rows}"] [data-action="refit"]`)).toBeDisabled();
-  // Cabinet 2 made wider: the frame says the row has changed, and Fit to the row again fits it.
+  // Cabinet 2 made wider: its existing ladder grows in the same edit.
   await page.getByRole("tab", { name: "Outliner" }).click();
   await page.locator('.outline li[data-kind="instance"]', { hasText: "Cabinet 2" }).first().locator(".label").first().click();
   await page.getByRole("tab", { name: "Kitchen" }).click();
@@ -881,8 +881,7 @@ test("cabinet generator: 45 changes in a row keep the cabinet editable; a row on
   await page.getByRole("tab", { name: "Outliner" }).click();
   await page.locator('.outline li[data-kind="instance"]', { hasText: "Base frame 1" }).first().locator(".label").first().click();
   await page.getByRole("tab", { name: "Kitchen" }).click();
-  await expect(page.locator(`[data-panel="${rows}"] [data-note="baseStatus"]`)).toContainText("The row has changed");
-  await page.locator(`[data-panel="${rows}"] [data-action="refit"]`).click();
+  await expect(page.locator(`[data-panel="${rows}"] [data-action="refit"]`)).toBeDisabled();
   await expect(page.locator(`[data-panel="${rows}"] [data-note="baseStatus"]`)).toContainText("Changes apply as you make them");
   await expect(page.locator(`[data-panel="${rows}"] [data-note="row"]`)).toContainText(/ 54 in long/);
 });

@@ -45,12 +45,12 @@ test("a pantry at the end of a base run: one line, one button, and it stands on 
   await expect(finding(page, "Pantry 1 is tall and stands on base run A.")).toHaveCount(1);
 });
 
-test("a base cabinet deeper than its run: one note, one button makes the run that deep, and undo brings the note back", async ({ page }) => {
+test("a deeper base extends the run depth in the placement step and undo restores both", async ({ page }) => {
   test.setTimeout(180_000);
   await start(page, true);
   await drawRoom(page, 96, 30);
   await drawRunA(page, "57");
-  // A base cabinet 24 in wide and 25 in deep with its doors, on run A (24 in deep): deeper than its run, so the room says so once.
+  // A base cabinet 24 in wide and 25 in deep with its doors, on run A (24 in deep): the run and top follow it.
   await pick(page, "preset", "base");
   await type(page, "width", "24");
   // Typed depth is the box: the finished depth with the doors is 23/32 in more (25 in typed reads 25 23/32), so 24 9/32 reads 25 in.
@@ -59,13 +59,13 @@ test("a base cabinet deeper than its run: one note, one button makes the run tha
   await placeAt(page, 45, 3);
   await expect.poll(() => names(page)).toEqual(["A1 · Base 1"]);
 
-  await expect(finding(page, /is 25 in deep, deeper than run A \(24 in\)\./)).toHaveCount(1);
-  await fixButton(page, "Make run A 25 in deep").click();
-  await expect(hint(page)).toContainText("Run A is 25 in deep now.");
+  await openRoomSection(page, "runs");
+  const field = (id: string) => page.locator(`[data-panel="${roomPanel}"] [data-field="${id}"]`);
+  await field("editRun").selectOption("A");
+  await expect(field("runEditDepth")).toHaveValue(/^25\b/);
   await expect(finding(page, /deeper than run A/)).toHaveCount(0);
-
-  // One undo step puts the run's depth and the note back.
   await page.keyboard.press("Escape");
   await page.keyboard.press("Control+z");
-  await expect(finding(page, /is 25 in deep, deeper than run A \(24 in\)\./)).toHaveCount(1);
+  await expect.poll(() => names(page)).toEqual(["Base 1"]);
+  await expect(field("runEditDepth")).toHaveValue(/^24\b/);
 });

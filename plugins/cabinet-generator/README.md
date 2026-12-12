@@ -4,6 +4,8 @@ A sample Sawhorse plugin (plugin API 1). It builds a frameless (European-style) 
 
 ## Use it
 
+Enable Room layout to share appliance measurements. Cabinet generator asks for opening widths, clearances and neighbouring cabinet IDs, and checks the proposed row shift before changing a saved opening. Cabinet edits also refit the ladders underneath. Locked frames, added parts or overlapping ladders need attention first.
+
 The step-by-step guide, from a cabinet to the CAM job (shop setup, rows, base frames, the track saw, and what to change when a joint is too tight), is [CNC cabinets](../../docs/CNC-CABINETS.md). What follows is the plugin's own reference.
 
 1. Open the Plugins pane (the puzzle-piece tab at the end of the side panel) and click **Enable…** beside Cabinet generator. The dialog lists what it asks for: read the model, change the model, add a panel and a command, keep settings.

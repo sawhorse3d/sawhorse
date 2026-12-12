@@ -148,6 +148,12 @@ describe("inside corner", () => {
 });
 
 describe("obstaclesOf", () => {
+  it("a door hung at 71 in clears a 70 in fridge but catches a taller one", () => {
+    const upper: Cab = { id: 1, name: "Upper", width: 37 * IN, depth: 26 * IN, height: 22 * IN, world: { ...ID, translation: [0, 0, 71 * IN] } };
+    const fridge = (h: number) => obstaclesOf(upper, [], [{ name: "Fridge", min: [0, -4 * IN, 0], max: [36 * IN, 26 * IN, h * IN] }]);
+    expect(doorHit(leaf("left", 0, 18), fridge(70))).toBeNull();
+    expect(doorHit(leaf("left", 0, 18), fridge(72))).not.toBeNull();
+  });
   it("maps a neighbour beside the cabinet into its axes, with its front and turned flag", () => {
     const own = { id: 1, name: "Base 1", width: 15 * IN, depth: 23 * IN, height: 34 * IN, world: ID, ends: { left: [], right: [] } } as Cab;
     // A cabinet 15 in wide at x = 16 in, turned a quarter (its front faces +x).

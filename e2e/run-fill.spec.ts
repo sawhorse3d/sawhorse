@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { action, boxed, cutRows, drawRoom, drawRunA, empty, fld, generate, hint, near, note, panel, pick, placeAt, rows, selectCabinet, solidsNow, start, topNames, type } from "./kitchen";
 
 // Fill what is left on a run: a row on a Room layout run says how much is left over at each end and
-// offers what fits (Filler, Scribe filler, Make X wider, New cabinet), one undo step each. Run A is a
+// offers what fits (Filler, Scribe filler, Make X wider, New cabinet). Room then refits the slab. Run A is a
 // 36 in base run along wall 1 (y = 0), its left end (facing the wall) at x = 36 and its right end at
 // x = 0, so a row grows toward x = 0. Cabinets are 23 1/4 in deep with their backs on the wall and a
 // 23/32 in carcass; a filler is flush with the carcass front (y = 23 1/4), 23/32 thick.
@@ -53,7 +53,7 @@ async function rowOfTwo(page: Page, w1: string, w2: string, gapLeft: number) {
   await expect.poll(async () => await topNames(page)).toEqual(["A1 · Base 1", "A2 · Base 2"]);
 }
 
-test("fill what is left on a run: a filler at each end, then a wider cabinet; each one undo, and a left filler moves nothing", async ({ page }) => {
+test("fill what is left on a run: a filler at each end, then a wider cabinet; the slab follows without moving the other cabinet", async ({ page }) => {
   test.setTimeout(240_000);
   // 4 in from the run's left end, then 12 + 12 in: 4 in left over at the left end, 36 - 4 - 24 = 8 in at the right.
   await rowOfTwo(page, "12", "12", 4);
@@ -68,6 +68,19 @@ test("fill what is left on a run: a filler at each end, then a wider cabinet; ea
   await expect(fill(page, "right", "wider")).toHaveText("Make A2 · Base 2 8 in wider");
   await expect(fill(page, "left", "wider")).toHaveText("Make A1 · Base 1 4 in wider");
   const start0 = await shape(page);
+  const top = "8,0,34.5,32,25,36";
+  const afterFit = async (slab: string) => {
+    await expect.poll(() => shape(page)).toContain(slab);
+    const changes = diff(start0, await shape(page));
+    expect(changes.lost).toContain(top);
+    return { lost: changes.lost.filter((s) => s !== top), added: changes.added.filter((s) => s !== slab) };
+  };
+  const undoFitAndEdit = async () => {
+    await undo(page);
+    await expect.poll(() => shape(page)).toContain(top);
+    await undo(page);
+    await expect.poll(() => shape(page)).toEqual(start0);
+  };
 
   // Right end, Filler: Base 2 gets a Right filler exactly 8 in wide, at x from 0 to 8; the line is gone; the left stays.
   await fill(page, "right", "filler").click();
@@ -75,12 +88,12 @@ test("fill what is left on a run: a filler at each end, then a wider cabinet; ea
   near((await cutRows(page)).find((r) => r.name === "Right filler")!.size[1], 8);
   await expect(line(page, "right")).toHaveCount(0);
   await expect(line(page, "left")).toHaveText(/^Run A: 4( in)? left over at the left end$/);
-  let d = diff(start0, await shape(page));
+  let d = await afterFit("0,0,34.5,32,25,36");
   expect(d.lost).toEqual([]);
   expect(d.added.length).toBe(1);
   expect(boxed(await solidsNow(page), [0, 23.25 - T, null, 8, 23.25, null]).length).toBe(1);
-  // One Undo restores it.
-  await undo(page);
+  // Undo the slab, then the filler.
+  await undoFitAndEdit();
   await expect.poll(async () => (await cutRows(page)).filter((r) => r.name === "Right filler").length).toBe(0);
   expect(await shape(page)).toEqual(start0);
   await selectCabinet(page, "Base 2");
@@ -93,14 +106,14 @@ test("fill what is left on a run: a filler at each end, then a wider cabinet; ea
   near((await cutRows(page)).find((r) => r.name === "Left filler")!.size[1], 4);
   await expect(line(page, "left")).toHaveCount(0);
   await expect(line(page, "right")).toHaveText(/^Run A: 8( in)? left over at the right end$/);
-  d = diff(start0, await shape(page));
+  d = await afterFit("8,0,34.5,36,25,36");
   expect(d.lost).toEqual([]);
   expect(d.added.length).toBe(1);
   // The strip is at x from 32 to 36 (the run's left end), flush with the carcass front.
   expect(boxed(await solidsNow(page), [32, 23.25 - T, null, 36, 23.25, null]).length).toBe(1);
   expect(boxed(await solidsNow(page), [32 - T, 0, 0, 32, 23.25, 34.5]).length).toBe(1);
   expect(boxed(await solidsNow(page), [8, 0, 0, 8 + T, 23.25, 34.5]).length).toBe(1);
-  await undo(page);
+  await undoFitAndEdit();
   await expect.poll(async () => (await cutRows(page)).filter((r) => r.name === "Left filler").length).toBe(0);
   expect(await shape(page)).toEqual(start0);
   await selectCabinet(page, "Base 2");
@@ -112,14 +125,13 @@ test("fill what is left on a run: a filler at each end, then a wider cabinet; ea
   expect(boxed(await solidsNow(page), [0, 0, 0, T, 23.25, 34.5]).length).toBe(1);
   expect(boxed(await solidsNow(page), [20 - T, 0, 0, 20, 23.25, 34.5]).length).toBe(1);
   expect(boxed(await solidsNow(page), [32 - T, 0, 0, 32, 23.25, 34.5]).length).toBe(1);
-  d = diff(start0, await shape(page));
+  d = await afterFit("0,0,34.5,32,25,36");
   // Only Base 2's own parts differ (all at x below 20); A1's did not change.
   expect(d.lost.every((s) => Number(s.split(",")[3]) <= 20.0001)).toBe(true);
   expect(d.added.every((s) => Number(s.split(",")[3]) <= 20.0001)).toBe(true);
   const cabinetSolids = (await solidsNow(page)).filter((s) => s.max[2] < 35 && s.max[2] > 1);
   near(Math.min(...cabinetSolids.map((s) => s.min[0])), 0);
-  await undo(page);
-  await expect.poll(async () => (await shape(page)).join("|")).toBe(start0.join("|"));
+  await undoFitAndEdit();
 });
 
 test("a 12 in gap offers a new cabinet: it sets the width and Place, and generates nothing", async ({ page }) => {
@@ -143,8 +155,8 @@ test("a 12 in gap offers a new cabinet: it sets the width and Place, and generat
   expect(await topNames(page)).toEqual(["A1 · Base 1", "A2 · Base 2"]);
   expect(await shape(page)).toEqual(before);
   // Generate adds it, 12 in wide, filling the run to its end.
-  await generate(page, "Base 3");
-  expect(await topNames(page)).toEqual(["A1 · Base 1", "A2 · Base 2", "Base 3"]);
+  await action(page, panel, "generate").click();
+  await expect.poll(() => topNames(page)).toEqual(["A1 · Base 1", "A2 · Base 2", "A3 · Base 3"]);
   expect(boxed(await solidsNow(page), [0, 0, 0, T, 23.25, 34.5]).length).toBe(1);
   const cabinetSolids = (await solidsNow(page)).filter((s) => s.max[2] < 35 && s.max[2] > 1);
   near(Math.min(...cabinetSolids.map((s) => s.min[0])), 0);

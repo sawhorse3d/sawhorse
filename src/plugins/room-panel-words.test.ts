@@ -21,7 +21,7 @@ vi.mock("sawhorse", () => {
           }
         : any(),
   });
-  return { events: any(), model: any(), storage: { app: store, document: store }, ui, units: { system: () => "frac-in", format: (m: number) => `${(m / 0.0254).toFixed(3)} in` } };
+  return { plugin: any(), events: any(), model: any(), storage: { app: store, document: store }, ui, units: { system: () => "frac-in", format: (m: number) => `${(m / 0.0254).toFixed(3)} in` } };
 });
 
 async function drive() {

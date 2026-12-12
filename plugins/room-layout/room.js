@@ -131,6 +131,7 @@ export function withProject(d, project) {
 export function runWants(r, h) {
   /** @type {{ height?: number, bottom?: number }} */
   const w = {};
+  if (r.kind === "wall" && r.over != null) return w;
   const [height, bottom] = r.kind === "base" ? [h.cabinetTop, null] : r.kind === "wall" ? [h.upperHeight, h.upperBottom] : [h.tallTop, null];
   if (Math.abs(r.height - height) > TOL) w.height = height;
   if (bottom != null && Math.abs(r.bottom - bottom) > TOL) w.bottom = bottom;
@@ -1762,7 +1763,7 @@ export function check(room, cabs, fmt, project = null, frames = []) {
     if (!p.fits) {
       const taken = block.reduce((s, [a, b]) => s + (b - a), 0);
       out.push({ tone: "error", text: `Run ${r.id} is ${fmt(p.short)} short: its cabinets are ${fmt(sum)} on ${fmt(length)}${taken > TOL ? `, ${fmt(taken)} of it taken by other cabinets` : ""}. Make one narrower, or take one off.` });
-    } else if (past.length) out.push({ tone: "error", text: `${past.map((m) => m.label).join(", ")} ${past.length === 1 ? "sticks" : "stick"} out past run ${r.id}'s end.`, ...(past.some((m) => held.has(m.cab.id)) ? {} : { fix: { kind: /** @type {const} */ ("pack"), run: r.id } }) });
+    } else if (past.length) out.push({ tone: "error", text: `${past.map((m) => m.label).join(", ")} ${past.length === 1 ? "sticks" : "stick"} out past run ${r.id}'s end.`, ...(!p.moves || past.some((m) => held.has(m.cab.id)) ? {} : { fix: { kind: /** @type {const} */ ("pack"), run: r.id } }) });
     else if (list.length) {
       // What is free: the run less its cabinets and what stands in its way. Pack is offered once, on
       // the first space that is not at the right end, and only when it would move a cabinet.
@@ -1892,7 +1893,11 @@ export function check(room, cabs, fmt, project = null, frames = []) {
       for (const m of byRun.get(r.id) ?? []) {
         const a = alongRun(room, r, m.cab);
         if (r.kind !== "base" && a.z1 > heights.upperTop + TOL) out.push({ tone: "warning", text: `${m.label} is ${fmt(a.z1 - heights.upperTop)} above the project's upper top (${fmt(heights.upperTop)}, where the uppers stop).` });
-        if (r.kind === "wall" && Math.abs(a.z0 - heights.upperBottom) > TOL) out.push({ tone: "warning", text: `${m.label}'s bottom is at ${fmt(a.z0)}, the project's uppers start at ${fmt(heights.upperBottom)}.` });
+        if (r.kind === "wall") {
+          const ap = room.appliances?.find((x) => x.id === r.over);
+          const bottom = ap ? ap.bottom + ap.height + ap.clear.above : heights.upperBottom;
+          if (Math.abs(a.z0 - bottom) > TOL) out.push({ tone: "warning", text: ap ? `${m.label}'s bottom is at ${fmt(a.z0)}. Allow ${fmt(bottom)} above the floor for ${ap.name.toLowerCase()}.` : `${m.label}'s bottom is at ${fmt(a.z0)}, the project's uppers start at ${fmt(bottom)}.` });
+        }
         if (r.kind === "base" && !tallOn.has(m.cab.id) && Math.abs(a.z1 - heights.cabinetTop) > TOL) out.push({ tone: "warning", text: `${m.label}'s top is at ${fmt(a.z1)}, the project's base cabinets stop at ${fmt(heights.cabinetTop)}.` });
       }
   }
