@@ -24,7 +24,7 @@ describe("StartCard", () => {
     expect(d.onProjectSetup).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Draw the room" }));
     fireEvent.click(screen.getByRole("button", { name: "Make cabinets" }));
-    expect(go.mock.calls).toEqual([["plugins"], ["plugins"]]);
+    expect(go.mock.calls).toEqual([["room"], ["cabinet"]]);
     fireEvent.click(screen.getByRole("button", { name: "Nest and save files" }));
     expect(go).toHaveBeenLastCalledWith("cutlist");
     fireEvent.click(screen.getByRole("button", { name: "Build plans" }));

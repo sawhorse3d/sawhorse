@@ -11,7 +11,7 @@ import type { DocState, Entity } from "../kernel/types";
 import { selectionLookup } from "../lib/entities";
 import { DRAG_PX } from "../lib/gesture";
 import { chain, graphOf } from "../lib/scope";
-import { StartCard, type StartCardData } from "./StartCard";
+import { StartCard, type StartCardData, type StartDestination } from "./StartCard";
 import { PanelGlyph } from "./glyphs";
 
 export type OutlinerAction =
@@ -205,7 +205,7 @@ export interface OutlinerProps {
   /** The shop's start card, shown under the empty state (none: no card). */
   start?: StartCardData;
   /** Bring a side-panel tab forward (the start card's steps). */
-  goPane?: (pane: "plugins" | "cutlist") => void;
+  goPane?: (destination: StartDestination) => void;
   /** #117: rows dragged onto a group row (into it), onto another row (beside it, into what
    * holds it) or onto the empty space below the rows (`null`: out to the model). */
   onMove?: (rows: OutlineRow[], into: number | null) => void;

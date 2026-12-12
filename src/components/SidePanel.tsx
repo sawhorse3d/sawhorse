@@ -119,6 +119,12 @@ export interface SidePanelProps {
 
 export function SidePanel({ credits, renderOn = true, capture, focusRender = 0, outliner, tags, focusTags = 0, cutlist, materials, styles, focusMaterials = 0, plugins, focusPlugins = 0, onPane }: SidePanelProps) {
   const [pane, setPane] = useState<PaneId>(storedPane);
+  const [kitchenRequest, setKitchenRequest] = useState<PluginsPaneProps["request"]>();
+  const fromStart: OutlinerProps["goPane"] = (destination) => {
+    if (destination === "cutlist") return setPane("cutlist");
+    setKitchenRequest({ destination });
+    setPane("plugins");
+  };
   // Lane 20: the panel's width, dragged on its left edge or set by the Cut list's Wide.
   const [width, setWidthState] = useState(() => clampSideWidth(storedSideWidth(), windowWidth()));
   const setWidth = useCallback((w: number) => {
@@ -255,7 +261,7 @@ export function SidePanel({ credits, renderOn = true, capture, focusRender = 0, 
         <h3>
           Outliner <small>groups and components</small>
         </h3>
-        <Outliner {...outliner} goPane={setPane} />
+        <Outliner {...outliner} goPane={fromStart} />
         <p className="note">Double-click in the model to edit in place (Esc leaves). Double-click a name to rename. Right-click for Make Group, Make Component, Make Unique, Explode, Lock.</p>
       </section>
 
@@ -293,7 +299,7 @@ export function SidePanel({ credits, renderOn = true, capture, focusRender = 0, 
       ) : null}
 
       <section className="pane" id="pane-plugins" role="tabpanel" aria-labelledby="tab-plugins" hidden={pane !== "plugins"}>
-        <PluginsPane {...plugins} focusManage={focusPlugins} shown={pane === "plugins"} />
+        <PluginsPane {...plugins} request={kitchenRequest} focusManage={focusPlugins} shown={pane === "plugins"} />
       </section>
     </aside>
   );

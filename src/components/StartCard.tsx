@@ -68,8 +68,10 @@ export function specLines(setup: ProjectSetup | null, metric: boolean): string[]
   return out;
 }
 
+export type StartDestination = "room" | "cabinet" | "cutlist";
+
 /** The shop's path on an empty model: five steps, each a way to the place that does it. */
-export function StartCard({ start, go }: { start: StartCardData; go?: (pane: "plugins" | "cutlist") => void }) {
+export function StartCard({ start, go }: { start: StartCardData; go?: (destination: StartDestination) => void }) {
   const [hidden, setHidden] = useState(storedHidden);
   if (hidden) return null;
   const hide = () => {
@@ -96,12 +98,12 @@ export function StartCard({ start, go }: { start: StartCardData; go?: (pane: "pl
           {start.setup ? <span data-testid="start-setup">✓ {machineLine(start.setup, start.metric)}</span> : null}
         </li>
         <li>
-          <button type="button" className="btn" onClick={() => go?.("plugins")}>
+          <button type="button" className="btn" onClick={() => go?.("room")}>
             Draw the room
           </button>
         </li>
         <li>
-          <button type="button" className="btn" onClick={() => go?.("plugins")}>
+          <button type="button" className="btn" onClick={() => go?.("cabinet")}>
             Make cabinets
           </button>
         </li>

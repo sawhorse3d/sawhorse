@@ -4,6 +4,11 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (Kitchen shortcuts, 2026-12-12)
+
+- **Draw the room** and **Make cabinets** open the matching Kitchen section, even if you folded it. On first use, enable the tool there after reviewing its permissions. Room and Cabinet stay in the same order whichever you enable first.
+- The Kitchen and Cut list shortcuts fill the available width. **Plugins** stays highlighted when you jump to a short plugin list, and **Manage Plugins…** waits for the list on first use.
+
 ### Changed (Side panel: fewer steps, 2026-12-11)
 
 - **The Kitchen tab has a jump bar.** Chips at its top (Room, Cabinet, Rows, Plugins) bring that panel up, opened, in one click, and the chip of the panel you are reading is lit. The tab was one long scroll of about 4,000 px: the Cabinet panel sat under the Room panel, and the plugin list under both. The bar stays at the top while the panels scroll. Nothing else in the panels moved.
