@@ -2,14 +2,21 @@
 // plugin's name, then every plugin the app knows (bundled samples, installed, loaded) with
 // its state, permissions and last error, and Enable / Disable, Reload, Open folder
 // (desktop), Uninstall and the developer console (the plugin's log lines).
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, useEffect, useMemo, useRef, useState } from "react";
 import { pluginsItems } from "../../packages/plugin-api/src/asks.ts";
 import { PERMISSION_TEXT, type Permission } from "../../packages/plugin-api/src/manifest.ts";
 import { CABINET_PLUGIN, ROOM_PLUGIN } from "../cam/project";
 import type { PanelState, PluginEntry, PluginManager, PluginStatus } from "../plugins/manager";
 import type { UnitSystem } from "../lib/units";
 import { JumpBar, useJumps } from "./JumpBar";
-import { PluginPanel } from "./PluginPanel";
+import { PluginPanel, type PluginPanelProps } from "./PluginPanel";
+import { Deferred } from "./Deferred";
+import { TOOL_GLYPHS } from "./glyphs";
+import type { ToolId } from "../lib/tools";
+import type { PanelField } from "../plugins/panel";
+
+const CabinetEditor = lazy(() => import("./CabinetEditor"));
+const PLACE = `plugin:${ROOM_PLUGIN}/place`;
 
 export interface PluginsPaneProps {
   manager: PluginManager;
@@ -19,10 +26,12 @@ export interface PluginsPaneProps {
   desktop: boolean;
   canLoadFolder: boolean;
   onEnable: (id: string) => void;
+  toolId?: ToolId;
+  onTool?: (id: ToolId) => void;
   onInstall: (session: boolean) => void;
   onLoadFolder: () => void;
   onStatus: (text: string, kind: "info" | "warning" | "error") => void;
-  /** Bumped to bring the plugin list up (Manage Plugins…, an install): it sits under the panels. */
+  /** Bumped to show plugin management from the menu or after an install. */
   focusManage?: number;
   /** A new request for each click, including a second visit to the same tool. */
   request?: { destination: "room" | "cabinet" };
@@ -178,6 +187,15 @@ function sections(panels: Map<string, PanelState>, entries: PluginEntry[]) {
   return result;
 }
 
+// The Room tool owns these controls. Use its live fields and handlers so adding
+// and moving an appliance still goes through the same validation and undo step.
+function applianceFields(fields: PanelField[]) {
+  const start = fields.findIndex((f) => f.type === "section" && f.id === "appliances" && f.value);
+  if (start < 0) return fields;
+  const end = fields.findIndex((f, i) => i > start && f.type === "section");
+  return fields.slice(start + 1, end < 0 ? undefined : end);
+}
+
 export function PluginsPane(props: PluginsPaneProps) {
   const { manager, units, version } = props;
   const { entries, panels } = useMemo(() => {
@@ -185,9 +203,28 @@ export function PluginsPane(props: PluginsPaneProps) {
     return { entries, panels: sections(manager.panels, entries) };
   }, [manager, version]);
   const loading = manager.samplesPending();
-  const { bar, place, go, here } = useJumps([...panels.map((p) => p.key), MANAGE]);
+  const { bar, place, go, here } = useJumps([...panels.map((p) => p.key), MANAGE], true);
+  const bundled = (id: string) => entries.find((e) => e.id === id && e.source === "bundled");
+  const layout = bundled(ROOM_PLUGIN);
+  const room = layout && manager.panels.get(tasks.room.key);
+  const cabinet = bundled(CABINET_PLUGIN) && manager.panels.get(tasks.cabinet.key);
+  const [appliances, setAppliances] = useState(false);
+  const appliance = room?.fields.find((f) => f.type === "section" && f.id === "appliances");
+  const showAppliances = appliances && appliance?.type === "section" && appliance.value;
+  const jump = (key: string) => {
+    setAppliances(false);
+    go(key);
+  };
+  const showPicker = () => {
+    if (appliance?.type !== "section" || appliance.disabled) return;
+    if (props.toolId !== "select") props.onTool?.("select");
+    setAppliances(true);
+    if (!appliance.value) void manager.panelEvent(tasks.room.key, "change", "appliances", true);
+    go(tasks.room.key);
+  };
   const { focusManage = 0, shown = true } = props;
   const managed = useRef(focusManage);
+  const firstVisit = useRef(true);
   const visited = useRef<PluginsPaneProps["request"]>();
   const { request } = props;
   const target = request && tasks[request.destination].key;
@@ -197,65 +234,109 @@ export function PluginsPane(props: PluginsPaneProps) {
   const waiting = loading || (!entries.length && !panels.length);
   useEffect(() => {
     if (!shown || waiting) return;
+    const initial = firstVisit.current;
+    firstVisit.current = false;
     if (focusManage !== managed.current) {
       managed.current = focusManage;
       visited.current = request;
       go(MANAGE);
     } else if (request && request !== visited.current) {
       visited.current = request;
+      setAppliances(false);
       go(ready && target ? target : MANAGE);
+    } else if (initial && entries.length && panels.length) {
+      // A browser can stay snapped to the plugin list when the tools load before it.
+      go((panels.find((p) => "panel" in p) ?? panels[0]).key, false);
     }
-  }, [focusManage, shown, waiting, request, target, ready, go]);
+  }, [focusManage, shown, waiting, request, target, ready, go, panels, entries.length]);
   return (
     <div className="plugins">
       {panels.length ? (
-        <JumpBar bar={bar} go={go} here={here} jumps={[...panels.map((p) => ({ key: p.key, title: p.title })), { key: MANAGE, title: "Plugins" }]} />
+        <JumpBar bar={bar} go={jump} here={here} jumps={[...panels.map((p) => ({ key: p.key, title: p.title })), { key: MANAGE, title: "Plugins" }]}>
+          {cabinet && layout?.pkg && layout.status === "disabled" && (
+            <div className="kitchen-tools">
+              <button type="button" onClick={() => props.onEnable(ROOM_PLUGIN)}>Enable placement and appliances…</button>
+            </div>
+          )}
+          {props.onTool && room && manager.tools.has(PLACE) && (
+            <div className="kitchen-tools" role="group" aria-label="Cabinet tools">
+              {cabinet && (
+                <button type="button" title="Select a cabinet to edit it" aria-pressed={props.toolId === "select" && here === tasks.cabinet.key}
+                  onClick={() => { props.onTool?.("select"); jump(tasks.cabinet.key); }}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">{TOOL_GLYPHS.select}</svg>Edit
+                </button>
+              )}
+              <button type="button" title="Place the selected cabinet or pick one in the model" aria-pressed={props.toolId === PLACE} onClick={() => props.onTool?.(PLACE)}>
+                <svg viewBox="0 0 24 24" aria-hidden="true">{TOOL_GLYPHS.move}</svg>Place
+              </button>
+              {appliance?.type === "section" && (
+                <button type="button" disabled={appliance.disabled} aria-pressed={here === tasks.room.key && !!showAppliances} onClick={showPicker}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h14v20H5zM5 10h14M8 6v2m0 5v3" /></svg>Appliances
+                </button>
+              )}
+            </div>
+          )}
+        </JumpBar>
       ) : (
         <h3>Plugins</h3>
       )}
-      {panels.map((p) => {
-        const pluginName = "panel" in p ? p.panel.pluginName : p.setup.name;
-        return (
-          <details className="plugin-section" key={p.key} open data-panel={"panel" in p ? p.key : undefined} data-jump={p.key} ref={place(p.key)}>
-            <summary>
-              <b>{p.title}</b> {pluginName !== p.title ? <small>{pluginName}</small> : null}
-            </summary>
-            {"panel" in p ? (
-              <PluginPanel panelKey={p.key} fields={p.panel.fields} units={units} onChange={(id, v) => void manager.panelEvent(p.key, "change", id, v)} onAction={(id) => manager.panelEvent(p.key, "action", id)} />
+      <div className="kitchen-pages">
+        {panels.map((p) => {
+          const picker = p.key === tasks.room.key && showAppliances;
+          const editor: PluginPanelProps | null = "panel" in p ? {
+            panelKey: p.key, fields: picker ? applianceFields(p.panel.fields) : p.panel.fields, units,
+            onChange: (id, v) => void manager.panelEvent(p.key, "change", id, v),
+            onAction: (id) => manager.panelEvent(p.key, "action", id),
+          } : null;
+          const pluginName = "panel" in p ? p.panel.pluginName : p.setup.name;
+          return (
+            <details className="plugin-section" key={p.key} open data-panel={"panel" in p ? p.key : undefined} data-jump={p.key} ref={place(p.key)}>
+              <summary>
+                <b>{picker ? "Appliances" : p.title}</b> {pluginName !== p.title ? <small>{pluginName}</small> : null}
+              </summary>
+              {"setup" in p ? (
+                <div className="kitchen-setup">
+                  <span>{p.hint}</span>
+                  <button type="button" className="btn primary" disabled={p.setup.enabled} onClick={() => props.onEnable(p.setup.id)}>
+                    {p.setup.enabled ? "Starting…" : `Enable ${p.title}…`}
+                  </button>
+                </div>
+              ) : editor && p.key === cabinet?.key ? (
+                <Deferred what="Cabinet editor" fallback={<p className="note">Loading cabinet settings…</p>} fail={(text) => props.onStatus(text, "error")}>
+                  <CabinetEditor {...editor} />
+                </Deferred>
+              ) : editor && (
+                <div className="kitchen-body" key={picker ? "appliances" : "panel"}>
+                  <PluginPanel {...editor} />
+                </div>
+              )}
+            </details>
+          );
+        })}
+        <div className="plugin-manage" data-jump={MANAGE} tabIndex={-1} ref={place(MANAGE)}>
+          <h4>Manage plugins</h4>
+          {loading ? <p className="note">Loading the sample plugins…</p> : null}
+          <ul className="plugin-list">
+            {entries.map((e) => (
+              <Row key={e.id} e={e} props={props} />
+            ))}
+          </ul>
+          <div className="btnrow">
+            <button type="button" className="btn" data-do="install" onClick={() => props.onInstall(false)}>
+              Install from .zip…
+            </button>
+            {props.canLoadFolder ? (
+              <button type="button" className="btn" data-do="load-folder" onClick={props.onLoadFolder}>
+                Load unpacked folder…
+              </button>
             ) : (
-              <div className="kitchen-setup">
-                <span>{p.hint}</span>
-                <button type="button" className="btn primary" disabled={p.setup.enabled} onClick={() => props.onEnable(p.setup.id)}>
-                  {p.setup.enabled ? "Starting…" : `Enable ${p.title}…`}
-                </button>
-              </div>
+              <button type="button" className="btn" data-do="load-session" onClick={() => props.onInstall(true)}>
+                Load from .zip for this session…
+              </button>
             )}
-          </details>
-        );
-      })}
-      <div className="plugin-manage" data-jump={MANAGE} ref={place(MANAGE)}>
-        <h4>Manage plugins</h4>
-        {loading ? <p className="note">Loading the sample plugins…</p> : null}
-        <ul className="plugin-list">
-          {entries.map((e) => (
-            <Row key={e.id} e={e} props={props} />
-          ))}
-        </ul>
-        <div className="btnrow">
-          <button type="button" className="btn" data-do="install" onClick={() => props.onInstall(false)}>
-            Install from .zip…
-          </button>
-          {props.canLoadFolder ? (
-            <button type="button" className="btn" data-do="load-folder" onClick={props.onLoadFolder}>
-              Load unpacked folder…
-            </button>
-          ) : (
-            <button type="button" className="btn" data-do="load-session" onClick={() => props.onInstall(true)}>
-              Load from .zip for this session…
-            </button>
-          )}
+          </div>
+          <p className="note">Plugins run in their own sandboxes and can do only what they asked for when you enabled them.</p>
         </div>
-        <p className="note">Plugins run in their own sandboxes and can do only what they asked for when you enabled them.</p>
       </div>
     </div>
   );

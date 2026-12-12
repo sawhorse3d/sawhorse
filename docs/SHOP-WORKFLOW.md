@@ -4,6 +4,13 @@ Each step: where to click, what you get, and the section of the long guide that 
 
 On an empty model, choose **Draw the room** or **Make cabinets** in the Outliner. Each opens its section in **Kitchen**. On first use, click **Enable Room layout…** or **Enable Cabinet…**, review the permissions and choose **Enable**. Press Tab after a jump to reach the first control in that section.
 
+Once both tools are on, **Room**, **Cabinet**, **Rows** and **Plugins** each fill the sidebar. Try this sequence while building a run.
+
+- In **Cabinet > Overview**, pick **Start from**. Use **Size** or **Layout** to change the design. Check the name and the message by **Generate** at the bottom.
+- Press **Place** above the editor. Move the selected cabinet to the run and click to put it down. Press **Edit** to return to selection and change its settings in place.
+- Press **Appliances**. Choose the kind, then place it in the model or add it to a run. **Edit** returns to your cabinet settings. Check the cabinet name before making another change.
+- To start the next cabinet, use **New cabinet** at the bottom. **Add another like this** makes a copy.
+
 1. **Project setup.** Click **Shop > Project setup…** (or the machine chip at the top right). Answer the hardware questions (the machine, the router or spindle). Under **Stock**, name each carcass sheet and type its caliper thickness. On the **Cabinets** step, under **Base**, pick **Toe kick in each cabinet** or **Ladder base, no toe kicks**. Further down, under the **Edges** heading, pick **Laminate facing** if you face edges with laminate. Click **Apply**.
    You get: the sheets, CNC setup and the new-cabinet thicknesses set once, as one undo step.
    Guide: [Set up your shop once](CNC-CABINETS.md#set-up-your-shop-once).
@@ -12,11 +19,11 @@ On an empty model, choose **Draw the room** or **Make cabinets** in the Outliner
    You get: walls, runs lettered A, B, C, and openings, all on the room's tags.
    Guide: [Lay out the whole kitchen](CNC-CABINETS.md#lay-out-the-whole-kitchen).
 
-3. **Make cabinets.** In **Kitchen > Cabinet**, pick **Start from**, for example **Base · door and shelf**. Under **4 · Materials**, pick **Sheet**. Click **Generate** (the button says where the cabinet goes). The new cabinet is selected, so the panel now edits it. To make the next one, press **New cabinet** at the top of the panel (or click empty space), then pick **Start from** and click **Generate** again. For a row, pick **Where it goes** > **Right of** or **Left of** the last cabinet. Around a corner, pick **Around the corner, right of the row** (or left). For a dead corner, pick **Closing a dead corner, right of X** or **left**. For a blind end, pick **Blind corner base · door, blind right** under **Start from**, or set **11 · Ends, fillers and openings > Blind corner**.
+3. **Make cabinets.** In **Kitchen > Cabinet**, pick **Start from**, for example **Base · door and shelf**. Under **4 · Materials**, pick **Sheet**. Click **Generate** (the button says where the cabinet goes). The new cabinet is selected, so the panel now edits it. To make the next one, press **New cabinet** at the bottom of the editor (or click empty space), then pick **Start from** and click **Generate** again. For a row, pick **Where it goes** > **Right of** or **Left of** the last cabinet. Around a corner, pick **Around the corner, right of the row** (or left). For a dead corner, pick **Closing a dead corner, right of X** or **left**. For a blind end, pick **Blind corner base · door, blind right** under **Start from**, or set **11 · Ends, fillers and openings > Blind corner**.
    You get: a cabinet, selected. Each later change rebuilds it in place until you press **New cabinet**.
    Guide: [Make and edit a cabinet](CNC-CABINETS.md#make-and-edit-a-cabinet), [Build a row of cabinets](CNC-CABINETS.md#build-a-row-of-cabinets), [Blind corner base](CNC-CABINETS.md#blind-corner-base).
 
-4. **Put them on runs.** Select the cabinet. In the **Room layout** panel, open **Cabinets** and click **Place a cabinet** (or the **Place** tool). Click the cabinet, then move it over the run and click to drop it. Or, for a cabinet on no run, press **Add Base 3 to run A**: it goes to the first free space that fits. Read the check at the top of the room panel. For space left over at a run's end, open **Rows and base frames** and press **Filler**, **Scribe filler**, **Make X wider**, **End panel** or **New cabinet**.
+4. **Put them on runs.** Select the cabinet. Click **Place** above the editor, move the selected cabinet over the run and click to drop it. Or, for a cabinet on no run, press **Add Base 3 to run A**: it goes to the first free space that fits. Read the check at the top of the room panel. For space left over at a run's end, open **Rows and base frames** and press **Filler**, **Scribe filler**, **Make X wider**, **End panel** or **New cabinet**.
    To hang uppers over a row: select one of its cabinets and press **Uppers over it** (one upper per base cabinet, at the project's heights); then press **Make run B for them** in the Room panel.
    You get: each cabinet on its run, labelled (for example **A1 · Base 1**). Red lines in the check are things that do not fit.
    Guide: [Lay out the whole kitchen](CNC-CABINETS.md#lay-out-the-whole-kitchen), [End panels, fillers and appliance openings](CNC-CABINETS.md#end-panels-fillers-and-appliance-openings).
