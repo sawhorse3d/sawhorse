@@ -92,6 +92,8 @@ test("the measurements box clears after undo and redo", async ({ page }) => {
   await page.keyboard.press("p");
   await page.keyboard.type("12");
   await page.keyboard.press("Enter");
+  // #170: wait for the extrude itself; data-watertight is "true" already while the model is only a sketch.
+  await expect(vp).toHaveAttribute("data-objects", "1");
   await expect(vp).toHaveAttribute("data-watertight", "true");
   // The tape shows what it measured...
   await page.keyboard.press("t");

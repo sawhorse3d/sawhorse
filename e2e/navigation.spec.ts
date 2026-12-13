@@ -103,6 +103,8 @@ test("Shift+Z zooms to the model's extents; views and the projection toggle", as
   await page.keyboard.press("p");
   await page.keyboard.type("12");
   await page.keyboard.press("Enter");
+  // #170: wait for the extrude itself; data-watertight is "true" already while the model is only a sketch.
+  await expect(vp).toHaveAttribute("data-objects", "1");
   await expect(vp).toHaveAttribute("data-watertight", "true");
   await page.keyboard.press("Escape");
   const fitted = await cam(page);

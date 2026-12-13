@@ -28,6 +28,8 @@ test("measure, place a guide from an edge, snap to its crossing, dimension, eras
   await page.keyboard.press("p");
   await page.keyboard.type("12");
   await page.keyboard.press("Enter");
+  // #170: wait for the extrude itself; data-watertight is "true" already while the model is only a sketch.
+  await expect(vp).toHaveAttribute("data-objects", "1");
   await expect(vp).toHaveAttribute("data-watertight", "true");
 
   // Measure the top's right edge: 16 in.

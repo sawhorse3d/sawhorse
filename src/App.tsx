@@ -1845,11 +1845,13 @@ export function App() {
       setHover(null);
       // Typing that began for this very tool while its key was on its way ("p" then "6"
       // faster than the switch) stays; anything else gives way to the tool's default.
-      if (!(live.current.vcbEditing && live.current.vcbFor === id)) {
+      // #170: so does typing for a tool whose key is still on its way behind this switch.
+      const forLater = live.current.vcbEditing && live.current.vcbFor !== null && live.current.vcbFor !== id && live.current.vcbFor === pendingToolRef.current;
+      if (!forLater && !(live.current.vcbEditing && live.current.vcbFor === id)) {
         live.current.vcbEditing = false;
         setVcb(defaultValue(id, live.current.units));
       }
-      live.current.vcbFor = null;
+      if (!forLater) live.current.vcbFor = null;
       const next = toolFor(id);
       activeRef.current = next;
       next?.activate();
@@ -2980,7 +2982,9 @@ export function App() {
       const t = toolForKey(e.key);
       if (t) {
         e.preventDefault();
-        if (t.id !== toolIdRef.current) pendingToolRef.current = t.id;
+        // #170: compared with the tool to be active once the keys still on their way have
+        // switched ("p" waiting, then "r" while Rect is still active: Rect is to come).
+        if (t.id !== (pendingToolRef.current ?? toolIdRef.current)) pendingToolRef.current = t.id;
         void afterPointer(() => {
           if (pendingToolRef.current === t.id) pendingToolRef.current = null;
           // The active tool's key again switches its variant (Rect / Rotated Rect, ...).

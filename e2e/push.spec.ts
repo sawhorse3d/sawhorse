@@ -27,6 +27,9 @@ async function box(page: Page) {
   await page.keyboard.press("p");
   await page.keyboard.type("12");
   await page.keyboard.press("Enter");
+  // #170: wait for the extrude itself; data-watertight is "true" already while the model is
+  // only a sketch, and a tool key pressed then waits for the extrude.
+  await expect(vp).toHaveAttribute("data-objects", "1");
   await expect(vp).toHaveAttribute("data-watertight", "true");
   return vp;
 }

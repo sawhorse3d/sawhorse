@@ -94,3 +94,170 @@ describe("a click or a drag, by how far the pointer went", () => {
     }
   });
 });
+
+// #170: a move that is still waiting when a press, a release or a key's action is queued goes
+// before it. Here the queue is held by a key's action (a tool key waiting for an edit) while
+// the pointer moves onto a point and clicks there, as a person can while an edit runs.
+
+describe("a move waiting behind a key's action goes before the click that came after it", () => {
+  const IN = 0.0254;
+  const p = (type: ViewportPointer["type"], x: number, y: number): ViewportPointer => ({ type, x, y, button: 0, shift: false, ctrl: false, alt: false });
+  // A face under every pixel (a Top view, 1 cm a pixel). With a first corner set, the point
+  // comes back a picometre short of the pixel's own point on both axes: the kernel works a
+  // point out through the drawing plane then, not through the pick, and can round it so.
+  const onFace: Resolver = async (x, y, ctx) => {
+    const off = ctx.start ? 1e-12 : 0;
+    const point: V3 = [x * 0.01 - off, -y * 0.01 - off, 0];
+    return { ray: { origin: [x * 0.01, -y * 0.01, 10], dir: [0, 0, -1] }, picked: null, snap: { point, kind: "on-face", tip: "", surface: null, entity: null, lines: [] } };
+  };
+  /** The Rectangle behind a driver, every event it is given recorded in order. */
+  function rect() {
+    const h = fakeHost();
+    const t = new RectTool(h);
+    const seen: string[] = [];
+    const take = t.onEvent.bind(t);
+    t.onEvent = (e) => {
+      seen.push(e.type);
+      take(e);
+    };
+    return { h, t, seen, d: new ToolDriver(onFace, () => t) };
+  }
+  /** Hold the queue with a key's action until `free` is called. */
+  function hold(d: ToolDriver) {
+    let free = () => {};
+    const held = new Promise<void>((f) => (free = f));
+    const done = d.run(() => held);
+    return { free, done };
+  }
+  /** The rectangle drawn, its corners as [x, y] from the first corner. */
+  const corners = (h: ReturnType<typeof fakeHost>, from: V3) => (h.ops[0] as unknown as { points: V3[] }).points.map((q) => [q[0] - from[0], q[1] - from[1]]);
+
+  it("a click made while the queue is held: the move, the press and the click reach the tool in that order", async () => {
+    const { d, seen } = rect();
+    const { free } = hold(d);
+    d.pointer(p("move", 100, 100));
+    d.pointer(p("down", 100, 100));
+    d.pointer(p("up", 100, 100));
+    free();
+    await d.idle();
+    await d.idle();
+    expect(seen).toEqual(["move", "down", "click"]);
+  });
+
+  it("typed sizes after such a click run as they do after a slow one: toward +red and +green", async () => {
+    const corner: V3 = [1, -1, 0];
+    // Slowly: each event resolved before the next comes.
+    const slow = rect();
+    slow.d.pointer(p("move", 100, 100));
+    await slow.d.idle();
+    slow.d.pointer(p("down", 100, 100));
+    slow.d.pointer(p("up", 100, 100));
+    await slow.d.idle();
+    slow.t.onValue("8,6");
+    // Fast: the move and the click while the queue is held.
+    const fast = rect();
+    const { free } = hold(fast.d);
+    fast.d.pointer(p("move", 100, 100));
+    fast.d.pointer(p("down", 100, 100));
+    fast.d.pointer(p("up", 100, 100));
+    free();
+    await fast.d.idle();
+    await fast.d.idle();
+    fast.t.onValue("8,6");
+    const want = [
+      [0, 0],
+      [8 * IN, 0],
+      [8 * IN, 6 * IN],
+      [0, 6 * IN],
+    ];
+    for (const run of [slow, fast]) {
+      const got = corners(run.h, corner);
+      expect(got).toHaveLength(4);
+      got.forEach((c, i) => {
+        expect(c[0]).toBeCloseTo(want[i][0], 9);
+        expect(c[1]).toBeCloseTo(want[i][1], 9);
+      });
+    }
+    expect(fast.seen).toEqual(slow.seen);
+  });
+
+  it("a drag's last move waiting at the release goes before the drag's end, as a drag", async () => {
+    const { d, seen } = rect();
+    d.pointer(p("move", 100, 100));
+    await d.idle();
+    const { free } = hold(d);
+    d.pointer(p("down", 100, 100));
+    d.pointer(p("move", 120, 100));
+    d.pointer(p("up", 120, 100));
+    free();
+    await d.idle();
+    await d.idle();
+    expect(seen).toEqual(["move", "down", "drag", "dragend"]);
+  });
+
+  it("with no key waiting: a move made while another is being resolved, then a click, reaches the tool before the click", async () => {
+    let open = () => {};
+    const gate = new Promise<void>((f) => (open = f));
+    let first = true;
+    const h = fakeHost();
+    const t = new RectTool(h);
+    const seen: string[] = [];
+    const take = t.onEvent.bind(t);
+    t.onEvent = (e) => {
+      seen.push(`${e.type}@${e.x / 100}`);
+      take(e);
+    };
+    // The first move's answer takes a while; every other answer comes at once.
+    const slow: Resolver = async (x, y, ctx, mods) => {
+      if (first) {
+        first = false;
+        await gate;
+      }
+      return onFace(x, y, ctx, mods);
+    };
+    const d = new ToolDriver(slow, () => t);
+    d.pointer(p("move", 100, 100));
+    await Promise.resolve();
+    await Promise.resolve();
+    d.pointer(p("move", 200, 100));
+    d.pointer(p("down", 200, 100));
+    d.pointer(p("up", 200, 100));
+    open();
+    await d.idle();
+    await d.idle();
+    expect(seen).toEqual(["move@1", "move@2", "down@2", "click@2"]);
+  });
+
+  it("a double-click made while a move waits: the move reaches the tool first", async () => {
+    const { d, seen } = rect();
+    const { free } = hold(d);
+    d.pointer(p("move", 100, 100));
+    d.pointer(p("dblclick", 100, 100));
+    free();
+    await d.idle();
+    await d.idle();
+    expect(seen).toEqual(["move", "dblclick"]);
+  });
+
+  it("the pointer leaving while a move waits: the move reaches the tool first, and nothing after the leave", async () => {
+    const { d, seen } = rect();
+    const { free } = hold(d);
+    d.pointer(p("move", 100, 100));
+    d.pointer(p("leave", 100, 100));
+    free();
+    await d.idle();
+    await d.idle();
+    expect(seen).toEqual(["move", "leave"]);
+  });
+
+  it("a key's action queued while a move waits runs after that move", async () => {
+    const { d, seen } = rect();
+    const { free } = hold(d);
+    d.pointer(p("move", 100, 100));
+    void d.run(() => seen.push("key"));
+    free();
+    await d.idle();
+    await d.idle();
+    expect(seen).toEqual(["move", "key"]);
+  });
+});

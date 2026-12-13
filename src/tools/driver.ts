@@ -1,8 +1,10 @@
 // The event pump between the viewport and the active tool. Pointer moves are coalesced
 // (only the latest is resolved while a query is in flight); presses, clicks and drags are
 // queued in order and each is resolved at its own position, so a fast click lands where it
-// was made. "Resolved" means: the eye ray, what is under the cursor (a pick) and where the
-// cursor snaps (an inference), both answered by the kernel worker.
+// was made. A move still waiting when a press, a release, a double-click, a leave or a key's
+// action is queued goes before it (#170). "Resolved" means: the eye ray, what is under the
+// cursor (a pick) and where the cursor snaps (an inference), both answered by the kernel
+// worker.
 import type { KernelClient } from "../kernel/client";
 import type { CapHit, DocState, Inference, InferQuery, Picked, SurfaceHit, V3 } from "../kernel/types";
 import type { ViewportPointer } from "../components/Viewport";
@@ -164,24 +166,47 @@ export class ToolDriver {
         return;
       case "down":
         if (p.button === 0) {
+          this.queueWaitingMove();
           this.down = { x: p.x, y: p.y, dragged: false };
           this.enqueue("down", p);
         }
         return;
       case "up": {
         if (p.button !== 0 || !this.down) return;
+        this.queueWaitingMove();
         const d = this.down;
         this.down = null;
         this.enqueue(d.dragged ? "dragend" : "click", p, [d.x, d.y]);
         return;
       }
       case "dblclick":
+        this.queueWaitingMove();
         this.enqueue("dblclick", p);
         return;
       case "leave":
+        this.queueWaitingMove();
         this.enqueue("leave", p);
         return;
     }
+  }
+
+  /**
+   * #170: a move still waiting when a press, a release, a double-click, a leave or a key's
+   * action is queued came before it, so it is queued first, as the move it was then (a drag
+   * while the button was down and had moved far enough). Left waiting, it ran after that
+   * event, with the tool already changed by it: a move onto a face made while a tool key
+   * waited for an edit, or while the move before it was still being resolved, then a click,
+   * reached the Rectangle after its first corner was set, and typed sizes took their way from
+   * where the inference engine put that move from the corner, a rounding away from it. Only
+   * events that arrive while others are still being resolved meet this; at any slower pace
+   * no move is waiting when the next event comes.
+   */
+  private queueWaitingMove(): void {
+    const m = this.pendingMove;
+    if (!m) return;
+    this.pendingMove = null;
+    this.last = m;
+    this.enqueue(this.down?.dragged ? "drag" : "move", m, this.down ? [this.down.x, this.down.y] : undefined);
   }
 
   /** Re-run the last move (e.g. after a key changed the inference context). */
@@ -237,6 +262,7 @@ export class ToolDriver {
    * the key's effect).
    */
   run(action: () => unknown): Promise<void> {
+    this.queueWaitingMove();
     this.queued++;
     const next = this.chain.then(async () => {
       try {

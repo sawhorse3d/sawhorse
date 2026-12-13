@@ -128,6 +128,8 @@ test("renders the current view: signed requests, 16-bit depth + edge + clay pass
   await page.keyboard.press("p");
   await page.keyboard.type("12");
   await page.keyboard.press("Enter");
+  // #170: wait for the extrude itself; data-watertight is "true" already while the model is only a sketch.
+  await expect(vp).toHaveAttribute("data-objects", "1");
   await expect(vp).toHaveAttribute("data-watertight", "true");
   await page.getByRole("button", { name: /Kitchen/ }).click();
   await page.locator("#renderBtn").click();
