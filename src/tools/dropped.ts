@@ -1,8 +1,9 @@
 // What a tool says when it drops a click or a drag (#130). A click can find no point under
 // the cursor: in the Front or Right view of an empty model the eye ray meets no ground and no
 // face, and nothing else is there to snap to. A press and release far enough
-// apart is a drag, which the click, move, click tools do not take. Either way nothing is
-// drawn and nothing changes; these are the words the status line shows instead of silence.
+// apart is a drag, which the click, move, click tools do not take (since #75 Rectangle,
+// Circle and Line do: src/tools/stroke.ts `drawsDrags`). Either way nothing is drawn and
+// nothing changes; these are the words the status line shows instead of silence.
 //
 // Halfway through a gesture (a first corner placed) the words end with what the next click
 // does, so the hint the person needs is still on the status line and the gesture stays as

@@ -8,7 +8,9 @@ import type { ViewportEngine } from "../viewport/engine";
 import type { ViewportPointer } from "../components/Viewport";
 import { ToolDriver, kernelResolver, type Resolver } from "./driver";
 import { fakeHost } from "./fakeHost";
+import { ArcTool } from "./arc";
 import { RectTool } from "./rect";
+import type { Tool } from "./tool";
 
 const MM = 0.001;
 // A Top view, orthographic: 1 mm a pixel, the origin at canvas (500, 400).
@@ -57,9 +59,9 @@ describe("a click or a drag, by how far the pointer went", () => {
     snap: { point: [x * 0.01, -y * 0.01, 0], kind: "free", tip: "", surface: null, entity: null, lines: [] },
   });
   const p = (type: ViewportPointer["type"], x: number, y: number): ViewportPointer => ({ type, x, y, button: 0, shift: false, ctrl: false, alt: false });
-  async function press(dx: number, dy: number) {
+  async function press(dx: number, dy: number, make: (h: ReturnType<typeof fakeHost>) => Tool = (h) => new RectTool(h)) {
     const h = fakeHost();
-    const t = new RectTool(h);
+    const t = make(h);
     const d = new ToolDriver(ground, () => t);
     d.pointer(p("move", 100, 100));
     d.pointer(p("down", 100, 100));
@@ -82,15 +84,29 @@ describe("a click or a drag, by how far the pointer went", () => {
     }
   });
 
-  it("5 px apart is a drag: no point, and the drag words", async () => {
+  it("5 px apart is a drag: in the Arc no point, and the drag words", async () => {
+    for (const [dx, dy] of [
+      [5, 0],
+      [0, 5],
+      [3, 4],
+    ]) {
+      const { h, t } = await press(dx, dy, (h) => new ArcTool(h));
+      expect(t.busy(), `${dx},${dy}`).toBe(false);
+      expect(h.statuses.at(-1)).toEqual({ text: "Click, move, then click again. A drag does not draw.", error: true });
+    }
+  });
+
+  it("#75: 5 px apart in the Rectangle is a drag shorter than SLIP_PX: the first corner at the press, nothing drawn", async () => {
     for (const [dx, dy] of [
       [5, 0],
       [0, 5],
       [3, 4],
     ]) {
       const { h, t } = await press(dx, dy);
-      expect(t.busy(), `${dx},${dy}`).toBe(false);
-      expect(h.statuses.at(-1)).toEqual({ text: "Click, move, then click again. A drag does not draw.", error: true });
+      expect(t.busy(), `${dx},${dy}`).toBe(true);
+      expect((t as RectTool).start(), `${dx},${dy}`).toEqual([1, -1, 0]);
+      expect(h.statuses.at(-1)?.text).toMatch(/^First corner set/);
+      expect(h.ops).toEqual([]);
     }
   });
 });

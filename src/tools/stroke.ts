@@ -8,6 +8,7 @@ import { LockState } from "./lock";
 import { EMPTY_VIEW, Tool, inferenceLine, markerOf, type InferContext, type Snap, type ToolEvent, type ToolView } from "./tool";
 import type { Label } from "../components/Viewport";
 import { INFERENCE_STYLES } from "../lib/inferenceStyle";
+import { SLIP_PX } from "../lib/gesture";
 import type { OverlayItem } from "../viewport/engine";
 
 export const PLANE_KEYS: Record<string, "z" | "x" | "y"> = { ArrowUp: "z", ArrowRight: "x", ArrowLeft: "y" };
@@ -22,6 +23,11 @@ export abstract class StrokeTool extends Tool {
   /** Where the cursor is on the drawing plane (or in space for a free line). */
   protected cursor: V3 | null = null;
 
+  /** #75: the left press of a drag the tool may draw with (`drawsDrags`): the press as it
+   * was resolved, whether a point was already down then, and whether the press has placed
+   * the first point. */
+  private press: { e: ToolEvent; busy: boolean; placed: boolean } | null = null;
+
   /** The gesture's current start point (axis lines run from it), or null before a click. */
   abstract start(): V3 | null;
 
@@ -29,6 +35,74 @@ export abstract class StrokeTool extends Tool {
     this.plane = null;
     this.cursor = null;
     this.lock.clear();
+    this.press = null;
+  }
+
+  /** Esc also forgets a press that has placed nothing: its drag then draws nothing. */
+  cancel(): boolean {
+    this.press = null;
+    return super.cancel();
+  }
+
+  /** #75: a typed value that is taken and sends the shape ends a drag going on: the value
+   * does what it does after a click at the press (once the drag has placed it), and the
+   * release then draws nothing. Rectangle's sizes and Circle's radius end it through
+   * `reset` (their `finish` resets before it sends); Line's length, after which the chain
+   * goes on, calls this. A value refused, or one that only changes a setting (Circle's
+   * "8s"), leaves the drag going. */
+  protected endPress(): void {
+    this.press = null;
+  }
+
+  /** #75: whether a press, a drag and a release draw (`drawsDrags`); the Rotated Rectangle,
+   * which takes three points, says no. */
+  protected takesDrags(): boolean {
+    return true;
+  }
+
+  /**
+   * #75: Rectangle, Circle and Line take a press, a drag and a release as the two clicks
+   * that draw: the press is the first point (placed when the drag begins, so the preview
+   * follows the cursor from it) and the release the next one. A release closer than SLIP_PX
+   * to its press is one click at the press. With a point already down, the release is the
+   * next point, or the press when the release is that close. Each point goes through the
+   * tool's own click, so what a drag draws, says and leaves is what the two clicks would.
+   * While the cursor is that close to the press, the preview shows the press's point, so
+   * what is drawn at the release is what the preview showed. A drag whose press the tool
+   * did not see (Esc, a tool switch, Undo or a typed value came while the button was down)
+   * draws nothing and says nothing. `click` is the tool's own handling of a click. Returns
+   * the event for the tool to go on with (a drag as a move), or null when it was taken here.
+   */
+  protected drawsDrags(e: ToolEvent, click: (e: ToolEvent) => void): ToolEvent | null {
+    if (!this.takesDrags()) return e;
+    const p = this.press;
+    const near = (q: ToolEvent) => !!p && Math.hypot(q.x - p.e.x, q.y - p.e.y) < SLIP_PX;
+    switch (e.type) {
+      case "down":
+        this.press = { e, busy: this.busy(), placed: false };
+        return null;
+      case "click":
+        this.press = null;
+        return e;
+      case "drag": {
+        if (!p) return e;
+        if (!p.placed && !p.busy && p.e.snap && !this.busy()) {
+          p.placed = true;
+          click({ ...p.e, type: "click" });
+        }
+        return near(e) && p.e.snap ? { ...e, snap: p.e.snap, picked: p.e.picked, ray: p.e.ray } : e;
+      }
+      case "dragend": {
+        this.press = null;
+        if (!p) return null;
+        const short = near(e);
+        if (!p.placed && (!p.busy || short)) click({ ...p.e, type: "click" });
+        if (!short && this.busy()) click({ ...e, type: "click" });
+        return null;
+      }
+      default:
+        return e;
+    }
   }
 
   busy(): boolean {

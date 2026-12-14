@@ -188,7 +188,18 @@ export class RectTool extends StrokeTool {
       : "Rotated Rectangle: click both ends of one edge, then the width. R again: Rectangle.";
   }
 
-  onEvent(ev: ToolEvent): void {
+  /** #75: the Rotated Rectangle takes three points, as the Arc does, and keeps to clicks. */
+  protected takesDrags(): boolean {
+    return this.variant === "rect";
+  }
+
+  onEvent(e: ToolEvent): void {
+    // #75: a press, a drag and a release are the two corners (stroke.ts).
+    const ev = this.drawsDrags(e, (c) => this.take(c));
+    if (ev) this.take(ev);
+  }
+
+  private take(ev: ToolEvent): void {
     // The preview (marker, guide lines, rubber band) and the click see the same snap.
     const e = ev.snap ? { ...ev, snap: this.faceFirst(ev.snap) } : ev;
     if (e.type === "move" || e.type === "drag") {

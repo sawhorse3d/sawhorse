@@ -55,7 +55,13 @@ export class CircleTool extends StrokeTool {
       : `Polygon (${this.sides} sides): click the centre, then the radius. Type 8s for 8 sides. C again: Circle.`;
   }
 
-  onEvent(e: ToolEvent): void {
+  onEvent(input: ToolEvent): void {
+    // #75: a press, a drag and a release are the centre and the radius (stroke.ts).
+    const e = this.drawsDrags(input, (c) => this.take(c));
+    if (e) this.take(e);
+  }
+
+  private take(e: ToolEvent): void {
     if (e.type === "move" || e.type === "drag") {
       this.track(e);
       if (this.centre && this.cursor) this.host.showValue(this.host.fmt(dist(this.centre, this.cursor)));

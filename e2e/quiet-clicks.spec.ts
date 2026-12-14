@@ -1,9 +1,10 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { at, clickAt, ready, type V3 } from "./helpers";
 
-// #130: a draw tool's click with no point under it (the Front view of an empty model) and a
-// drag (press, move, release) draw nothing, and the status line says why; a first corner
-// already placed survives the drag. #129: a dimension in the model takes a click on its
+// #130: a draw tool's click with no point under it (the Front view of an empty model) draws
+// nothing, and the status line says why. #75: a drag (press, move, release) draws with
+// Rectangle and Line, and with a first corner placed finishes the rectangle at the release
+// (more in e2e/drag-draw.spec.ts). #129: a dimension in the model takes a click on its
 // number and on its extension lines, for Erase and for Select, and an Eraser drag across it
 // takes it with the rest of the drag in one undo step. The window is 1000 px wide, the
 // narrowest the end-to-end tests use, and every message is checked to fit the status line.
@@ -54,7 +55,7 @@ async function drag(page: Page, [x, y]: [number, number]) {
   await page.mouse.up();
 }
 
-test("a click with nothing under it, and a drag, draw nothing and say why; a first corner survives a drag", async ({ page }) => {
+test("a click with nothing under it draws nothing and says why; a drag draws, and finishes a rectangle at its release", async ({ page }) => {
   const vp = await ready(page);
   const h0 = await hash(page);
   await view(page, "Front");
@@ -88,38 +89,36 @@ test("a click with nothing under it, and a drag, draw nothing and say why; a fir
   expect(await regions(page)).toHaveLength(1);
   const h1 = await hash(page);
 
-  // A drag with Rectangle, then with Line: nothing drawn, and the words say so.
+  // #75: a drag with Rectangle draws the rectangle, then with Line a segment (Esc ends the
+  // chain); the words are the click pair's.
   const q = await canvasAt(page, 0.25, 0.75);
   await drag(page, q);
-  await expect(hint(page)).toHaveText("Can't do that. Click, move, then click again. A drag does not draw.");
-  await fits(hint(page));
+  await expect(hint(page)).toContainText(/^Rect\. Rectangle .* on the ground/);
+  await expect(hint(page)).not.toHaveClass(/err/);
+  expect(await regions(page)).toHaveLength(2);
   await page.keyboard.press("l");
-  await drag(page, q);
-  await expect(hint(page)).toHaveText("Can't do that. Click, move, then click again. A drag does not draw.");
-  // The edit queue has settled (regions() waits for it): nothing was drawn by either.
-  expect(await regions(page)).toHaveLength(1);
-  expect(await hash(page)).toBe(h1);
+  await drag(page, await canvasAt(page, 0.75, 0.2));
+  await expect(hint(page)).toContainText(/Line .* on the ground/);
+  await page.keyboard.press("Escape");
+  // The edit queue has settled (regions() waits for it): the line closed no region.
+  expect(await regions(page)).toHaveLength(2);
+  const h2 = await hash(page);
+  expect(h2).not.toBe(h1);
 
-  // A first corner, then a drag: the corner stays, and so does what to do next.
+  // A first corner, then a drag: the rectangle runs from the corner to the drag's release.
   await page.keyboard.press("r");
   const c1 = await canvasAt(page, 0.15, 0.6);
-  const c2 = await canvasAt(page, 0.3, 0.85);
   await page.mouse.move(c1[0], c1[1], { steps: 2 });
   await page.mouse.click(c1[0], c1[1]);
   await expect(hint(page)).toContainText("First corner set");
   // Where that click landed: the last point the pointer was resolved to is the click's.
   const p1 = await lastPoint(page);
   await drag(page, await canvasAt(page, 0.5, 0.65));
-  await expect(hint(page)).toHaveText("Can't do that. A drag does not draw. Click the opposite corner, or type width, depth.");
-  await fits(hint(page));
-  expect(await hash(page)).toBe(h1);
-  await page.mouse.move(c2[0], c2[1], { steps: 4 });
-  await page.mouse.click(c2[0], c2[1]);
   await expect(hint(page)).toContainText(/Rectangle .* on the ground/);
+  // Where the release landed: the last point resolved, the release's own.
   const p2 = await lastPoint(page);
   const rs = await regions(page);
-  expect(rs).toHaveLength(2);
-  // The new rectangle's corners are where the two clicks landed, not where the drag went.
+  expect(rs).toHaveLength(3);
   const has = (q: V3) => rs.some((r) => r.rings[0].some((c) => Math.hypot(c[0] - q[0], c[1] - q[1], c[2] - q[2]) < 1e-9));
   expect(has(p1), JSON.stringify(p1)).toBe(true);
   expect(has(p2), JSON.stringify(p2)).toBe(true);
@@ -223,25 +222,39 @@ test("a dimension is erased by its number and its extension lines, selected by i
 test("a press and release 4 px apart is a click, 5 px apart a drag", async ({ page }) => {
   await ready(page);
   await view(page, "Top");
-  await page.keyboard.press("r");
+  // In the Arc a drag is dropped, with its words.
+  await page.keyboard.press("a");
   const [x, y] = await canvasAt(page, 0.4, 0.4);
-  for (const [dx, dy, click] of [
+  const cases = [
     [4, 0, true],
     [5, 0, false],
     [0, 4, true],
     [3, 4, false],
-  ] as [number, number, boolean][]) {
+  ] as [number, number, boolean][];
+  for (const [dx, dy, click] of cases) {
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + dx, y + dy);
     await page.mouse.up();
     if (click) {
-      await expect(hint(page), `${dx},${dy}`).toContainText("First corner set");
+      await expect(hint(page), `${dx},${dy}`).toContainText("Arc start set");
       await page.keyboard.press("Escape");
-      await expect(hint(page)).not.toContainText("First corner set");
+      await expect(hint(page)).not.toContainText("Arc start set");
     } else {
       await expect(hint(page), `${dx},${dy}`).toHaveText("Can't do that. Click, move, then click again. A drag does not draw.");
     }
+  }
+  // #75: in the Rectangle a drag this short (under 12 px) is a click at the press, so every
+  // case places the first corner.
+  await page.keyboard.press("r");
+  for (const [dx, dy] of cases) {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy);
+    await page.mouse.up();
+    await expect(hint(page), `${dx},${dy}`).toContainText("First corner set");
+    await page.keyboard.press("Escape");
+    await expect(hint(page)).not.toContainText("First corner set");
   }
   expect(await regions(page)).toEqual([]);
 });

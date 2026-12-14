@@ -50,7 +50,14 @@ export class LineTool extends StrokeTool {
     return ctx;
   }
 
-  onEvent(e: ToolEvent): void {
+  onEvent(input: ToolEvent): void {
+    // #75: a press, a drag and a release are a segment, and the chain carries on from the
+    // release (stroke.ts).
+    const e = this.drawsDrags(input, (c) => this.take(c));
+    if (e) this.take(e);
+  }
+
+  private take(e: ToolEvent): void {
     if (e.type === "move" || e.type === "drag") {
       this.track(e);
       this.viewDir = e.ray.dir;
@@ -100,6 +107,9 @@ export class LineTool extends StrokeTool {
       h.status("That point is off this line's plane. Esc starts a new line.", true);
       return;
     }
+    // #75: a typed length that gets this far is drawn: a drag going on ends, its release
+    // draws nothing more (a click or a drag's own points have no drag going on here).
+    this.endPress();
     this.chain.push(p);
     this.snaps.push(snap);
     const closes = !!this.first && same(p, this.first) && !same(last, this.first);

@@ -1,6 +1,8 @@
 // #130: a click with no point under it and a drag (press, move, release) draw nothing, and
 // the status line says why, in every tool that takes points by clicking. Halfway through a
 // gesture the words end with the next step, and the gesture is kept. A hover says nothing.
+// #75: Rectangle, Circle (and Polygon) and Line draw with a drag (src/tools/dragdraw.test.ts);
+// the drag cases here are for the tools that still take only clicks.
 import { describe, expect, it } from "vitest";
 import type { V3 } from "../kernel/types";
 import type { Target } from "../lib/edit";
@@ -35,10 +37,11 @@ describe("the words", () => {
   });
 });
 
-/** Each draw tool, the words its first-click refusals use, and its hint once one point is down. */
-const STROKES: { name: string; make: (h: FakeHost) => Tool; noPoint: string; drag: string; step: string }[] = [
-  { name: "Line", make: (h) => new LineTool(h), noPoint: NO_POINT_DRAW, drag: DRAG_DRAW, step: "Click the next point or type a length." },
-  { name: "Rectangle", make: (h) => new RectTool(h), noPoint: NO_POINT_DRAW, drag: DRAG_DRAW, step: "Click the opposite corner, or type width, depth." },
+/** Each draw tool, the words its first-click refusals use, and its hint once one point is down.
+ * `draws`: #75, a drag draws in it. */
+const STROKES: { name: string; make: (h: FakeHost) => Tool; noPoint: string; drag: string; step: string; draws?: boolean }[] = [
+  { name: "Line", make: (h) => new LineTool(h), noPoint: NO_POINT_DRAW, drag: DRAG_DRAW, step: "Click the next point or type a length.", draws: true },
+  { name: "Rectangle", make: (h) => new RectTool(h), noPoint: NO_POINT_DRAW, drag: DRAG_DRAW, step: "Click the opposite corner, or type width, depth.", draws: true },
   {
     name: "Rotated Rectangle",
     make: (h) => {
@@ -50,7 +53,7 @@ const STROKES: { name: string; make: (h: FakeHost) => Tool; noPoint: string; dra
     drag: DRAG_DRAW,
     step: "Click the other end of the edge, or type its length.",
   },
-  { name: "Circle", make: (h) => new CircleTool(h), noPoint: NO_POINT_DRAW, drag: DRAG_DRAW, step: "Click the radius or type it." },
+  { name: "Circle", make: (h) => new CircleTool(h), noPoint: NO_POINT_DRAW, drag: DRAG_DRAW, step: "Click the radius or type it.", draws: true },
   {
     name: "Polygon",
     make: (h) => {
@@ -61,6 +64,7 @@ const STROKES: { name: string; make: (h: FakeHost) => Tool; noPoint: string; dra
     noPoint: NO_POINT_DRAW,
     drag: DRAG_DRAW,
     step: "Click the radius or type it.",
+    draws: true,
   },
   { name: "Arc", make: (h) => new ArcTool(h), noPoint: NO_POINT_DRAW, drag: DRAG_DRAW, step: "Click the end." },
   {
@@ -90,7 +94,7 @@ const STROKES: { name: string; make: (h: FakeHost) => Tool; noPoint: string; dra
   },
 ];
 
-describe.each(STROKES)("$name", ({ make, noPoint, drag, step }) => {
+describe.each(STROKES)("$name", ({ make, noPoint, step }) => {
   it("a hover over nothing says nothing; a click there draws nothing and says why", () => {
     const h = fakeHost();
     const t = make(h);
@@ -106,7 +110,9 @@ describe.each(STROKES)("$name", ({ make, noPoint, drag, step }) => {
     expect(last(h)?.error).toBe(false);
     expect(last(h)?.text?.toLowerCase()).toContain(step.toLowerCase());
   });
+});
 
+describe.each(STROKES.filter((s) => !s.draws))("$name, which takes only clicks", ({ make, drag, step }) => {
   it("a drag before the first click draws nothing and says why", () => {
     const h = fakeHost();
     const t = make(h);
@@ -135,42 +141,46 @@ describe.each(STROKES)("$name", ({ make, noPoint, drag, step }) => {
   });
 });
 
-describe("a first corner survives a drag", () => {
-  it("Rectangle: the corner clicked before the drag is the rectangle's corner", async () => {
+describe("a first point survives a drag in the tools that take only clicks", () => {
+  // #75: in Rectangle and Line a drag halfway now finishes at its release
+  // (src/tools/dragdraw.test.ts); the Rotated Rectangle and the Arc keep the point.
+  it("Rotated Rectangle: the end clicked before the drag is the rectangle's corner", async () => {
     const h = fakeHost({ outcome: { kind: "drawn", regions: [[1, 1]], faces: [] } as never });
     const t = new RectTool(h);
+    t.cycleVariant();
     t.onEvent(ev("click", [0, 0, 0], { snapKind: "free" }));
-    t.onEvent(ev("drag", [0.5, 0.5, 0], { snapKind: "free", start: [0, 0] }));
-    t.onEvent(ev("dragend", [0.5, 0.5, 0], { snapKind: "free", start: [0, 0] }));
-    t.onEvent(nothing("click"));
+    t.onEvent(ev("down", [0.5, 0.5, 0], { snapKind: "free" }));
+    t.onEvent(ev("drag", [0.9, 0.5, 0], { snapKind: "free", start: [50, -50] }));
+    t.onEvent(ev("dragend", [0.9, 0.5, 0], { snapKind: "free", start: [50, -50] }));
+    expect(last(h)).toEqual({ text: "A drag does not draw. Click the other end of the edge, or type its length.", error: true });
+    t.onEvent(ev("click", [0.3, 0, 0], { snapKind: "free" }));
     t.onEvent(ev("move", [0.3, 0.2, 0], { snapKind: "free" }));
     t.onEvent(ev("click", [0.3, 0.2, 0], { snapKind: "free" }));
     await tick();
     expect(h.ops).toHaveLength(1);
     const op = h.ops[0] as unknown as { op: string; points: V3[] };
     expect(op.op).toBe("draw");
-    expect(op.points).toEqual([
-      [0, 0, 0],
-      [0.3, 0, 0],
-      [0.3, 0.2, 0],
-      [0, 0.2, 0],
-    ]);
+    expect(op.points[0]).toEqual([0, 0, 0]);
+    expect(op.points.some((q) => Math.hypot(q[0] - 0.3, q[1] - 0.2, q[2]) < 1e-12)).toBe(true);
     expect(last(h)?.error).toBe(false);
   });
 
-  it("Line: a drag halfway through a chain leaves the chain where it was", async () => {
+  it("Arc: the start clicked before the drag is the arc's start", async () => {
     const h = fakeHost({ outcome: { kind: "drawn", regions: [], faces: [] } as never });
-    const t = new LineTool(h);
+    const t = new ArcTool(h);
     t.onEvent(ev("click", [0, 0, 0], { snapKind: "free" }));
-    t.onEvent(ev("dragend", [0.5, 0.5, 0], { snapKind: "free", start: [0, 0] }));
-    t.onEvent(ev("move", [0.3, 0, 0], { snapKind: "free" }));
+    t.onEvent(ev("down", [0.5, 0.5, 0], { snapKind: "free" }));
+    t.onEvent(ev("drag", [0.9, 0.5, 0], { snapKind: "free", start: [50, -50] }));
+    t.onEvent(ev("dragend", [0.9, 0.5, 0], { snapKind: "free", start: [50, -50] }));
+    expect(last(h)).toEqual({ text: "A drag does not draw. Click the end.", error: true });
     t.onEvent(ev("click", [0.3, 0, 0], { snapKind: "free" }));
+    t.onEvent(ev("move", [0.15, 0.05, 0], { snapKind: "free" }));
+    t.onEvent(ev("click", [0.15, 0.05, 0], { snapKind: "free" }));
     await tick();
     expect(h.ops).toHaveLength(1);
-    expect((h.ops[0] as unknown as { points: V3[] }).points).toEqual([
-      [0, 0, 0],
-      [0.3, 0, 0],
-    ]);
+    const pts = (h.ops[0] as unknown as { points: V3[] }).points;
+    expect(Math.hypot(...pts[0])).toBeLessThan(1e-12);
+    expect(Math.hypot(pts.at(-1)![0] - 0.3, pts.at(-1)![1], pts.at(-1)![2])).toBeLessThan(1e-12);
   });
 });
 
