@@ -268,7 +268,8 @@ const GRID_MIN_CELL: f64 = POINT_MERGE * 1e3;
 thread_local! {
     /// Tests: how many pairs check 4 has tried on this thread (#164).
     static CHECK_4_PAIRS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    /// Tests: how many faces check 4 has looked at to find those pairs on this thread (#164).
+    /// Tests: how many faces have been looked at to find check 4's pairs on this thread: in
+    /// the grid, and in `sharing_two_corners`, whose list check 5 also walks (#164).
     static CHECK_4_LOOKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Tests: how many cell entries grid queries have gathered on this thread (#164).
     static GRID_GATHERED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -586,7 +587,8 @@ fn detail_with(b: &Brep, grid: bool, every: bool) -> Option<SelfHit> {
     //    distance apart pass checks 1 to 3, and a boolean, snapping the corners onto the
     //    plane, would bring them within it (pinned by
     //    `issue_164_a_solid_the_check_passes_can_still_be_combined`). On its plane means
-    //    within `SNAP_FLOOR`, the distance a boolean's snap leaves a corner where it is.
+    //    within `SNAP_FLOOR` of it: rounding noise, the floor a boolean's snap uses for
+    //    its operands' corners.
     let mut pairs: Vec<(usize, usize)> = two
         .iter()
         .copied()
@@ -791,8 +793,9 @@ fn sharing_two_corners(
     }
 }
 
-/// Whether every corner of `f` is within `SNAP_FLOOR` of its plane (#164, check 4): a
-/// boolean's snap leaves such a face as it is (`crate::snap`).
+/// Whether every corner of `f` is within `SNAP_FLOOR` of its plane (#164, check 4): off it
+/// by no more than rounding noise, the floor a boolean's snap uses for its operands'
+/// corners (`crate::snap`).
 fn on_its_plane(f: &FaceData, pos: &[DVec3]) -> bool {
     f.verts
         .iter()
@@ -1838,6 +1841,31 @@ mod tests {
         }
     }
 
+    /// Strip A of the review of #181 along x, its top corners at `top`: eight corners, or ten
+    /// with `ten` (a corner added at the middle of each end, on the plane z = 0).
+    fn bowed_strip(e: f64, ten: bool) -> (Vec<DVec2>, Vec<f64>) {
+        let p = |x: f64, y: f64| DVec2::new(x, y);
+        let mut ring = vec![p(0.0, 0.0), p(0.035, 0.0), p(0.065, 0.0), p(0.1, 0.0)];
+        let mut top = vec![e, -e, -e, e];
+        if ten {
+            ring.push(p(0.1, 0.01));
+            top.push(0.0);
+        }
+        ring.extend([p(0.1, 0.02), p(0.065, 0.02), p(0.035, 0.02), p(0.0, 0.02)]);
+        top.extend([e, -e, -e, e]);
+        if ten {
+            ring.push(p(0.0, 0.01));
+            top.push(0.0);
+        }
+        (ring, top)
+    }
+
+    /// Strip B of the review of #181, across A's middle along y.
+    fn across_strip() -> [DVec2; 4] {
+        let p = |x: f64, y: f64| DVec2::new(x, y);
+        [p(0.04, -0.01), p(0.06, -0.01), p(0.06, 0.03), p(0.04, 0.03)]
+    }
+
     #[test]
     fn issue_164_bowed_strips_are_tried_by_check_4_as_before() {
         // Strip A runs along x, its top a little bowed: its four end corners 0.9 um up and the
@@ -1850,23 +1878,11 @@ mod tests {
         // tries it against every face near it, as before #164, and reports the pair. (Tried only
         // when sharing two corners, the solid passed, and a boolean, flattening A's top, made it
         // one with A's edges within the merge distance of B's: review of #181.)
-        let (e, h) = (0.9e-6, 0.99e-5);
-        let p = |x: f64, y: f64| DVec2::new(x, y);
-        let a_ring = [
-            p(0.0, 0.0),
-            p(0.035, 0.0),
-            p(0.065, 0.0),
-            p(0.1, 0.0),
-            p(0.1, 0.02),
-            p(0.065, 0.02),
-            p(0.035, 0.02),
-            p(0.0, 0.02),
-        ];
-        let a_top = [e, -e, -e, e, e, -e, -e, e];
-        let b_ring = [p(0.04, -0.01), p(0.06, -0.01), p(0.06, 0.03), p(0.04, 0.03)];
+        let h = 0.99e-5;
+        let (a_ring, a_top) = bowed_strip(0.9e-6, false);
         let b = two(
             slab_polys(&a_ring, &a_top, -0.01),
-            slab_polys(&b_ring, &[h + 0.01; 4], h),
+            slab_polys(&across_strip(), &[h + 0.01; 4], h),
         );
         let (_, pos, faces) = face_data_of(&b);
         // A's top is face 1 and B's underside face 10 (A has a bottom, a top and eight sides).
@@ -1894,21 +1910,32 @@ mod tests {
         assert_eq!(self_intersection_detail(&b), want);
         assert_eq!(detail(&b, false), want);
         assert_eq!(self_intersection_as_saved(&b), want);
-        // A's top flat at z = 0: B's edges pass 9.9 um over A's, and check 3 finds them;
-        // 10.1 um up, nothing is found, as before #164.
-        let flat = [0.0; 8];
-        for (h, found) in [(0.99e-5, true), (1.01e-5, false)] {
+    }
+
+    #[test]
+    fn issue_164_flat_strips_are_found_by_check_3_not_check_4() {
+        // The strips with A's top flat at z = 0, so both faces are on their planes and share
+        // no corner: check 4 no longer tries them. B's edges pass 9.9 um over A's, and check 3
+        // finds them (`EdgesTouch`; before #164's narrowing check 4 came first, with
+        // `FacesOverlap`). Lifted 10.1 um, nothing is found, as before.
+        let (a_ring, flat) = bowed_strip(0.0, false);
+        for (h, want) in [
+            (
+                0.99e-5,
+                Some(SelfHit::EdgesTouch {
+                    a: (9, 10),
+                    b: (16, 19),
+                }),
+            ),
+            (1.01e-5, None),
+        ] {
             let b = two(
                 slab_polys(&a_ring, &flat, -0.01),
-                slab_polys(&b_ring, &[h + 0.01; 4], h),
+                slab_polys(&across_strip(), &[h + 0.01; 4], h),
             );
-            let got = self_intersection_detail(&b);
-            assert_eq!(
-                matches!(got, Some(SelfHit::EdgesTouch { .. })),
-                found,
-                "{h}: {got:?}"
-            );
-            assert_eq!(got.is_some(), found, "{h}: {got:?}");
+            assert_eq!(self_intersection_detail(&b), want, "{h}");
+            assert_eq!(detail(&b, false), want, "{h}");
+            assert_eq!(self_intersection_as_saved(&b), want, "{h}");
         }
     }
 
@@ -1917,35 +1944,29 @@ mod tests {
         // The two strips crossing like a plus, strip A's top bowed 0.9 um, strip B's underside
         // flat and lifted 9.5 to 10.1 um (review of #181). A boolean snaps a face's corners onto
         // its plane, so A's top flattens and its edges come within the merge distance of B's.
-        // Whatever the check lets through, a union and a difference with a box crossing A must
-        // give a valid solid; whatever it refuses is refused as before #164's narrowing (as
-        // `FacesOverlap` or by another check).
-        let e = 0.9e-6;
-        let p = |x: f64, y: f64| DVec2::new(x, y);
-        let a_ring = [
-            p(0.0, 0.0),
-            p(0.035, 0.0),
-            p(0.065, 0.0),
-            p(0.1, 0.0),
-            p(0.1, 0.02),
-            p(0.065, 0.02),
-            p(0.035, 0.02),
-            p(0.0, 0.02),
-        ];
-        let a_top = [e, -e, -e, e, e, -e, -e, e];
-        let b_ring = [p(0.04, -0.01), p(0.06, -0.01), p(0.06, 0.03), p(0.04, 0.03)];
+        // Lifted up to 10 um, check 4 refuses the pair, as before #164's narrowing. Lifted
+        // 10.1 um the solid passes, as it did before, and a union and a difference with a box
+        // crossing A must each give a valid solid.
+        let (a_ring, a_top) = bowed_strip(0.9e-6, false);
         let cutter =
             Object::from_brep(Brep::build(&cube_polys(v(0.01, 0.005, -0.005), 0.01)).unwrap());
-        let mut passed = 0;
-        for h in [0.95e-5, 0.99e-5, 1.0e-5, 1.01e-5] {
+        let refused = Some(SelfHit::FacesOverlap { a: 1, b: 10 });
+        for (h, want) in [
+            (0.95e-5, refused),
+            (0.99e-5, refused),
+            (1.0e-5, refused),
+            (1.01e-5, None),
+        ] {
             let b = two(
                 slab_polys(&a_ring, &a_top, -0.01),
-                slab_polys(&b_ring, &[h + 0.01; 4], h),
+                slab_polys(&across_strip(), &[h + 0.01; 4], h),
             );
-            if self_intersection_detail(&b).is_some() {
+            assert_eq!(self_intersection_detail(&b), want, "lifted {h}");
+            assert_eq!(detail(&b, false), want, "lifted {h}");
+            assert_eq!(self_intersection_as_saved(&b), want, "lifted {h}");
+            if want.is_some() {
                 continue;
             }
-            passed += 1;
             let mut solid = Object::from_brep(b);
             solid.mark_as_saved();
             assert!(solid.validate().is_ok(), "lifted {h}");
@@ -1958,8 +1979,6 @@ mod tests {
                 );
             }
         }
-        // Lifted 10.1 um, the solid passes and combines (as it did before #164).
-        assert!(passed >= 1);
     }
 
     #[test]
@@ -1997,25 +2016,18 @@ mod tests {
         // the pair. They share no corner, or one (the wedges). B is lifted 0 to 12 um, tilted
         // about x or y, and the corners are on their planes or moved 0.9 um off them:
         // alternately, or A bowed down under B. Each solid is also turned off the axes and
-        // moved out. Every pair check 4 found when it tried every face (in one plane and
-        // overlapping) is, now, still `FacesOverlap`, or found by another check (check 3's
-        // `EdgesTouch`, or check 5's `FacesCross`). None passes.
+        // moved out. Where check 4 found a pair when it tried every face (in one plane and
+        // overlapping), the solid is, now, still refused: `FacesOverlap` for one of those pairs,
+        // or any other kind from another check. None passes. `moved` counts those refused by
+        // check 3's `EdgesTouch` or check 5's `FacesCross`; `no_pair` the solids with no such
+        // pair, whatever the check says of them.
         let e = 0.9e-6;
         let p = |x: f64, y: f64| DVec2::new(x, y);
         let rect =
             |x0: f64, y0: f64, x1: f64, y1: f64| vec![p(x0, y0), p(x1, y0), p(x1, y1), p(x0, y1)];
         let polar = |r: f64, d: f64| p(r * d.to_radians().cos(), r * d.to_radians().sin());
         let strip = rect(0.0, 0.0, 0.1, 0.02);
-        let strip8 = vec![
-            p(0.0, 0.0),
-            p(0.035, 0.0),
-            p(0.065, 0.0),
-            p(0.1, 0.0),
-            p(0.1, 0.02),
-            p(0.065, 0.02),
-            p(0.035, 0.02),
-            p(0.0, 0.02),
-        ];
+        let strip8 = bowed_strip(0.0, false).0;
         let wedge = |r: f64, d0: f64, d1: f64| vec![DVec2::ZERO, polar(r, d0), polar(r, d1)];
         // (A's ring, B's ring, whether they share the first corner.)
         let shapes = [
@@ -2029,7 +2041,7 @@ mod tests {
         ];
         let turn = glam::DMat3::from_axis_angle(v(1.0, 2.0, 3.0).normalize(), 0.7);
         let out_at = v(3.0, -2.0, 1.0);
-        let (mut moved, mut clean) = (0, 0);
+        let (mut moved, mut no_pair) = (0, 0);
         for (a_ring, b_ring, shared) in &shapes {
             let (na, nb) = (a_ring.len(), b_ring.len());
             let (bx0, bx1) = b_ring
@@ -2114,7 +2126,7 @@ mod tests {
                                     Some(SelfHit::FacesOverlap { a, b }) => {
                                         assert!(every.contains(&(a, b)), "{case}: {got:?}")
                                     }
-                                    _ if every.is_empty() => clean += 1,
+                                    _ if every.is_empty() => no_pair += 1,
                                     Some(
                                         SelfHit::EdgesTouch { .. } | SelfHit::FacesCross { .. },
                                     ) => moved += 1,
@@ -2129,7 +2141,7 @@ mod tests {
         }
         // Both outcomes are reached: the narrowing is seen to move solids to another check.
         // (Trying every face, `moved` was 0.)
-        assert!(moved > 0 && clean > 0, "moved {moved}, clean {clean}");
+        assert!(moved > 0 && no_pair > 0, "moved {moved}, no pair {no_pair}");
     }
 
     /// A flat sheet: one triangle's two sides, front and back, the same three corners. Every
@@ -2201,31 +2213,6 @@ mod tests {
         assert!(hits >= 60, "{hits} of 120 found a contact");
         assert_eq!(sheets_hit, 30, "every sheet reached check 4");
         assert!(fins_hit >= 5, "{fins_hit} of 15 fins found by check 4");
-    }
-
-    /// Strip A of the review of #181 along x, its top corners at `top`: eight corners, or ten
-    /// with `ten` (a corner added at the middle of each end, on the plane z = 0).
-    fn bowed_strip(e: f64, ten: bool) -> (Vec<DVec2>, Vec<f64>) {
-        let p = |x: f64, y: f64| DVec2::new(x, y);
-        let mut ring = vec![p(0.0, 0.0), p(0.035, 0.0), p(0.065, 0.0), p(0.1, 0.0)];
-        let mut top = vec![e, -e, -e, e];
-        if ten {
-            ring.push(p(0.1, 0.01));
-            top.push(0.0);
-        }
-        ring.extend([p(0.1, 0.02), p(0.065, 0.02), p(0.035, 0.02), p(0.0, 0.02)]);
-        top.extend([e, -e, -e, e]);
-        if ten {
-            ring.push(p(0.0, 0.01));
-            top.push(0.0);
-        }
-        (ring, top)
-    }
-
-    /// Strip B of the review of #181, across A's middle along y.
-    fn across_strip() -> [DVec2; 4] {
-        let p = |x: f64, y: f64| DVec2::new(x, y);
-        [p(0.04, -0.01), p(0.06, -0.01), p(0.06, 0.03), p(0.04, 0.03)]
     }
 
     #[test]
@@ -2361,10 +2348,12 @@ mod tests {
         // The randomised comparison against trying every face (check 4 before #164), with the
         // repository's `lcg`. Two slabs, A's top (face 1) and B's underside the pair: rectangles
         // of random size and place, the eight-corner strip under a random B, B over all of A, A
-        // inside B, and wedges sharing a corner. B lifted exactly POINT_MERGE, a double either
-        // side, POINT_MERGE +- PLANARITY, or 0 to 12 um; corners bowed off their planes by
-        // none, a few times SNAP_FLOOR, or up to PLANARITY, on A, B or both; B tilted up to
-        // 5e-5 rad; each solid at the origin, or turned and moved 3 m, 1 km or 9 km out.
+        // inside B, and wedges sharing a corner. B lifted POINT_MERGE, a double either side,
+        // POINT_MERGE +- PLANARITY, or 0 to 12 um, before the tilt, turn and move below, which
+        // round by more than a double; corners bowed off their planes by none, a few times
+        // SNAP_FLOOR, or up to PLANARITY, on A, B or both; B tilted up to 5e-5 rad; each solid
+        // at the origin, or turned and moved 3 m, 1 km or 9 km out. At 9 km the rounding alone
+        // can take a face past SNAP_FLOOR, so there some pairs take the grid path.
         let mut rnd = lcg(0x0181_0164_u64);
         let p = |x: f64, y: f64| DVec2::new(x, y);
         let rect =
