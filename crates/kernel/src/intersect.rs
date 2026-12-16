@@ -1782,10 +1782,10 @@ mod tests {
     fn issue_164_check_4_tries_exactly_the_pairs_sharing_two_corners() {
         // Every face here lies on its plane, so check 4 tries each pair of faces sharing two
         // corners or more, once, and no pair sharing one: which pairs it tries does not hang on
-        // the order of the faces. A fan-ended
-        // cylinder's sides share one corner with the fan triangles beside their neighbours. A
-        // pyramid of 200 sides: its base shares two corners with each of the 200, so every face
-        // found through its corners is tried, not a first few.
+        // the order of the faces. A fan-ended cylinder's sides share one corner with the fan
+        // triangles beside their neighbours. A pyramid of 200 sides: its base shares two corners
+        // with each of the 200, so every face found through its corners is tried, not a first
+        // few.
         for p in [
             fan_ended_cylinder(50),
             pyramid_polys(50, 1.0, 0.5),
@@ -1992,7 +1992,7 @@ mod tests {
 
     #[test]
     fn issue_164_check_4_newly_passes_nothing_at_the_limits() {
-        // The comparison for #164's narrowing, cut down from the one run on 2026-12-10 (13,464
+        // The comparison for #164's narrowing, cut down from the one run on 2026-12-16 (13,464
         // solids). Two slabs: A's top (face 1) and B's underside (the first face after A's) are
         // the pair. They share no corner, or one (the wedges). B is lifted 0 to 12 um, tilted
         // about x or y, and the corners are on their planes or moved 0.9 um off them:
@@ -2148,8 +2148,8 @@ mod tests {
     #[test]
     fn issue_164_the_grids_find_what_trying_every_face_finds_on_random_solids() {
         // The kept comparison: prisms upright and turned, pyramids, combs and sheets, each with
-        // a scatter of cubes, some touching it. Through the grid, and
-        // trying every face and every pair, the first contact reported is the same.
+        // a scatter of cubes, some touching it. Through the grid, and trying every face and
+        // every pair, the first contact reported is the same.
         let mut rnd = lcg(0x2026_0164_u64);
         let (mut hits, mut sheets_hit, mut fins_hit) = (0, 0, 0);
         for round in 0..120 {
@@ -2201,6 +2201,334 @@ mod tests {
         assert!(hits >= 60, "{hits} of 120 found a contact");
         assert_eq!(sheets_hit, 30, "every sheet reached check 4");
         assert!(fins_hit >= 5, "{fins_hit} of 15 fins found by check 4");
+    }
+
+    /// Strip A of the review of #181 along x, its top corners at `top`: eight corners, or ten
+    /// with `ten` (a corner added at the middle of each end, on the plane z = 0).
+    fn bowed_strip(e: f64, ten: bool) -> (Vec<DVec2>, Vec<f64>) {
+        let p = |x: f64, y: f64| DVec2::new(x, y);
+        let mut ring = vec![p(0.0, 0.0), p(0.035, 0.0), p(0.065, 0.0), p(0.1, 0.0)];
+        let mut top = vec![e, -e, -e, e];
+        if ten {
+            ring.push(p(0.1, 0.01));
+            top.push(0.0);
+        }
+        ring.extend([p(0.1, 0.02), p(0.065, 0.02), p(0.035, 0.02), p(0.0, 0.02)]);
+        top.extend([e, -e, -e, e]);
+        if ten {
+            ring.push(p(0.0, 0.01));
+            top.push(0.0);
+        }
+        (ring, top)
+    }
+
+    /// Strip B of the review of #181, across A's middle along y.
+    fn across_strip() -> [DVec2; 4] {
+        let p = |x: f64, y: f64| DVec2::new(x, y);
+        [p(0.04, -0.01), p(0.06, -0.01), p(0.06, 0.03), p(0.04, 0.03)]
+    }
+
+    #[test]
+    fn issue_164_on_its_plane_at_the_snap_floor_and_one_double_either_side() {
+        // One corner of a square lifted `z` off the ground plane.
+        let up = |x: f64| f64::from_bits(x.to_bits() + 1);
+        let down = |x: f64| f64::from_bits(x.to_bits() - 1);
+        for (z, on) in [
+            (0.0, true),
+            (down(SNAP_FLOOR), true),
+            (SNAP_FLOOR, true),
+            (up(SNAP_FLOOR), false),
+            (-SNAP_FLOOR, true),
+            (-up(SNAP_FLOOR), false),
+            (PLANARITY, false),
+            (f64::NAN, false),
+            (f64::INFINITY, false),
+        ] {
+            let ring = [
+                v(0.0, 0.0, 0.0),
+                v(1.0, 0.0, 0.0),
+                v(1.0, 1.0, z),
+                v(0.0, 1.0, 0.0),
+            ];
+            let mut f = face_data(crate::plane::Plane::GROUND, &ring);
+            f.verts = (0..4).collect();
+            assert_eq!(on_its_plane(&f, &ring), on, "{z:e}");
+        }
+    }
+
+    #[test]
+    fn issue_164_faces_a_little_off_their_planes_are_tried_by_check_4_as_before() {
+        // Strip A's top bowed 0.1 um, 1 nm and 4e-12 m (past SNAP_FLOOR), each with B's
+        // underside lifted to half the bow under the merge distance; the ten-corner strip,
+        // bowed 0.9 um, whose two added corners lie on its plane; and both faces bowed, B's
+        // underside by 0.05 um. Each pair is found by check 4, as before #164.
+        let h = 0.99e-5;
+        let bowed_under = |e: f64| {
+            let mut under = slab_polys(&across_strip(), &[h + 0.01; 4], h);
+            for (k, z) in [h - e, h + e, h - e, h + e].iter().enumerate() {
+                under.points[k].z = *z;
+            }
+            under
+        };
+        let mut cases = Vec::new();
+        for e in [1e-7, 1e-9, 4.0 * SNAP_FLOOR] {
+            let (ring, top) = bowed_strip(e, false);
+            let h = POINT_MERGE - e * 0.5;
+            cases.push((
+                format!("bowed {e:e}"),
+                two(
+                    slab_polys(&ring, &top, -0.01),
+                    slab_polys(&across_strip(), &[h + 0.01; 4], h),
+                ),
+                false,
+                10,
+            ));
+        }
+        let (ring, top) = bowed_strip(0.9e-6, true);
+        cases.push((
+            "two corners on the plane".into(),
+            two(
+                slab_polys(&ring, &top, -0.01),
+                slab_polys(&across_strip(), &[h + 0.01; 4], h),
+            ),
+            false,
+            12,
+        ));
+        let (ring, top) = bowed_strip(0.9e-6, false);
+        cases.push((
+            "both bowed".into(),
+            two(slab_polys(&ring, &top, -0.01), bowed_under(0.05e-6)),
+            true,
+            10,
+        ));
+        for (case, b, both, under) in cases {
+            let (_, pos, faces) = face_data_of(&b);
+            assert!(!on_its_plane(&faces[1], &pos), "{case}");
+            assert_eq!(on_its_plane(&faces[under], &pos), !both, "{case}");
+            if case.starts_with("two") {
+                let d = |k: usize| faces[1].plane.signed_distance(pos[k]).abs();
+                assert!(faces[1].verts.iter().any(|&k| d(k) <= SNAP_FLOOR), "{case}");
+            }
+            let want = Some(SelfHit::FacesOverlap { a: 1, b: under });
+            assert_eq!(detail(&b, true), want, "{case}");
+            assert_eq!(detail(&b, false), want, "{case}");
+            assert_eq!(self_intersection_as_saved(&b), want, "{case}");
+        }
+    }
+
+    #[test]
+    fn issue_164_check_4_reports_the_first_pair_with_faces_off_and_on_their_planes() {
+        // The bowed strips (pair 1 and 10, A's top off its plane), then a sheet whose two
+        // faces lie on their planes (pair 14 and 15). Check 4 reports the first pair, as
+        // trying every face does, whichever path found it.
+        let (ring, top) = bowed_strip(0.9e-6, false);
+        let h = 0.99e-5;
+        let p = joined(
+            joined(
+                slab_polys(&ring, &top, -0.01),
+                slab_polys(&across_strip(), &[h + 0.01; 4], h),
+            ),
+            sheet_polys(v(1.0, 0.0, 0.0), v(1.1, 0.0, 0.0), v(1.0, 0.1, 0.05)),
+        );
+        let b = Brep::build(&p).unwrap();
+        let want = Some(SelfHit::FacesOverlap { a: 1, b: 10 });
+        assert_eq!(detail(&b, true), want);
+        assert_eq!(detail(&b, false), want);
+        assert_eq!(self_intersection_as_saved(&b), want);
+    }
+
+    #[test]
+    fn issue_164_check_5_tries_faces_off_their_planes_and_reports_the_first_crossing() {
+        // The folded board with one corner of the slope (face 1) moved 10 nm along x: the
+        // slope is off its plane, and check 5 still finds it crossing the front.
+        let mut p = folded_board(v(1.25, -0.499999, 0.5));
+        p.points[1].x += 1e-8;
+        let b = Brep::build(&p).unwrap();
+        let (_, pos, faces) = face_data_of(&b);
+        assert!(!on_its_plane(&faces[1], &pos) && on_its_plane(&faces[3], &pos));
+        assert_eq!(detail(&b, false), Some(SelfHit::FacesCross { a: 1, b: 3 }));
+        // Two folded boards 5 m apart: the first crossing is reported.
+        let mut far = folded_board(v(1.25, -0.499999, 0.5));
+        far.points.iter_mut().for_each(|x| x.x += 5.0);
+        let n = far.faces.len();
+        let b = Brep::build(&joined(folded_board(v(1.25, -0.499999, 0.5)), far)).unwrap();
+        assert_eq!(n, 7);
+        assert_eq!(detail(&b, false), Some(SelfHit::FacesCross { a: 1, b: 3 }));
+    }
+
+    #[test]
+    fn issue_164_check_4_newly_passes_nothing_on_random_slabs() {
+        // The randomised comparison against trying every face (check 4 before #164), with the
+        // repository's `lcg`. Two slabs, A's top (face 1) and B's underside the pair: rectangles
+        // of random size and place, the eight-corner strip under a random B, B over all of A, A
+        // inside B, and wedges sharing a corner. B lifted exactly POINT_MERGE, a double either
+        // side, POINT_MERGE +- PLANARITY, or 0 to 12 um; corners bowed off their planes by
+        // none, a few times SNAP_FLOOR, or up to PLANARITY, on A, B or both; B tilted up to
+        // 5e-5 rad; each solid at the origin, or turned and moved 3 m, 1 km or 9 km out.
+        let mut rnd = lcg(0x0181_0164_u64);
+        let p = |x: f64, y: f64| DVec2::new(x, y);
+        let rect =
+            |x0: f64, y0: f64, x1: f64, y1: f64| vec![p(x0, y0), p(x1, y0), p(x1, y1), p(x0, y1)];
+        let polar = |r: f64, d: f64| p(r * d.to_radians().cos(), r * d.to_radians().sin());
+        let pm = POINT_MERGE;
+        let (draws, mut distinct) = (3000, std::collections::BTreeSet::new());
+        let (mut overlaps, mut moved, mut clean) = (0, 0, 0);
+        for draw in 0..draws {
+            let g = match (rnd() * 8.0) as usize {
+                0 => pm,
+                1 => f64::from_bits(pm.to_bits() + 1),
+                2 => f64::from_bits(pm.to_bits() - 1),
+                3 => pm + PLANARITY,
+                4 => pm - PLANARITY,
+                _ => rnd() * 1.2e-5,
+            };
+            let (a_ring, b_ring, shared) = match (rnd() * 5.0) as usize {
+                0 => {
+                    let (x0, y0) = (rnd() * 0.11 - 0.02, rnd() * 0.04 - 0.02);
+                    let (w, h) = (0.005 + rnd() * 0.06, 0.005 + rnd() * 0.04);
+                    (
+                        rect(0.0, 0.0, 0.1, 0.02),
+                        rect(x0, y0, x0 + w, y0 + h),
+                        false,
+                    )
+                }
+                1 => {
+                    let x0 = 0.03 + rnd() * 0.02;
+                    (
+                        bowed_strip(0.0, false).0,
+                        rect(x0, -0.01, 0.07, 0.03),
+                        false,
+                    )
+                }
+                2 => (
+                    rect(0.0, 0.0, 0.1, 0.02),
+                    rect(-0.01, -0.01, 0.11, 0.03),
+                    false,
+                ),
+                3 => (
+                    rect(0.03, 0.005, 0.07, 0.015),
+                    rect(0.0, 0.0, 0.1, 0.02),
+                    false,
+                ),
+                _ => {
+                    let (r, d0) = (0.1 + rnd() * 0.3, rnd() * 20.0);
+                    let d1 = d0 + 10.0 + rnd() * 30.0;
+                    let e0 = d0 + rnd() * (d1 - d0);
+                    let e1 = e0 + 2.0 + rnd() * 40.0;
+                    let r2 = r * (0.5 + rnd());
+                    let a = vec![DVec2::ZERO, polar(r, d0), polar(r, d1)];
+                    (a, vec![DVec2::ZERO, polar(r2, e0), polar(r2, e1)], true)
+                }
+            };
+            let (na, nb) = (a_ring.len(), b_ring.len());
+            let e = match (rnd() * 4.0) as usize {
+                0 => 0.0,
+                1 => SNAP_FLOOR * (1.0 + rnd() * 5.0),
+                _ => rnd() * PLANARITY,
+            };
+            let (bow_a, bow_b) = ((rnd() * 4.0) as usize, (rnd() * 3.0) as usize);
+            let (bx0, bx1) = b_ring
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |m, q| {
+                    (m.0.min(q.x), m.1.max(q.x))
+                });
+            let mut za = Vec::with_capacity(na);
+            for (k, q) in a_ring.iter().enumerate() {
+                za.push(match bow_a {
+                    0 => 0.0,
+                    1 if k % 2 == 0 => e,
+                    1 => -e,
+                    2 if q.x > bx0 - 0.01 && q.x < bx1 + 0.01 => -e,
+                    2 => e,
+                    _ => (rnd() * 2.0 - 1.0) * e,
+                });
+            }
+            let mut zb = Vec::with_capacity(nb);
+            for k in 0..nb {
+                zb.push(match bow_b {
+                    1 if k % 2 == 0 => g - e,
+                    1 => g + e,
+                    2 => g + (rnd() * 2.0 - 1.0) * e,
+                    _ => g,
+                });
+            }
+            if shared {
+                (za[0], zb[0]) = (0.0, 0.0);
+            }
+            let mut under = slab_polys(&b_ring, &vec![g + 0.01; nb], 0.0);
+            for (k, z) in zb.iter().enumerate() {
+                under.points[k].z = *z;
+            }
+            let mut q = joined(slab_polys(&a_ring, &za, -0.01), under);
+            let off = 2 * na;
+            if shared {
+                // B's low copy of its first corner is A's top copy of its own.
+                for f in q.faces.iter_mut() {
+                    f.outer
+                        .iter_mut()
+                        .filter(|i| **i == off)
+                        .for_each(|i| *i = na);
+                }
+                q.points[off] = q.points[na];
+            }
+            let (tilt, ang) = ((rnd() * 2.0 - 1.0) * 5e-5, rnd() * std::f64::consts::TAU);
+            let pivot = if shared {
+                DVec3::ZERO
+            } else {
+                let c = b_ring.iter().fold(DVec2::ZERO, |s, q| s + *q) / nb as f64;
+                v(c.x, c.y, g)
+            };
+            let r = glam::DMat3::from_axis_angle(v(ang.cos(), ang.sin(), 0.0), tilt);
+            for x in q.points[off..].iter_mut() {
+                *x = pivot + r * (*x - pivot);
+            }
+            let turned =
+                |axis: DVec3, angle: f64| glam::DMat3::from_axis_angle(axis.normalize(), angle);
+            let (turn, out) = match (rnd() * 4.0) as usize {
+                0 => (glam::DMat3::IDENTITY, DVec3::ZERO),
+                1 => (turned(v(1.0, 2.0, 3.0), 0.7), v(3.0, -2.0, 1.0)),
+                2 => (turned(v(-2.0, 1.0, 0.5), 1.3), v(1000.0, 0.0, 0.0)),
+                _ => (turned(v(0.3, -1.0, 2.0), 2.1), v(6000.0, -6000.0, 3000.0)),
+            };
+            q.points.iter_mut().for_each(|x| *x = out + turn * *x);
+            let Ok(b) = Brep::build(&q) else { continue };
+            distinct.insert(format!("{:?}", q.points));
+            let (_, pos, faces) = face_data_of(&b);
+            // What check 4 found trying every pair.
+            let mut every = Vec::new();
+            for (i, fa) in faces.iter().enumerate() {
+                for (j, fb) in faces.iter().enumerate().skip(i + 1) {
+                    if overlap(fa.lo, fa.hi, fb.lo, fb.hi, POINT_MERGE)
+                        && in_one_plane(fa, fb, &pos)
+                        && overlap_in_area(fa, fb, &pos)
+                    {
+                        every.push((i, j));
+                    }
+                }
+            }
+            for got in [
+                detail(&b, true),
+                detail(&b, false),
+                detail_with(&b, true, false),
+            ] {
+                match got {
+                    Some(SelfHit::FacesOverlap { a, b }) => {
+                        assert!(every.contains(&(a, b)), "draw {draw}: {got:?}");
+                        overlaps += 1;
+                    }
+                    _ if every.is_empty() => clean += 1,
+                    Some(_) => moved += 1,
+                    None => panic!("draw {draw}: {every:?} pass"),
+                }
+            }
+        }
+        println!(
+            "sampled: {} distinct of {draws} draws, with `lcg`: overlap {overlaps}, \
+             moved {moved}, clean {clean}",
+            distinct.len()
+        );
+        assert!(distinct.len() > draws * 9 / 10, "{}", distinct.len());
+        assert!(overlaps > 0 && moved > 0 && clean > 0);
     }
 
     #[test]
