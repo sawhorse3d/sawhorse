@@ -58,14 +58,14 @@
 //! #164: the grid's cell is set per axis, so a solid with many long narrow faces (a prism of
 //! thousands of sides) keeps each query small. A query over more cells than are occupied walks
 //! the occupied cells, and one that gathers more cell entries than there are faces tries every
-//! face. Check 4 tries only faces sharing two corners or more, found through the corners as
-//! check 5 finds them, with or without the grid: faces in one plane that share at most one
-//! corner are left to checks 1 to 3, which find them when they overlap, unless they lie a
-//! little past the merge distance apart (see check 4 in `detail_with`). A fan's triangles, all
-//! in one plane and all reaching the centre, are tried a few at a time, not every pair. A prism
-//! turned off the axes still puts its sides in a few cells, and a pyramid's checks 1 and 2
-//! still try a quarter of its faces per edge and corner: both stay slow at tens of thousands of
-//! sides.
+//! face. Check 4 tries two faces whose corners all lie on their planes only when they share two
+//! corners or more, found through the corners as check 5 finds them, with or without the grid:
+//! such faces in one plane that share at most one corner are left to checks 1 to 3, which find
+//! them when they overlap. A face with a corner off its plane is tried against every face near
+//! it, as before (see check 4 in `detail_with`). A fan's triangles, all in one plane and all
+//! reaching the centre, are tried a few at a time, not every pair. A prism turned off the axes
+//! still puts its sides in a few cells, and a pyramid's checks 1 and 2 still try a quarter of its
+//! faces per edge and corner: both stay slow at tens of thousands of sides.
 
 use std::collections::BTreeSet;
 
@@ -73,7 +73,7 @@ use glam::{DVec2, DVec3};
 
 use crate::brep::Brep;
 use crate::sketch::point_segment_distance;
-use crate::tolerance::{PLANARITY, PLANES_PARALLEL, POINT_MERGE};
+use crate::tolerance::{PLANARITY, PLANES_PARALLEL, POINT_MERGE, SNAP_FLOOR};
 use crate::validate::point_in_ring;
 
 fn c3(p: DVec3) -> robust::Coord3D<f64> {
@@ -553,52 +553,67 @@ fn detail_with(b: &Brep, grid: bool, every: bool) -> Option<SelfHit> {
         }
     }
 
-    // The faces sharing a corner with each, for checks 4 and 5 (`sharing_a_corner`).
-    let mut of_vertex: Vec<Vec<usize>> = vec![Vec::new(); pos.len()];
-    for (fi, f) in faces.iter().enumerate() {
-        for &v in &f.verts {
-            of_vertex[v].push(fi);
+    // Which faces have every corner on their plane (`on_its_plane`), and the pairs of faces
+    // sharing two corners or more, in face order, for checks 4 and 5 (`sharing_two_corners`).
+    let flat: Vec<bool> = faces.iter().map(|f| on_its_plane(f, &pos)).collect();
+    let mut two: Vec<(usize, usize)> = Vec::new();
+    if every || flat.contains(&true) {
+        let mut of_vertex: Vec<Vec<usize>> = vec![Vec::new(); pos.len()];
+        for (fi, f) in faces.iter().enumerate() {
+            for &v in &f.verts {
+                of_vertex[v].push(fi);
+            }
+        }
+        let mut others = Vec::new();
+        for (a, fa) in faces.iter().enumerate() {
+            if every || flat[a] {
+                sharing_two_corners(a, fa, &of_vertex, &mut others, &mut two);
+            }
         }
     }
-    let sharing: Vec<Vec<usize>> = faces
-        .iter()
-        .enumerate()
-        .map(|(a, fa)| sharing_a_corner(a, fa, &of_vertex))
-        .collect();
 
     // 4. Faces in one plane must not overlap (their own vertices and edges can all be
-    //    shared, so checks 1 to 3 cannot see a zero-thickness fin). #164: only faces sharing
-    //    two corners or more are tried, found through their corners as check 5 finds them
-    //    (`sharing_a_corner`), whatever the order of the faces. Two faces in one plane that share at most one corner and overlap have an
-    //    edge of one through the other (check 1), a corner of one on the other (check 2) or
-    //    an edge of each crossing (check 3), within the merge distance. Nearly: check 4
-    //    measures the second face's corners from the first face's plane, check 3 edge to
-    //    edge, and check 2 a corner from the other face's own plane, once the corner is
-    //    within the merge distance of that face's box. A face's corners may lie up to
-    //    `PLANARITY` off its plane, and so its plane a little past its box. So such faces a
-    //    little past the merge distance apart pass, where trying every pair near a face (as
-    //    before) found them: edges crossing up to `POINT_MERGE + PLANARITY` apart (a corner
-    //    then just under the merge distance from the other face's plane, but outside its
-    //    box, can pass too), or a corner of the first face over the second up to about
-    //    `POINT_MERGE + 2 PLANARITY` (#164; pinned by
-    //    `issue_164_two_strips_crossing_just_past_the_merge_distance_pass` and
-    //    `issue_164_check_4_passes_nothing_beyond_the_band_at_the_limits`).
-    for (a, near) in sharing.iter().enumerate() {
-        for &b in near {
-            #[cfg(test)]
-            CHECK_4_LOOKED.with(|c| c.set(c.get() + 1));
-            let (fa, fb) = (&faces[a], &faces[b]);
-            if fa.verts.intersection(&fb.verts).nth(1).is_none() {
-                continue;
+    //    shared, so checks 1 to 3 cannot see a zero-thickness fin). #164: two faces whose
+    //    corners all lie on their planes are tried only when they share two corners or more,
+    //    found through their corners as check 5 finds them (`sharing_two_corners`). Two such
+    //    faces in one plane that share at most one corner and overlap have an edge of one
+    //    through the other (check 1), a corner of one on the other (check 2) or an edge of
+    //    each crossing (check 3), within the merge distance: each face lies in its plane,
+    //    so the second's corners and edges are as far from the first face as check 4
+    //    measures them from the first face's plane. A pair with a face whose corners are
+    //    off its plane, as a bowed face's may be up to `PLANARITY`, is tried as before
+    //    #164, every face near the other: with the bow, such faces a little past the merge
+    //    distance apart pass checks 1 to 3, and a boolean, snapping the corners onto the
+    //    plane, would bring them within it (pinned by
+    //    `issue_164_a_solid_the_check_passes_can_still_be_combined`). On its plane means
+    //    within `SNAP_FLOOR`, the distance a boolean's snap leaves a corner where it is.
+    let mut pairs: Vec<(usize, usize)> = two
+        .iter()
+        .copied()
+        .filter(|&(a, b)| flat[a] && flat[b])
+        .collect();
+    if flat.contains(&false) {
+        for (a, fa) in faces.iter().enumerate().filter(|&(a, _)| !flat[a]) {
+            for &b in near(fa.lo, fa.hi, POINT_MERGE * 2.0).iter() {
+                #[cfg(test)]
+                CHECK_4_LOOKED.with(|c| c.set(c.get() + 1));
+                if b != a && (flat[b] || a < b) {
+                    pairs.push((a.min(b), a.max(b)));
+                }
             }
-            #[cfg(test)]
-            CHECK_4_PAIRS.with(|c| c.set(c.get() + 1));
-            if !overlap(fa.lo, fa.hi, fb.lo, fb.hi, POINT_MERGE) || !in_one_plane(fa, fb, &pos) {
-                continue;
-            }
-            if overlap_in_area(fa, fb, &pos) {
-                return Some(SelfHit::FacesOverlap { a, b });
-            }
+        }
+        pairs.sort_unstable();
+        pairs.dedup();
+    }
+    for (a, b) in pairs {
+        #[cfg(test)]
+        CHECK_4_PAIRS.with(|c| c.set(c.get() + 1));
+        let (fa, fb) = (&faces[a], &faces[b]);
+        if !overlap(fa.lo, fa.hi, fb.lo, fb.hi, POINT_MERGE) || !in_one_plane(fa, fb, &pos) {
+            continue;
+        }
+        if overlap_in_area(fa, fb, &pos) {
+            return Some(SelfHit::FacesOverlap { a, b });
         }
     }
 
@@ -617,11 +632,9 @@ fn detail_with(b: &Brep, grid: bool, every: bool) -> Option<SelfHit> {
     // A file saved before check 5 opens as saved (`every` false, see
     // `self_intersection_as_saved`).
     if every {
-        for (a, fa) in faces.iter().enumerate() {
-            for &b in &sharing[a] {
-                if cross_along_shared_line(fa, &faces[b], &pos) {
-                    return Some(SelfHit::FacesCross { a, b });
-                }
+        for &(a, b) in &two {
+            if cross_along_shared_line(&faces[a], &faces[b], &pos) {
+                return Some(SelfHit::FacesCross { a, b });
             }
         }
     }
@@ -737,22 +750,53 @@ fn face_data_of(
     (vindex, pos, faces)
 }
 
-/// The faces after face `a` (`fa`) that share one of its corners other than its busiest,
-/// ascending, each once: every face sharing two of its corners among them. Check 5 tries these
-/// pairs, check 4 those sharing two corners or more. The busiest is passed over because a cone's apex, or a fan's centre, can hold
-/// thousands of faces, each sharing only it with the rest (#164).
-fn sharing_a_corner(a: usize, fa: &FaceData, of_vertex: &[Vec<usize>]) -> Vec<usize> {
+/// The pairs `(a, b)` of face `a` (`fa`) and each face `b` after it sharing two of its corners
+/// or more, `b` ascending, pushed to `two` (`others` is room to work in). They are found
+/// through `a`'s corners other than its busiest: a face sharing two corners shares one of
+/// those. The busiest is passed over because a cone's apex, or a fan's centre, can hold
+/// thousands of faces, each sharing only it with the rest (#164). Check 5 tries these pairs,
+/// check 4 those whose faces both lie on their planes.
+fn sharing_two_corners(
+    a: usize,
+    fa: &FaceData,
+    of_vertex: &[Vec<usize>],
+    others: &mut Vec<usize>,
+    two: &mut Vec<(usize, usize)>,
+) {
     let busiest = fa.verts.iter().copied().max_by_key(|&v| of_vertex[v].len());
-    let mut others: Vec<usize> = fa
-        .verts
-        .iter()
-        .filter(|&&v| Some(v) != busiest)
-        .flat_map(|&v| of_vertex[v].iter().copied())
-        .filter(|&b| b > a)
-        .collect();
+    others.clear();
+    others.extend(
+        fa.verts
+            .iter()
+            .filter(|&&v| Some(v) != busiest)
+            .flat_map(|&v| of_vertex[v].iter().copied())
+            .filter(|&b| b > a),
+    );
     others.sort_unstable();
-    others.dedup();
-    others
+    // A face listed twice shares two of these corners; once, it shares two when it holds the
+    // busiest too (each corner's faces are listed in face order).
+    let mut k = 0;
+    while k < others.len() {
+        let b = others[k];
+        let mut n = 1;
+        while k + n < others.len() && others[k + n] == b {
+            n += 1;
+        }
+        #[cfg(test)]
+        CHECK_4_LOOKED.with(|c| c.set(c.get() + 1));
+        if n > 1 || busiest.is_some_and(|c| of_vertex[c].binary_search(&b).is_ok()) {
+            two.push((a, b));
+        }
+        k += n;
+    }
+}
+
+/// Whether every corner of `f` is within `SNAP_FLOOR` of its plane (#164, check 4): a
+/// boolean's snap leaves such a face as it is (`crate::snap`).
+fn on_its_plane(f: &FaceData, pos: &[DVec3]) -> bool {
+    f.verts
+        .iter()
+        .all(|&v| f.plane.signed_distance(pos[v]).abs() <= SNAP_FLOOR)
 }
 
 /// Whether check 4 takes faces `fa` and `fb` (`fa` first in face order) as lying in one plane,
@@ -955,7 +999,9 @@ pub fn self_intersection(b: &Brep) -> Option<SelfHit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::boolean::BoolOp;
     use crate::brep::{PolyFace, Polys};
+    use crate::object::Object;
 
     fn v(x: f64, y: f64, z: f64) -> DVec3 {
         DVec3::new(x, y, z)
@@ -1511,10 +1557,110 @@ mod tests {
         }
     }
 
+    /// A turned leg 0.7 m long, as `tests/intersect_perf.rs` builds it: `n` sides, `k` rings of
+    /// quads, its radius rising and falling along it, and an end of `n` corners at each end.
+    fn turned_leg(n: usize, k: usize) -> Polys {
+        let r = |j: usize| {
+            let t = j as f64 / k as f64;
+            0.02 + 0.008 * (t * 9.0 * std::f64::consts::PI).sin().abs() + 0.01 * t
+        };
+        let mut points = Vec::new();
+        for j in 0..=k {
+            let z = 0.7 * j as f64 / k as f64;
+            for i in 0..n {
+                let a = std::f64::consts::TAU * i as f64 / n as f64;
+                points.push(v(r(j) * a.cos(), r(j) * a.sin(), z));
+            }
+        }
+        let at = |j: usize, i: usize| j * n + i % n;
+        let mut faces = vec![
+            PolyFace::new((0..n).rev().map(|i| at(0, i)).collect(), vec![]),
+            PolyFace::new((0..n).map(|i| at(k, i)).collect(), vec![]),
+        ];
+        for j in 0..k {
+            for i in 0..n {
+                let quad = vec![at(j, i), at(j, i + 1), at(j + 1, i + 1), at(j + 1, i)];
+                faces.push(PolyFace::new(quad, vec![]));
+            }
+        }
+        Polys {
+            points,
+            faces,
+            user_edges: Default::default(),
+        }
+    }
+
+    /// A sphere of radius 1 in triangles: `n` round, `m` bands from pole to pole (`2 n (m - 1)`
+    /// triangles).
+    fn sphere_polys(n: usize, m: usize) -> Polys {
+        let mut points = vec![DVec3::Z, -DVec3::Z];
+        for j in 1..m {
+            let (s, c) = (std::f64::consts::PI * j as f64 / m as f64).sin_cos();
+            for i in 0..n {
+                let t = std::f64::consts::TAU * i as f64 / n as f64;
+                points.push(v(s * t.cos(), s * t.sin(), c));
+            }
+        }
+        let at = |j: usize, i: usize| 2 + (j - 1) * n + i % n;
+        let mut faces = Vec::new();
+        for i in 0..n {
+            faces.push(PolyFace::new(vec![0, at(1, i), at(1, i + 1)], vec![]));
+            faces.push(PolyFace::new(
+                vec![1, at(m - 1, i + 1), at(m - 1, i)],
+                vec![],
+            ));
+            for j in 1..m - 1 {
+                let (up, lo) = (j, j + 1);
+                faces.push(PolyFace::new(
+                    vec![at(lo, i), at(lo, i + 1), at(up, i + 1)],
+                    vec![],
+                ));
+                faces.push(PolyFace::new(
+                    vec![at(lo, i), at(up, i + 1), at(up, i)],
+                    vec![],
+                ));
+            }
+        }
+        Polys {
+            points,
+            faces,
+            user_edges: Default::default(),
+        }
+    }
+    #[test]
+    fn issue_164_round_and_wide_solids_pass() {
+        // Solids nothing is wrong with, whose faces check 4 used to sort through bins (#177):
+        // spheres, a sphere whose poles are crowded, turned legs, pyramids, a prism of narrow
+        // sides and a comb. Each passes, with the grid and without, and as saved.
+        let solids = [
+            sphere_polys(51, 25),
+            sphere_polys(75, 35),
+            sphere_polys(200, 60),
+            sphere_polys(512, 6),
+            turned_leg(48, 39),
+            turned_leg(128, 199),
+            pyramid_polys(200, 1.0, 0.5),
+            pyramid_polys(2000, 1.0, 0.5),
+            prism_polys(2000, 1.0, 0.5, DVec3::Z, DVec3::ZERO),
+            comb_polys(100, 0.64, 1.0, 0.5),
+        ];
+        for (i, p) in solids.iter().enumerate() {
+            let b = Brep::build(p).unwrap();
+            assert_eq!(detail(&b, true), None, "solid {i}");
+            assert_eq!(detail_with(&b, true, false), None, "solid {i}");
+        }
+        // Trying every face (no grid), on those small enough.
+        for i in [0, 4, 6, 9] {
+            let b = Brep::build(&solids[i]).unwrap();
+            assert_eq!(detail(&b, false), None, "solid {i}");
+        }
+    }
+
     #[test]
     fn issue_164_a_fin_inside_a_pyramid_is_found_by_check_4() {
         // A sheet (a fin of no thickness) inside a pyramid: its two faces share every corner,
-        // so only check 4 finds them. It finds them with the grid and without.
+        // so only check 4 finds them. It finds them with the grid and without, and as a saved
+        // file is read (check 4 runs then too).
         for n in [200usize, 400] {
             let p = joined(
                 pyramid_polys(n, 1.0, 0.5),
@@ -1528,6 +1674,12 @@ mod tests {
             });
             assert_eq!(detail(&b, false), want, "pyramid {n}");
             assert_eq!(detail(&b, true), want, "pyramid {n}");
+            assert_eq!(detail_with(&b, true, false), want, "pyramid {n}, as saved");
+            assert_eq!(
+                self_intersection_as_saved(&b),
+                want,
+                "pyramid {n}, as saved"
+            );
         }
     }
 
@@ -1596,10 +1748,10 @@ mod tests {
 
     #[test]
     fn issue_164_check_4_tries_a_few_pairs_a_face_on_fans_and_pyramids() {
-        // Check 4 tries only faces sharing two corners, found as check 5 finds them: a few per
-        // face, with the grid or without. A fan's
-        // triangles all lie in one plane and all reach the centre, so trying the faces near
-        // each tried every pair; a pyramid's base tries every side.
+        // Faces on their planes, as these are, are tried by check 4 only when they share two
+        // corners, found as check 5 finds them: a few per face, with the grid or without. A
+        // fan's triangles all lie in one plane and all reach the centre, so trying the faces
+        // near each tried every pair; a pyramid's base tries every side.
         for n in [200, 2000] {
             let b = Brep::build(&fan_ended_cylinder(n)).unwrap();
             let faces = 3 * n;
@@ -1628,10 +1780,17 @@ mod tests {
 
     #[test]
     fn issue_164_check_4_tries_exactly_the_pairs_sharing_two_corners() {
-        // Check 4 tries each pair of faces sharing two corners or more, once, and no pair
-        // sharing one: which pairs it tries does not hang on the order of the faces. A fan-ended
-        // cylinder's sides share one corner with the fan triangles beside their neighbours.
-        for p in [fan_ended_cylinder(50), pyramid_polys(50, 1.0, 0.5)] {
+        // Every face here lies on its plane, so check 4 tries each pair of faces sharing two
+        // corners or more, once, and no pair sharing one: which pairs it tries does not hang on
+        // the order of the faces. A fan-ended
+        // cylinder's sides share one corner with the fan triangles beside their neighbours. A
+        // pyramid of 200 sides: its base shares two corners with each of the 200, so every face
+        // found through its corners is tried, not a first few.
+        for p in [
+            fan_ended_cylinder(50),
+            pyramid_polys(50, 1.0, 0.5),
+            pyramid_polys(200, 1.0, 0.5),
+        ] {
             let b = Brep::build(&p).unwrap();
             let (_, _, faces) = face_data_of(&b);
             let two = (0..faces.len())
@@ -1680,18 +1839,17 @@ mod tests {
     }
 
     #[test]
-    fn issue_164_two_strips_crossing_just_past_the_merge_distance_pass() {
-        // The band check 4's narrowing lets through (#164). Strip A
-        // runs along x, its top a little bowed: its four end corners 0.9 um up and the four
-        // corners round the crossing 0.9 um down, all within PLANARITY of the plane fitted to
-        // them (z = 0). Strip B runs along y over its middle, its underside flat 9.9 um up. They
-        // share no corner, and no corner of either lies over the other. Check 4's tests take
-        // the pair (A's top and B's underside) as lying in one plane and overlapping: B's
-        // corners are 9.9 um off A's plane. But A's edges pass under B's 10.8 um down, past the
-        // merge distance, so checks 1 to 3 find nothing. Before #164's narrowing check 4 tried
-        // every pair near a face and reported FacesOverlap here; now it tries only faces
-        // sharing two corners (two strips apart in the same plane share none), and the solid
-        // passes.
+    fn issue_164_bowed_strips_are_tried_by_check_4_as_before() {
+        // Strip A runs along x, its top a little bowed: its four end corners 0.9 um up and the
+        // four corners round the crossing 0.9 um down, all within PLANARITY of the plane fitted
+        // to them (z = 0). Strip B runs along y over its middle, its underside flat 9.9 um up.
+        // They share no corner, and no corner of either lies over the other. Check 4 takes the
+        // pair (A's top and B's underside) as lying in one plane and overlapping: B's corners
+        // are 9.9 um off A's plane. But A's edges pass under B's 10.8 um down, past the merge
+        // distance, so checks 1 to 3 find nothing. A's top is not on its plane, so check 4
+        // tries it against every face near it, as before #164, and reports the pair. (Tried only
+        // when sharing two corners, the solid passed, and a boolean, flattening A's top, made it
+        // one with A's edges within the merge distance of B's: review of #181.)
         let (e, h) = (0.9e-6, 0.99e-5);
         let p = |x: f64, y: f64| DVec2::new(x, y);
         let a_ring = [
@@ -1731,21 +1889,77 @@ mod tests {
             nearest > POINT_MERGE && nearest <= POINT_MERGE + PLANARITY,
             "{nearest}"
         );
-        assert_eq!(self_intersection_detail(&b), None);
-        assert_eq!(detail(&b, false), None);
-        // Lowered 1.5 um (B's edges 9.3 um over A's), check 3 finds the crossing.
-        let b = two(
-            slab_polys(&a_ring, &a_top, -0.01),
-            slab_polys(&b_ring, &[h + 0.01 - 1.5e-6; 4], h - 1.5e-6),
-        );
-        assert!(
-            matches!(
-                self_intersection_detail(&b),
-                Some(SelfHit::EdgesTouch { .. })
-            ),
-            "{:?}",
-            self_intersection_detail(&b)
-        );
+        assert!(!on_its_plane(fa, &pos) && on_its_plane(fb, &pos));
+        let want = Some(SelfHit::FacesOverlap { a: 1, b: 10 });
+        assert_eq!(self_intersection_detail(&b), want);
+        assert_eq!(detail(&b, false), want);
+        assert_eq!(self_intersection_as_saved(&b), want);
+        // A's top flat at z = 0: B's edges pass 9.9 um over A's, and check 3 finds them;
+        // 10.1 um up, nothing is found, as before #164.
+        let flat = [0.0; 8];
+        for (h, found) in [(0.99e-5, true), (1.01e-5, false)] {
+            let b = two(
+                slab_polys(&a_ring, &flat, -0.01),
+                slab_polys(&b_ring, &[h + 0.01; 4], h),
+            );
+            let got = self_intersection_detail(&b);
+            assert_eq!(
+                matches!(got, Some(SelfHit::EdgesTouch { .. })),
+                found,
+                "{h}: {got:?}"
+            );
+            assert_eq!(got.is_some(), found, "{h}: {got:?}");
+        }
+    }
+
+    #[test]
+    fn issue_164_a_solid_the_check_passes_can_still_be_combined() {
+        // The two strips crossing like a plus, strip A's top bowed 0.9 um, strip B's underside
+        // flat and lifted 9.5 to 10.1 um (review of #181). A boolean snaps a face's corners onto
+        // its plane, so A's top flattens and its edges come within the merge distance of B's.
+        // Whatever the check lets through, a union and a difference with a box crossing A must
+        // give a valid solid; whatever it refuses is refused as before #164's narrowing (as
+        // `FacesOverlap` or by another check).
+        let e = 0.9e-6;
+        let p = |x: f64, y: f64| DVec2::new(x, y);
+        let a_ring = [
+            p(0.0, 0.0),
+            p(0.035, 0.0),
+            p(0.065, 0.0),
+            p(0.1, 0.0),
+            p(0.1, 0.02),
+            p(0.065, 0.02),
+            p(0.035, 0.02),
+            p(0.0, 0.02),
+        ];
+        let a_top = [e, -e, -e, e, e, -e, -e, e];
+        let b_ring = [p(0.04, -0.01), p(0.06, -0.01), p(0.06, 0.03), p(0.04, 0.03)];
+        let cutter =
+            Object::from_brep(Brep::build(&cube_polys(v(0.01, 0.005, -0.005), 0.01)).unwrap());
+        let mut passed = 0;
+        for h in [0.95e-5, 0.99e-5, 1.0e-5, 1.01e-5] {
+            let b = two(
+                slab_polys(&a_ring, &a_top, -0.01),
+                slab_polys(&b_ring, &[h + 0.01; 4], h),
+            );
+            if self_intersection_detail(&b).is_some() {
+                continue;
+            }
+            passed += 1;
+            let mut solid = Object::from_brep(b);
+            solid.mark_as_saved();
+            assert!(solid.validate().is_ok(), "lifted {h}");
+            for op in [BoolOp::Union, BoolOp::Difference] {
+                let got = solid.combine(&cutter, op);
+                assert!(
+                    matches!(got, Ok(Some(_))),
+                    "lifted {h}, {op:?}: {:?}",
+                    got.err()
+                );
+            }
+        }
+        // Lifted 10.1 um, the solid passes and combines (as it did before #164).
+        assert!(passed >= 1);
     }
 
     #[test]
@@ -1777,17 +1991,15 @@ mod tests {
     }
 
     #[test]
-    fn issue_164_check_4_passes_nothing_beyond_the_band_at_the_limits() {
+    fn issue_164_check_4_newly_passes_nothing_at_the_limits() {
         // The comparison for #164's narrowing, cut down from the one run on 2026-12-10 (13,464
         // solids). Two slabs: A's top (face 1) and B's underside (the first face after A's) are
         // the pair. They share no corner, or one (the wedges). B is lifted 0 to 12 um, tilted
-        // about x or y, and the corners are moved 0.9 um off their planes: alternately, or A
-        // bowed down under B. Each solid is also turned off the axes and moved out. Every pair
-        // check 4 found when it tried every face (in one plane and overlapping) is, now, still
-        // `FacesOverlap`, or found by another check (check 3's `EdgesTouch`, or check 5's
-        // `FacesCross`), or passes within the band: edges no more than `POINT_MERGE +
-        // PLANARITY` apart, or a corner over the other face within `POINT_MERGE + 2
-        // PLANARITY` of its plane.
+        // about x or y, and the corners are on their planes or moved 0.9 um off them:
+        // alternately, or A bowed down under B. Each solid is also turned off the axes and
+        // moved out. Every pair check 4 found when it tried every face (in one plane and
+        // overlapping) is, now, still `FacesOverlap`, or found by another check (check 3's
+        // `EdgesTouch`, or check 5's `FacesCross`). None passes.
         let e = 0.9e-6;
         let p = |x: f64, y: f64| DVec2::new(x, y);
         let rect =
@@ -1817,7 +2029,7 @@ mod tests {
         ];
         let turn = glam::DMat3::from_axis_angle(v(1.0, 2.0, 3.0).normalize(), 0.7);
         let out_at = v(3.0, -2.0, 1.0);
-        let (mut moved, mut band, mut clean) = (0, 0, 0);
+        let (mut moved, mut clean) = (0, 0);
         for (a_ring, b_ring, shared) in &shapes {
             let (na, nb) = (a_ring.len(), b_ring.len());
             let (bx0, bx1) = b_ring
@@ -1907,15 +2119,7 @@ mod tests {
                                         SelfHit::EdgesTouch { .. } | SelfHit::FacesCross { .. },
                                     ) => moved += 1,
                                     Some(_) => {}
-                                    None => {
-                                        for &(i, j) in &every {
-                                            assert!(
-                                                in_the_band(&faces[i], &faces[j], &pos),
-                                                "{case}: faces {i} and {j} pass"
-                                            );
-                                        }
-                                        band += 1;
-                                    }
+                                    None => panic!("{case}: {every:?} pass"),
                                 }
                             }
                         }
@@ -1923,45 +2127,9 @@ mod tests {
                 }
             }
         }
-        // Each outcome is reached: the narrowing is seen to move solids to another check and to
-        // pass some within the band. (Trying every face, `moved` and `band` were 0.)
-        assert!(
-            moved > 0 && band > 0 && clean > 0,
-            "moved {moved}, band {band}, clean {clean}"
-        );
-    }
-
-    /// Whether faces `fa` and `fb`, in one plane as check 4 tests it, lie within the band check
-    /// 4's narrowing passes (#164): edges no more than `POINT_MERGE + PLANARITY` apart, or a
-    /// corner over the other face within `POINT_MERGE + 2 PLANARITY` of its plane. Edges sharing
-    /// a corner, and shared corners, are passed over.
-    fn in_the_band(fa: &FaceData, fb: &FaceData, pos: &[DVec3]) -> bool {
-        let ring_edges = |f: &FaceData| -> Vec<(usize, usize)> {
-            f.rings3
-                .iter()
-                .flat_map(|r| (0..r.len()).map(move |k| (r[k], r[(k + 1) % r.len()])))
-                .collect()
-        };
-        let edges = ring_edges(fa)
-            .into_iter()
-            .flat_map(|(p, q)| ring_edges(fb).into_iter().map(move |(r, s)| (p, q, r, s)))
-            .filter(|&(p, q, r, s)| p != r && p != s && q != r && q != s)
-            .map(|(p, q, r, s)| seg_seg_distance(pos[p], pos[q], pos[r], pos[s]))
-            .fold(f64::INFINITY, f64::min);
-        let over = |f: &FaceData, g: &FaceData| {
-            f.verts
-                .iter()
-                .filter(|v| !g.verts.contains(v))
-                .filter(|&&v| {
-                    let q = g.plane.to_local(pos[v]);
-                    point_in_ring(q, &g.rings2[0])
-                        && !g.rings2[1..].iter().any(|r| point_in_ring(q, r))
-                })
-                .map(|&v| g.plane.signed_distance(pos[v]).abs())
-                .fold(f64::INFINITY, f64::min)
-        };
-        edges <= POINT_MERGE + PLANARITY
-            || over(fa, fb).min(over(fb, fa)) <= POINT_MERGE + 2.0 * PLANARITY
+        // Both outcomes are reached: the narrowing is seen to move solids to another check.
+        // (Trying every face, `moved` was 0.)
+        assert!(moved > 0 && clean > 0, "moved {moved}, clean {clean}");
     }
 
     /// A flat sheet: one triangle's two sides, front and back, the same three corners. Every
