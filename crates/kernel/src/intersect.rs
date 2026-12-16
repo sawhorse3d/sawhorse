@@ -3201,7 +3201,8 @@ mod tests {
         // two edges crossing 2.6 um apart, which check 3 reports. Taken as one plane, check 4
         // would claim the pair first, as two faces overlapping. Up to the parallel limit the
         // planes are parallel and check 4 rightly reports the overlap (the first loop); from
-        // 2.6e-3 rad, d is more than POINT_MERGE off the ground plane (at 2.5e-3, 9.99999 um).
+        // asin(1e-5 / 0.004) = 2.5000026e-3 rad, d is more than POINT_MERGE off the ground
+        // plane (at 2.5e-3, 9.99999 um).
         for angle in [4e-5, 4.47e-5].into_iter().flat_map(|a| [a, -a]) {
             let b = folded_triangles(angle);
             let (_, _, faces) = face_data_of(&b);
