@@ -132,6 +132,34 @@ describe("draw tools", () => {
     expect(t.busy()).toBe(false);
   });
 
+  it("Line: Esc while a segment is being applied leaves the tool ready, with no error", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const h = fakeHost({ outcome: { kind: "drawn", sketch: 1, regions: [], faces: [], inside: null } });
+    const apply = h.apply;
+    let slow = false;
+    h.apply = async (op, describe) => {
+      if (slow) await gate;
+      return apply(op, describe);
+    };
+    const t = new LineTool(h);
+    t.onEvent(ev("click", [0, 0, 0], { snapKind: "grid" }));
+    await new Promise((r) => setTimeout(r, 0));
+    slow = true;
+    t.onEvent(ev("click", [1, 0, 0], { snapKind: "grid" }));
+    expect(t.cancel()).toBe(true);
+    release();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(h.ops).toHaveLength(1);
+    expect(t.busy()).toBe(false);
+    expect(t.start()).toBeNull();
+    // A fresh click starts a new line.
+    slow = false;
+    t.onEvent(ev("click", [2, 0, 0], { snapKind: "grid" }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(t.start()).toEqual([2, 0, 0]);
+  });
+
   it("Line: typed length along the cursor direction", async () => {
     const h = fakeHost({ outcome: { kind: "drawn", sketch: 1, regions: [], faces: [], inside: null } });
     const t = new LineTool(h);

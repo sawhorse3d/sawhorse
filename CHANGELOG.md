@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (line Esc during edit, 2026-12-18)
+
+- **Esc, a tool key or Undo while a Line segment is being applied no longer throws `TypeError: Cannot read properties of null (reading 'target')`** ([#186](https://github.com/sawhorse3d/sawhorse/issues/186)). The Line waited for the edit to be applied, then read the drawing plane, which a reset during the wait had set to null; the tool then threw and stopped before it could record the new chain point or redraw, leaving the view a step behind. Now `click()` and `faceStroke()` in `src/tools/line.ts` return early when the tool was reset while the edit was applied, so the drawn segment stays drawn and the tool is ready for the next click. Covered by `src/tools/draw.test.ts`: "Line: Esc while a segment is being applied leaves the tool ready, with no error", which fails on `main` with the unhandled rejection and passes with the fix; `npx vitest run src/tools` passes (319 passed, 16 skipped) and `npm run typecheck` is clean.
+
 ### Changed (lane 120, 2026-12-14)
 
 - **Rectangle, Circle (and Polygon) and Line draw with a press, a drag and a release: the press is the first corner, the centre or the start, and the release the opposite corner, the radius or the end** ([#75](https://github.com/sawhorse3d/sawhorse/issues/75), reported by @akvalentine977). A press and release more than 4 px apart is a drag (`DRAG_PX`), and these tools dropped it with "Click, move, then click again. A drag does not draw.", so a first try at a rectangle by dragging drew nothing; a click whose pointer slipped more than 4 px before the release was dropped the same way. Push/Pull, Move and Scale already took both a drag and click, move, click.
