@@ -120,6 +120,8 @@ export class LineTool extends StrokeTool {
     }
     const seg: V3[] = [last, p];
     const r = await this.stroke(target.target, seg, false, (res: EditResult) => `Line ${h.fmt(dist(last, p))} ${h.unitLabel()} ${target.where(h.fmt)}${formed(res) ? ": a face formed" : ""}.`);
+    // #186: Esc, a tool key or Undo may have reset the tool while the edit was applied.
+    if (!this.plane) return;
     if (!r) {
       this.chain.pop();
       this.snaps.pop();
@@ -143,6 +145,8 @@ export class LineTool extends StrokeTool {
       { op: "draw", target: target.target, points: pts, closed: closes } as never,
       (res) => `Cut ${target.where(h.fmt)}: ${res.outcome.kind === "drawn" ? res.outcome.faces.length : 0} faces now.`,
     );
+    // #186: the tool may have been reset while the edit was applied.
+    if (!this.plane) return;
     if (r) {
       this.reset();
       h.changed();
