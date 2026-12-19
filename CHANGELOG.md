@@ -4,6 +4,12 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (the Outliner's right-click note, a pull request from @akvalentine977, 2026-12-19)
+
+- **The note under the Outliner says where to right-click: "Right-click a row here, or something in the model, for Make Group, Make Component, Make Unique, Explode, Lock."** ([#126](https://github.com/sawhorse3d/sawhorse/issues/126), reported by @bwevans26). It said only "Right-click for Make Group, Make Component, Make Unique, Explode, Lock.", which is true of the Outliner's rows and was read as a right-click in the 3D view: in every release so far (0.1.0-alpha.7 and before) the right button there only pans. The 3D view's own right-click menu ([#107](https://github.com/sawhorse3d/sawhorse/issues/107)) is on `main` but not yet in a release. On a solid, a group or a component, both menus list the five commands the note names. A right-drag in the view still pans.
+- Not changed: either menu, the file format, any other word the app shows. `docs/USER-GUIDE.md` already describes both menus.
+- Tests: `e2e/groups.spec.ts`, one line in "a component's copies are instances" reads the note.
+
 ### Changed (lane 120, 2026-12-14)
 
 - **Rectangle, Circle (and Polygon) and Line draw with a press, a drag and a release: the press is the first corner, the centre or the start, and the release the opposite corner, the radius or the end** ([#75](https://github.com/sawhorse3d/sawhorse/issues/75), reported by @akvalentine977). A press and release more than 4 px apart is a drag (`DRAG_PX`), and these tools dropped it with "Click, move, then click again. A drag does not draw.", so a first try at a rectangle by dragging drew nothing; a click whose pointer slipped more than 4 px before the release was dropped the same way. Push/Pull, Move and Scale already took both a drag and click, move, click.
