@@ -94,6 +94,8 @@ test("a component's copies are instances: an edit inside one changes them all; M
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(hud(page)).toContainText("Edit: Model ·");
+  // The note under the Outliner says where the right-click goes (#126): a row, or the model.
+  await expect(page.locator("#pane-outliner .note")).toContainText("Right-click a row here, or a solid, group or component in the model, for Make Group, Make Component, Make Unique, Explode, Lock.");
   // Make Unique on the copy (Outliner, right-click), then push it back: only it changes.
   await row(page, "n:2").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Make Unique" }).click();
