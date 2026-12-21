@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (the user guide on metric stock, 2026-12-21)
+
+- **The user guide says what a metric document starts with** ([#58](https://github.com/sawhorse3d/sawhorse/issues/58)). `docs/USER-GUIDE.md`, under Nesting: "The library" described the inch set as what every document starts with, and "Saw, kerf and trim" gave 1/8 in as the starting kerf and joint loss. Both now give the metric set beside the inch one, and the library paragraph says the metric set's stocks have no nominal thickness. ADR-0014's notes that the guide was not changed are updated. No code and no word in the app changed.
+
 ### Fixed (outlines of hidden rounded solids, a pull request from @ThieryPeleias, 2026-12-21)
 
 - **Hiding every rounded solid, or switching to a scene that hides them, no longer leaves their outlines in the view.** ([#200](https://github.com/sawhorse3d/sawhorse/pull/200), from @ThieryPeleias) With the default style, a scene showing only square-edged parts still drew the outlines of the curved parts it hid (a desk's rounded edge and legs, in the model where it was seen), and they stayed there while the view was orbited. Only the drawing was wrong: the model, the cut list and the saved file were not affected.
