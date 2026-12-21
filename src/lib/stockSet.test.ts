@@ -18,6 +18,7 @@ interface Mod {
   initSync(o: { module: Uint8Array }): void;
   document_new(): Doc;
   document_new_in(set: string): Doc;
+  document_replay(ops: string): Doc;
 }
 
 async function kernel(): Promise<Mod> {
@@ -119,6 +120,30 @@ describe.skipIf(!built)("#58: new documents through the WASM kernel", () => {
     // A file (named) changes nothing either.
     const n = mod.document_new();
     expect(remakeIn("mm", fresh("inch", n), state(n), false)).toBe(null);
+  });
+
+  it("a document rebuilt from its log is still untouched, and follows the units (#199)", async () => {
+    const mod = await kernel();
+    for (const [set, units, other] of [
+      ["inch", "mm", "metric"],
+      ["metric", "in", "inch"],
+    ] as const) {
+      const d = mod.document_new_in(set);
+      const f = fresh(set, d);
+      const s = state(mod.document_replay(d.op_log_json()));
+      expect([s.can_undo, s.can_redo, s.log_hash]).toEqual([false, false, f.logHash]);
+      expect(untouched(f, s, true)).toBe(true);
+      expect(remakeIn(units, f, s, true)).toBe(other);
+      // With an edit in it, or with that edit undone, a rebuilt document is not.
+      d.apply_op(JSON.stringify({ op: "add_guide", point: [0, 0, 0], dir: null }));
+      const edited = state(mod.document_replay(d.op_log_json()));
+      expect([edited.can_undo, edited.can_redo]).toEqual([true, false]);
+      expect(remakeIn(units, f, edited, true)).toBe(null);
+      d.undo();
+      const undone = state(mod.document_replay(d.op_log_json()));
+      expect([undone.can_undo, undone.can_redo]).toEqual([false, true]);
+      expect(remakeIn(units, f, undone, true)).toBe(null);
+    }
   });
 
   it("Reset with the metric set stores the metric library; Undo puts back the one before", async () => {

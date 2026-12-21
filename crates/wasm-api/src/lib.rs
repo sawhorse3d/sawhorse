@@ -997,7 +997,8 @@ pub fn document_new_in(set: &str) -> Result<Doc, JsError> {
     })
 }
 
-/// A document rebuilt by replaying a JSON op log (undo and redo entries included).
+/// A document rebuilt by replaying a JSON op log (undo and redo entries included). The ops
+/// that made the document cannot be undone in it (issue 199, [`Document::replay`]).
 #[wasm_bindgen]
 pub fn document_replay(ops_json: &str) -> Result<Doc, JsError> {
     too_big("an op log", ops_json, MAX_LOG_JSON).map_err(js)?;

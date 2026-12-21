@@ -49,6 +49,10 @@ pub const LOG_BYTES: usize = 256 * 1024 * 1024;
 /// is replayed guarded ([`Document::replay_marked`]).
 pub const LOG_RULES: u32 = 2;
 
+/// The ground sketch's plane, as every new document's first op names it.
+const GROUND_ORIGIN: [f64; 3] = [0.0; 3];
+const GROUND_NORMAL: [f64; 3] = [0.0, 0.0, 1.0];
+
 #[derive(Debug, Clone, Default)]
 pub struct Document {
     model: Model,
@@ -75,6 +79,29 @@ fn op_digest(op: &Op) -> (u64, usize) {
     (h.finish(), json.len())
 }
 
+/// How many ops at the head of a log are the document's start (issue 199): the ground sketch
+/// ([`Document::with_ground_sketch`]); the ground sketch and the metric set's reset
+/// ([`Document::with_ground_sketch_in`]); or the `restore` of an opened file
+/// ([`Document::open`]) or a compacted log ([`Document::compact_log`]). Read from those ops
+/// alone, the sketch's plane bit for bit. A log can say no more than that: the metric reset
+/// pressed by hand as the first step of an inch document writes the same two ops, and counts
+/// as the start.
+fn start_len(ops: &[Op]) -> usize {
+    let same = |a: &[f64; 3], b: &[f64; 3]| a.map(f64::to_bits) == b.map(f64::to_bits);
+    match ops {
+        [Op::Restore { .. }, ..] => 1,
+        [Op::NewSketch { origin, normal }, rest @ ..]
+            if same(origin, &GROUND_ORIGIN) && same(normal, &GROUND_NORMAL) =>
+        {
+            let metric = Op::ResetStockLibrary {
+                set: crate::stock::BuiltinSet::Metric,
+            };
+            1 + usize::from(rest.first() == Some(&metric))
+        }
+        _ => 0,
+    }
+}
+
 impl Document {
     /// An empty document (no sketches).
     pub fn new() -> Document {
@@ -86,8 +113,8 @@ impl Document {
     pub fn with_ground_sketch() -> Document {
         let mut d = Document::new();
         d.apply(&Op::NewSketch {
-            origin: [0.0; 3],
-            normal: [0.0, 0.0, 1.0],
+            origin: GROUND_ORIGIN,
+            normal: GROUND_NORMAL,
         })
         .expect("ground sketch");
         d.clear_undo();
@@ -97,9 +124,8 @@ impl Document {
     /// #58 (ADR-0014): a new document starting from a built-in stock set. The inch set is
     /// [`Document::with_ground_sketch`] itself (the inch library is stored as nothing). The
     /// metric set is the ground sketch, then `reset_stock_library` with `set: "metric"`: two
-    /// logged ops, so the set replays with the log, and in the new document neither can be
-    /// undone. A document replayed from that log has both on its undo stack, as it has the
-    /// ground sketch (issue 199).
+    /// logged ops, so the set replays with the log, and neither can be undone, in the new
+    /// document or in one replayed from its log ([`Document::replay`], issue 199).
     pub fn with_ground_sketch_in(set: crate::stock::BuiltinSet) -> Document {
         let mut d = Document::with_ground_sketch();
         if !set.is_inch() {
@@ -282,11 +308,46 @@ impl Document {
     }
 
     /// Replay a log from an empty document, stopping at the first refused command.
+    ///
+    /// Issue 199: the ops that made the document ([`start_len`]) cannot be undone afterwards,
+    /// as they could not in the document that wrote the log. Their undo steps are taken off
+    /// at the end, not as they are made: a log written after a replay that kept them (every
+    /// build before this) may undo past the start, and must replay as it did. Only the steps
+    /// of the start still on the undo stack go: one undone and not redone is not there, and
+    /// one the history limits dropped is gone already.
     pub fn replay(ops: &[Op]) -> Result<Document, (usize, KernelError)> {
         let mut d = Document::new();
+        let start = start_len(ops);
+        // The start's steps at the bottom of the undo stack, and on top of the redo stack.
+        let (mut held, mut undone) = (0usize, 0usize);
         for (i, op) in ops.iter().enumerate() {
+            let depth = d.undo.len();
             d.apply(op).map_err(|e| (i, e))?;
+            match op {
+                Op::Undo => {
+                    if depth == held {
+                        held -= 1;
+                        undone += 1;
+                    }
+                    continue;
+                }
+                Op::Redo => {
+                    if undone > 0 {
+                        undone -= 1;
+                        held += 1;
+                    }
+                }
+                _ if op.is_navigation() => continue,
+                _ => {
+                    undone = 0;
+                    held += usize::from(i < start);
+                }
+            }
+            // One step went on top; what the limits dropped came off the bottom.
+            held = held.saturating_sub(depth + 1 - d.undo.len());
         }
+        d.undo.drain(..held);
+        d.undo_cost.drain(..held);
         Ok(d)
     }
 
@@ -414,6 +475,7 @@ mod tests {
         assert_ne!(d.hash(), plain.hash());
         let r = Document::replay(d.log()).unwrap();
         assert_eq!((r.hash(), r.log_hash()), (d.hash(), d.log_hash()));
+        assert_eq!(r.depth(), (0, 0), "nor in a replay (issue 199)");
     }
 
     #[test]
@@ -481,8 +543,8 @@ mod tests {
         assert_eq!(r.log_hash(), d.log_hash());
         assert_eq!(
             r.depth(),
-            (d.depth().0 + 1, 0),
-            "the replay can also undo the ground sketch"
+            d.depth(),
+            "the replay undoes as far as the document did (issue 199)"
         );
         let json = serde_json::to_string(d.log()).unwrap();
         assert!(json.contains(r#"{"op":"undo"}"#));
