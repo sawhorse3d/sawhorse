@@ -62,6 +62,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 - Not changed: either menu, the file format, any other word the app shows. `docs/USER-GUIDE.md` already describes both menus.
 - Tests: `e2e/groups.spec.ts`, one line in "a component's copies are instances" reads the note.
 
+### Fixed (line Esc during edit, 2026-12-18)
+
+- **Esc, a tool key or Undo while a Line segment is being applied no longer throws `TypeError: Cannot read properties of null (reading 'target')`** ([#186](https://github.com/sawhorse3d/sawhorse/issues/186)). The Line waited for the edit to be applied, then read the drawing plane, which a reset during the wait had set to null; the tool then threw and stopped before it could record the new chain point or redraw, leaving the view a step behind. Now `click()` and `faceStroke()` in `src/tools/line.ts` return early when the tool was reset while the edit was applied, so the drawn segment stays drawn and the tool is ready for the next click. Covered by `src/tools/draw.test.ts`: "Line: Esc while a segment is being applied leaves the tool ready, with no error", which fails on `main` with the unhandled rejection and passes with the fix; `npx vitest run src/tools` passes (319 passed, 16 skipped) and `npm run typecheck` is clean.
+
 ### Changed (the self-intersection check's tests, a pull request from @aramshaw, 2026-12-09)
 
 - **A test now fails if check 4 takes two faces as lying in one plane when their planes are not parallel** ([#180](https://github.com/sawhorse3d/sawhorse/pull/180), from @aramshaw; [#164](https://github.com/sawhorse3d/sawhorse/issues/164)). Part of #164. Nothing a person sees or does changes: two tests and one sentence in `docs/LIMITS.md`.
