@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (outlines of hidden rounded solids, a pull request from @ThieryPeleias, 2026-12-21)
+
+- **Hiding every rounded solid, or switching to a scene that hides them, no longer leaves their outlines in the view.** ([#200](https://github.com/sawhorse3d/sawhorse/pull/200), from @ThieryPeleias) With the default style, a scene showing only square-edged parts still drew the outlines of the curved parts it hid (a desk's rounded edge and legs, in the model where it was seen), and they stayed there while the view was orbited. Only the drawing was wrong: the model, the cut list and the saved file were not affected.
+- The cause, in `src/viewport/engine.ts`: `updateStyledEdges` skips its work when the key of what it is to draw equals the key of what it last drew. A new mesh, a new style and a new theme marked the drawing as stale by setting that key to `""`, and `""` is also the key for "nothing to draw", which is what a visible model with no soft edges gives when profiles, extensions and endpoints are off. The two compared equal, so the old outlines were never taken away. The stale mark is now `null`, which no key equals.
+- Not changed: how any edge looks, the file format, any word the app shows.
+- Tests: `e2e/edges.spec.ts`, 1 new: a softened cylinder is hidden, and the pixels where its outline was become the background's. Without the change to `engine.ts` it fails.
+
 ### Added (lane 121, 2026-12-21)
 
 - **A new metric document starts with metric stock** ([#58](https://github.com/sawhorse3d/sawhorse/issues/58), reported by @aramshaw; [ADR-0014](docs/adr/0014-metric-starting-values-and-rough-stock.md), sections 1 to 3). A document made in mm, cm or m stores the metric set in its stock block: kerf 3 mm, joint loss 3 mm, no trim, table saw, and 26 stocks with no nominal (2400 x 1200 ply at 18, 12, 9, 6 and 3 mm; 2400 x 1200 and 1525 x 1525 birch ply at 18 and 12; 2400 x 1200 MDF at 3, 6, 9, 12, 16, 18 and 25, no grain; boards 19 mm thick at 42, 65, 90, 110, 135, 185, 235 and 285 mm wide, and 32 and 42 mm thick at 135, all 2400 long; `StockLibrary::metric()`). Before, every document started with the inch set, so in millimetres the Nesting panel read "Kerf 3.18 mm" and a 19 mm part landed on a 4/4 board 96 in long. A document made in fractional inches, decimal inches or feet and inches is the inch set, stored as nothing, exactly as before. Nothing in the file says which set a document started from: a file with no stock block is the inch set, whatever its units.

@@ -276,7 +276,8 @@ export class ViewportEngine {
   private previewParts = new Set<number>();
   /** Profiles and endpoints (fat lines), rebuilt when the camera moves. */
   private styledEdges = new THREE.Group();
-  private styledEdgesKey = "";
+  /** What the styled edges were built for; null: stale, even when none are needed now. */
+  private styledEdgesKey: string | null = null;
   /** The mesh's edges by how they are drawn (lane 15: soft and hidden edges apart). */
   private edgeSet: EdgeSets | null = null;
   private backdrop = makeBackdrop();
@@ -463,7 +464,7 @@ export class ViewportEngine {
     if (this.edges) (this.edges.material as THREE.LineBasicMaterial).color.set(this.ink());
     if (this.faces) this.colourFaces(this.faces.geometry);
     this.buildOverlays();
-    this.styledEdgesKey = "";
+    this.styledEdgesKey = null;
     this.rebuildHighlights();
     this.rebuildOverlays();
     this.requestRender();
@@ -801,7 +802,7 @@ export class ViewportEngine {
       this.edges.visible = this.style.edges.edges;
       this.scene.add(this.edges);
     }
-    this.styledEdgesKey = "";
+    this.styledEdgesKey = null;
     this.updateSun();
     // Fresh state textures: the highlight shown goes back in.
     this.applyHighlightState(this.highlight);
