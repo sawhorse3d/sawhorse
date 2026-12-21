@@ -14,6 +14,11 @@
 //! hashes and a library edited back to the built-in one is `None` again. Edits are ops
 //! ([`crate::model::Op::DefineStock`] and friends): undoable, logged, replayed, saved in
 //! `.shz` (`docs/format.md`).
+//!
+//! #58 (ADR-0014): a document started in metric units starts from the **metric set**
+//! ([`StockLibrary::metric`]: 2400 x 1200 sheets, 19 mm boards 2400 long, kerf and joint loss
+//! 3 mm), stored in full like any edited library. Nothing records which set a document
+//! started from; a document that stores no library means the inch set, as it always has.
 
 use std::collections::BTreeMap;
 
@@ -46,6 +51,50 @@ pub const MAX_STOCKS: usize = 200;
 pub const SHEET_THICKNESS_SLACK: f64 = M_PER_IN / 16.0;
 /// Slack on every stock comparison (1 micrometre): drawing noise, not a tolerance anyone sees.
 pub const STOCK_EPSILON: f64 = 1e-6;
+/// The kerf of the metric set (#58, ADR-0014): 3 mm.
+pub const METRIC_KERF: f64 = 0.003;
+/// The joint loss of the metric set (#58, ADR-0014): 3 mm.
+pub const METRIC_JOINT_LOSS: f64 = 0.003;
+
+/// Which built-in set a reset puts back (#58, ADR-0014): the inch set (stored as nothing,
+/// as before) or the metric set (stored in full).
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+#[cfg_attr(feature = "arbitrary", derive(arbitrary::Arbitrary))]
+#[serde(rename_all = "snake_case")]
+pub enum BuiltinSet {
+    /// 4 x 8 sheets, n/4 boards 96 in long, kerf and joint loss 1/8 in.
+    #[default]
+    Inch,
+    /// 2400 x 1200 sheets, 19 mm boards 2400 long, kerf and joint loss 3 mm.
+    Metric,
+}
+
+impl BuiltinSet {
+    /// The default, left out of an op's JSON so a plain reset writes what it always wrote.
+    pub fn is_inch(&self) -> bool {
+        *self == BuiltinSet::Inch
+    }
+
+    /// The library a reset to this set stores: `None` for the inch set (the built-in
+    /// library is stored as nothing), the whole metric library for the metric set.
+    pub fn stored(self) -> Option<StockLibrary> {
+        match self {
+            BuiltinSet::Inch => None,
+            BuiltinSet::Metric => Some(StockLibrary::metric()),
+        }
+    }
+}
 
 /// Sheet goods or solid lumber.
 #[derive(
@@ -304,6 +353,38 @@ fn board(nominal: &str, w: f64, l: f64) -> StockDef {
     }
 }
 
+/// Millimetres as metres (an exact whole number of millimetres divided once, so 2400 is the
+/// same `f64` as 2.4).
+fn mm(x: u32) -> f64 {
+    f64::from(x) / 1000.0
+}
+
+/// A metric sheet, `<length> x <width> <material>, <thickness>` in millimetres, no nominal.
+fn metric_sheet(l: u32, w: u32, material: &str, t: u32, grain: StockGrain) -> StockDef {
+    StockDef {
+        name: format!("{l} x {w} {material}, {t}"),
+        kind: StockKind::Sheet,
+        length: mm(l),
+        width: mm(w),
+        thickness: mm(t),
+        nominal: None,
+        grain,
+    }
+}
+
+/// A metric dressed board, `<thickness> x <width> x <length>` in millimetres, no nominal.
+fn metric_board(t: u32, w: u32, l: u32) -> StockDef {
+    StockDef {
+        name: format!("{t} x {w} x {l}"),
+        kind: StockKind::Board,
+        length: mm(l),
+        width: mm(w),
+        thickness: mm(t),
+        nominal: None,
+        grain: StockGrain::Length,
+    }
+}
+
 /// Names compare without case and surrounding spaces.
 pub fn same_name(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
@@ -429,6 +510,45 @@ impl StockLibrary {
             ],
             defaults: BTreeMap::new(),
             settings: NestSettings::default(),
+        }
+    }
+
+    /// What a document started in metric units starts with (#58, ADR-0014), stored in full:
+    /// 26 entries, every size in whole millimetres and none with a nominal (metric dressed
+    /// timber is sold by its actual size). Sheets 2400 x 1200 (plywood 18 to 3, birch ply 18
+    /// and 12, MDF 3 to 25) and birch ply 1525 x 1525 at 18 and 12; boards 19 mm thick from
+    /// 42 to 285 wide, then 32 and 42 x 135, all 2400 long. Kerf 3 mm, joint loss 3 mm, no
+    /// trim, table saw. Library order is the automatic choice's last tie-break.
+    pub fn metric() -> StockLibrary {
+        use StockGrain::{Length, None};
+        let mut stocks = Vec::with_capacity(26);
+        for t in [18, 12, 9, 6, 3] {
+            stocks.push(metric_sheet(2400, 1200, "ply", t, Length));
+        }
+        for t in [18, 12] {
+            stocks.push(metric_sheet(2400, 1200, "birch ply", t, Length));
+        }
+        for t in [18, 12] {
+            stocks.push(metric_sheet(1525, 1525, "birch ply", t, Length));
+        }
+        for t in [3, 6, 9, 12, 16, 18, 25] {
+            stocks.push(metric_sheet(2400, 1200, "MDF", t, None));
+        }
+        for w in [42, 65, 90, 110, 135, 185, 235, 285] {
+            stocks.push(metric_board(19, w, 2400));
+        }
+        stocks.push(metric_board(32, 135, 2400));
+        stocks.push(metric_board(42, 135, 2400));
+        StockLibrary {
+            stocks,
+            defaults: BTreeMap::new(),
+            settings: NestSettings {
+                kerf: METRIC_KERF,
+                trim: 0.0,
+                algorithm: NestAlgorithm::Guillotine,
+                joint_loss: METRIC_JOINT_LOSS,
+                min_strip: Option::None,
+            },
         }
     }
 
@@ -615,6 +735,48 @@ mod tests {
         assert_eq!(l.find("4 x 8 sheet, 1/4").unwrap().1.board_feet(), 0.0);
         // Every name is plain ASCII: it becomes a DXF layer and a PDF heading.
         assert!(l.stocks.iter().all(|s| s.name.is_ascii()));
+    }
+
+    #[test]
+    fn the_metric_library_is_valid_named_plainly_and_writes_its_joint_loss() {
+        let l = StockLibrary::metric();
+        l.check().unwrap();
+        assert_eq!(l.stocks.len(), 26);
+        assert!(l.stocks.len() <= MAX_STOCKS);
+        assert!(l.stocks.iter().all(|s| s.name.is_ascii()));
+        assert!(l.stocks.iter().all(|s| s.nominal.is_none()));
+        assert_eq!(l.settings.kerf, 0.003);
+        assert_eq!(l.settings.joint_loss, 0.003);
+        assert_eq!(l.settings.trim, 0.0);
+        assert_eq!(l.settings.algorithm, NestAlgorithm::Guillotine);
+        assert_eq!(l.settings.min_strip, None);
+        assert!(l.defaults.is_empty());
+        assert_ne!(l, StockLibrary::builtin());
+        let json = serde_json::to_string(&l).unwrap();
+        assert!(
+            json.contains(
+                r#""settings":{"kerf":0.003,"trim":0.0,"algorithm":"guillotine","jointLoss":0.003}"#
+            ),
+            "{json}"
+        );
+        assert!(!json.contains("nominal"));
+        let b = l.find("19 x 285 x 2400").unwrap().1;
+        assert_eq!(
+            (b.kind, b.length, b.width, b.thickness),
+            (StockKind::Board, 2.4, 0.285, 0.019)
+        );
+        assert_eq!(b.grain, StockGrain::Length);
+        let mdf = l.find("2400 x 1200 mdf, 16").unwrap().1;
+        assert_eq!(
+            (mdf.kind, mdf.grain, mdf.thickness),
+            (StockKind::Sheet, StockGrain::None, 0.016)
+        );
+        // No nominal: a 19 mm board's board feet are its true volume.
+        assert_eq!(b.nominal_inches(), in_inches(0.019));
+        // The set's stored library.
+        assert_eq!(BuiltinSet::Inch.stored(), None);
+        assert_eq!(BuiltinSet::Metric.stored(), Some(l));
+        assert_eq!(BuiltinSet::default(), BuiltinSet::Inch);
     }
 
     #[test]

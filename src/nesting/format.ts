@@ -1,7 +1,7 @@
 // How the nesting reads (lane 9): lengths in the cut list's rounding, the cut sequence in
 // shop words, why a part is not on any stock, and the totals tiles. The pane, the SVG and
 // DXF files and the PDF booklet all say exactly the same thing.
-import type { CutRow, GlueUp, Item, NestAlgorithm, NestCut, Nesting, Placement, Rounding, StockDef, StockPiece, Unplaced } from "../kernel/types";
+import type { CutRow, GlueUp, Item, NestAlgorithm, NestCut, Nesting, Placement, Rounding, StockDef, StockPiece, StockSet, Unplaced } from "../kernel/types";
 import { formatArea, formatSteps, sizeUnit as unitOf, type SizeStyle } from "../cutlist/format";
 
 /** How lengths are written: a rounding (fractions for inches, mm for metric), or a rounding
@@ -29,10 +29,18 @@ export const JOINT_LOSS_DEFAULT = M_PER_IN / 8;
 /** #58: the kernel's default kerf, 1/8 in (Built-in stock puts it back). */
 export const KERF_DEFAULT = M_PER_IN / 8;
 
+/** #58 (ADR-0014): the metric set's kerf and joint loss, 3 mm each (`METRIC_KERF`,
+ * `METRIC_JOINT_LOSS` in crates/kernel/src/stock.rs). */
+export const METRIC_KERF = 0.003;
+export const METRIC_JOINT_LOSS = 0.003;
+
 /** #58: what Built-in stock puts back, in the document's units as the Kerf field writes them:
- * "kerf 1/8 in, no trim, joint loss 1/8 in, minimum strip auto, table saw". */
-export function builtInStockText(u: Units): string {
-  return `kerf ${fineU(KERF_DEFAULT, u)}, no trim, joint loss ${fineU(JOINT_LOSS_DEFAULT, u)}, minimum strip auto, table saw`;
+ * "kerf 1/8 in, no trim, joint loss 1/8 in, minimum strip auto, table saw" for the inch set,
+ * "kerf 3 mm, ..." for the metric set (ADR-0014). */
+export function builtInStockText(u: Units, set: StockSet = "inch"): string {
+  const kerf = set === "metric" ? METRIC_KERF : KERF_DEFAULT;
+  const joint = set === "metric" ? METRIC_JOINT_LOSS : JOINT_LOSS_DEFAULT;
+  return `kerf ${fineU(kerf, u)}, no trim, joint loss ${fineU(joint, u)}, minimum strip auto, table saw`;
 }
 
 /** One rounding step, metres. */

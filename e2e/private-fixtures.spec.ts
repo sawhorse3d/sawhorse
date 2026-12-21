@@ -557,6 +557,11 @@ test.describe("private SketchUp fixtures (SAWHORSE_PRIVATE_FIXTURES)", () => {
     await expect(page.locator(".vp .hud")).not.toContainText("not solid");
     await expect(page.locator(".vp .hud")).toContainText("undo 0");
     await expect(vp).toHaveAttribute("data-kernel", "ready");
+    // #58 (ADR-0014): made in the stock set of the file's units, inches, though the app was in
+    // millimetres (and so started metric): the inch set, nothing stored.
+    const settings = await page.evaluate(async () => ((await (window as unknown as { __sawhorse: { nest(): Promise<{ settings: { kerf: number; jointLoss?: number } }> } }).__sawhorse.nest()).settings));
+    expect(settings.kerf).toBe(IN / 8);
+    expect("jointLoss" in settings).toBe(false);
 
     const shot = await capture(page, stemOf(BLANK));
     const observed = { title, lines, refused, recordedAsImport: last !== null, hud: (await page.locator(".vp .hud").innerText()).replace(/\n+/g, " | ") };

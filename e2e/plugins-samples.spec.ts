@@ -185,9 +185,11 @@ test("cabinet generator: an 18 mm back typed beside Stock is the Back on the cut
   expect(rows["Side"]).toEqual(["2", "18", "560", "720"]);
   for (const name of ["Top", "Bottom", "Shelf"]) expect(rows[name]).toEqual(["1", "18", "542", "564"]);
   // Nesting, with the built-in stock library: a back over 1/4 in with no material is solid
-  // stock, so it goes on the boards the sides go on (both glued up, being wider than 12 in).
+  // stock, so it goes on the boards the sides go on (both glued up, being wider than the
+  // widest board). #58: the document was made again in the metric set when the units went to
+  // mm before anything was drawn, so those are the metric set's 19 mm boards.
   const nest = await nestedOn(page);
-  expect(nest["Side"]).toEqual(["board 4/4 x 12 x 96"]);
+  expect(nest["Side"]).toEqual(["board 19 x 285 x 2400"]);
   expect(nest["Back"]).toEqual(nest["Side"]);
 
   // Saved, opened again: the field still says 18.

@@ -583,8 +583,14 @@ pub enum Op {
     SetNestSettings {
         settings: crate::stock::NestSettings,
     },
-    /// Nesting: back to the built-in stock library and settings.
-    ResetStockLibrary,
+    /// Nesting: back to the built-in stock library and settings. `set` (#58, ADR-0014): the
+    /// inch set (the default, left out of the JSON so a plain reset reads
+    /// `{"op":"reset_stock_library"}` as it always has), stored as nothing; or `"metric"`,
+    /// stored in full.
+    ResetStockLibrary {
+        #[serde(default, skip_serializing_if = "crate::stock::BuiltinSet::is_inch")]
+        set: crate::stock::BuiltinSet,
+    },
     /// Section planes (lane 12): a new plane in the open context through `origin`, keeping
     /// the side `normal` points to; active by default (the other planes of its context are
     /// then deactivated).
@@ -2612,8 +2618,8 @@ impl Model {
                 l.settings = *settings;
                 Ok(())
             }),
-            Op::ResetStockLibrary => {
-                self.stock = None;
+            Op::ResetStockLibrary { set } => {
+                self.stock = set.stored();
                 Ok(OpOutcome::StockSet)
             }
             Op::AddSection {

@@ -17,7 +17,7 @@
 // it meanwhile, so once sent it is the one the worker runs: its Cancel stops it by a restart.
 // Before that it is dropped, and nothing else is touched; a rebuild is never refused by a Cancel.
 import { RequestDropped, type CancelHandle } from "./cancel";
-import type { FaceInfo, CutList, CutOptions, Nesting, NestOptions, ExportFormat, ExportOptions, ImportOptions, Inference, InferQuery, KernelOp, LibraryEntry, OffsetPreview, OffsetSource, OpOutcome, Picked, PickQuery, RequestBody, SceneData, SceneGraph, UvXform, V3, WorkerRequest, WorkerResponse } from "./types";
+import type { FaceInfo, CutList, CutOptions, Nesting, NestOptions, ExportFormat, ExportOptions, ImportOptions, Inference, InferQuery, KernelOp, LibraryEntry, OffsetPreview, OffsetSource, OpOutcome, Picked, PickQuery, RequestBody, SceneData, SceneGraph, StockSet, UvXform, V3, WorkerRequest, WorkerResponse } from "./types";
 
 export class KernelUnavailableError extends Error {
   constructor(message: string) {
@@ -74,6 +74,9 @@ export class KernelClient {
   private mirror: string[] = [];
   /** Set while a fresh worker is being started and the document rebuilt in it. */
   private restarting: Promise<void> | null = null;
+  /** #58: the stock set the last new document was started in, for a new document a rebuild
+   * falls back to when the log cannot be replayed. */
+  private set: StockSet = "inch";
   /** Restarts so far, a Cancel's included (tests read it). */
   restarts = 0;
   /** Told after every restart (the app shows the rebuilt scene and says what happened). */
@@ -297,7 +300,7 @@ export class KernelClient {
       this.worker = this.spawn();
       for (;;) {
         try {
-          const r = await this.send(useLog ? { kind: "replay", json: this.logJson() } : { kind: "init" });
+          const r = await this.send(useLog ? { kind: "replay", json: this.logJson() } : this.initRequest(this.set));
           this.onRestart?.({ reason, scene: r.scene ?? null, ...(error !== undefined ? { error } : {}) });
           return;
         } catch (e) {
@@ -408,10 +411,17 @@ export class KernelClient {
     return (await this.call({ kind: "version" })).version ?? "unknown";
   }
 
-  /** Start a fresh document (ground sketch only). */
-  async init(): Promise<SceneData> {
-    const r = await this.call({ kind: "init" });
+  /** The request for a new document in `set` (#58): the inch set's is the plain one. */
+  private initRequest(set: StockSet): RequestBody {
+    return set === "metric" ? { kind: "init", set } : { kind: "init" };
+  }
+
+  /** Start a fresh document (ground sketch only), in the built-in stock set `set` (#58: the
+   * metric set is stored in it from the start; left out, the inch set). */
+  async init(set: StockSet = "inch"): Promise<SceneData> {
+    const r = await this.call(this.initRequest(set));
     if (!r.scene) throw new Error("kernel returned no scene");
+    this.set = set;
     return r.scene;
   }
 
@@ -600,9 +610,9 @@ export class KernelClient {
     return r;
   }
 
-  /** A fresh document (ground sketch only), as an edit result. */
-  async newDocument(): Promise<EditResult> {
-    const scene = await this.init();
+  /** A fresh document (ground sketch only) in the stock set `set` (#58), as an edit result. */
+  async newDocument(set: StockSet = "inch"): Promise<EditResult> {
+    const scene = await this.init(set);
     return { outcome: { kind: "restored", objects: 0, meshes: 0, sketches: scene.state.sketches.length }, scene };
   }
 

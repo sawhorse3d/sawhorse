@@ -105,7 +105,8 @@ export type KernelOp =
   /** Which stock a material's parts come from (null: chosen automatically). */
   | { op: "set_material_stock"; material: string; stock: string | null }
   | { op: "set_nest_settings"; settings: NestSettings }
-  | { op: "reset_stock_library" }
+  /** #58 (ADR-0014): back to a built-in set; `set` left out is the inch set (the JSON every older log holds). */
+  | { op: "reset_stock_library"; set?: StockSet }
   // Lane 12: section planes (crates/kernel/src/section.rs). `normal` points at the side kept.
   | { op: "add_section"; origin: V3; normal: V3; name?: string | null; active?: boolean; hidden?: boolean }
   | { op: "place_section"; section: number; origin: V3; normal: V3 }
@@ -885,6 +886,8 @@ export interface WasmDoc {
 export interface WasmModule {
   default: (input?: unknown) => Promise<unknown>;
   document_new(): WasmDoc;
+  /** #58: a new document in a built-in stock set ("inch" is `document_new`; "metric" stores the metric set). */
+  document_new_in(set: StockSet): WasmDoc;
   /** A document rebuilt by replaying an op log (JSON). Throws on a refused entry. */
   document_replay(opsJson: string): WasmDoc;
   /** #149: the same for unsaved work an older build set aside, its record marked `rules`
@@ -904,7 +907,8 @@ export type RequestBody =
   | { kind: "version" }
   /** Lane 16b: the kernel's WebAssembly memory in bytes (it only grows: what a request allocated at its peak). */
   | { kind: "memory" }
-  | { kind: "init" }
+  /** `set` (#58): the built-in stock set the new document starts from (left out: inch). */
+  | { kind: "init"; set?: StockSet }
   /** An op log to rebuild from: the ops, or (lane 16) their JSON as one text. */
   /** `rules` (#149, #123): the mark of unsaved work an older build set aside (0: none); replayed guarded. */
   | { kind: "replay"; ops?: KernelOp[]; json?: string; rules?: number }
@@ -1036,6 +1040,8 @@ export interface FaceInfo {
 
 export type Grain = "length" | "width" | "none";
 export type Rounding = "sixteenth" | "thirty_second" | "half_mm";
+/** #58 (ADR-0014): a built-in stock set: "inch" (4 x 8 sheets, kerf 1/8 in; stored as nothing) or "metric" (2400 x 1200 sheets, 19 mm boards, kerf 3 mm; stored in full). */
+export type StockSet = "inch" | "metric";
 
 /** What a grain or stock op names: a component (its definition), a group or a solid. */
 export type PartRef = { definition: number } | { node: number } | { object: number };

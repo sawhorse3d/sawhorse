@@ -121,7 +121,8 @@ ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         break;
       case "init": {
         doc?.free();
-        doc = mod.document_new();
+        // #58: a new document in the metric set stores it; the inch set is the plain new document.
+        doc = req.set === "metric" ? mod.document_new_in("metric") : mod.document_new();
         replaced = true;
         // A fresh UI (or a test resetting it) has no images yet.
         sentTextures.clear();

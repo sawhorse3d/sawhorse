@@ -1,0 +1,336 @@
+{
+  "name": "metric_new",
+  "description": "#58 (ADR-0014): a new metric document (the ground sketch, then reset_stock_library with the metric set, as Document::with_ground_sketch_in makes it), then a small bookcase in millimetres: two 19 x 285 x 900 pine sides, a bottom, a shelf and a top 19 x 285 x 562, and an 18 mm plywood back 600 x 900. Its model hash pins the metric library and settings stored in the document; its nesting hash proves WASM lays the carcass on 19 x 285 x 2400 boards and the back on a 2400 x 1200 ply sheet with a 3 mm kerf, as native does.",
+  "ops": [
+    {
+      "op": "new_sketch",
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "op": "reset_stock_library",
+      "set": "metric"
+    },
+    {
+      "op": "define_material",
+      "name": "Pine",
+      "color": [
+        222,
+        190,
+        140,
+        255
+      ],
+      "texture": null
+    },
+    {
+      "op": "define_material",
+      "name": "Plywood",
+      "color": [
+        210,
+        180,
+        130,
+        255
+      ],
+      "texture": null
+    },
+    {
+      "op": "draw",
+      "target": {
+        "on": "plane",
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "points": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.019,
+          0.0,
+          0.0
+        ],
+        [
+          0.019,
+          0.285,
+          0.0
+        ],
+        [
+          0.0,
+          0.285,
+          0.0
+        ]
+      ],
+      "closed": true
+    },
+    {
+      "op": "extrude",
+      "sketch": 1,
+      "region": 1,
+      "distance": 0.9
+    },
+    {
+      "op": "set_material",
+      "object": 1,
+      "material": "Pine"
+    },
+    {
+      "op": "copy",
+      "objects": [
+        1
+      ],
+      "xform": {
+        "linear": [
+          [
+            1.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "translation": [
+          0.581,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "op": "draw",
+      "target": {
+        "on": "plane",
+        "origin": [
+          0.0,
+          0.0,
+          0.05
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "points": [
+        [
+          0.019,
+          0.0,
+          0.05
+        ],
+        [
+          0.581,
+          0.0,
+          0.05
+        ],
+        [
+          0.581,
+          0.285,
+          0.05
+        ],
+        [
+          0.019,
+          0.285,
+          0.05
+        ]
+      ],
+      "closed": true
+    },
+    {
+      "op": "extrude",
+      "sketch": 2,
+      "region": 1,
+      "distance": 0.019
+    },
+    {
+      "op": "set_material",
+      "object": 3,
+      "material": "Pine"
+    },
+    {
+      "op": "draw",
+      "target": {
+        "on": "plane",
+        "origin": [
+          0.0,
+          0.0,
+          0.45
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "points": [
+        [
+          0.019,
+          0.0,
+          0.45
+        ],
+        [
+          0.581,
+          0.0,
+          0.45
+        ],
+        [
+          0.581,
+          0.285,
+          0.45
+        ],
+        [
+          0.019,
+          0.285,
+          0.45
+        ]
+      ],
+      "closed": true
+    },
+    {
+      "op": "extrude",
+      "sketch": 3,
+      "region": 1,
+      "distance": 0.019
+    },
+    {
+      "op": "set_material",
+      "object": 4,
+      "material": "Pine"
+    },
+    {
+      "op": "draw",
+      "target": {
+        "on": "plane",
+        "origin": [
+          0.0,
+          0.0,
+          0.881
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "points": [
+        [
+          0.019,
+          0.0,
+          0.881
+        ],
+        [
+          0.581,
+          0.0,
+          0.881
+        ],
+        [
+          0.581,
+          0.285,
+          0.881
+        ],
+        [
+          0.019,
+          0.285,
+          0.881
+        ]
+      ],
+      "closed": true
+    },
+    {
+      "op": "extrude",
+      "sketch": 4,
+      "region": 1,
+      "distance": 0.019
+    },
+    {
+      "op": "set_material",
+      "object": 5,
+      "material": "Pine"
+    },
+    {
+      "op": "draw",
+      "target": {
+        "on": "plane",
+        "origin": [
+          0.0,
+          0.285,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          1.0,
+          0.0
+        ]
+      },
+      "points": [
+        [
+          0.0,
+          0.285,
+          0.0
+        ],
+        [
+          0.6,
+          0.285,
+          0.0
+        ],
+        [
+          0.6,
+          0.285,
+          0.9
+        ],
+        [
+          0.0,
+          0.285,
+          0.9
+        ]
+      ],
+      "closed": true
+    },
+    {
+      "op": "extrude",
+      "sketch": 5,
+      "region": 1,
+      "distance": 0.018
+    },
+    {
+      "op": "set_material",
+      "object": 6,
+      "material": "Plywood"
+    }
+  ],
+  "hash": "aa12c072fde072c5",
+  "stats": {
+    "objects": 6,
+    "faces": 36,
+    "edges": 72,
+    "vertices": 48,
+    "genus": 0,
+    "watertight": true
+  },
+  "cut_list": "d72557d9c60ce99a",
+  "nesting": "deb5907baa040064"
+}

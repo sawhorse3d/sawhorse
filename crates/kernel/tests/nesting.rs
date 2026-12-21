@@ -18,7 +18,7 @@ use sawhorse_kernel::nesting::{
 };
 use sawhorse_kernel::nodes::Item;
 use sawhorse_kernel::stock::{
-    NestAlgorithm, NestSettings, StockDef, StockGrain, StockKind, StockLibrary,
+    BuiltinSet, NestAlgorithm, NestSettings, StockDef, StockGrain, StockKind, StockLibrary,
 };
 use sawhorse_kernel::testing::{check_nesting, check_nesting_of};
 use sawhorse_kernel::transform::Xform;
@@ -663,7 +663,12 @@ fn the_stock_library_is_undoable_saved_and_hashed_only_when_changed() {
         },
     );
     let edited = d.hash();
-    ok(&mut d, Op::ResetStockLibrary);
+    ok(
+        &mut d,
+        Op::ResetStockLibrary {
+            set: BuiltinSet::Inch,
+        },
+    );
     assert_eq!(d.hash(), plain);
     ok(&mut d, Op::Undo);
     assert_eq!(d.hash(), edited);
@@ -715,6 +720,322 @@ fn visible_only_nests_the_drawn_pieces() {
             .flat_map(|p| &p.placements)
             .any(|q| q.item == shelf_instance)
     );
+}
+
+// ---- #58: the metric set (ADR-0014) ------------------------------------------------------
+
+/// `StockLibrary::builtin()` as JSON, taken on `main` at 33e84f5 before the metric set
+/// existed: the inch set's bytes must not move.
+const BUILTIN_JSON_BEFORE: &str = r#"{"stocks":[{"name":"4 x 8 sheet, 3/4","kind":"sheet","length":2.4383999999999997,"width":1.2191999999999998,"thickness":0.018256249999999998,"nominal":"3/4","grain":"length"},{"name":"4 x 8 sheet, 1/2","kind":"sheet","length":2.4383999999999997,"width":1.2191999999999998,"thickness":0.01190625,"nominal":"1/2","grain":"length"},{"name":"4 x 8 sheet, 1/4","kind":"sheet","length":2.4383999999999997,"width":1.2191999999999998,"thickness":0.0055562499999999996,"nominal":"1/4","grain":"length"},{"name":"5 x 5 Baltic birch, 3/4","kind":"sheet","length":1.524,"width":1.524,"thickness":0.018000000000000002,"nominal":"3/4","grain":"length"},{"name":"5 x 5 Baltic birch, 1/2","kind":"sheet","length":1.524,"width":1.524,"thickness":0.012,"nominal":"1/2","grain":"length"},{"name":"4 x 8 MDF, 3/4","kind":"sheet","length":2.4383999999999997,"width":1.2191999999999998,"thickness":0.019049999999999997,"nominal":"3/4","grain":"none"},{"name":"4/4 x 4 x 96","kind":"board","length":2.4383999999999997,"width":0.1016,"thickness":0.019049999999999997,"nominal":"4/4","grain":"length"},{"name":"4/4 x 6 x 96","kind":"board","length":2.4383999999999997,"width":0.15239999999999998,"thickness":0.019049999999999997,"nominal":"4/4","grain":"length"},{"name":"4/4 x 8 x 96","kind":"board","length":2.4383999999999997,"width":0.2032,"thickness":0.019049999999999997,"nominal":"4/4","grain":"length"},{"name":"4/4 x 12 x 96","kind":"board","length":2.4383999999999997,"width":0.30479999999999996,"thickness":0.019049999999999997,"nominal":"4/4","grain":"length"},{"name":"5/4 x 6 x 96","kind":"board","length":2.4383999999999997,"width":0.15239999999999998,"thickness":0.026987499999999998,"nominal":"5/4","grain":"length"},{"name":"6/4 x 6 x 96","kind":"board","length":2.4383999999999997,"width":0.15239999999999998,"thickness":0.0333375,"nominal":"6/4","grain":"length"},{"name":"8/4 x 6 x 96","kind":"board","length":2.4383999999999997,"width":0.15239999999999998,"thickness":0.044449999999999996,"nominal":"8/4","grain":"length"},{"name":"12/4 x 6 x 96","kind":"board","length":2.4383999999999997,"width":0.15239999999999998,"thickness":0.06985,"nominal":"12/4","grain":"length"}],"settings":{"kerf":0.003175,"trim":0.0,"algorithm":"guillotine"}}"#;
+
+/// #58: the inch set is byte for byte what it was. Its library's JSON and hash, the plain
+/// reset's JSON and a new document's model and log hashes are the values taken on `main`
+/// before the metric set was added.
+#[test]
+fn the_inch_set_keeps_its_bytes_and_hashes() {
+    let lib = StockLibrary::builtin();
+    assert_eq!(serde_json::to_string(&lib).unwrap(), BUILTIN_JSON_BEFORE);
+    assert_eq!(format!("{:016x}", lib.hash_value()), "9e9974669f478906");
+    let inch = Op::ResetStockLibrary {
+        set: BuiltinSet::Inch,
+    };
+    assert_eq!(
+        serde_json::to_string(&inch).unwrap(),
+        r#"{"op":"reset_stock_library"}"#
+    );
+    // The plain reset reads as the inch set; "inch" spelt out reads the same and is written
+    // back plain.
+    for json in [
+        r#"{"op":"reset_stock_library"}"#,
+        r#"{"op":"reset_stock_library","set":"inch"}"#,
+    ] {
+        let op: Op = serde_json::from_str(json).unwrap();
+        assert_eq!(op, inch, "{json}");
+        assert_eq!(
+            serde_json::to_string(&op).unwrap(),
+            r#"{"op":"reset_stock_library"}"#
+        );
+    }
+    let metric = Op::ResetStockLibrary {
+        set: BuiltinSet::Metric,
+    };
+    assert_eq!(
+        serde_json::to_string(&metric).unwrap(),
+        r#"{"op":"reset_stock_library","set":"metric"}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<Op>(r#"{"op":"reset_stock_library","set":"metric"}"#).unwrap(),
+        metric
+    );
+    assert!(
+        serde_json::from_str::<Op>(r#"{"op":"reset_stock_library","set":"imperial"}"#).is_err()
+    );
+    let d = Document::with_ground_sketch();
+    assert_eq!(d.hash_hex(), "64bc4ef1f80d000f");
+    assert_eq!(d.log_hash_hex(), "08cd3420ae552529");
+    assert_eq!(
+        Document::with_ground_sketch_in(BuiltinSet::Inch).log_hash_hex(),
+        "08cd3420ae552529"
+    );
+}
+
+/// #58: the metric library, entry by entry, in its order.
+#[test]
+fn the_metric_library_entry_by_entry() {
+    let l = StockLibrary::metric();
+    let rows: Vec<(String, StockKind, [f64; 3], StockGrain)> = l
+        .stocks
+        .iter()
+        .map(|s| {
+            assert!(s.nominal.is_none(), "{}", s.name);
+            (
+                s.name.clone(),
+                s.kind,
+                [s.length, s.width, s.thickness].map(|x| (x * 1000.0).round()),
+                s.grain,
+            )
+        })
+        .collect();
+    use StockGrain::{Length, None};
+    use StockKind::{Board, Sheet};
+    let mut want: Vec<(String, StockKind, [f64; 3], StockGrain)> = Vec::new();
+    for t in [18.0, 12.0, 9.0, 6.0, 3.0] {
+        want.push((
+            format!("2400 x 1200 ply, {t}"),
+            Sheet,
+            [2400.0, 1200.0, t],
+            Length,
+        ));
+    }
+    for t in [18.0, 12.0] {
+        want.push((
+            format!("2400 x 1200 birch ply, {t}"),
+            Sheet,
+            [2400.0, 1200.0, t],
+            Length,
+        ));
+    }
+    for t in [18.0, 12.0] {
+        want.push((
+            format!("1525 x 1525 birch ply, {t}"),
+            Sheet,
+            [1525.0, 1525.0, t],
+            Length,
+        ));
+    }
+    for t in [3.0, 6.0, 9.0, 12.0, 16.0, 18.0, 25.0] {
+        want.push((
+            format!("2400 x 1200 MDF, {t}"),
+            Sheet,
+            [2400.0, 1200.0, t],
+            None,
+        ));
+    }
+    for w in [42.0, 65.0, 90.0, 110.0, 135.0, 185.0, 235.0, 285.0] {
+        want.push((format!("19 x {w} x 2400"), Board, [2400.0, w, 19.0], Length));
+    }
+    want.push((
+        "32 x 135 x 2400".into(),
+        Board,
+        [2400.0, 135.0, 32.0],
+        Length,
+    ));
+    want.push((
+        "42 x 135 x 2400".into(),
+        Board,
+        [2400.0, 135.0, 42.0],
+        Length,
+    ));
+    assert_eq!(rows, want);
+    // Every size is a whole number of millimetres, exactly as its decimal reads.
+    for s in &l.stocks {
+        for x in [s.length, s.width, s.thickness] {
+            assert_eq!(x, (x * 1000.0).round() / 1000.0, "{}", s.name);
+        }
+    }
+}
+
+/// #58 test plan item 5: a snapshot that stores exactly the inch library still opens as
+/// nothing stored; one that stores exactly the metric library stays stored, and a `.shz`
+/// round trip keeps its hash and its nesting.
+#[test]
+fn a_stored_metric_library_stays_stored_and_the_inch_one_does_not() {
+    let d = Document::with_ground_sketch();
+    let mut s = d.model().snapshot();
+    s.stock = Some(StockLibrary::builtin());
+    let m = sawhorse_kernel::Model::from_snapshot(&s).unwrap();
+    assert!(m.stored_stock_library().is_none());
+    assert_eq!(m.hash_hex(), d.model().hash_hex());
+    s.stock = Some(StockLibrary::metric());
+    let m = sawhorse_kernel::Model::from_snapshot(&s).unwrap();
+    assert_eq!(m.stored_stock_library(), Some(&StockLibrary::metric()));
+    let metric = Document::with_ground_sketch_in(BuiltinSet::Metric);
+    assert_eq!(m.hash_hex(), metric.model().hash_hex());
+    // A new metric document's model and log hashes, pinned.
+    assert_eq!(metric.hash_hex(), "492de6dcfb1d5760");
+    assert_eq!(metric.log_hash_hex(), "d74b9c458f75fc66");
+    let json = serde_json::to_string(&metric.model().snapshot()).unwrap();
+    assert!(json.contains(r#""jointLoss":0.003"#));
+    let back =
+        sawhorse_kernel::Model::from_snapshot(&serde_json::from_str(&json).unwrap()).unwrap();
+    assert_eq!(back.hash_hex(), metric.model().hash_hex());
+    assert_eq!(
+        back.nest(&NestOptions::default()).hash,
+        metric.model().nest(&NestOptions::default()).hash
+    );
+}
+
+/// #58 test plan item 7: the reset with the metric set stores the metric library, Undo puts
+/// back the library that was there, and the inch set (named or not) stores nothing and
+/// hashes as a plain document.
+#[test]
+fn the_reset_puts_back_either_set_and_undo_puts_back_what_was_there() {
+    let (mut d, _) = bookshelf();
+    let plain = d.hash();
+    let metric = Op::ResetStockLibrary {
+        set: BuiltinSet::Metric,
+    };
+    ok(&mut d, metric.clone());
+    assert_eq!(
+        d.model().stored_stock_library(),
+        Some(&StockLibrary::metric())
+    );
+    let on_metric = d.hash();
+    assert_ne!(on_metric, plain);
+    let n = nest(&d);
+    assert_eq!(n.settings.kerf, 0.003);
+    assert_eq!(n.settings.joint_loss, 0.003);
+    check_nesting(d.model()).unwrap();
+    ok(&mut d, Op::Undo);
+    assert_eq!(d.hash(), plain);
+    assert!(d.model().stored_stock_library().is_none());
+    ok(&mut d, Op::Redo);
+    assert_eq!(d.hash(), on_metric);
+    // An edited metric library, then the inch set: Undo brings the edited one back.
+    ok(
+        &mut d,
+        Op::SetMaterialStock {
+            material: "Oak".into(),
+            stock: Some("19 x 285 x 2400".into()),
+        },
+    );
+    let edited = d.hash();
+    ok(
+        &mut d,
+        Op::ResetStockLibrary {
+            set: BuiltinSet::Inch,
+        },
+    );
+    assert_eq!(d.hash(), plain);
+    assert!(d.model().stored_stock_library().is_none());
+    ok(&mut d, Op::Undo);
+    assert_eq!(d.hash(), edited);
+    assert_eq!(
+        d.model().stored_stock_library().unwrap().default_for("oak"),
+        Some("19 x 285 x 2400")
+    );
+    // The plain reset's JSON is the inch set.
+    ok(
+        &mut d,
+        serde_json::from_str(r#"{"op":"reset_stock_library"}"#).unwrap(),
+    );
+    assert_eq!(d.hash(), plain);
+    // The metric set on a metric library already in place changes nothing but the log.
+    ok(&mut d, metric.clone());
+    ok(&mut d, metric);
+    assert_eq!(d.hash(), on_metric);
+    // Replayed: the same model.
+    assert_eq!(Document::replay(d.log()).unwrap().hash(), d.hash());
+}
+
+/// #58: how the automatic choice reads the metric names. A material named "MDF" takes the
+/// MDF sheet, "Plywood" the plain ply, and a part whose material has no sheet word (thin
+/// enough to be sheet goods) the plain ply before the MDF of the same thickness, as in
+/// inches; a 19 mm part with no sheet word goes on the narrowest 19 mm board wide enough.
+#[test]
+fn the_automatic_choice_on_the_metric_set() {
+    let mut d = Document::with_ground_sketch_in(BuiltinSet::Metric);
+    for name in ["MDF", "Plywood", "Oak"] {
+        ok(
+            &mut d,
+            Op::DefineMaterial {
+                name: name.into(),
+                color: [200, 180, 150, 255],
+                texture: None,
+                size: None,
+                rotation: 0.0,
+                offset: [0.0; 2],
+                stock: None,
+            },
+        );
+    }
+    let mm = |x: f64| x / 25.4;
+    part(
+        &mut d,
+        "Door",
+        Some("MDF"),
+        [0.0, 0.0, 0.0, mm(400.0), mm(600.0), mm(18.0)],
+    );
+    part(
+        &mut d,
+        "Carcass side",
+        Some("Plywood"),
+        [mm(500.0), 0.0, 0.0, mm(400.0), mm(600.0), mm(18.0)],
+    );
+    part(
+        &mut d,
+        "Drawer bottom",
+        Some("Oak"),
+        [mm(1000.0), 0.0, 0.0, mm(400.0), mm(500.0), mm(6.0)],
+    );
+    part(
+        &mut d,
+        "Rail",
+        Some("Oak"),
+        [mm(1500.0), 0.0, 0.0, mm(80.0), mm(700.0), mm(19.0)],
+    );
+    let n = nest(&d);
+    let on = |part: &str| -> String {
+        n.pieces
+            .iter()
+            .find(|p| p.placements.iter().any(|q| q.name == part))
+            .unwrap_or_else(|| panic!("{part} is not placed: {n:?}"))
+            .stock
+            .clone()
+    };
+    assert_eq!(on("Door"), "2400 x 1200 MDF, 18");
+    assert_eq!(on("Carcass side"), "2400 x 1200 ply, 18");
+    assert_eq!(on("Drawer bottom"), "2400 x 1200 ply, 6");
+    assert_eq!(on("Rail"), "19 x 90 x 2400");
+    assert_eq!(n.totals.unplaced, 0);
+}
+
+/// #58 test plan item 15: the metric golden (`tests/golden/metric_new.json`) starts with
+/// exactly the two ops a new metric document is made of, and its bookcase nests on the
+/// metric set: the 19 mm pine carcass on 19 x 285 boards, the 18 mm plywood back on a
+/// 2400 x 1200 sheet, with a 3 mm kerf.
+#[test]
+fn the_metric_golden_starts_as_a_new_metric_document() {
+    #[derive(serde::Deserialize)]
+    struct G {
+        ops: Vec<Op>,
+    }
+    let g: G = serde_json::from_str(include_str!("golden/metric_new.json")).unwrap();
+    let new = Document::with_ground_sketch_in(BuiltinSet::Metric);
+    assert_eq!(&g.ops[..2], new.log());
+    let d = Document::replay(&g.ops).unwrap();
+    let n = nest(&d);
+    assert_eq!(n.settings.kerf, 0.003);
+    let stocks: std::collections::BTreeSet<&str> =
+        n.pieces.iter().map(|p| p.stock.as_str()).collect();
+    assert_eq!(
+        stocks,
+        ["19 x 285 x 2400", "2400 x 1200 ply, 18"]
+            .into_iter()
+            .collect()
+    );
+    assert_eq!(n.totals.unplaced, 0);
+    check_nesting(d.model()).unwrap();
 }
 
 // ---- properties on random cut lists ------------------------------------------------------

@@ -168,7 +168,8 @@ enum Fuzz {
     MaterialStock(u8, Option<u8>),
     /// Kerf, trim (picks) and the algorithm.
     NestSettings(u8, u8, bool),
-    ResetStock,
+    /// Back to a built-in set (#58): `true` the metric set, `false` the inch set.
+    ResetStock(bool),
     /// Lane 15: count a part or drop it from the list.
     Include(u8, bool),
     /// Lane 15: import a box as a polygon soup (shape: 0 closed, 1 no top, 2 no top or
@@ -591,7 +592,7 @@ fn lane5_op() -> impl Strategy<Value = Fuzz> {
         1 => any::<u8>().prop_map(Fuzz::DeleteStock),
         2 => (any::<u8>(), prop::option::of(any::<u8>())).prop_map(|(m, s)| Fuzz::MaterialStock(m, s)),
         2 => (any::<u8>(), any::<u8>(), any::<bool>()).prop_map(|(k, t, a)| Fuzz::NestSettings(k, t, a)),
-        1 => Just(Fuzz::ResetStock),
+        1 => any::<bool>().prop_map(Fuzz::ResetStock),
         2 => (any::<u8>(), any::<bool>()).prop_map(|(k, b)| Fuzz::Include(k, b)),
         2 => (0u8..4, any::<bool>(), any::<[u8; 3]>(), any::<[u8; 3]>()).prop_map(|(s, g, a, z)| Fuzz::ImportPart(s, g, a, z)),
         1 => prop::option::of(any::<u8>()).prop_map(Fuzz::GroupLoose),
@@ -1955,7 +1956,13 @@ fn resolve(f: &Fuzz, d: &Document) -> Op {
                     .then(|| NEST_LENGTHS[(*k as usize + *t as usize / 3) % NEST_LENGTHS.len()]),
             },
         },
-        Fuzz::ResetStock => Op::ResetStockLibrary,
+        Fuzz::ResetStock(metric) => Op::ResetStockLibrary {
+            set: if *metric {
+                sawhorse_kernel::stock::BuiltinSet::Metric
+            } else {
+                sawhorse_kernel::stock::BuiltinSet::Inch
+            },
+        },
         Fuzz::Include(k, b) => Op::SetInclude {
             part: part(*k),
             include: *b,

@@ -94,6 +94,22 @@ impl Document {
         d
     }
 
+    /// #58 (ADR-0014): a new document starting from a built-in stock set. The inch set is
+    /// [`Document::with_ground_sketch`] itself (the inch library is stored as nothing). The
+    /// metric set is the ground sketch, then `reset_stock_library` with `set: "metric"`: two
+    /// logged ops, so the set replays with the log, and in the new document neither can be
+    /// undone. A document replayed from that log has both on its undo stack, as it has the
+    /// ground sketch (issue 199).
+    pub fn with_ground_sketch_in(set: crate::stock::BuiltinSet) -> Document {
+        let mut d = Document::with_ground_sketch();
+        if !set.is_inch() {
+            d.apply(&Op::ResetStockLibrary { set })
+                .expect("built-in stock");
+            d.clear_undo();
+        }
+        d
+    }
+
     fn clear_undo(&mut self) {
         self.undo.clear();
         self.undo_cost.clear();
@@ -368,6 +384,36 @@ mod tests {
         d.undo().unwrap();
         d.apply(&rect(3.0)).unwrap();
         assert!(!d.can_redo());
+    }
+
+    #[test]
+    fn a_metric_document_starts_with_two_ops_and_nothing_to_undo() {
+        use crate::stock::{BuiltinSet, StockLibrary};
+        let inch = Document::with_ground_sketch_in(BuiltinSet::Inch);
+        let plain = Document::with_ground_sketch();
+        assert_eq!(inch.log(), plain.log());
+        assert_eq!(
+            (inch.hash(), inch.log_hash()),
+            (plain.hash(), plain.log_hash())
+        );
+        let d = Document::with_ground_sketch_in(BuiltinSet::Metric);
+        assert_eq!(d.depth(), (0, 0), "nothing to undo or redo");
+        assert!(!d.can_undo());
+        assert_eq!(d.log().len(), 2);
+        assert_eq!(d.log()[0], plain.log()[0]);
+        assert_eq!(
+            d.log()[1],
+            Op::ResetStockLibrary {
+                set: BuiltinSet::Metric
+            }
+        );
+        assert_eq!(
+            d.model().stored_stock_library(),
+            Some(&StockLibrary::metric())
+        );
+        assert_ne!(d.hash(), plain.hash());
+        let r = Document::replay(d.log()).unwrap();
+        assert_eq!((r.hash(), r.log_hash()), (d.hash(), d.log_hash()));
     }
 
     #[test]

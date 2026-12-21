@@ -202,7 +202,7 @@ Example: `"part": { "grain": "width", "stock": "1/4 birch ply", "sheet": true }`
 
 ### Stock library (nesting)
 
-What the nesting (cutting diagrams) lays parts out on. Absent: Sawhorse's built-in library (4 x 8 sheets at 3/4, 1/2 and 1/4 in; 5 x 5 Baltic birch at 3/4 and 1/2 in; 4 x 8 MDF; 4/4 boards 4, 6, 8 and 12 in wide; 5/4, 6/4, 8/4 and 12/4 boards 6 in wide; all 96 in long; kerf 1/8 in, no trim, guillotine, joint loss 1/8 in). Writers leave it out when it equals the built-in library. Readers that do not know it lose nothing but the nesting's settings.
+What the nesting (cutting diagrams) lays parts out on. Absent: Sawhorse's built-in library (4 x 8 sheets at 3/4, 1/2 and 1/4 in; 5 x 5 Baltic birch at 3/4 and 1/2 in; 4 x 8 MDF; 4/4 boards 4, 6, 8 and 12 in wide; 5/4, 6/4, 8/4 and 12/4 boards 6 in wide; all 96 in long; kerf 1/8 in, no trim, guillotine, joint loss 1/8 in). Writers leave it out when it equals the built-in library. A document started in metric units (mm, cm or m) stores the metric set here in full ([#58](https://github.com/sawhorse3d/sawhorse/issues/58), ADR-0014): 26 stocks, none with a `nominal`: 2400 x 1200 ply at 18, 12, 9, 6 and 3 mm; 2400 x 1200 and 1525 x 1525 birch ply at 18 and 12 mm; 2400 x 1200 MDF at 3, 6, 9, 12, 16, 18 and 25 mm (no grain); boards 19 mm thick at 42, 65, 90, 110, 135, 185, 235 and 285 mm wide, and 32 and 42 mm thick at 135 mm, all 2400 mm long; kerf 3 mm, no trim, guillotine, joint loss 3 mm (written, as it is not the default). Nothing records which set a document started from; an absent block always means the inch library above. Readers that do not know it lose nothing but the nesting's settings.
 
 ```json
 "stock": {

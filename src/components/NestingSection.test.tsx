@@ -925,8 +925,41 @@ describe("Stock dialog", () => {
       return t;
     };
     expect(title({})).toBe("Back to the built-in sheets and boards: kerf 1/8 in, no trim, joint loss 1/8 in, minimum strip auto, table saw");
-    expect(title({ rounding: "half_mm", units: "mm" })).toBe("Back to the built-in sheets and boards: kerf 3.18 mm, no trim, joint loss 3.18 mm, minimum strip auto, table saw");
+    // ADR-0014: in a metric unit Built-in stock puts back the metric set.
+    expect(title({ rounding: "half_mm", units: "mm" })).toBe("Back to the built-in sheets and boards: kerf 3 mm, no trim, joint loss 3 mm, minimum strip auto, table saw");
+    expect(title({ rounding: "half_mm", units: "m" })).toBe("Back to the built-in sheets and boards: kerf 3 mm, no trim, joint loss 3 mm, minimum strip auto, table saw");
+    // An inch unit with the cut list rounding to half millimetres: the inch set, in mm.
+    expect(title({ rounding: "half_mm", units: "frac-in" })).toBe("Back to the built-in sheets and boards: kerf 3.18 mm, no trim, joint loss 3.18 mm, minimum strip auto, table saw");
     expect(title({ rounding: { r: "sixteenth", style: "decimal" }, units: "in" })).toBe("Back to the built-in sheets and boards: kerf 0.125 in, no trim, joint loss 0.125 in, minimum strip auto, table saw");
+  });
+
+  it("#58: a new stock starts as a 4 x 8 sheet in inches and a 2400 x 1200 sheet, 18 mm, in a metric unit, also after Add stock and Cancel edit", () => {
+    const metric = ["1200 mm", "2400 mm", "18 mm"];
+    const inch = ["48 in", "96 in", "3/4 in"];
+    for (const [units, want] of [
+      ["mm", metric],
+      ["cm", metric],
+      ["m", metric],
+      ["frac-in", inch],
+      ["in", inch],
+      ["ft-in", inch],
+    ] as const) {
+      const p = dprops({ units, rounding: inch === want ? "sixteenth" : "half_mm" });
+      const { unmount } = render(<StockDialog {...p} />);
+      const v = () => ["Width", "Length", "Actual thickness"].map((l) => (screen.getByLabelText(l) as HTMLInputElement).value);
+      expect(v(), `${units}: the first draft`).toEqual(want);
+      // Added: the form starts again from the same draft.
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Test sheet" } });
+      fireEvent.click(screen.getByRole("button", { name: "Add stock" }));
+      expect(p.onDefine, units).toHaveBeenCalledTimes(1);
+      expect(v(), `${units}: after Add stock`).toEqual(want);
+      // An edit cancelled: the same draft again.
+      fireEvent.click(screen.getByRole("button", { name: "Edit 4/4 x 12 x 96" }));
+      expect(v(), `${units}: editing`).not.toEqual(want);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }));
+      expect(v(), `${units}: after Cancel edit`).toEqual(want);
+      unmount();
+    }
   });
 
   it("fills the actual thickness from the nominal until it is typed (lane 15)", () => {

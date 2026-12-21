@@ -559,9 +559,9 @@ test("the minimum strip re-plans a glue-up's last strip, undoes, and clears back
 
 // #58: Built-in stock says what it puts back in the document's units. In millimetres a kerf
 // of 2 mm and a minimum strip of 30 mm are set, then Built-in stock: its tooltip and the
-// status line read the kerf and joint loss as the Kerf field writes them (still 1/8 in until
-// a metric set exists), the minimum strip back to auto, and the fields agree. In inches the
-// tooltip reads 1/8 in.
+// status line read the kerf and joint loss as the Kerf field writes them (in millimetres
+// it puts back the metric set, ADR-0014: 3 mm), the minimum strip back to auto, and the
+// fields agree. In inches the tooltip reads 1/8 in.
 test("Built-in stock says what it puts back in the document's units", async ({ page }) => {
   test.setTimeout(90_000);
   const shz = await buildShz((apply) => {
@@ -587,15 +587,15 @@ test("Built-in stock says what it puts back in the document's units", async ({ p
   await section.getByRole("button", { name: "Stock…" }).click();
   const dlg = page.getByRole("dialog", { name: "Stock" });
   const reset = dlg.getByRole("button", { name: "Built-in stock" });
-  await expect(reset).toHaveAttribute("title", "Back to the built-in sheets and boards: kerf 3.18 mm, no trim, joint loss 3.18 mm, minimum strip auto, table saw");
+  await expect(reset).toHaveAttribute("title", "Back to the built-in sheets and boards: kerf 3 mm, no trim, joint loss 3 mm, minimum strip auto, table saw");
   await reset.click();
-  await expect(page.locator("#hint")).toContainText("Stock back to the built-in sheets and boards: kerf 3.18 mm, no trim, joint loss 3.18 mm, minimum strip auto, table saw.");
+  await expect(page.locator("#hint")).toContainText("Stock back to the built-in sheets and boards: kerf 3 mm, no trim, joint loss 3 mm, minimum strip auto, table saw.");
   await dlg.getByRole("button", { name: "Done" }).click();
-  await expect(kerf).toHaveValue("3.18 mm");
-  await expect(joint).toHaveValue("3.18 mm");
+  await expect(kerf).toHaveValue("3 mm");
+  await expect(joint).toHaveValue("3 mm");
   await expect(min).toHaveValue("");
   const n = await nest(page);
-  expect(n.settings.kerf).toBe(IN / 8);
+  expect(n.settings.kerf).toBe(0.003);
   expect("minStrip" in n.settings).toBe(false);
   // In inches the same button reads 1/8 in.
   await setUnits(page, "frac-in");

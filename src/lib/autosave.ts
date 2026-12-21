@@ -114,9 +114,11 @@ export function worthRestoring(a: Autosave | AutosaveMeta | null): a is Autosave
   return !!a && typeof a === "object" && a.worth === true;
 }
 
-/** Whether an op log (JSON texts, one per op) holds more than the ground sketch and history moves. */
+/** Whether an op log (JSON texts, one per op) holds more than the ground sketch and history
+ * moves. #58: a built-in stock reset counts as the ground sketch does, so a new metric
+ * document (the ground sketch, then the metric set's reset) is not offered back. */
 export function logIsWorth(ops: readonly string[]): boolean {
-  return ops.some((o) => !/^\{"op":"(new_sketch|undo|redo)"/.test(o));
+  return ops.some((o) => !/^\{"op":"(new_sketch|undo|redo|reset_stock_library)"/.test(o));
 }
 
 function open(): Promise<IDBDatabase | null> {

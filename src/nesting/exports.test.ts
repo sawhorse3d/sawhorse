@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { checkDxf, checkPdf, checkSvg } from "./checks";
 import { formatArea } from "../cutlist/format";
-import { builtInStockText, cutText, fineU, KERF_DEFAULT, len, lenU, nestSummary, pct, pieceTitle, pieceYield, reasonText, settingsText } from "./format";
+import { builtInStockText, cutText, fineU, KERF_DEFAULT, len, lenU, METRIC_JOINT_LOSS, METRIC_KERF, nestSummary, pct, pieceTitle, pieceYield, reasonText, settingsText } from "./format";
 import { gluedNesting, smallNesting } from "./fixture";
 import { pieceFileName } from "./svg";
 import { parseLength } from "../lib/units";
@@ -48,10 +48,15 @@ describe("nesting in shop words", () => {
   it("#58: what Built-in stock puts back is written in the document's units, as the Kerf field writes it", () => {
     expect(builtInStockText("sixteenth")).toBe("kerf 1/8 in, no trim, joint loss 1/8 in, minimum strip auto, table saw");
     expect(builtInStockText({ r: "sixteenth", style: "decimal" })).toBe("kerf 0.125 in, no trim, joint loss 0.125 in, minimum strip auto, table saw");
-    // Metric: the built-in set is still 1/8 in; metric defaults are open on #58.
+    // The inch set written in millimetres (an inch document shown in mm).
     expect(builtInStockText("half_mm")).toBe("kerf 3.18 mm, no trim, joint loss 3.18 mm, minimum strip auto, table saw");
     expect(builtInStockText("half_mm")).toContain(`kerf ${fineU(KERF_DEFAULT, "half_mm")}`);
     expect(KERF_DEFAULT).toBe(IN / 8);
+    // ADR-0014: the metric set, in millimetres and in inches.
+    expect(builtInStockText("half_mm", "metric")).toBe("kerf 3 mm, no trim, joint loss 3 mm, minimum strip auto, table saw");
+    expect(builtInStockText("half_mm", "inch")).toBe(builtInStockText("half_mm"));
+    expect(builtInStockText("sixteenth", "metric")).toBe(`kerf ${fineU(0.003, "sixteenth")}, no trim, joint loss ${fineU(0.003, "sixteenth")}, minimum strip auto, table saw`);
+    expect([METRIC_KERF, METRIC_JOINT_LOSS]).toEqual([0.003, 0.003]);
   });
 
   it("rounds half-hundredths of a millimetre without lifting shorter lengths", () => {

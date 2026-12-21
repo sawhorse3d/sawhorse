@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { StockDef, StockGrain, StockKind, StockLibrary } from "../kernel/types";
 import { parseLength, type UnitSystem } from "../lib/units";
 import { builtInStockText, fineU, len, lenU, standardActual, stockSize, type Units } from "../nesting/format";
+import { stockSetOf } from "../lib/stockSet";
 
 export interface StockDialogProps {
   library: StockLibrary;
@@ -36,6 +37,13 @@ interface Draft {
 
 const IN = 0.0254;
 const EMPTY: Draft = { name: "", kind: "sheet", width: "48 in", length: "96 in", thickness: "3/4 in", nominal: "", grain: "length" };
+/** #58 (ADR-0014): a new stock's starting draft in a metric unit: a 2400 x 1200 sheet, 18 mm. */
+const EMPTY_METRIC: Draft = { ...EMPTY, width: "1200 mm", length: "2400 mm", thickness: "18 mm" };
+
+/** The starting draft for the document's units. */
+function emptyFor(units: UnitSystem): Draft {
+  return stockSetOf(units) === "metric" ? EMPTY_METRIC : EMPTY;
+}
 
 /** The default stock of a material (names compare without case). */
 function defaultOf(lib: StockLibrary, material: string): string | null {
@@ -45,7 +53,7 @@ function defaultOf(lib: StockLibrary, material: string): string | null {
 
 export function StockDialog(p: StockDialogProps) {
   const lib = p.library;
-  const [draft, setDraft] = useState<Draft>(EMPTY);
+  const [draft, setDraft] = useState<Draft>(() => emptyFor(p.units));
   const [editing, setEditing] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const units: UnitSystem = p.units;
@@ -91,7 +99,7 @@ export function StockDialog(p: StockDialogProps) {
       };
       if (stock.thickness > Math.min(stock.width, stock.length)) throw new Error("It cannot be thicker than it is wide or long.");
       p.onDefine(stock, editing);
-      setDraft(EMPTY);
+      setDraft(emptyFor(units));
       setEditing(null);
       setErr(null);
     } catch (e) {
@@ -212,14 +220,14 @@ export function StockDialog(p: StockDialogProps) {
             className="btn"
             onClick={() => {
               setEditing(null);
-              setDraft(EMPTY);
+              setDraft(emptyFor(units));
               setErr(null);
             }}
           >
             Cancel edit
           </button>
         ) : null}
-        <button type="button" className="btn" onClick={p.onReset} title={`Back to the built-in sheets and boards: ${builtInStockText(p.rounding)}`}>
+        <button type="button" className="btn" onClick={p.onReset} title={`Back to the built-in sheets and boards: ${builtInStockText(p.rounding, stockSetOf(units))}`}>
           Built-in stock
         </button>
         <button type="button" className="btn" onClick={p.onClose}>

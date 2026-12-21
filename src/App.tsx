@@ -39,6 +39,7 @@ import { contextPick, describe } from "./tools/select";
 import type { OverlayItem } from "./viewport/engine";
 import { startsValueEntry, toolById, toolForKey, type ToolId } from "./lib/tools";
 import { formatLength, formatVolume, M_PER_IN, UNIT_CHOICES, unitInfo, UNIT_SYSTEMS, type UnitSystem } from "./lib/units";
+import { remakeIn, resetStockOp, stockSetOf, type Fresh } from "./lib/stockSet";
 import type { Projection, ViewId, ViewportEngine } from "./viewport/engine";
 import { gridSpec, projectionForView, VIEWS } from "./viewport/camera";
 import { EMPTY_VIEW, type Tool, type ToolEvent, type ToolHost, type ToolView } from "./tools/tool";
@@ -513,6 +514,11 @@ export function App() {
   const droppedRef = useRef("");
   /** The log length of a new empty model (set at start): a restored model is unsaved. */
   const emptyLogLen = useRef<number | null>(null);
+  /** #58 (ADR-0014): the document the app last made new (start, New, Close, an empty
+   * `.skp`, a units change on an untouched one), with its stock set and log hash; null once
+   * a file or unsaved work takes its place. While the document is still that one, a units
+   * change makes it again in the new units' set. */
+  const fresh = useRef<Fresh | null>(null);
   /** Lane 16: said once per model when its history is too large to autosave. */
   const autosaveTooLarge = useRef(false);
   /** Lane 16: the log hash of the model as last saved, opened or started new. While the
@@ -614,6 +620,24 @@ export function App() {
   );
 
   const apply = useCallback((op: KernelOp, describe?: (r: EditResult) => string) => run((k) => k.apply(op), op, describe), [run]);
+  /** #58 (ADR-0014): an untouched document (untitled, nothing logged but the ops that made it,
+   * nothing to undo or redo) in a stock set other than the one of the units in force is made
+   * again in that set: no undo step, nothing to save. A document with an edit, or a file,
+   * keeps its stock. Decided in the edit queue, against the document and the units as they
+   * are when its turn comes. */
+  const remakeUntouched = useCallback(() => {
+    const now = () => remakeIn(live.current.units, fresh.current, live.current.scene?.state, docNameRef.current === null);
+    if (editsPending.current === 0 && now() === null) return;
+    void run(async (k) => {
+      const set = now();
+      if (set === null) throw new RequestDropped();
+      const r = await k.newDocument(set);
+      fresh.current = { set, logHash: r.scene.state.log_hash };
+      setSavedLogLen(r.scene.state.log_len);
+      markClean(r.scene.state.log_hash);
+      return r;
+    }, null);
+  }, [run, markClean]);
   // Plugin batches are named undo steps (lane 11): the step is known by its depth and the
   // model hash right after it, so a name is only shown for exactly that state.
   const namedSteps = useRef<{ depth: number; hash: string; name: string }[]>([]);
@@ -772,6 +796,7 @@ export function App() {
             setDocName(null);
           }
           fileHandle.current = undefined;
+          fresh.current = null;
           cleanLogHash.current = null;
           setSavedLogLen(emptyLogLen.current);
           live.current.scene = s;
@@ -959,6 +984,7 @@ export function App() {
       const { cancel, end } = requestLine("Importing", f.name);
       let notes: string[] = [];
       let empty: EmptySkp | null = null;
+      let madeNew: Fresh | null = null;
       const r = await run(
         async (k) => {
           const res = ext === ".skp" ? await k.importSkp(f.name, f.bytes, cancel) : await k.importFile(f.name, f.bytes, { units: importUnits }, cancel);
@@ -969,7 +995,11 @@ export function App() {
           empty = res.empty;
           // Asked from inside the edit queue: a Save chosen here must not wait for it.
           if (!(await confirmDiscard(true))) throw new Error(`${f.name} is an empty model; the current model was kept.`);
-          let n = await k.newDocument();
+          // #58: made in the set of the file's units (the units in force when it says none).
+          const fileUnits = res.empty.units && UNIT_SYSTEMS.some((x) => x.id === res.empty?.units) ? (res.empty.units as UnitSystem) : live.current.units;
+          const set = stockSetOf(fileUnits);
+          let n = await k.newDocument(set);
+          madeNew = { set, logHash: n.scene.state.log_hash };
           const face = res.empty.style?.face;
           if (face) n = await k.apply({ op: "set_style", style: { face } } as KernelOp);
           return n;
@@ -989,6 +1019,7 @@ export function App() {
         pluginsRef.current?.documentOpened(null);
         setDocName(null);
         fileHandle.current = undefined;
+        fresh.current = madeNew;
         setSavedLogLen(r.scene.state.log_len);
         if (e.units && UNIT_SYSTEMS.some((x) => x.id === e.units)) {
           setUnits(e.units as UnitSystem);
@@ -1038,6 +1069,8 @@ export function App() {
       pluginsRef.current?.documentOpened(f.name, opened.opened.plugin_data ?? null);
       setDocName(f.name);
       fileHandle.current = f.handle;
+      // #58: an opened file keeps what it stores, whatever the units do next.
+      fresh.current = null;
       setSavedLogLen(r.scene.state.log_len);
       // Opened: the file is the copy to go back to (lane 16).
       markClean(r.scene.state.log_hash);
@@ -1095,11 +1128,21 @@ export function App() {
     if (!(await confirmDiscard())) return;
     // By the name it has now: Save at the question may just have given it one.
     const closed = docNameRef.current ? stem(docNameRef.current) : "Untitled";
-    const r = await run((k) => k.newDocument(), null, () => (how === "close" ? `Closed ${closed}.` : "New model."));
+    // #58: in the set of the units in force (what the chip shows) when it is made.
+    let set = stockSetOf(live.current.units);
+    const r = await run(
+      (k) => {
+        set = stockSetOf(live.current.units);
+        return k.newDocument(set);
+      },
+      null,
+      () => (how === "close" ? `Closed ${closed}.` : "New model."),
+    );
     if (r) {
       pluginsRef.current?.documentOpened(null);
       setDocName(null);
       fileHandle.current = undefined;
+      fresh.current = { set, logHash: r.scene.state.log_hash };
       setSavedLogLen(r.scene.state.log_len);
       markClean(r.scene.state.log_hash);
       setReport(null);
@@ -1300,14 +1343,21 @@ export function App() {
     } catch {
       /* no URL */
     }
-    k.init()
+    // #58: the startup document in the set of the units the app starts in.
+    const startSet = stockSetOf(live.current.units);
+    k.init(startSet)
       .then(async (s) => {
         setNameSource(s.state, s.mesh);
         live.current.scene = s;
         setScene(s);
         setKernelState("ready");
         setSavedLogLen(s.state.log_len);
-        emptyLogLen.current = s.state.log_len;
+        fresh.current = { set: startSet, logHash: s.state.log_hash };
+        // The log length of a new inch model (the metric set's reset is one op more), so a
+        // restored log is marked unsaved by its length whichever set the start used.
+        emptyLogLen.current = s.state.log_len - (startSet === "metric" ? 1 : 0);
+        // Units changed while the kernel was starting: the new document follows them.
+        remakeUntouched();
         let offered = false;
         if (autosaveEnabled()) {
           // Never blocks the start (lane 16): a record that cannot be read or is too large is
@@ -2657,7 +2707,11 @@ export function App() {
       void apply({ op: "set_material_stock", material, stock }, () => (stock ? `${quoted(material)} parts come from ${quoted(stock)}.` : `${quoted(material)} parts: stock chosen automatically.`)),
     [apply],
   );
-  const resetStock = useCallback(() => void apply({ op: "reset_stock_library" }, () => `Stock back to the built-in sheets and boards: ${builtInStockText(nestUnits)}.`), [apply, nestUnits]);
+  // #58: the set of the units in force at the time; an undo step, as before.
+  const resetStock = useCallback(() => {
+    const u = live.current.units;
+    void apply(resetStockOp(u), () => `Stock back to the built-in sheets and boards: ${builtInStockText(nestUnits, stockSetOf(u))}.`);
+  }, [apply, nestUnits]);
   const hoverPlacement = useCallback((p: Placement | null) => setNestHover(p ? entityOfItem(p.item) : null), []);
   /** A nested piece clicked: select it in the model (as its cut list row would, one piece). */
   const selectPlacement = useCallback(
@@ -3033,12 +3087,17 @@ export function App() {
 
   // Lane 24 (issue #13): the unit chip opens a picker (it used to cycle), the status line
   // names the units on an empty document, and Edit > Units lists the same choices.
-  const chooseUnits = useCallback((next: UnitSystem) => {
-    setUnits(next);
-    saveUnits(next);
-    live.current.units = next;
-    setVcb(defaultValue(toolIdRef.current, next));
-  }, []);
+  const chooseUnits = useCallback(
+    (next: UnitSystem) => {
+      setUnits(next);
+      saveUnits(next);
+      live.current.units = next;
+      setVcb(defaultValue(toolIdRef.current, next));
+      // #58 (ADR-0014): an untouched document follows the units into their stock set.
+      remakeUntouched();
+    },
+    [remakeUntouched],
+  );
   const [unitPickerOpen, setUnitPickerOpen] = useState(0);
 
   const st = scene?.state;

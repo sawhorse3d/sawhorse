@@ -105,6 +105,16 @@ impl Default for DocCore {
     }
 }
 
+impl DocCore {
+    /// A new document in the built-in stock set named `set` ("inch" or "metric"; #58).
+    pub fn new_in(set: &str) -> Result<DocCore, String> {
+        let set: sawhorse_kernel::stock::BuiltinSet =
+            serde_json::from_value(serde_json::Value::String(set.to_string()))
+                .map_err(|_| format!("no built-in stock set {set:?}: inch or metric"))?;
+        Ok(DocCore::from_document(Document::with_ground_sketch_in(set)))
+    }
+}
+
 /// A sketch's plane frame, for the UI to convert world points to sketch coordinates.
 #[derive(Debug, serde::Serialize)]
 struct SketchInfo {
@@ -975,6 +985,16 @@ fn too_big(what: &str, json: &str, max: usize) -> Result<(), String> {
 #[wasm_bindgen]
 pub fn document_new() -> Doc {
     Doc::default()
+}
+
+/// #58 (ADR-0014): a new document starting from the built-in stock set `set`, `"inch"` (the
+/// same document as [`document_new`]) or `"metric"` (the ground sketch, then the metric
+/// set's reset: two logged ops, nothing to undo in the new document).
+#[wasm_bindgen]
+pub fn document_new_in(set: &str) -> Result<Doc, JsError> {
+    Ok(Doc {
+        core: DocCore::new_in(set).map_err(js)?,
+    })
 }
 
 /// A document rebuilt by replaying a JSON op log (undo and redo entries included).
@@ -1994,6 +2014,35 @@ mod tests {
         assert_eq!(state(&d)["nest_settings"], set);
         op(&mut d, r#"{"op":"reset_stock_library"}"#);
         assert_eq!(state(&d)["nest_settings"], built_in);
+    }
+
+    /// #58 (ADR-0014): a document made in the metric set holds the metric kerf and joint
+    /// loss and its library from the start, with two ops in its log and nothing to undo; one
+    /// made in the inch set is the plain new document; any other name is refused.
+    #[test]
+    fn a_new_document_in_the_metric_set() {
+        let state =
+            |d: &DocCore| -> serde_json::Value { serde_json::from_str(&d.state_json()).unwrap() };
+        let m = DocCore::new_in("metric").unwrap();
+        let s = state(&m);
+        assert_eq!(
+            s["nest_settings"],
+            serde_json::json!({"kerf":0.003,"trim":0.0,"algorithm":"guillotine","jointLoss":0.003})
+        );
+        assert_eq!(s["log_len"], 2);
+        assert_eq!(s["can_undo"], false);
+        assert_eq!(s["can_redo"], false);
+        assert_eq!(
+            m.log_json(),
+            r#"[{"op":"new_sketch","origin":[0.0,0.0,0.0],"normal":[0.0,0.0,1.0]},{"op":"reset_stock_library","set":"metric"}]"#
+        );
+        let n: serde_json::Value = serde_json::from_str(&m.nest_json("").unwrap()).unwrap();
+        assert_eq!(n["library"]["stocks"].as_array().unwrap().len(), 26);
+        let inch = DocCore::new_in("inch").unwrap();
+        assert_eq!(inch.log_json(), DocCore::default().log_json());
+        assert_eq!(state(&inch)["stats"], state(&DocCore::default())["stats"]);
+        assert!(DocCore::new_in("imperial").is_err());
+        assert!(DocCore::new_in("").is_err());
     }
 
     #[test]
