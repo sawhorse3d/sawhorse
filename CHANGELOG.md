@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (outlines of hidden rounded solids, a pull request from @ThieryPeleias, 2026-12-21)
+
+- **Hiding every rounded solid, or switching to a scene that hides them, no longer leaves their outlines in the view.** With the default style, a scene showing only square-edged parts still drew the outlines of the curved parts it hid (a desk's rounded edge and legs, in the model where it was seen), and they stayed there while the view was orbited. Only the drawing was wrong: the model, the cut list and the saved file were not affected.
+- The cause, in `src/viewport/engine.ts`: `updateStyledEdges` skips its work when the key of what it is to draw equals the key of what it last drew. A new mesh, a new style and a new theme marked the drawing as stale by setting that key to `""`, and `""` is also the key for "nothing to draw", which is what a visible model with no soft edges gives when profiles, extensions and endpoints are off. The two compared equal, so the old outlines were never taken away. The stale mark is now `null`, which no key equals.
+- Not changed: how any edge looks, the file format, any word the app shows.
+- Tests: `e2e/edges.spec.ts`, 1 new: a softened cylinder is hidden, and the pixels where its outline was become the background's. Without the change to `engine.ts` it fails.
+
 ### Fixed (the Outliner's right-click note, a pull request from @akvalentine977, 2026-12-19)
 
 - **The note under the Outliner says where to right-click: "Right-click a row here, or a solid, group or component in the model, for Make Group, Make Component, Make Unique, Explode, Lock."** ([#192](https://github.com/sawhorse3d/sawhorse/pull/192), from @akvalentine977; [#126](https://github.com/sawhorse3d/sawhorse/issues/126), reported by @bwevans26). It said only "Right-click for Make Group, Make Component, Make Unique, Explode, Lock.", which is true of the Outliner's rows and was read as a right-click in the 3D view: in every release so far (0.1.0-alpha.7 and before) the right button there only pans. The 3D view's own right-click menu ([#107](https://github.com/sawhorse3d/sawhorse/issues/107)) is on `main` and in no release. On a solid, a group or a component, both menus list the five commands the note names. A right-drag in the view still pans.

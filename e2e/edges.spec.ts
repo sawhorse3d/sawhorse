@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { at, box, hover, ready, type V3 } from "./helpers";
+import { at, box, framePixel, hover, ready, type V3 } from "./helpers";
 import { goldenPanelWidth, MAX_BAD, MAX_MEAN, perceptual } from "./perceptual";
 
 // Soft, smooth and hidden edges (lane 15) through the browser build: the Eraser's modifiers
@@ -103,6 +103,31 @@ test("Soften selected in the Styles pane rounds a 24-sided cylinder; soft edges 
   // The style's switch shows them dashed (part of the style: saved, one undo step).
   await page.getByLabel("Soft and hidden edges").click();
   await expect(page.getByLabel("Soft and hidden edges")).toBeChecked();
+});
+
+test("hiding the only rounded solid takes its outline away", async ({ page }) => {
+  test.setTimeout(90_000);
+  test.skip(!existsSync(path.join("src", "wasm", "pkg", "sawhorse_wasm.js")), "kernel WASM not built");
+  await page.goto("/?io=basic&theme=light&autosave=0");
+  await expect(page.locator("main.vp")).toHaveAttribute("data-kernel", "ready", { timeout: 15_000 });
+  await openOps(page, cylinderOps(true), "dowel.shz");
+  await expect.poll(() => counts(page)).toEqual({ hard: 48, soft: 24, hidden: 0, smoothNormals: true });
+  await page.getByRole("button", { name: "Front", exact: true }).click();
+  // The darkest pixel across the dowel's right side, x = 2 in, half way up: its outline.
+  const darkest = async () => {
+    const lum: number[] = [];
+    for (let dx = -4; dx <= 4; dx++) {
+      const [r, g, b] = await framePixel(page, [2 + dx / 100, 0, 1.5]);
+      lum.push(0.2126 * r + 0.7152 * g + 0.0722 * b);
+    }
+    return Math.min(...lum);
+  };
+  await expect.poll(darkest).toBeLessThan(100);
+  await page.keyboard.press("Control+a");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Hide", exact: true }).click();
+  await expect.poll(() => counts(page)).toEqual({ hard: 0, soft: 0, hidden: 0, smoothNormals: false });
+  await expect.poll(darkest).toBeGreaterThan(200);
 });
 
 test("a softened cylinder renders like its golden image", async ({ page }) => {
