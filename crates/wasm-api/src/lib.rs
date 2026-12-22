@@ -1214,8 +1214,9 @@ impl Doc {
         self.core.document().log().len() as f64
     }
 
-    /// How many times the op log was compacted (lane 16): when it changes, a copy of the log
-    /// kept by the app starts over from the first entry.
+    /// How many times the op log was started over (lane 16): when it changes, a copy of the
+    /// log kept by the app starts over from the first entry, and the ids of sketch regions are
+    /// new ones (issue 201, `Document::compact_log`).
     pub fn op_log_epoch(&self) -> f64 {
         self.core.document().compactions() as f64
     }
@@ -1243,11 +1244,20 @@ impl Doc {
     ///
     /// Lane 28: `"save-differs"` makes the next `save_shz` refuse as it does when its file
     /// would not open as the same model (the read-back check, run on a wrong hash).
+    ///
+    /// Issue 201: `"start-log-over"` fails nothing: the op log starts over now, as it does
+    /// past its byte budget.
     pub fn fail_for_test(&mut self, how: &str) -> Result<String, JsError> {
         match how {
             "panic" => panic!("fail_for_test: a deliberate kernel panic"),
             "save-differs" => {
                 self.core.fail_next_save.set(true);
+                Ok(String::new())
+            }
+            "start-log-over" => {
+                self.core.doc.compact_log();
+                self.core.scene.borrow_mut().changed();
+                self.core.snaps.replace(None);
                 Ok(String::new())
             }
             _ => Err(JsError::new("fail_for_test: unknown failure")),

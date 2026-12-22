@@ -775,6 +775,68 @@ fn move_into_in_a_file_saved_with_a_group_open_takes_a_board_out() {
     assert_eq!(r["outcome"]["outcomes"][0]["into"], Value::Null, "{r}");
 }
 
+/// Issue 201 at the size it took: 256 MB of ops over the protocol, texture images of one
+/// path, each in a message under the limit. Region ids an agent was given before still name
+/// their boards after it, and after an Undo and a Redo past it.
+#[test]
+#[ignore = "sends 270 MB of messages"]
+fn region_ids_stay_right_past_256_mb_of_ops() {
+    let root = folder("regions-256");
+    let mut s = Session::new(&root);
+    let step = |ops: Value| json!({"name": "step", "ops": ops});
+    let rect =
+        |x: f64| json!({"op": "add_rectangle", "sketch": 1, "x": x, "y": 0.0, "w": 0.5, "h": 0.5});
+    let pull = |region: u64| {
+        step(json!([{"op": "extrude", "sketch": 1, "region": region, "distance": 0.02}]))
+    };
+    let boards = |s: &mut Session| {
+        s.ok("summary", json!({}))["parts"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    s.ok("apply_ops", step(json!([rect(0.0), rect(1.0), rect(2.0)])));
+    s.ok("apply_ops", pull(1));
+    // A PNG's header (its size is all the kernel reads of one), then filler: in base64.
+    let png = format!("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAI{}", "A".repeat(3_900_000));
+    let mut sent = 0;
+    let mut images = 0;
+    while sent < 270_000_000 {
+        let op =
+            json!({"op": "add_texture", "path": "assets/a.png", "mime": "image/png", "data": png});
+        s.ok("apply_ops", step(json!([op])));
+        sent += png.len();
+        images += 1;
+    }
+    let pulled = |s: &mut Session, region: u64, x: f64| {
+        let out = s.ok("apply_ops", pull(region));
+        let object = out["outcome"]["outcomes"][0]["object"].clone();
+        let first = json!({"object": 1});
+        let gap = s.ok(
+            "check_clearance",
+            json!({"a": first, "b": {"object": object}}),
+        )["gap_mm"]
+            .clone();
+        assert!(
+            near(gap.as_f64().unwrap(), x),
+            "region {region}: {gap} mm away, not {x}"
+        );
+    };
+    // Region 2 is 500 mm from the first board, region 3 is 1500 mm.
+    pulled(&mut s, 2, 500.0);
+    for _ in 0..images + 1 {
+        s.ok("undo", json!({}));
+    }
+    assert_eq!(boards(&mut s), 1);
+    pulled(&mut s, 3, 1500.0);
+    s.ok("undo", json!({}));
+    pulled(&mut s, 2, 500.0);
+    s.ok("undo", json!({}));
+    s.ok("redo", json!({}));
+    pulled(&mut s, 3, 1500.0);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A failing apply_ops changes nothing: not the model, not the undo history.
 #[test]
 fn a_failing_apply_ops_changes_nothing() {

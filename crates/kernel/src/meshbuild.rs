@@ -287,6 +287,14 @@ impl LooseMesh {
         std::sync::Arc::ptr_eq(&self.0, &other.0)
     }
 
+    /// Issue 201: whether two meshes hold the same data to the bit.
+    pub(crate) fn same_data(&self, other: &LooseMesh) -> bool {
+        let bits = |p: &DVec3| p.to_array().map(f64::to_bits);
+        self.shares_with(other)
+            || (self == other
+                && (self.positions.iter().map(bits)).eq(other.positions.iter().map(bits)))
+    }
+
     /// Bytes its data takes (estimated): what the undo history is charged for it.
     pub fn approx_bytes(&self) -> usize {
         256 + self.name.len()

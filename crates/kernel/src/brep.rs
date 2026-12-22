@@ -267,6 +267,26 @@ impl Brep {
         Arc::ptr_eq(&self.inner, &other.inner)
     }
 
+    /// Issue 201: whether two B-reps read from saved files (or mapped whole from one, see
+    /// [`Brep::as_saved`]) hold the same data to the bit, ids included: either can stand for
+    /// the other whatever is done next.
+    pub(crate) fn same_as_saved(&self, other: &Brep) -> bool {
+        let bits = |v: DVec3| v.to_array().map(f64::to_bits);
+        let plane = |p: &Plane| [p.origin, p.normal, p.u, p.v].map(bits);
+        self.as_saved()
+            && other.as_saved()
+            && self.vertices.iter().eq(other.vertices.iter())
+            && self.half_edges.iter().eq(other.half_edges.iter())
+            && self.edges.iter().eq(other.edges.iter())
+            && self.loops.iter().eq(other.loops.iter())
+            && self.faces.iter().eq(other.faces.iter())
+            // (0.0 and -0.0 are equal, not the same.)
+            && (self.vertices.values().map(|v| bits(v.pos)))
+                .eq(other.vertices.values().map(|v| bits(v.pos)))
+            && (self.faces.values().map(|f| plane(&f.plane)))
+                .eq(other.faces.values().map(|f| plane(&f.plane)))
+    }
+
     /// Bytes the B-rep's data takes (estimated): what the undo history is charged for it.
     pub fn approx_bytes(&self) -> usize {
         self.vertices.len() * 64

@@ -17,7 +17,7 @@
 // it meanwhile, so once sent it is the one the worker runs: its Cancel stops it by a restart.
 // Before that it is dropped, and nothing else is touched; a rebuild is never refused by a Cancel.
 import { RequestDropped, type CancelHandle } from "./cancel";
-import type { FaceInfo, CutList, CutOptions, Nesting, NestOptions, ExportFormat, ExportOptions, ImportOptions, Inference, InferQuery, KernelOp, LibraryEntry, OffsetPreview, OffsetSource, OpOutcome, Picked, PickQuery, RequestBody, SceneData, SceneGraph, StockSet, UvXform, V3, WorkerRequest, WorkerResponse } from "./types";
+import type { FaceInfo, CutList, CutOptions, Nesting, NestOptions, ExportFormat, ExportOptions, ImportOptions, Inference, InferQuery, KernelOp, LibraryEntry, OffsetPreview, OffsetSource, OpOutcome, Picked, PickQuery, RegionRange, RequestBody, SceneData, SceneGraph, StockSet, UvXform, V3, WorkerRequest, WorkerResponse } from "./types";
 
 export class KernelUnavailableError extends Error {
   constructor(message: string) {
@@ -64,6 +64,8 @@ export interface RestartInfo {
 export interface EditResult {
   outcome: OpOutcome;
   scene: SceneData;
+  /** #201: the regions of every sketch have new ids, the outcome's own are of before. */
+  renumbered?: boolean;
 }
 
 export class KernelClient {
@@ -74,6 +76,9 @@ export class KernelClient {
   private mirror: string[] = [];
   /** Set while a fresh worker is being started and the document rebuilt in it. */
   private restarting: Promise<void> | null = null;
+  /** #201: where the ids of sketch regions stood with the last of those entries, for the
+   * document rebuilt from them to go on from there. */
+  private regions: RegionRange | undefined;
   /** #58: the stock set the last new document was started in, for a new document a rebuild
    * falls back to when the log cannot be replayed. */
   private set: StockSet = "inch";
@@ -90,6 +95,8 @@ export class KernelClient {
   private failSave = false;
   /** Tests (#144): the next edit keeps the worker busy this long first (ms). */
   private stallNext = 0;
+  /** Tests (#201): the kernel starts its op log over with the next edit. */
+  private startLogOver = false;
   /** #144: told when a request has waited BUSY_AFTER_MS for its answer (when its wait began,
    * Date.now()), and told null when that wait ends. A request answered sooner is never told,
    * so the app draws nothing for the many short ones (a hover's pick). */
@@ -182,6 +189,12 @@ export class KernelClient {
   /** Tests (#144): the next edit (`apply`) keeps the worker busy for `ms` before it runs. */
   stallNextEditForTest(ms: number): void {
     this.stallNext = ms;
+  }
+
+  /** Tests (#201): the next edit (`apply`) is the one the kernel starts its op log over with,
+   * as when the log has grown past its byte budget. */
+  startLogOverAtNextEditForTest(): void {
+    this.startLogOver = true;
   }
 
   /** Tests: make the next import fail inside the kernel ("panic"), or (#162) keep the worker
@@ -300,7 +313,10 @@ export class KernelClient {
       this.worker = this.spawn();
       for (;;) {
         try {
-          const r = await this.send(useLog ? { kind: "replay", json: this.logJson() } : this.initRequest(this.set));
+          // #201: rebuilt from its log it is the same document, so every region id the app
+          // holds still names what it did; a new document has none of those regions.
+          const at = this.regions && { regions: useLog ? this.regions : { base: this.regions.top, top: this.regions.top } };
+          const r = await this.send({ ...(useLog ? { kind: "replay", json: this.logJson() } : this.initRequest(this.set)), ...at });
           this.onRestart?.({ reason, scene: r.scene ?? null, ...(error !== undefined ? { error } : {}) });
           return;
         } catch (e) {
@@ -348,6 +364,7 @@ export class KernelClient {
       if (r.ok && r.logSync) {
         this.mirror.length = Math.min(this.mirror.length, r.logSync.from);
         for (const t of r.logSync.tail) this.mirror.push(t);
+        this.regions = r.logSync.regions;
       }
       if (!r.ok) {
         if (r.fatal) {
@@ -394,6 +411,10 @@ export class KernelClient {
     if (req.kind === "apply" && this.stallNext > 0) {
       req = { ...req, stallForTest: this.stallNext };
       this.stallNext = 0;
+    }
+    if (req.kind === "apply" && this.startLogOver) {
+      req = { ...req, startLogOverForTest: true };
+      this.startLogOver = false;
     }
     if (req.kind === "saveShz" && this.failSave) {
       req = { ...req, failForTest: "save-differs" };
@@ -618,7 +639,7 @@ export class KernelClient {
 
   private edit(r: WorkerResponse & { ok: true }): EditResult {
     if (!r.outcome || !r.scene) throw new Error("kernel returned no result");
-    return { outcome: r.outcome, scene: r.scene };
+    return { outcome: r.outcome, scene: r.scene, ...(r.renumbered ? { renumbered: true } : {}) };
   }
 
   dispose(): void {

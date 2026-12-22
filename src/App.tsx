@@ -380,10 +380,12 @@ export function App() {
   /** Lane 43 (#7): the selections tools remembered around their steps, newest last, at most 200. */
   const stepSelections = useRef<RememberedStep[]>([]);
   const [toolView, setToolView] = useState<ToolView>(EMPTY_VIEW);
-  // The open document: its name, where it lives (for Save), the log length when last saved.
+  // The open document: its name, where it lives (for Save), the hash of its log when last
+  // saved, opened or made new ("": never, as for restored work). Not the log's length: a log
+  // the kernel started over (#201) is one entry long, as an opened file's is.
   const [docName, setDocName] = useState<string | null>(null);
   const fileHandle = useRef<FileHandle | undefined>(undefined);
-  const [savedLogLen, setSavedLogLen] = useState<number | null>(null);
+  const [savedLog, setSavedLog] = useState<string | null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [nameRequest, setNameRequest] = useState<NameRequest | null>(null);
   const [activeScene, setActiveScene] = useState<string | null>(null);
@@ -512,8 +514,6 @@ export function App() {
   }, []);
   /** Said once, with the first offer, when the start deleted the oldest work (MAX_OFFERS). */
   const droppedRef = useRef("");
-  /** The log length of a new empty model (set at start): a restored model is unsaved. */
-  const emptyLogLen = useRef<number | null>(null);
   /** #58 (ADR-0014): the document the app last made new (start, New, Close, an empty
    * `.skp`, a units change on an untouched one), with its stock set and log hash; null once
    * a file or unsaved work takes its place. While the document is still that one, a units
@@ -578,7 +578,10 @@ export function App() {
           const exists = (t: Target | null) =>
             !!t && parts.some((p) => (t.kind === "face" ? p.kind === "face" && p.owner === t.object && p.index === t.face : p.kind === "region" && p.owner === t.sketch && p.index === t.region));
           const prev = keep ? keep.target : live.current.target;
-          const t = op ? nextTarget(op, r.outcome, prev) : exists(prev) ? prev : null;
+          const next = op ? nextTarget(op, r.outcome, prev) : prev;
+          // #201: after an op the kernel started its log over with, a region it named is
+          // known by another id.
+          const t = (op && !r.renumbered) || exists(next) ? next : null;
           live.current.target = t;
           setTarget(t);
           // Drop selected entities the model no longer has (#110: edges, points, curves,
@@ -633,7 +636,7 @@ export function App() {
       if (set === null) throw new RequestDropped();
       const r = await k.newDocument(set);
       fresh.current = { set, logHash: r.scene.state.log_hash };
-      setSavedLogLen(r.scene.state.log_len);
+      setSavedLog(r.scene.state.log_hash);
       markClean(r.scene.state.log_hash);
       return r;
     }, null);
@@ -798,7 +801,7 @@ export function App() {
           fileHandle.current = undefined;
           fresh.current = null;
           cleanLogHash.current = null;
-          setSavedLogLen(emptyLogLen.current);
+          setSavedLog("");
           live.current.scene = s;
           setNameSource(s.state, s.mesh);
           setScene(s);
@@ -858,7 +861,7 @@ export function App() {
 
   // ---- files ---------------------------------------------------------------------------
 
-  const dirty = !!scene && savedLogLen !== null && scene.state.log_len !== savedLogLen;
+  const dirty = !!scene && savedLog !== null && scene.state.log_hash !== savedLog;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   // Lane 39: in the desktop app the window's title bar shows the same text (src/io/title.ts).
@@ -1020,7 +1023,7 @@ export function App() {
         setDocName(null);
         fileHandle.current = undefined;
         fresh.current = madeNew;
-        setSavedLogLen(r.scene.state.log_len);
+        setSavedLog(r.scene.state.log_hash);
         if (e.units && UNIT_SYSTEMS.some((x) => x.id === e.units)) {
           setUnits(e.units as UnitSystem);
           live.current.units = e.units as UnitSystem;
@@ -1071,7 +1074,7 @@ export function App() {
       fileHandle.current = f.handle;
       // #58: an opened file keeps what it stores, whatever the units do next.
       fresh.current = null;
-      setSavedLogLen(r.scene.state.log_len);
+      setSavedLog(r.scene.state.log_hash);
       // Opened: the file is the copy to go back to (lane 16).
       markClean(r.scene.state.log_hash);
       const du = opened.opened.display_units;
@@ -1143,7 +1146,7 @@ export function App() {
       setDocName(null);
       fileHandle.current = undefined;
       fresh.current = { set, logHash: r.scene.state.log_hash };
-      setSavedLogLen(r.scene.state.log_len);
+      setSavedLog(r.scene.state.log_hash);
       markClean(r.scene.state.log_hash);
       setReport(null);
       setSelection([]);
@@ -1200,7 +1203,7 @@ export function App() {
         const changed = (now?.log_len ?? null) !== writtenLen || (now?.log_hash ?? null) !== writtenHash;
         dirtyRef.current = changed;
         fileHandle.current = res.handle;
-        setSavedLogLen(writtenLen);
+        setSavedLog(writtenHash);
         // Saved: this session's autosave is not needed to get the work back (lane 16), unless
         // the model changed while it was being saved.
         markClean(writtenHash);
@@ -1334,11 +1337,11 @@ export function App() {
     // #144: what the kernel is working on, for the status line and the cursor.
     k.onBusy = setBusySince;
     // Tests (?kerneltest=1): make the next import fail inside the kernel (or, #162, hang), or (lane 28) the next
-    // save refuse, or (#144) the next edit run long.
+    // save refuse, or (#144) the next edit run long, or (#201) the log start over with it.
     try {
       if (new URLSearchParams(window.location.search).get("kerneltest") === "1") {
         const w = window as unknown as { __sawhorse?: Record<string, unknown> };
-        w.__sawhorse = { ...(w.__sawhorse ?? {}), kernelTest: { failNextImport: (how?: string) => k.failNextImport(how), failNextSave: () => k.failNextSave(), stallNextEdit: (ms: number) => k.stallNextEditForTest(ms), busySince: () => k.busySince(), restarts: () => k.restarts, wasmBytes: () => k.wasmBytes() } };
+        w.__sawhorse = { ...(w.__sawhorse ?? {}), kernelTest: { failNextImport: (how?: string) => k.failNextImport(how), failNextSave: () => k.failNextSave(), stallNextEdit: (ms: number) => k.stallNextEditForTest(ms), startLogOver: () => k.startLogOverAtNextEditForTest(), busySince: () => k.busySince(), restarts: () => k.restarts, wasmBytes: () => k.wasmBytes() } };
       }
     } catch {
       /* no URL */
@@ -1351,11 +1354,8 @@ export function App() {
         live.current.scene = s;
         setScene(s);
         setKernelState("ready");
-        setSavedLogLen(s.state.log_len);
+        setSavedLog(s.state.log_hash);
         fresh.current = { set: startSet, logHash: s.state.log_hash };
-        // The log length of a new inch model (the metric set's reset is one op more), so a
-        // restored log is marked unsaved by its length whichever set the start used.
-        emptyLogLen.current = s.state.log_len - (startSet === "metric" ? 1 : 0);
         // Units changed while the kernel was starting: the new document follows them.
         remakeUntouched();
         let offered = false;

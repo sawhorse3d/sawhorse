@@ -1896,6 +1896,49 @@ impl Model {
         n
     }
 
+    /// Issue 201: let this model, read back from a snapshot, share with `other` the solids,
+    /// meshes and textures that are the same in both to the bit, as the steps of the undo
+    /// history share what an edit left alone. Without it every step read back would be a
+    /// whole copy of the model.
+    pub(crate) fn share_data(&mut self, other: &Model) {
+        let solid = |mine: &mut Object, theirs: &Object| {
+            if mine.brep.same_as_saved(&theirs.brep) {
+                mine.brep = theirs.brep.clone();
+            }
+        };
+        let mesh = |mine: &mut LooseMesh, theirs: &LooseMesh| {
+            if mine.same_data(theirs) {
+                *mine = theirs.clone();
+            }
+        };
+        for (k, o) in &mut self.objects {
+            if let Some(x) = other.objects.get(k) {
+                solid(o, x);
+            }
+        }
+        for (k, m) in &mut self.meshes {
+            if let Some(x) = other.meshes.get(k) {
+                mesh(m, x);
+            }
+        }
+        for (k, d) in &mut self.defs {
+            let Some(x) = other.defs.get(k) else { continue };
+            for (slot, mem) in &mut d.members {
+                use crate::nodes::MemberKind::{Mesh, Solid};
+                match (&mut mem.kind, x.members.get(slot).map(|m| &m.kind)) {
+                    (Solid(a), Some(Solid(b))) => solid(a, b),
+                    (Mesh(a), Some(Mesh(b))) => mesh(a, b),
+                    _ => {}
+                }
+            }
+        }
+        for (path, t) in &mut self.textures {
+            if let Some(x) = other.textures.get(path).filter(|x| *x == t) {
+                *t = x.clone();
+            }
+        }
+    }
+
     /// Replay a sequence from an empty model, stopping at the first error.
     pub fn replay(ops: &[Op]) -> Result<Model, (usize, KernelError)> {
         let mut m = Model::new();

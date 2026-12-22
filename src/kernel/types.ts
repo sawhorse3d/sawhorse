@@ -1,6 +1,14 @@
 // Shapes that cross the kernel boundary (wasm-api -> worker -> UI).
 // Lengths are metres, Z-up, exactly as the Rust kernel stores them (ADR-0001).
-// Ids are kernel public ids (plain numbers; the ground sketch is 1).
+// Ids are kernel public ids (plain numbers; the ground sketch is 1), except that those of
+// sketch regions pass through src/kernel/regionIds.ts.
+
+/** #201: where the ids of sketch regions stand (src/kernel/regionIds.ts): the app's id of a
+ * region is the kernel's plus `base`, and `top` is the highest one given yet. */
+export interface RegionRange {
+  base: number;
+  top: number;
+}
 
 /** One kernel op, in the op-log JSON format (see crates/kernel/src/model.rs `Op`). */
 export type KernelOp =
@@ -857,10 +865,11 @@ export interface WasmDoc {
   open_shz(bytes: Uint8Array): string;
   /** Lane 16: entries in the op log, and the log from `from` on, one JSON text per op. */
   op_log_len(): number;
-  /** Lane 16: how many times the op log was compacted. */
+  /** Lane 16: how many times the op log was started over. */
   op_log_epoch(): number;
   op_log_tail(from: number): string[];
-  /** Lane 16, tests only: fail mid-edit the way a kernel bug would (a panic: a trap). */
+  /** Lane 16, tests only: fail mid-edit the way a kernel bug would (a panic: a trap). #201:
+   * "start-log-over" starts the op log over instead. */
   fail_for_test(how: string): string;
   /** The material a face shows (the Paint tool's sample), as JSON. */
   sample(object: number, face: number): string;
@@ -908,13 +917,16 @@ export type RequestBody =
   /** Lane 16b: the kernel's WebAssembly memory in bytes (it only grows: what a request allocated at its peak). */
   | { kind: "memory" }
   /** `set` (#58): the built-in stock set the new document starts from (left out: inch). */
-  | { kind: "init"; set?: StockSet }
+  /** `regions` (#201), here and in `replay`: the same document made again in a fresh worker:
+   * where the ids of sketch regions stand. */
+  | { kind: "init"; set?: StockSet; regions?: RegionRange }
   /** An op log to rebuild from: the ops, or (lane 16) their JSON as one text. */
   /** `rules` (#149, #123): the mark of unsaved work an older build set aside (0: none); replayed guarded. */
-  | { kind: "replay"; ops?: KernelOp[]; json?: string; rules?: number }
+  | { kind: "replay"; ops?: KernelOp[]; json?: string; rules?: number; regions?: RegionRange }
   | { kind: "scene" }
-  /** `stallForTest` (#144, tests only): the worker stays busy this long (ms) before it runs. */
-  | { kind: "apply"; op: KernelOp; stallForTest?: number }
+  /** `stallForTest` (#144, tests only): the worker stays busy this long (ms) before it runs.
+   * `startLogOverForTest` (#201, tests only): the op log starts over with this op. */
+  | { kind: "apply"; op: KernelOp; stallForTest?: number; startLogOverForTest?: boolean }
   | { kind: "undo" }
   | { kind: "redo" }
   | { kind: "log" }
@@ -1003,8 +1015,12 @@ export type WorkerResponse =
        * its plugin-data.json as text (read by the kernel, capped). */
       opened?: { display_units: string | null; generator: string; plugin_data?: string | null };
       /** Lane 16: the op log entries the app does not have yet (from `from` on), one JSON text
-       * per op: what it keeps to rebuild the document in a fresh worker. */
-      logSync?: { from: number; tail: string[] };
+       * per op: what it keeps to rebuild the document in a fresh worker. `regions` (#201):
+       * where the ids of sketch regions stand, to go on from there in it. */
+      logSync?: { from: number; tail: string[]; regions?: RegionRange };
+      /** #201: the regions of every sketch have new ids (src/kernel/regionIds.ts); the
+       * outcome's own are of before. */
+      renumbered?: boolean;
       /** Lane 15: the .skp was empty (nothing drawn): its units and style; nothing changed. */
       emptySkp?: { units: string | null; unitsWord: string | null; style: { name: string; face: FaceStyle | null } | null };
       cutList?: CutList;

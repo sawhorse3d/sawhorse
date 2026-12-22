@@ -55,7 +55,7 @@ pub mod tolerance;
 pub mod transform;
 pub mod validate;
 
-pub use document::Document;
+pub use document::{Document, UnloggedDocument};
 pub use error::{
     BuildError, DocumentError, FaceEditError, KernelError, OffsetError, PushError, SectionError,
     SheetError, SketchError, StockError, StructureError, SweepError, TransformError,

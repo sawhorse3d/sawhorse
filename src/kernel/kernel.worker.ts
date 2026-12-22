@@ -11,6 +11,7 @@
 // kernel itself (a WebAssembly trap: a Rust panic or running out of memory, which leaves
 // this worker's kernel unusable) is answered with `fatal`, so the app replaces the worker
 // instead of showing every later request refused.
+import { RegionIds } from "./regionIds";
 import type { SheetRow } from "./sheetTypes";
 import type { DocState, Inference, KernelOp, LibraryEntry, MeshData, OpOutcome, Picked, SceneData, SceneGraph, SectionView, TextureBlob, WasmDoc, WasmModule, WorkerRequest, WorkerResponse } from "./types";
 
@@ -96,6 +97,8 @@ const ctx = self as unknown as DedicatedWorkerGlobalScope;
 /** The document's log compactions when the app's copy of the log was last brought up to
  * date (lane 16). */
 let logEpoch = 0;
+/** #201: the ids of sketch regions, which the kernel gives anew when it starts its log over. */
+const regionIds = new RegionIds();
 
 /** A failure of the kernel itself, not a refusal: after a trap the WebAssembly instance (and
  * the document it holds, borrowed when it failed) cannot be used again. */
@@ -112,6 +115,9 @@ ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   let replaced = false;
   try {
     const mod = await load();
+    // (After an answer that failed on its way back, too: the document was started over then.)
+    if (doc) regionIds.renumbered(doc.op_log_epoch());
+    regionIds.toKernel(req);
     switch (req.kind) {
       case "version":
         res = { id: req.id, ok: true, version: mod.kernel_version() };
@@ -124,6 +130,7 @@ ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         // #58: a new document in the metric set stores it; the inch set is the plain new document.
         doc = req.set === "metric" ? mod.document_new_in("metric") : mod.document_new();
         replaced = true;
+        regionIds.start(req.regions);
         // A fresh UI (or a test resetting it) has no images yet.
         sentTextures.clear();
         res = { id: req.id, ok: true, scene: scene(doc) };
@@ -138,6 +145,7 @@ ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         replaced = true;
         doc?.free();
         doc = next;
+        regionIds.start(req.regions);
         res = { id: req.id, ok: true, scene: scene(doc) };
         break;
       }
@@ -149,6 +157,7 @@ ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         // Tests (#144): a long edit, the worker busy as the kernel would be.
         if (req.stallForTest) for (const end = Date.now() + req.stallForTest; Date.now() < end; );
         const outcome = JSON.parse(d.apply_op(JSON.stringify(req.op)));
+        if (req.startLogOverForTest) d.fail_for_test("start-log-over");
         res = { id: req.id, ok: true, outcome, scene: scene(d) };
         break;
       }
@@ -215,6 +224,7 @@ ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         const d = document(mod);
         const info = JSON.parse(d.open_shz(req.bytes)) as { notes: string[]; display_units: string | null; generator: string; plugin_data?: string | null };
         replaced = true;
+        regionIds.start();
         const st = JSON.parse(d.state_json()) as { objects: number[]; meshes: unknown[]; sketches: unknown[] };
         const outcome: OpOutcome = { kind: "restored", objects: st.objects.length, meshes: st.meshes.length, sketches: st.sketches.length };
         res = { id: req.id, ok: true, outcome, notes: info.notes, opened: { display_units: info.display_units, generator: info.generator, plugin_data: info.plugin_data ?? null }, scene: scene(d) };
@@ -279,9 +289,15 @@ ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         break;
       }
     }
+    // #201: what the op did names regions as they were for it, the scene as they are now.
+    if (res.ok && doc) {
+      regionIds.answer(res);
+      if (regionIds.renumbered(doc.op_log_epoch())) res.renumbered = true;
+      if (res.scene) regionIds.scene(res.scene);
+    }
     // The log entries the app does not hold yet (lane 16).
-    // A compacted log (one restore of the model, past its byte budget) starts over even when
-    // its length happens to match what the app holds.
+    // A log the kernel started over (one restore of the model) is sent whole even when its
+    // length happens to match what the app holds.
     if (res.ok && req.known !== undefined && doc) {
       const len = doc.op_log_len();
       const epoch = doc.op_log_epoch();
@@ -289,7 +305,7 @@ ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       logEpoch = epoch;
       if (replaced || compacted || len !== req.known) {
         const from = replaced || compacted || len < req.known ? 0 : req.known;
-        res.logSync = { from, tail: doc.op_log_tail(from) };
+        res.logSync = { from, tail: doc.op_log_tail(from), regions: regionIds.now() };
       }
     }
   } catch (err) {

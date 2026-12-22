@@ -13,8 +13,11 @@
 //! are listed (id, display number, parent, slot) without a B-rep and are derived again on
 //! open, bit for bit, from the definition and the instance's placement.
 //!
-//! Public ids are renumbered compactly in saved order (1, 2, 3, ...): a document whose ids
-//! were already compact (nothing deleted) restores to the same model hash.
+//! Public ids are kept as they are, holes and reused ones included (lane 28), and the model
+//! hash with them. Two things are not: the regions of a sketch are numbered 1, 2, 3, ... in
+//! their order, and an id free for a new thing may be another than it was. So a document
+//! that starts its op log over from a snapshot goes on with the model read back from it
+//! (issue 201, `Document::compact_log`).
 
 use crate::cutlist::PartAttrs;
 use std::collections::BTreeMap;
@@ -1126,8 +1129,7 @@ impl Model {
         }
     }
 
-    /// Nodes in id order (a reader resolves parents after reading them all), so a document
-    /// whose ids are compact reopens with the same ids.
+    /// Nodes in id order (a reader resolves parents after reading them all).
     fn snap_nodes(&self, def_index: &BTreeMap<DefId, usize>) -> Vec<SnapNode> {
         self.nodes
             .keys()

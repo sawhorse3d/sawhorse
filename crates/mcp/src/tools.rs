@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use sawhorse_kernel::cutlist::{CutList, CutOptions, CutRow, PartKey};
-use sawhorse_kernel::document::Document;
+use sawhorse_kernel::document::{Document, UnloggedDocument};
 use sawhorse_kernel::model::{Model, Op};
 use sawhorse_kernel::nesting::NestOptions;
 use sawhorse_kernel::nodes::Item;
@@ -59,7 +59,9 @@ pub const MAX_BATCH_POINTS: usize = sawhorse_kernel::limits::MAX_SKETCH_EDGES;
 /// The server: the folder it works in and the document it holds.
 pub struct Server {
     root: PathBuf,
-    doc: Document,
+    /// Without a log, which nothing here reads: an id an agent holds stays right for the
+    /// whole session (issue 201).
+    doc: UnloggedDocument,
     /// Where the document was opened from or last saved to (relative to the folder).
     path: Option<String>,
     /// The model hash when it was last opened, saved or made new.
@@ -71,7 +73,7 @@ pub struct Server {
 impl Server {
     /// A server working in `folder` (which must exist), holding a new empty model.
     pub fn new(folder: &Path) -> Result<Server, String> {
-        let doc = Document::with_ground_sketch();
+        let doc = UnloggedDocument::new(Document::with_ground_sketch());
         let saved = doc.model().hash();
         Ok(Server {
             root: paths::root(folder)?,
@@ -102,8 +104,8 @@ impl Server {
                     ));
                 }
                 self.change(|doc| {
-                    refbatch::apply(doc, &batch)
-                        .map(|(out, _)| json!({"outcome": out}))
+                    doc.apply_batch(&batch)
+                        .map(|out| json!({"outcome": out}))
                         .map_err(|e| e.to_string())
                 })
             }
@@ -150,7 +152,7 @@ impl Server {
     /// Make a change, and answer with what it did to the cut list and the new model hash.
     fn change(
         &mut self,
-        f: impl FnOnce(&mut Document) -> Result<Value, String>,
+        f: impl FnOnce(&mut UnloggedDocument) -> Result<Value, String>,
     ) -> Result<Value, String> {
         let before = rows(&self.doc.model().cut_list(&CutOptions::default()));
         let mut answer = f(&mut self.doc)?;
@@ -167,7 +169,7 @@ impl Server {
             Some("in") => Some("frac-in".to_string()),
             Some(other) => return Err(format!("units {other}: mm or in")),
         };
-        self.doc = Document::with_ground_sketch();
+        self.doc = UnloggedDocument::new(Document::with_ground_sketch());
         self.path = None;
         self.saved = self.doc.model().hash();
         self.display_units = display_units;
@@ -188,7 +190,7 @@ impl Server {
         }
         let bytes = std::fs::read(&place.full).map_err(|e| format!("{}: {e}", place.shown))?;
         let opened = sawhorse_shz::read(&bytes).map_err(|e| format!("{}: {e}", place.shown))?;
-        self.doc = opened.document;
+        self.doc = UnloggedDocument::new(opened.document);
         self.path = Some(place.shown.clone());
         self.saved = self.doc.model().hash();
         self.display_units = opened.scene.units.display;
@@ -347,7 +349,7 @@ impl Server {
         let mut made = 0;
         let mut wrapped: Option<(u64, u64)> = None;
         let mut answer = self.change(|doc| {
-            let (out, _) = refbatch::apply(doc, &batch).map_err(|e| e.to_string())?;
+            let out = doc.apply_batch(&batch).map_err(|e| e.to_string())?;
             let out = serde_json::to_value(&out).unwrap_or_default();
             made = outcome_object(&out, extrude)?;
             if let Some(i) = component {
@@ -741,6 +743,67 @@ pub fn list() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Issue 201: the region ids an agent holds, across the places where a document with a
+    /// log would start it over (`compact_log`; it takes 256 MB of ops) and an Undo and a Redo
+    /// past them. Every answer is held against a server whose document never came to one,
+    /// for each tool that gives the server its document.
+    #[test]
+    fn a_region_id_names_the_same_board_for_the_whole_session() {
+        let dir = std::env::temp_dir()
+            .join("sawhorse-mcp-tests")
+            .join(format!("regions-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let ops = |ops: Value| ("apply_ops", json!({"name": "step", "ops": ops}));
+        let rect = |x: f64| json!({"op": "add_rectangle", "sketch": 1, "x": x, "y": 0.0, "w": 0.5, "h": 0.5});
+        let pull = |region: u64| {
+            ops(json!([{"op": "extrude", "sketch": 1, "region": region, "distance": 0.02}]))
+        };
+        let (undo, redo) = (("undo", json!({})), ("redo", json!({})));
+        let starts = [
+            vec![],
+            vec![("new_model", json!({}))],
+            vec![
+                ("save_model", json!({"path": "Regions.shz"})),
+                ("open_model", json!({"path": "Regions.shz"})),
+            ],
+        ];
+        for start in starts {
+            let mut held = Server::new(&dir).unwrap();
+            let mut plain = Server::new(&dir).unwrap();
+            let mut both = |(tool, args): &(&str, Value)| {
+                let a = plain.call(tool, args.clone());
+                let b = held.call(tool, args.clone());
+                assert_eq!(a, b, "{tool} {args}");
+                held.doc.compact_log();
+                a
+            };
+            for call in &start {
+                both(call).unwrap();
+            }
+            // Regions 1, 2 and 3; with 1 pulled up, a model read back calls the others 1 and 2.
+            both(&ops(json!([rect(0.0), rect(1.0), rect(2.0)]))).unwrap();
+            both(&pull(1)).unwrap();
+            // Past it and back, then each of the two; one undone and redone, and pulled anew.
+            for call in [&undo, &redo, &pull(2), &undo, &undo, &redo, &redo, &pull(3)] {
+                both(call).unwrap();
+            }
+            both(&undo).unwrap();
+            both(&pull(3)).unwrap();
+            assert!(both(&pull(2)).is_err(), "that board is pulled up already");
+            both(&("summary", json!({}))).unwrap();
+            let xs: Vec<f64> = held
+                .doc
+                .model()
+                .objects()
+                .iter()
+                .map(|(_, o)| mm(o.bounds().0.x))
+                .collect();
+            assert_eq!(xs, [0.0, 1000.0, 2000.0], "the boards, in the order pulled");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// The read-back check: a file that does not read back as the model is never moved
     /// over the target, and one that does is.
