@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { readPdf } from "../src/cutlist/pdf";
 import { pngDpi } from "../src/sheets/exports";
-import { goldenShz, openShz } from "./shz";
+import { buildShz, goldenShz, openShz } from "./shz";
 import { box, clickAt, ready, type } from "./helpers";
 
 // Drawing sheets (lane 12) through the browser build: the sheet golden laid out by the
@@ -318,6 +318,38 @@ test("a dimension on the model follows it when the model changes; a click on it 
   expect(((b[0] - a[0]) * f) / IN).toBeCloseTo(36 * f, 9);
   expect(d1.bounds[2]).toBeGreaterThan(36 * IN * f - 1e-9);
   await page.screenshot({ path: "test-results/sheets-dimension-follows.png" });
+});
+
+test("a board turned 30 degrees and back draws all four of its lines in a view (#193)", async ({ page }) => {
+  test.setTimeout(60_000);
+  const [length, width, height] = [14 * IN, 4 * IN, IN];
+  const shz = await buildShz((apply) => {
+    apply({ op: "add_rectangle", sketch: 1, x: 0, y: 0, w: length, h: width });
+    apply({ op: "extrude", sketch: 1, region: 1, distance: height });
+    for (const deg of [30, -30]) {
+      const [c, s] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+      apply({ op: "transform", objects: [1], xform: { linear: [[c, -s, 0], [s, c, 0], [0, 0, 1]], translation: [0, 0, 0] } });
+    }
+  });
+  await openShz(page, shz, 1, "turned.shz");
+  await sheetsMode(page);
+  await page.getByRole("button", { name: "Add a sheet", exact: true }).first().click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).__sawhorse.sheet.tool())).toBe("viewport");
+  await page.getByRole("combobox", { name: "Shows" }).selectOption("std:back");
+  await drag(page, [0.75 * IN, 0.75 * IN], [8.75 * IN, 3.75 * IN]);
+  await expect(hint(page)).toContainText("Viewport: Back at");
+  const r = (await render(page))!;
+  const view = r.items.find((i) => i.kind === "viewport")!;
+  // The lines in the view's frame (its caption has a line of its own, under it).
+  const [x, y, w, h] = r.viewports[0].rect;
+  const inside = (p: P2) => p[0] > x && p[0] < x + w && p[1] > y && p[1] < y + h;
+  const lines = (r.prims.slice(view.prims[0], view.prims[1]).filter((p) => p.p === "line") as unknown as { a: P2; b: P2 }[]).filter((l) => inside(l.a) && inside(l.b));
+  const size = (l: { a: P2; b: P2 }) => Math.hypot(l.a[0] - l.b[0], l.a[1] - l.b[1]) / r.viewports[0].factor;
+  // The board's back: its length twice and its height twice.
+  expect(lines.map(size).sort((a, b) => a - b)).toEqual([height, height, length, length].map((x) => expect.closeTo(x, 6)));
+  // They meet at the four corners.
+  const corners = lines.flatMap((l) => [l.a, l.b]).map((p) => p.map((x) => x.toFixed(6)).join());
+  expect(new Set(corners).size).toBe(4);
 });
 
 test("off a Mac a right-drag pans the paper too, and a Ctrl+drag is still the tool's drag (#42)", async ({ page }) => {
