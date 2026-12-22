@@ -31,7 +31,8 @@ export type SaveResult = "saved" | "cancelled" | "failed";
  * - "cancelled": Cancel or Escape.
  * - "replaced": another question took this one's place before it was answered; nothing
  *   happens, as with Cancel.
- * - "not-saved": Save, and the save was cancelled or failed, or was given up on.
+ * - "not-saved": Save, and the save was cancelled or failed, or was given up on; or the model
+ *   asked about was gone by then (#204).
  */
 export type UnsavedOutcome = "clean" | "saved" | "discarded" | "cancelled" | "replaced" | "not-saved";
 
@@ -79,6 +80,9 @@ export interface UnsavedOptions {
   unsaved(): boolean;
   /** The model's file name, or null when it is untitled. */
   name(): string | null;
+  /** #204: a value that changes when the model asked about is gone (it could not be rebuilt
+   * after the kernel stopped). Save chosen after that saves nothing: "not-saved". */
+  model?(): unknown;
   /** Show the dialog, or take it away (null). */
   show(p: UnsavedPrompt | null): void;
   /** File > Save. Never rejects in App.tsx; a rejection here counts as "failed". */
@@ -123,6 +127,7 @@ export function unsavedQuestion(o: UnsavedOptions): UnsavedQuestion {
     current?.settle("replaced");
     return new Promise<UnsavedOutcome>((resolve) => {
       const name = o.name();
+      const model = o.model?.();
       const question = unsavedQuestionText(name, a.closing);
       let done = false;
       let abort: AbortController | null = null;
@@ -156,6 +161,7 @@ export function unsavedQuestion(o: UnsavedOptions): UnsavedQuestion {
         }
         if (c === "cancel") return me.settle("cancelled");
         if (c === "discard") return me.settle("discarded");
+        if (o.model?.() !== model) return me.settle("not-saved");
         const signal = (abort = new AbortController()).signal;
         const beat = () => {
           try {

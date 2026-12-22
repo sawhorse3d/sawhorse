@@ -7,7 +7,8 @@
 // dies (a JavaScript error escaping it), when a request runs past its deadline (a hung
 // import), and when the person cancels a long request. The request that failed is refused
 // (KernelRestarted: it changed nothing), requests waiting behind it run on the new worker,
-// and `onRestart` tells the app (which says so). A kernel that keeps failing is given up on:
+// and `onRestart` tells the app (which says so). A log that does not rebuild gives way to a new
+// document (`RestartInfo.instead`, #204). A kernel that keeps failing is given up on:
 // the request that met that (#155) and every later one are refused with KernelUnavailableError,
 // whose words say to reload the page.
 //
@@ -34,11 +35,16 @@ export class KernelRefusal extends Error {
   }
 }
 
-/** The kernel was restarted while a request was running: the request changed nothing. */
+/** The kernel was restarted while a request was running: the request changed nothing. Its
+ * words say that the model was rebuilt, which is not known yet when the request is refused. */
 export class KernelRestarted extends Error {
-  constructor(message: string) {
+  /** #203: settles once the rebuild has ended, after `onRestart` was told, with what it was
+   * told. Never rejects. */
+  readonly ended: Promise<RestartInfo | null>;
+  constructor(message: string, ended: Promise<RestartInfo | null>) {
     super(message);
     this.name = "KernelRestarted";
+    this.ended = ended;
   }
 }
 
@@ -59,6 +65,9 @@ export interface RestartInfo {
   scene: SceneData | null;
   /** The rebuild's own error, when it failed. */
   error?: string;
+  /** #204: set when `scene` is a new document's, in place of one that could not be rebuilt:
+   * the stock set it was made in, and the log that did not rebuild. */
+  instead?: { set: StockSet; lost: readonly string[] };
 }
 
 export interface EditResult {
@@ -76,6 +85,8 @@ export class KernelClient {
   private mirror: string[] = [];
   /** Set while a fresh worker is being started and the document rebuilt in it. */
   private restarting: Promise<void> | null = null;
+  /** #203: the end of the last restart (KernelRestarted.ended). */
+  private ended: Promise<RestartInfo | null> = Promise.resolve(null);
   /** #201: where the ids of sketch regions stood with the last of those entries, for the
    * document rebuilt from them to go on from there. */
   private regions: RegionRange | undefined;
@@ -84,6 +95,8 @@ export class KernelClient {
   private set: StockSet = "inch";
   /** Restarts so far, a Cancel's included (tests read it). */
   restarts = 0;
+  /** What the app was last told of the restart going on. */
+  private lastTold: RestartInfo | null = null;
   /** Told after every restart (the app shows the rebuilt scene and says what happened). */
   onRestart: ((info: RestartInfo) => void) | null = null;
   /** Restart times in the last half minute, and why the kernel was given up on. */
@@ -97,6 +110,8 @@ export class KernelClient {
   private stallNext = 0;
   /** Tests (#201): the kernel starts its op log over with the next edit. */
   private startLogOver = false;
+  /** Tests (#204): the log of the next rebuild ends in a step the kernel refuses. */
+  private failRebuild = false;
   /** #144: told when a request has waited BUSY_AFTER_MS for its answer (when its wait began,
    * Date.now()), and told null when that wait ends. A request answered sooner is never told,
    * so the app draws nothing for the many short ones (a hover's pick). */
@@ -197,6 +212,12 @@ export class KernelClient {
     this.startLogOver = true;
   }
 
+  /** Tests (#204): the next rebuild fails: its log is the document's and one step more, which
+   * names no region, so the kernel replays the document and then refuses the log. */
+  failNextRebuildForTest(): void {
+    this.failRebuild = true;
+  }
+
   /** Tests: make the next import fail inside the kernel ("panic"), or (#162) keep the worker
    * busy until it is replaced ("hang": any importFile request, whatever the
    * format; an importSkp passes it to the kernel, which refuses it as an unknown failure). */
@@ -253,12 +274,10 @@ export class KernelClient {
    */
   private restart(reason: string, asked = false): Promise<void> {
     if (this.dead) return Promise.resolve();
-    // Whatever was running is refused: it changed nothing.
-    const refused = new KernelRestarted(`The kernel stopped (${reason}) and was restarted from your last step; this did not change the model.`);
-    // During a rebuild that is the rebuild's own request, and the rebuild moves on to a
-    // fresh worker (and counts it).
+    // Whatever was running is refused: it changed nothing. During a rebuild that is the
+    // rebuild's own request, and the rebuild moves on to a fresh worker (and counts it).
     if (this.restarting) {
-      this.rejectAll(refused);
+      this.rejectAll(this.refusal(reason));
       return this.restarting;
     }
     // #155: the restart is counted before what was running is refused. On the one too many
@@ -266,11 +285,26 @@ export class KernelClient {
     // (mayRestart does it), not with "was restarted": its refusal reaches the status line
     // after the app was told, and would be the last thing said.
     if (!this.mayRestart(reason, asked)) return Promise.resolve();
-    this.rejectAll(refused);
+    let over: (info: RestartInfo | null) => void = () => undefined;
+    this.ended = new Promise((resolve) => (over = resolve));
+    this.rejectAll(this.refusal(reason));
+    this.lastTold = null;
     this.restarting = this.rebuild(reason).finally(() => {
       this.restarting = null;
+      over(this.lastTold);
     });
     return this.restarting;
+  }
+
+  /** The refusal of what was running when the kernel stopped. */
+  private refusal(reason: string): KernelRestarted {
+    return new KernelRestarted(`The kernel stopped (${reason}) and was restarted from your last step; this did not change the model.`, this.ended);
+  }
+
+  /** Tell the app how a restart ended. */
+  private tell(info: RestartInfo): void {
+    this.lastTold = info;
+    this.onRestart?.(info);
   }
 
   private rejectAll(err: Error): void {
@@ -296,8 +330,15 @@ export class KernelClient {
     this.dead = `The kernel failed ${this.recent.length} times in half a minute (${reason}); reload the page.`;
     this.rejectAll(new KernelUnavailableError(this.dead));
     this.worker.terminate();
-    this.onRestart?.({ reason, scene: null, error: this.dead });
+    this.tell({ reason, scene: null, error: this.dead });
     return false;
+  }
+
+  /** The log a rebuild replays. */
+  private rebuildJson(): string {
+    if (!this.failRebuild) return this.logJson();
+    this.failRebuild = false;
+    return `[${[...this.mirror, '{"op":"extrude","sketch":1,"region":0,"distance":1}'].join(",")}]`;
   }
 
   private async rebuild(reason: string): Promise<void> {
@@ -305,6 +346,7 @@ export class KernelClient {
     // a new document, and the app is told why.
     let useLog = this.mirror.length > 0;
     let error: string | undefined;
+    let lost: readonly string[] = [];
     let lostReplays = 0;
     // The first worker of this rebuild was counted by restart(); each one after it is counted here.
     for (let counted = true; ; counted = false) {
@@ -316,8 +358,8 @@ export class KernelClient {
           // #201: rebuilt from its log it is the same document, so every region id the app
           // holds still names what it did; a new document has none of those regions.
           const at = this.regions && { regions: useLog ? this.regions : { base: this.regions.top, top: this.regions.top } };
-          const r = await this.send({ ...(useLog ? { kind: "replay", json: this.logJson() } : this.initRequest(this.set)), ...at });
-          this.onRestart?.({ reason, scene: r.scene ?? null, ...(error !== undefined ? { error } : {}) });
+          const r = await this.send({ ...(useLog ? { kind: "replay", json: this.rebuildJson() } : this.initRequest(this.set)), ...at });
+          this.tell({ reason, scene: r.scene ?? null, ...(error !== undefined ? { error, instead: { set: this.set, lost } } : {}) });
           return;
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e);
@@ -328,9 +370,11 @@ export class KernelClient {
             if (!(workerGone && ++lostReplays < 2)) {
               error = msg;
               useLog = false;
+              // The new document's log takes its place in `mirror`.
+              lost = [...this.mirror];
             }
           } else if (!workerGone) {
-            this.onRestart?.({ reason, scene: null, error: error ?? msg });
+            this.tell({ reason, scene: null, error: error ?? msg });
             return;
           }
           // The worker refused but lives: a new document in it. It failed: another worker.
@@ -371,7 +415,7 @@ export class KernelClient {
           // Restarted when the answer came (onmessage). #155: that restart was one too many,
           // and this request says so too.
           if (this.dead) throw new KernelUnavailableError(this.dead);
-          throw new KernelRestarted(`The kernel stopped (${r.error}) and was restarted from your last step; this did not change the model.`);
+          throw this.refusal(r.error);
         }
         throw r.missing ? new KernelUnavailableError(r.error) : new KernelRefusal(r.error);
       }

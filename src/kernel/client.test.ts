@@ -382,6 +382,171 @@ describe("the kernel client", () => {
 // toward the limit (more than three restarts in half a minute gives the kernel up). Every other
 // restart is counted as before, Cancels or none between. The clock is held still
 // (vi.useFakeTimers), so every step below falls within one half minute.
+describe("#203, #204: what a refused request and the app are told of the rebuild", () => {
+  type K = ReturnType<typeof client>;
+  const boom = (w: FakeWorker) => w.onerror?.({ message: "boom", preventDefault() {} } as unknown as ErrorEvent);
+  const words = (reason: string) => `The kernel stopped (${reason}) and was restarted from your last step; this did not change the model.`;
+  /** How a promise stands: "waiting", or what it settled with. */
+  const end = (p: Promise<unknown>) => {
+    let e: unknown = "waiting";
+    p.then(
+      (v) => (e = v),
+      (x: unknown) => (e = x),
+    );
+    return () => e;
+  };
+  /** The three ways a kernel stops at work: a Cancel, a trap, and a worker that dies. */
+  const stops: [string, string, (k: K) => void][] = [
+    ["a Cancel", "cancelled by you", (k) => void k.c.cancel("cancelled by you")],
+    ["a trap", "RuntimeError: unreachable", (k) => k.w().answer({ ok: false, error: "RuntimeError: unreachable", fatal: true })],
+    ["a dead worker", "the kernel worker failed (boom)", (k) => boom(k.w())],
+  ];
+  /** An import stopped, and a request made while the model is rebuilt. */
+  async function stopped(k: K, stop: (k: K) => void) {
+    const refused = end(k.c.importFile("x.stl", new Uint8Array(4)));
+    await flush();
+    stop(k);
+    await flush();
+    const e = refused() as KernelRestarted;
+    const behind = end(k.c.version());
+    await flush();
+    return { e, behind, ended: end(e.ended) };
+  }
+
+  for (const [name, reason, stop] of stops) {
+    it(`${name}, and a rebuild that works: refused at once, told when the model is there, and no new document`, async () => {
+      const k = client();
+      await applied(k, '{"op":"a"}');
+      const { e, behind, ended } = await stopped(k, stop);
+      expect(e).toBeInstanceOf(KernelRestarted);
+      expect(e.message).toBe(words(reason));
+      expect(k.w().last().kind).toBe("replay");
+      expect([ended(), behind(), k.restarts.length]).toEqual(["waiting", "waiting", 0]);
+      k.w().answer({ ok: true, scene });
+      await flush();
+      expect(k.restarts).toEqual([{ reason, scene }]);
+      expect(ended()).toBe(k.restarts[0]);
+      k.w().answer({ ok: true, version: "1" });
+      await flush();
+      expect(behind()).toBe("1");
+    });
+
+    it(`${name}, and a log refused: told of the new document, the set it is made in and the log that is gone`, async () => {
+      const k = client();
+      const made = k.c.init("metric");
+      await flush();
+      k.w().answer({ ok: true, scene, logSync: { from: 0, tail: ['{"op":"a"}'] } });
+      await made;
+      await applied(k, '{"op":"b"}');
+      const { e, behind, ended } = await stopped(k, stop);
+      expect(e.message).toBe(words(reason));
+      const w = k.w();
+      w.answer({ ok: false, error: "op 1: no region #0 in this sketch" });
+      await flush();
+      expect(w.last()).toMatchObject({ kind: "init" });
+      expect([ended(), behind(), k.restarts.length]).toEqual(["waiting", "waiting", 0]);
+      w.answer({ ok: true, scene, logSync: { from: 0, tail: ['{"op":"new"}'] } });
+      await flush();
+      expect(k.restarts).toEqual([{ reason, scene, error: "op 1: no region #0 in this sketch", instead: { set: "metric", lost: ['{"op":"a"}', '{"op":"b"}'] } }]);
+      expect(ended()).toBe(k.restarts[0]);
+      expect(k.c.logTexts()).toEqual(['{"op":"new"}']);
+      w.answer({ ok: true, version: "1" });
+      await flush();
+      expect(behind()).toBe("1");
+    });
+
+    it(`${name}, and the kernel given up on while rebuilding: told that, and everything waiting is refused`, async () => {
+      const k = client();
+      await applied(k, '{"op":"a"}');
+      const { e, behind, ended } = await stopped(k, stop);
+      expect(e.message).toBe(words(reason));
+      for (let i = 0; i < 6 && ended() === "waiting"; i++) {
+        boom(k.w());
+        await flush();
+      }
+      expect(k.restarts).toHaveLength(1);
+      expect(k.restarts[0]).toMatchObject({ reason, scene: null, error: expect.stringContaining("reload the page") });
+      expect(k.restarts[0].instead).toBeUndefined();
+      expect(ended()).toBe(k.restarts[0]);
+      expect(behind()).toBeInstanceOf(KernelUnavailableError);
+    });
+  }
+
+  it("two workers in a row dying on the log: the log that is gone is told as for one the kernel refuses", async () => {
+    const k = client();
+    await applied(k, '{"op":"a"}');
+    await applied(k, '{"op":"b"}');
+    const { behind, ended } = await stopped(k, stops[0][2]);
+    for (let i = 0; i < 2; i++) {
+      expect(k.w().last().kind).toBe("replay");
+      boom(k.w());
+      await flush();
+    }
+    expect(k.w().last().kind).toBe("init");
+    k.w().answer({ ok: true, scene, logSync: { from: 0, tail: ['{"op":"new"}'] } });
+    await flush();
+    expect(k.restarts).toEqual([{ reason: "cancelled by you", scene, error: expect.stringContaining("(the kernel worker failed (boom))"), instead: { set: "inch", lost: ['{"op":"a"}', '{"op":"b"}'] } }]);
+    expect(ended()).toBe(k.restarts[0]);
+    k.w().answer({ ok: true, version: "1" });
+    await flush();
+    expect(behind()).toBe("1");
+  });
+
+  it("a log refused and then the new document too: told once, with no scene, and nothing is left waiting", async () => {
+    const k = client();
+    await applied(k, '{"op":"a"}');
+    const { behind, ended } = await stopped(k, stops[0][2]);
+    const w = k.w();
+    w.answer({ ok: false, error: "refused" });
+    await flush();
+    w.answer({ ok: false, error: "no kernel", missing: true });
+    await flush();
+    expect(k.restarts).toEqual([{ reason: "cancelled by you", scene: null, error: "refused" }]);
+    expect(ended()).toBe(k.restarts[0]);
+    w.answer({ ok: false, error: "no kernel", missing: true });
+    await flush();
+    expect(behind()).toBeInstanceOf(KernelUnavailableError);
+  });
+
+  it("the app hears of the rebuild before the refused request's end does, and requests are taken again by then", async () => {
+    const k = client();
+    await applied(k, '{"op":"a"}');
+    const heard: string[] = [];
+    k.c.onRestart = () => heard.push("app");
+    const { e, behind } = await stopped(k, stops[0][2]);
+    const next = e.ended.then(() => {
+      heard.push("request");
+      return k.c.version();
+    });
+    k.w().answer({ ok: true, scene });
+    await flush();
+    expect(heard).toEqual(["app", "request"]);
+    // The request that waited for the rebuild and the one made at its end: both are sent.
+    const w = k.w();
+    const sent = w.posted.filter((m) => m.kind === "version");
+    expect(sent).toHaveLength(2);
+    for (const m of sent) w.onmessage?.({ data: { id: m.id, ok: true, version: "1" } } as MessageEvent<WorkerResponse>);
+    await expect(next).resolves.toBe("1");
+    await flush();
+    expect(behind()).toBe("1");
+  });
+
+  it("the test hook fails one rebuild, by a step more in the log that is replayed, and leaves the kept log as it is", async () => {
+    const k = client();
+    await applied(k, '{"op":"a"}');
+    k.c.failNextRebuildForTest();
+    for (const json of ['[{"op":"a"},{"op":"extrude","sketch":1,"region":0,"distance":1}]', '[{"op":"a"}]']) {
+      await stopped(k, stops[0][2]);
+      expect(k.w().last()).toMatchObject({ kind: "replay", json });
+      expect(k.c.logTexts()).toEqual(['{"op":"a"}']);
+      k.w().answer({ ok: true, scene });
+      await flush();
+      k.w().answer({ ok: true, version: "1" });
+      await flush();
+    }
+  });
+});
+
 describe("#162: a Cancel is not counted as a kernel failure", () => {
   type K = ReturnType<typeof client>;
   const boom = (w: FakeWorker, message = "boom") => w.onerror?.({ message, preventDefault() {} } as unknown as ErrorEvent);

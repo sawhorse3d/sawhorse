@@ -209,6 +209,35 @@ describe("the question", () => {
     dirty = false;
   });
 
+  it("Save, once the model asked about is gone: nothing is saved and nothing goes ahead; the other answers are as they were (#204)", async () => {
+    for (const [choice, gone, saves, end] of [
+      ["save", false, 1, "saved"],
+      ["save", true, 0, "not-saved"],
+      ["discard", true, 0, "discarded"],
+      ["cancel", true, 0, "cancelled"],
+    ] as const) {
+      let model = 0;
+      let saved = 0;
+      const shown: (UnsavedPrompt | null)[] = [];
+      const q = unsavedQuestion({
+        unsaved: () => saved === 0 && model === 0,
+        name: () => "cabinet.shz",
+        model: () => model,
+        show: (p) => void shown.push(p),
+        save: async () => (saved++, "saved"),
+        every: () => () => {},
+      });
+      const a = q.ask({ closing: true });
+      await settle();
+      if (gone) model++;
+      shown.at(-1)?.choose(choice);
+      await expect(a).resolves.toBe(end);
+      expect(saved).toBe(saves);
+      expect(shown.at(-1)).toBeNull();
+      expect(q.up()).toBe(false);
+    }
+  });
+
   it("a question asked from inside the edit queue tells the save so", async () => {
     const t = setup();
     void t.ask({ queued: true });

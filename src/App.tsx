@@ -23,7 +23,7 @@ import { loadCutRounding, saveCutRounding } from "./cutlist/rounding-store";
 import { PDF_TYPE } from "./cutlist/pdf";
 import type { CutList, CutRow, Grain, Nesting, NestSettings, Placement, Rounding, StockDef, StockPiece } from "./kernel/types";
 import { ValueBar, type StatusMessage } from "./components/ValueBar";
-import { createKernel, KernelUnavailableError, type EditResult, type EmptySkp, type KernelClient, type RestartInfo } from "./kernel/client";
+import { createKernel, KernelRestarted, KernelUnavailableError, type EditResult, type EmptySkp, type KernelClient, type RestartInfo } from "./kernel/client";
 import { CancelHandle, RequestDropped } from "./kernel/cancel";
 import { useRenderGate } from "./credits/gate";
 import { SettingsDialog } from "./components/SettingsDialog";
@@ -341,6 +341,12 @@ function dimLabelSize(text: string): [number, number] {
   return estimatedLabelSize(text);
 }
 
+/** #203: what is said when the kernel stopped and the model could not be rebuilt, on the
+ * status line and in the report of the import or open that met it. */
+function notRebuilt(info: RestartInfo): string {
+  return friendlyError(`The kernel stopped (${friendlyError(info.reason)}) and the model could not be rebuilt: ${friendlyError(info.error ?? "")}`);
+}
+
 export function App() {
   const [toolId, setToolId] = useState<ToolId>("select");
   const tool = toolById(toolId);
@@ -466,7 +472,7 @@ export function App() {
   const kernelRef = useRef<KernelClient | null>(null);
   const engineRef = useRef<ViewportEngine | null>(null);
   // Latest state for the tool host (tools live outside React).
-  const live = useRef({ scene, units, selection, target, vcbEditing: false, vcbFor: null as ToolId | null, lastError: null as string | null });
+  const live = useRef({ scene, units, selection, target, vcbEditing: false, vcbFor: null as ToolId | null, lastError: null as string | null, restart: null as KernelRestarted["ended"] | null });
   // Copy a React state value into `live` only when it changed since the last render. The
   // handlers write `live` first (imperatively) and React state after; a render that runs
   // before React has applied those updates (a keystroke renders urgently and skips the
@@ -524,9 +530,26 @@ export function App() {
   /** Lane 16: the log hash of the model as last saved, opened or started new. While the
    * model is still that, there is nothing to recover and no autosave is kept. */
   const cleanLogHash = useRef<string | null>(null);
+  /** #204: how many times a new document took the place of one that could not be rebuilt. What
+   * was asked of the document before (a save) reads it to know that document is gone. */
+  const lostCount = useRef(0);
+  /** #204: what the status line said of the last one. */
+  const lostWords = useRef("");
+  /** #204: a Restore has set the open model aside, or is doing so, and has not ended. */
+  const movingAside = useRef(false);
+  /** #204: a model with unsaved work could not be rebuilt, and nothing has been done since. This
+   * session's autosave may be the only copy of that work (storage can refuse to set it aside),
+   * so only what the person does (an edit, a save, New, an open, a Restore) takes its place. */
+  const onlyCopy = useRef(false);
+  /** Forget this session's autosave when the app finds that it is not needed. */
+  const dropAutosave = useCallback(() => {
+    if (!onlyCopy.current) void clearAutosave();
+  }, []);
+  /** The model was saved, opened or started new by the person: its autosave is not needed. */
   const markClean = useCallback((logHash: string | null) => {
     cleanLogHash.current = logHash;
     autosaveTooLarge.current = false;
+    onlyCopy.current = false;
     void clearAutosave();
   }, []);
   const scheduleAutosave = useCallback(() => {
@@ -536,12 +559,13 @@ export function App() {
       const k = kernelRef.current;
       if (!k) return;
       if (cleanLogHash.current !== null && live.current.scene?.state.log_hash === cleanLogHash.current) {
-        void clearAutosave();
+        dropAutosave();
         return;
       }
       // The client keeps the log (lane 16): no round trip to a kernel that may be busy.
       const ops = k.logTexts();
       const json = k.logJson();
+      onlyCopy.current = false;
       void saveAutosave(json, { savedAt: Date.now(), solids: live.current.scene?.state.stats.objects ?? 0, steps: ops.length, worth: logIsWorth(ops) })
         .then((kept) => {
           if (kept || autosaveTooLarge.current) return;
@@ -550,7 +574,7 @@ export function App() {
         })
         .catch(() => undefined);
     }, 300);
-  }, []);
+  }, [dropAutosave]);
 
   /** Run one kernel request (an op, undo or redo); the scene and push target follow.
    * `restore` (lane 43, #7: undo and redo of a step a tool remembered) may name the selection
@@ -606,6 +630,7 @@ export function App() {
           // changed nothing and is said nowhere.
           if (err instanceof RequestDropped) return null;
           live.current.lastError = friendlyError(err instanceof Error ? err.message : String(err));
+          live.current.restart = err instanceof KernelRestarted ? err.ended : null;
           // Refusals by message, for tests and the lane report (tilted-plane boolean refusals).
           const w = window as unknown as { __sawhorse?: { refusals?: Record<string, number> } };
           w.__sawhorse = w.__sawhorse ?? {};
@@ -637,10 +662,11 @@ export function App() {
       const r = await k.newDocument(set);
       fresh.current = { set, logHash: r.scene.state.log_hash };
       setSavedLog(r.scene.state.log_hash);
-      markClean(r.scene.state.log_hash);
+      cleanLogHash.current = r.scene.state.log_hash;
+      dropAutosave();
       return r;
     }, null);
-  }, [run, markClean]);
+  }, [run, dropAutosave]);
   // Plugin batches are named undo steps (lane 11): the step is known by its depth and the
   // model hash right after it, so a name is only shown for exactly that state.
   const namedSteps = useRef<{ depth: number; hash: string; name: string }[]>([]);
@@ -770,13 +796,17 @@ export function App() {
         autosaveTimer.current = null;
         const ops = k.logTexts();
         const clean = cleanLogHash.current !== null && live.current.scene?.state.log_hash === cleanLogHash.current;
+        const lost = lostCount.current;
         let kept: Offer | null = null;
         if (!clean && logIsWorth(ops)) {
+          movingAside.current = true;
           kept = await setAside(k.logJson(), { savedAt: Date.now(), solids: live.current.scene?.state.stats.objects ?? 0, steps: ops.length, worth: true });
           // Too large to keep, or storage failed: the question File > Open asks (#120: with
           // Save; asked from inside the edit queue, and whatever the unsaved mark says, since
           // it is the log that says there is work here).
-          if (!kept && !goesAhead(await askUnsavedRef.current({ queued: true, always: true }))) {
+          if (!kept) movingAside.current = false;
+          // #204: nor is it asked about a model that has gone meanwhile: its autosave stays.
+          if (!kept && (lostCount.current !== lost || !goesAhead(await askUnsavedRef.current({ queued: true, always: true })))) {
             setOffers([a, ...offersRef.current]);
             return;
           }
@@ -825,9 +855,14 @@ export function App() {
           // back to being this session's autosave, kept once; it stays an offer only if
           // storage fails to move it.
           const broken: Offer = { ...a, state: "unreadable" };
-          const back = kept ? await adoptOffered(kept.id) : true;
+          movingAside.current = false;
+          // #204: not when a new document has taken the open model's place meanwhile: what was
+          // set aside is all there is of it.
+          const back = kept ? lostCount.current === lost && (await adoptOffered(kept.id)) : true;
           setOffers([broken, ...offersRef.current, ...(kept && !back ? [kept] : [])]);
           setMessage({ text: `Could not restore the unsaved work: ${friendlyError(err instanceof Error ? err.message : String(err))}`, error: true, offer: true, actions: [{ label: "Discard", run: () => discardRef.current(broken) }] });
+        } finally {
+          movingAside.current = false;
         }
       });
       void next.finally(() => editsPending.current--);
@@ -883,6 +918,7 @@ export function App() {
       unsavedQuestion({
         unsaved: () => dirtyRef.current,
         name: () => docNameRef.current,
+        model: () => lostCount.current,
         show: setUnsavedPrompt,
         save: (o) => saveRef.current(false, o),
         beat: closeShell ? () => void closeShell.say("saving").catch(() => undefined) : undefined,
@@ -976,6 +1012,16 @@ export function App() {
     [setMessage],
   );
 
+  /** The report of an import or open that was refused. #203: one the kernel stopped on says
+   * that the model did not change, so it waits until the model is rebuilt; when it could not
+   * be, it says what the status line says. (Nothing sent after it is answered before then.) */
+  const reportRefused = useCallback((title: string) => {
+    const lines = [live.current.lastError ?? "refused"];
+    const ended = live.current.restart;
+    if (!ended) setReport({ title, lines, error: true });
+    else void ended.then((info) => setReport({ title, lines: info?.error ? [notRebuilt(info)] : lines, error: true }));
+  }, []);
+
   /** Bring a file into the model as one undo step (`.skp` through openskp, the rest through the kernel's readers). */
   const importBytes = useCallback(
     async (f: PickedFile) => {
@@ -1014,7 +1060,7 @@ export function App() {
       if (!r) {
         // Dropped by its Cancel: as if the file had never been picked.
         if (cancel.state === "dropped") return;
-        setReport({ title: `Could not import ${f.name}`, lines: [live.current.lastError ?? "refused"], error: true });
+        reportRefused(`Could not import ${f.name}`);
         return;
       }
       if (empty) {
@@ -1040,7 +1086,7 @@ export function App() {
       w.__sawhorse = { ...(w.__sawhorse ?? {}), lastImport: { name: f.name, outcome: r.outcome, notes: [...notes, ...kernelNotes] } };
       setFitSeq((n) => n + 1);
     },
-    [run, importUnits, confirmDiscard, requestLine],
+    [run, importUnits, confirmDiscard, requestLine, reportRefused],
   );
 
   /** Open a .shz in place of the current model. */
@@ -1063,7 +1109,7 @@ export function App() {
       end();
       if (!r || !info) {
         if (cancel.state === "dropped") return;
-        setReport({ title: `Could not open ${f.name}`, lines: [live.current.lastError ?? "refused"], error: true });
+        reportRefused(`Could not open ${f.name}`);
         return;
       }
       const opened = info as { notes: string[]; opened: { display_units: string | null; plugin_data?: string | null } };
@@ -1090,7 +1136,7 @@ export function App() {
       afterHistoryRef.current();
       setFitSeq((n) => n + 1);
     },
-    [run, confirmDiscard, markClean, requestLine],
+    [run, confirmDiscard, markClean, requestLine, reportRefused],
   );
 
   /** Route files (picked, dropped): a .shz opens, anything else is imported. */
@@ -1178,12 +1224,21 @@ export function App() {
     async (as: boolean, o: { signal?: AbortSignal; queued?: boolean } = {}): Promise<SaveResult> => {
       const k = kernelRef.current;
       if (!k) return "failed";
+      const lost = lostCount.current;
+      // #204: how a save ended does not take away why the model it was asked for is gone.
+      const say = (text: string, error: boolean) => {
+        const gone = lostCount.current !== lost;
+        setMessage({ text: gone ? `${lostWords.current.replace(/[^.!?]$/, "$&.")} ${text}` : text, error: gone || error });
+      };
       try {
         if (!o.queued) await queue.current;
         const png = (await engineRef.current?.snapshotThumbnail(512)) ?? new Uint8Array();
         // Plugins' document-scoped stores ride along as plugin-data.json (lane 11), written by
         // the kernel's own writer (lane 16).
         const bytes = await k.saveShz(live.current.units, png, pluginsRef.current?.manager.doc.json() ?? "");
+        // #204: the model this save was asked for could not be rebuilt, and these are the bytes
+        // of the new document in its place. Nothing is written; the status line has said why.
+        if (lostCount.current !== lost) return "failed";
         // What the file holds: the model as it is now. A change that lands while the Save
         // dialog is up (a file dropped on the window, a plugin's batch) is not in it, and stays
         // unsaved (#120: what was waiting on this save does not go ahead over it).
@@ -1194,6 +1249,13 @@ export function App() {
         // Save As starts in the folder of the file the model has (#71).
         const res = await saveFile(name, bytes, SHZ, as ? undefined : fileHandle.current, as ? { beside: fileHandle.current, signal: o.signal } : { signal: o.signal });
         if (!res) return "cancelled";
+        const saved = `Saved ${res.name} (${(bytes.length / 1024).toFixed(0)} KB).`;
+        // #204: the model went while its file was being written. The file holds it, and is not
+        // the file of the new document in its place.
+        if (lostCount.current !== lost) {
+          say(saved, false);
+          return "saved";
+        }
         setDocName(res.name);
         // At once, not at the next render, for what was waiting on this save (#120): File >
         // Close after Save says which model it closed, and a close request that waited for
@@ -1208,11 +1270,10 @@ export function App() {
         // the model changed while it was being saved.
         markClean(writtenHash);
         if (changed) scheduleAutosave();
-        const saved = `Saved ${res.name} (${(bytes.length / 1024).toFixed(0)} KB).`;
         setMessage({ text: changed ? `${saved} The model changed while it was being saved, so it is still marked unsaved.` : saved, error: false });
         return "saved";
       } catch (e) {
-        setMessage({ text: `Could not save: ${e instanceof Error ? e.message : String(e)}`, error: true });
+        say(`Could not save: ${e instanceof Error ? e.message : String(e)}`, true);
         return "failed";
       }
     },
@@ -1314,14 +1375,56 @@ export function App() {
       setKernelNote("Web Workers are not available here.");
       return;
     }
+    /** #204: a new document stands in the place of a model that could not be rebuilt: an
+     * untitled one, as File > New makes. The file of the model that is gone is let go first. */
+    const lose = (s: SceneData, { set, lost }: NonNullable<RestartInfo["instead"]>) => {
+      fileHandle.current = undefined;
+      lostCount.current++;
+      docNameRef.current = null;
+      setDocName(null);
+      // Its unsaved work is set aside as Restore sets aside the model it replaces, but offered
+      // first: it is the newest. (A log too large for that was never autosaved either.)
+      const was = live.current.scene?.state;
+      const clean = cleanLogHash.current !== null && was?.log_hash === cleanLogHash.current;
+      if (clean || !logIsWorth(lost)) dropAutosave();
+      else {
+        onlyCopy.current = true;
+        if (autosaveEnabled() && !movingAside.current && lost.reduce((n, t) => n + t.length + 1, 1) <= MAX_AUTOSAVE_BYTES)
+          void setAside(`[${lost.join(",")}]`, { savedAt: Date.now(), solids: was?.stats.objects ?? 0, steps: lost.length, worth: true })
+            .then((kept) => kept && setOffers([kept, ...offersRef.current]))
+            .catch(() => undefined);
+      }
+      cleanLogHash.current = s.state.log_hash;
+      autosaveTooLarge.current = false;
+      fresh.current = { set, logHash: s.state.log_hash };
+      setSavedLog(s.state.log_hash);
+      lastStep.current = null;
+      setReport(null);
+      live.current.target = null;
+      setTarget(null);
+      live.current.selection = [];
+      setSelection([]);
+      setHover(null);
+      setView("iso");
+    };
     // Lane 16: when the kernel had to be restarted (it failed, hung or was cancelled), show
     // the document rebuilt from its log and say so.
     k.onRestart = (info: RestartInfo) => {
+      if (info.scene && info.instead) {
+        lostWords.current = notRebuilt(info);
+        lose(info.scene, info.instead);
+      }
       if (info.scene) {
         live.current.scene = info.scene;
         setNameSource(info.scene.state, info.scene.mesh);
         setScene(info.scene);
         setKernelState("ready");
+        if (info.instead) {
+          pluginsRef.current?.documentOpened(null);
+          afterHistoryRef.current();
+          // #58: in the stock set of the units in force, as File > New makes it.
+          remakeUntouched();
+        }
       } else {
         // Given up on (it kept failing): nothing more will run; the message says to reload.
         setKernelState("error");
@@ -1330,18 +1433,19 @@ export function App() {
       w.__sawhorse = { ...(w.__sawhorse ?? {}), lastRestart: { reason: info.reason, error: info.error ?? null, rebuilt: !!info.scene && !info.error } };
       setMessage(
         info.error
-          ? { text: `The kernel stopped (${friendlyError(info.reason)}) and the model could not be rebuilt: ${friendlyError(info.error)}`, error: true }
+          ? { text: notRebuilt(info), error: true }
           : { text: `The kernel stopped (${friendlyError(info.reason)}) and was restarted from your last step: nothing was lost, and undo works as before.`, error: true },
       );
     };
     // #144: what the kernel is working on, for the status line and the cursor.
     k.onBusy = setBusySince;
     // Tests (?kerneltest=1): make the next import fail inside the kernel (or, #162, hang), or (lane 28) the next
-    // save refuse, or (#144) the next edit run long, or (#201) the log start over with it.
+    // save refuse, or (#144) the next edit run long, or (#201) the log start over with it,
+    // or (#204) the next rebuild fail.
     try {
       if (new URLSearchParams(window.location.search).get("kerneltest") === "1") {
         const w = window as unknown as { __sawhorse?: Record<string, unknown> };
-        w.__sawhorse = { ...(w.__sawhorse ?? {}), kernelTest: { failNextImport: (how?: string) => k.failNextImport(how), failNextSave: () => k.failNextSave(), stallNextEdit: (ms: number) => k.stallNextEditForTest(ms), startLogOver: () => k.startLogOverAtNextEditForTest(), busySince: () => k.busySince(), restarts: () => k.restarts, wasmBytes: () => k.wasmBytes() } };
+        w.__sawhorse = { ...(w.__sawhorse ?? {}), kernelTest: { failNextImport: (how?: string) => k.failNextImport(how), failNextSave: () => k.failNextSave(), stallNextEdit: (ms: number) => k.stallNextEditForTest(ms), startLogOver: () => k.startLogOverAtNextEditForTest(), failNextRebuild: () => k.failNextRebuildForTest(), busySince: () => k.busySince(), restarts: () => k.restarts, wasmBytes: () => k.wasmBytes() } };
       }
     } catch {
       /* no URL */

@@ -4,6 +4,14 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (lane 124, 2026-12-21)
+
+- **When the model cannot be rebuilt after a cancelled import or a kernel failure, Save no longer writes the empty model over your file** ([#204](https://github.com/sawhorse3d/sawhorse/issues/204)). The app then shows an empty model and says why. That model kept the name and the file of the one that was gone: Ctrl+S wrote it over the file without asking, and the next edit's autosave replaced your unsaved work. The one known way to get there, [#201](https://github.com/sawhorse3d/sawhorse/issues/201), is fixed below.
+- Now the empty model is untitled, as after File > New: Save asks for a name and a place. A save asked for while the model was being rebuilt writes nothing. Save at the question "Save the changes to NAME?" saves nothing, and nothing goes ahead, when that model has gone since. A save already being written ends as asked, and the status line says so after why the view is empty. Your unsaved work is set aside, and the status line offers it as it offers any other. If the browser refuses to store it, the last autosave stays and is offered at the next start, unless you go on in the empty model first. Work over the 64 MB autosave limit is not kept, as before.
+- **The report of an import or open that stopped the kernel no longer says that the model did not change when the model is gone** ([#203](https://github.com/sawhorse3d/sawhorse/issues/203)). It says what the status line says, and comes up once the model is rebuilt or could not be: a moment later than before, or some seconds for a large model.
+- Not changed: anything else when the rebuild works, any words, the file format, the saved record.
+- Tests: `e2e/failed-rebuild.spec.ts` (26 new), `src/kernel/client.test.ts` (13 new), `src/io/unsaved.test.ts` (1 new).
+
 ### Fixed (lane 123, 2026-12-21)
 
 - **After large imports, a cancelled import or Restore unsaved work brings back the model as it was** ([#201](https://github.com/sawhorse3d/sawhorse/issues/201)). The app keeps every step in a log and rebuilds the model from it. Past 256 MB (an STL of 405,000 triangles brought in four times, undone or not) the log starts over from the model as it is. From then on the log and the open document could part, and the next cancelled import, kernel restart or Restore gave another model or none. After an Undo of that fourth import and a box drawn, a cancelled import took both boxes away ("the model could not be rebuilt") and Restore refused the work. With no Undo at all, the second of three rectangles, pulled, was refused in the rebuilt model.
