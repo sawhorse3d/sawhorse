@@ -190,13 +190,13 @@ export function SheetsWorkspace(props: SheetsWorkspaceProps) {
     [activeId, apply],
   );
 
-  /** The largest standard scale a viewport's drawing fits at in `rect`. */
+  /** The largest standard scale (metric in a metric document) a viewport's drawing fits at in `rect`. */
   const fitScale = async (kind: ItemKind): Promise<Scale | null> => {
     const k = kernel();
     if (!k || kind.kind !== "viewport" || !canBeToScale(kind.source, scenes)) return null;
     const f = await k.viewportFit(bare(kind));
     if (f.empty || !(f.factor > 0)) return null;
-    return fittingScale(f.factor);
+    return fittingScale(f.factor, props.metric);
   };
 
   const place = async (req: PlaceRequest) => {
@@ -456,6 +456,7 @@ export function SheetsWorkspace(props: SheetsWorkspaceProps) {
         onCurrentView={(id) => void onCurrentView(id)}
         onExport={(k) => void exportSheet(k)}
         exports={exports}
+        metric={props.metric}
       />
     </>
   );

@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { CutColumn, DimKind, DimStyle, ItemKind, LengthFormat, PaperSizeKind, Scale, SheetRow, SheetSetup, TitleBlock, ViewportSource } from "../kernel/sheetTypes";
 import type { SceneDef } from "../kernel/types";
-import { CUT_COLUMNS, FORMATS, ITEM_NAMES, PAPERS, STANDARD_SCALES, STD_VIEWS, canBeToScale, captionFor, formatKey, localDate, paperSize, paperText, parsePaper, scaleKey, scaleLabel, sourceLabel } from "./paper";
+import { CUT_COLUMNS, FORMATS, ITEM_NAMES, PAPERS, STD_VIEWS, canBeToScale, captionFor, formatKey, localDate, paperSize, paperText, parsePaper, scaleGroups, scaleKey, scaleLabel, sourceLabel } from "./paper";
 import type { SheetRender } from "./render";
 import type { SheetToolId } from "./SheetCanvas";
 
@@ -41,13 +41,15 @@ export interface SheetsPaneProps {
   onSetItem: (id: number, kind: ItemKind) => unknown;
   onDeleteItems: (ids: number[]) => void;
   onOrder: (id: number, to: number) => void;
-  /** Set a viewport to the largest standard scale its drawing fits at. */
+  /** Set a viewport to the largest standard scale (metric in a metric document) its drawing fits at. */
   onFitScale: (id: number) => void;
   /** Point a viewport at the 3D view's camera. */
   onCurrentView: (id: number) => void;
   onExport: (kind: SheetExportKind) => void;
   /** Which exports exist yet. */
   exports: SheetExportKind[];
+  /** The document is in mm, cm or m: the Scale menu lists the metric scales first (#195). */
+  metric: boolean;
 }
 
 /** A sheet's setup: everything but its items. */
@@ -174,8 +176,10 @@ function SourceSelect({ value, scenes, onChange, allowCamera, label }: { value: 
   );
 }
 
-function ScaleSelect({ value, toScale, onChange }: { value: Scale; toScale: boolean; onChange: (s: Scale) => void }) {
-  const known = STANDARD_SCALES.some((s) => scaleKey(s) === scaleKey(value)) || value.kind === "nts";
+function ScaleSelect({ value, toScale, metric, onChange }: { value: Scale; toScale: boolean; metric: boolean; onChange: (s: Scale) => void }) {
+  const groups = scaleGroups(metric);
+  const scales = groups.flatMap((g) => g.scales);
+  const known = scales.some((s) => scaleKey(s) === scaleKey(value)) || value.kind === "nts";
   return (
     <label className="sp-field">
       <span>Scale</span>
@@ -186,30 +190,23 @@ function ScaleSelect({ value, toScale, onChange }: { value: Scale; toScale: bool
           const k = e.currentTarget.value;
           if (k === "NTS") onChange({ kind: "nts" });
           else {
-            const s = STANDARD_SCALES.find((x) => scaleKey(x) === k);
+            const s = scales.find((x) => scaleKey(x) === k);
             if (s) onChange(s);
           }
         }}
       >
         <option value="NTS">Not to scale (fit)</option>
-        {toScale ? (
-          <>
-            <optgroup label="Ratio">
-              {STANDARD_SCALES.filter((s) => s.kind === "ratio").map((s) => (
-                <option key={scaleKey(s)} value={scaleKey(s)}>
-                  {scaleLabel(s)}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="Architectural">
-              {STANDARD_SCALES.filter((s) => s.kind === "architect").map((s) => (
-                <option key={scaleKey(s)} value={scaleKey(s)}>
-                  {scaleLabel(s)}
-                </option>
-              ))}
-            </optgroup>
-          </>
-        ) : null}
+        {toScale
+          ? groups.map((g) => (
+              <optgroup key={g.label} label={g.label}>
+                {g.scales.map((s) => (
+                  <option key={scaleKey(s)} value={scaleKey(s)}>
+                    {scaleLabel(s)}
+                  </option>
+                ))}
+              </optgroup>
+            ))
+          : null}
         {!known ? <option value={scaleKey(value)}>{scaleLabel(value)}</option> : null}
       </select>
     </label>
@@ -303,7 +300,7 @@ function ItemProps({ id, kind, props, render }: { id: number; kind: ItemKind; pr
                 })
               }
             />
-            <ScaleSelect value={kind.scale} toScale={toScale} onChange={(scale) => set({ ...kind, scale, caption: caption(kind.source, scale) })} />
+            <ScaleSelect value={kind.scale} toScale={toScale} metric={props.metric} onChange={(scale) => set({ ...kind, scale, caption: caption(kind.source, scale) })} />
             {!toScale ? <p className="note">An isometric or perspective view is never to scale: it fits its frame.</p> : null}
             {info?.problem ? <p className="note err">Cannot draw: {info.problem}</p> : null}
             <Field label="Caption" value={kind.caption ?? ""} placeholder="No caption" onCommit={(c) => set({ ...kind, caption: c.trim() ? c : null })} />
@@ -314,7 +311,7 @@ function ItemProps({ id, kind, props, render }: { id: number; kind: ItemKind; pr
               <input type="checkbox" checked={!!kind.border} onChange={(e) => set({ ...kind, border: e.currentTarget.checked })} /> Frame
             </label>
             <div className="btnrow">
-              <button type="button" className="btn" disabled={!toScale} onClick={() => props.onFitScale(id)} title="The largest standard scale the drawing fits at">
+              <button type="button" className="btn" disabled={!toScale} onClick={() => props.onFitScale(id)} title={`The largest ${props.metric ? "metric" : "standard"} scale the drawing fits at`}>
                 Fit scale
               </button>
               <button type="button" className="btn" disabled={kind.centre == null} onClick={() => set({ ...kind, centre: null })} title="Centre the drawing in the frame (Alt+drag slides it)">
@@ -481,7 +478,7 @@ export function SheetsPane(props: SheetsPaneProps) {
             {tool === "viewport" ? (
               <Section title="New viewport" testId="tool-viewport">
                 <SourceSelect label="Shows" value={props.newSource} scenes={scenes} allowCamera={false} onChange={props.onNewSource} />
-                <p className="note">Drag a frame on the paper (or click for a 4 x 3 in one). Square views come in at the largest standard scale that fits.</p>
+                <p className="note">Drag a frame on the paper (or click for a 4 x 3 in one). Square views come in at the largest {props.metric ? "metric" : "standard"} scale that fits.</p>
               </Section>
             ) : null}
             {tool === "dimension" ? (

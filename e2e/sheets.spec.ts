@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { readPdf } from "../src/cutlist/pdf";
 import { pngDpi } from "../src/sheets/exports";
 import { goldenShz, openShz } from "./shz";
-import { box, clickAt, ready, type } from "./helpers";
+import { box, clickAt, ready, setUnits, type } from "./helpers";
 
 // Drawing sheets (lane 12) through the browser build: the sheet golden laid out by the
 // kernel on the canvas; then a sheet built from nothing on the bookshelf with every tool
@@ -191,6 +191,65 @@ test("build a sheet of the bookshelf with every tool, edit it, undo, and save it
   expect(svg).toContain('width="17in" height="11in"');
   expect(svg).toContain('viewBox="0 0 1224 792"');
   for (const t of ["36&quot;", "72&quot;", "17 1/4&quot;", "CUT LIST", "Walnut, oil finish", "Bookshelf, walnut"]) expect(svg).toContain(`>${t}<`);
+});
+
+test("a metric document's views come in at metric scales; a placed view keeps its scale when the units change (#195)", async ({ page }) => {
+  test.setTimeout(90_000);
+  const shz = await goldenShz("cutlist", [], (o) => o.op !== "set_hidden" && !(o.op === "copy" && (o as unknown as { xform: { linear: number[][] } }).xform.linear[0][0] < 0));
+  await openShz(page, shz, 9, "bookshelf.shz");
+  await setUnits(page, "mm");
+  await page.getByRole("button", { name: "Front", exact: true }).click();
+  await expect(page.locator("main.vp")).toHaveAttribute("data-projection", "parallel");
+  await sheetsMode(page);
+  await page.getByRole("button", { name: "Add a sheet", exact: true }).first().click();
+  await expect.poll(async () => (await render(page))?.size[0]).toBeCloseTo(0.297, 9);
+  const place = async (shows: string, a: P2, b: P2) => {
+    await page.locator('.tool[data-sheet-tool="viewport"]').click();
+    await page.getByRole("combobox", { name: "Shows" }).selectOption(shows);
+    await drag(page, a, b);
+  };
+  const factors = async () => (await render(page))?.viewports.map((v) => Math.round(1 / v.factor));
+  const scale = page.getByTestId("item-props").getByRole("combobox", { name: "Scale" });
+
+  // 72 in (1,829 mm) in 170 mm of paper: 1:12 fits, and a metric view takes 1:20.
+  await place("std:front", [0.02, 0.015], [0.12, 0.185]);
+  await expect(hint(page)).toContainText("Viewport: Front at 1:20");
+  expect(texts(await render(page))).toContain("FRONT ELEVATION 1:20");
+  await expect(scale).toHaveValue("1:20");
+  await expect(scale.locator("optgroup").first().locator("option")).toHaveText(["1:1", "1:2", "1:5", "1:10", "1:20", "1:50"]);
+  // The title block and an export say it too.
+  expect(texts(await render(page))).toContain("1:20");
+  const download = page.waitForEvent("download");
+  await page.locator('[data-testid="sheet-export"]').getByRole("button", { name: "SVG", exact: true }).click();
+  const svg = readFileSync(await (await download).path(), "utf8");
+  for (const t of ["FRONT ELEVATION 1:20", "1:20"]) expect(svg).toContain(`>${t}<`);
+  await scale.selectOption("1:10");
+  await expect.poll(factors).toEqual([10]);
+
+  // Inches: the view keeps 1:10, and a new view and Fit scale pick from the inch scales.
+  await setUnits(page, "frac-in");
+  await expect(scale).toHaveValue("1:10");
+  expect(await factors()).toEqual([10]);
+  await expect(scale.locator("optgroup").first().locator("option")).toHaveText(["1:1", "1:2", "1:4", "1:8", "1:12", "1:16", "1:24", "1:48"]);
+  await page.getByRole("button", { name: "Fit scale" }).click();
+  await expect.poll(factors).toEqual([12]);
+  await place("std:front", [0.14, 0.015], [0.24, 0.185]);
+  await expect.poll(factors).toEqual([12, 12]);
+
+  // Metric again: both keep 1:12 until Fit scale or Use 3D view is pressed.
+  await setUnits(page, "cm");
+  await expect(scale).toHaveValue("1:12");
+  expect(await factors()).toEqual([12, 12]);
+  await page.getByRole("button", { name: "Fit scale" }).click();
+  await expect.poll(factors).toEqual([12, 20]);
+  expect(texts(await render(page))).toEqual(expect.arrayContaining(["FRONT ELEVATION 1:12", "FRONT ELEVATION 1:20"]));
+  await scale.selectOption("1:50");
+  await expect.poll(factors).toEqual([12, 50]);
+  await setUnits(page, "m");
+  await expect(scale).toHaveValue("1:50");
+  await page.getByRole("button", { name: "Use 3D view" }).click();
+  await expect(hint(page)).toContainText("Viewport shows the 3D view at 1:20");
+  await expect.poll(factors).toEqual([12, 20]);
 });
 
 test("the sheet golden out as PDF (its dimension strings are text in it), DXF, PNG and print", async ({ page }) => {
