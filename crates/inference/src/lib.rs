@@ -5,7 +5,8 @@
 //!   arcs and circles among them and the guides, with a BVH over triangles and one over
 //!   edges ([`bvh`], our own; no `bvh` crate).
 //! - [`pick::pick`]: the entity under the cursor (vertex, edge, face, region, guide) with
-//!   pixel radii converted to world units at each candidate's depth, occlusion-tested.
+//!   pixel radii converted to world units at each candidate's depth, occlusion-tested; on
+//!   an edge it also names a guide point there.
 //! - [`infer::infer`]: where the cursor snaps for a drawing tool: endpoints, midpoints,
 //!   intersections, arc centres, guide points, on-edge / on-guide, axis lines, parallel and
 //!   perpendicular to a reference edge, "from point" alignments, on-face, and the ground

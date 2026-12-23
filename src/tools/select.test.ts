@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Entity, Picked } from "../kernel/types";
 import { EraseTool } from "./erase";
 import { ev, fakeHost } from "./fakeHost";
-import { SelectTool } from "./select";
+import { SelectTool, contextPick } from "./select";
 
 const face: Entity = { kind: "face", object: 1, face: 2 };
 const other: Entity = { kind: "face", object: 1, face: 3 };
@@ -139,5 +139,55 @@ describe("Select and dimensions", () => {
     t.onEvent(ev("click", [0, 0, 0], { picked: pickOf(dim) }));
     expect(h.sel).toEqual([dim]);
     expect(h.statuses.at(-1)?.text).toBe("Selected a dimension. Delete erases it.");
+  });
+});
+
+// #212: the kernel's pick on an edge names a guide point there; it is never nearer the cursor
+// than the edge it is on.
+describe("Select and a guide point on an edge (#212)", () => {
+  const own: Entity = { kind: "edge", owner: { kind: "object", id: 1 }, a: [0, 0, 1], b: [1, 0, 1], drawn: false };
+  const both: Picked = { ...pickOf(own), guide_point: { guide: 7, point: [0.5, 0, 1] } };
+  const point: Entity = { kind: "guide", guide: 7 };
+  const inComponent = () => {
+    const I = { linear: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [0, 0, 0] };
+    const node = { id: 3, kind: "instance", name: null, label: "Side", definition: 1, parent: null, tag: null, hidden: false, locked: false, visible: true, xform: I, in_component: false };
+    return { groups: [], graph: { context: null, path: [], nodes: [node], objects: [{ id: 1, parent: 3, hidden: false, locked: false, visible: true }], meshes: [], sketches: [], definitions: [{ id: 1, name: "Side", instances: 1 }], tag_colors: {} } } as never;
+  };
+
+  it("hovers and selects the point, not the edge nor the closed component the edge is in; Shift adds it", () => {
+    for (const _state of [null, inComponent()]) {
+      const h = fakeHost({ _state });
+      const t = new SelectTool(h);
+      t.onEvent(ev("move", [0.5, 0, 1], { picked: both }));
+      expect(h.hovered).toEqual(point);
+      t.onEvent(ev("click", [0.5, 0, 1], { picked: both }));
+      expect(h.sel).toEqual([point]);
+      expect(h.statuses.at(-1)?.text).toBe("Selected a guide. Delete erases it.");
+      h.sel = [other];
+      t.onEvent(ev("click", [0.5, 0, 1], { picked: both, shift: true }));
+      expect(h.sel).toEqual([other, point]);
+      // A little way along, where the kernel names no point: the edge, or its component.
+      t.onEvent(ev("click", [0.6, 0, 1], { picked: pickOf(own) }));
+      expect(h.sel).toEqual([_state ? { kind: "node", node: 3 } : own]);
+    }
+  });
+
+  it("a double-click there still opens the component, or selects the solid, as on the rest of the edge", () => {
+    let entered: number | null = null;
+    const h = fakeHost({ _state: inComponent(), enterGroup: (g) => (entered = g) });
+    new SelectTool(h).onEvent(ev("dblclick", [0.5, 0, 1], { picked: both }));
+    expect(entered).toBe(3);
+    const loose = fakeHost();
+    new SelectTool(loose).onEvent(ev("dblclick", [0.5, 0, 1], { picked: both }));
+    expect(loose.sel).toEqual([{ kind: "object", object: 1 }]);
+  });
+
+  it("a right-click is on the point, as a click is; a section plane in front of it still wins", () => {
+    const h = fakeHost({ _state: inComponent() });
+    const e = ev("click", [0.5, 0, 1], { picked: both });
+    expect(contextPick(e, h)).toEqual({ entity: point, outside: null });
+    const sections = [{ id: 5, parent: null, visible: true }];
+    const cut = fakeHost({ _state: { groups: [], graph: { context: null, path: [], nodes: [], objects: [], meshes: [], sketches: [], definitions: [], sections } } as never, pickSection: () => ({ section: 5, control: false, t: 1 }) as never });
+    expect(contextPick(e, cut).entity).toEqual({ kind: "section", section: 5 });
   });
 });

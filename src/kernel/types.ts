@@ -688,6 +688,9 @@ export interface Picked {
   entity: Entity;
   point: V3;
   surface: SurfaceHit | null;
+  /** #212: an edge won, and this guide point is in sight within the edge's own radius of the
+   * cursor (absent otherwise). Select and the Eraser take it first (src/lib/guidePick.ts). */
+  guide_point?: { guide: number; point: V3 };
 }
 
 /** World size of a screen pixel (crates/inference geom::PixelModel). */

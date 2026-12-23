@@ -16,9 +16,14 @@
 // clicking any of its segments takes the whole curve (a solid's rim too); a click exactly on
 // one of its points still selects that point. A window takes a curve when all of it is
 // inside, a crossing box when it touches any segment.
+//
+// Guide points (#212): a hover, a click and a right-click take a guide point on an edge
+// before the edge, or before the closed component the edge is in; a double-click there works
+// on the edge, so it still opens the component. A corner is taken before a guide point on it.
 import type { DocState, Entity, MeshData } from "../kernel/types";
 import { curveOf, describeCurve } from "../lib/curves";
 import { applySelection, boxSelect, edgeFlagWords, entityKey, modeFor, objectOf } from "../lib/entities";
+import { guidePointFirst } from "../lib/guidePick";
 import { faceOf, regionName, solidName } from "../lib/names";
 import { describeNode, graphOf, reachableContext, scopeEntity } from "../lib/scope";
 import { describeSection } from "../lib/sections";
@@ -47,11 +52,12 @@ function unitOf(raw: Entity | null, host: ToolHost): Entity | null {
   return curveOf(scopeEntity(raw, host.state()), host.mesh());
 }
 
-/** #107: what a right-click at `e` is on, read as Select's click reads it: a section plane
+/** #107: what a right-click at `at` is on, read as Select's click reads it: a section plane
  * nearer than anything else (its reverse arrow counts as the plane), else the entity in the
  * open context. `outside`: what was hit lies outside the open group or component, and
  * closing back to where it is would select it, as Select's click does. */
-export function contextPick(e: ToolEvent, host: ToolHost): { entity: Entity | null; outside: Entity | null } {
+export function contextPick(at: ToolEvent, host: ToolHost): { entity: Entity | null; outside: Entity | null } {
+  const e = { ...at, picked: guidePointFirst(at.picked) };
   const sec = sectionAt(e, host);
   if (sec) {
     const ent = scopeEntity({ kind: "section", section: sec.section }, host.state());
@@ -93,8 +99,9 @@ export class SelectTool extends Tool {
     return describe(ent, h.state(), { mesh: h.mesh(), fmt: (m) => h.fmt(m), unit: h.unitLabel() });
   }
 
-  onEvent(e: ToolEvent): void {
+  onEvent(at: ToolEvent): void {
     const h = this.host;
+    const e = at.type === "dblclick" ? at : { ...at, picked: guidePointFirst(at.picked) };
     switch (e.type) {
       case "move": {
         const sec = this.sectionAt(e);

@@ -1,6 +1,13 @@
 //! Picking: what is under the cursor, as an entity the UI can highlight, select and erase.
-//! Vertices beat edges beat surfaces (within pixel radii converted to world units at each
-//! candidate's depth); anything hidden behind a nearer surface is skipped.
+//! Vertices beat edges, edges beat guides and dimension lines, and those beat surfaces
+//! (within pixel radii converted to world units at each candidate's depth); anything hidden
+//! behind a nearer surface is skipped.
+//!
+//! A guide point on an edge is never nearer the cursor than the edge, so by that order the
+//! edge always wins over it (#212). The pick stays the edge, which is what a tool that works
+//! on edges and faces needs there, and names the guide point beside it
+//! ([`Picked::guide_point`]): Select and the Eraser take the point first
+//! (`src/lib/guidePick.ts`). A vertex still beats a guide point.
 
 use glam::DVec3;
 
@@ -110,6 +117,17 @@ pub struct Picked {
     pub point: [f64; 3],
     /// The surface under the cursor, if any (even when an edge or vertex won).
     pub surface: Option<SurfaceHit>,
+    /// #212: an edge won, and this guide point is in sight within the edge's own radius of
+    /// the cursor; absent when there is none and when anything but an edge won.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guide_point: Option<GuidePoint>,
+}
+
+/// A guide point under the cursor ([`Picked::guide_point`]).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct GuidePoint {
+    pub guide: u64,
+    pub point: [f64; 3],
 }
 
 /// Point `p` lies on segment `a`-`b` (within a nanometre).
@@ -204,6 +222,44 @@ pub fn closer(d: f64, t: f64, bd: f64, bt: f64) -> bool {
     }
 }
 
+/// #212: the guide point under the cursor: within `edge_px`, the reach guides have on a face
+/// too, so an edge can be clicked a few pixels along from a point on it; the nearest one, and
+/// on a tie the one nearer the eye. Only a point in sight counts, both past what the ray hits
+/// and on a look straight at it: with the cursor just off a solid's outline the ray misses
+/// the solid, and a point close by can still be behind it.
+fn guide_point_at(
+    scene: &Scene,
+    ray: &Ray,
+    q: &PickQuery,
+    hit: Option<&SurfaceHit>,
+) -> Option<GuidePoint> {
+    let px = &q.px;
+    let mut best: Option<(f64, f64, GuidePoint)> = None;
+    for g in scene.guides.iter().filter(|g| g.dir == DVec3::ZERO) {
+        let (d, t) = (px.ray_px(ray, g.point), ray.param(g.point));
+        if d <= q.edge_px
+            && t >= 0.0
+            && best.is_none_or(|(bd, bt, _)| closer(d, t, bd, bt))
+            && visible(px, hit, g.point, t)
+            && in_sight(scene, ray, px, g.point)
+        {
+            let point = g.point.to_array();
+            best = Some((d, t, GuidePoint { guide: g.id, point }));
+        }
+    }
+    best.map(|(_, _, g)| g)
+}
+
+/// Whether `p` is visible on the eye's own ray through it (the cursor's is `ray`).
+fn in_sight(scene: &Scene, ray: &Ray, px: &PixelModel, p: DVec3) -> bool {
+    let own = if px.ortho {
+        Ray::new(p - ray.dir * ray.param(p), ray.dir)
+    } else {
+        Ray::new(ray.origin, p - ray.origin)
+    };
+    own.is_none_or(|r| visible(px, surface_hit(scene, &r).as_ref(), p, r.param(p)))
+}
+
 pub fn pick(scene: &Scene, q: &PickQuery) -> Option<Picked> {
     let ray = Ray::new(DVec3::from_array(q.origin), DVec3::from_array(q.dir))?;
     let px = &q.px;
@@ -236,6 +292,7 @@ pub fn pick(scene: &Scene, q: &PickQuery) -> Option<Picked> {
             },
             point: p.to_array(),
             surface: hit,
+            guide_point: None,
         });
     }
     let best_e = near.iter().filter(|(_, _, _, d)| *d <= q.edge_px).fold(
@@ -263,6 +320,7 @@ pub fn pick(scene: &Scene, q: &PickQuery) -> Option<Picked> {
             entity,
             point: s.a.lerp(s.b, u).to_array(),
             surface: hit,
+            guide_point: guide_point_at(scene, &ray, q, hit.as_ref()),
         });
     }
     // Guide lines and points, and dimension lines.
@@ -299,6 +357,7 @@ pub fn pick(scene: &Scene, q: &PickQuery) -> Option<Picked> {
             entity,
             point: p.to_array(),
             surface: hit,
+            guide_point: None,
         });
     }
     let h = hit?;
@@ -311,6 +370,7 @@ pub fn pick(scene: &Scene, q: &PickQuery) -> Option<Picked> {
         entity,
         point: h.point,
         surface: Some(h),
+        guide_point: None,
     })
 }
 

@@ -4,6 +4,15 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (lane 125, 2026-12-23)
+
+- **A guide point on an edge can be clicked: Select takes it, Delete then erases it, and the Eraser takes it and leaves the edge** ([#212](https://github.com/sawhorse3d/sawhorse/issues/212), reported by @BiquinaryLead). A point on an edge is never nearer the cursor than the edge, and edges were looked for first, so Select took the edge, or the whole component when the edge was in a closed one, and the Eraser went for the edge.
+- With Select, a hover, a click and a right-click take the point; with the Eraser, a hover, a click and a drag. The reach is the 5 pixels a guide point has on a face, so the edge can be clicked a few pixels along from the point. Of several points the nearest is taken. A point behind the solid is not.
+- What still takes the edge there: a double-click with Select (it opens the component), the Eraser with Ctrl, Shift or both, and every other tool. A drag with the Eraser over a guide point on an edge takes the edge as before and the point beside it. A double-click with the Eraser on the point takes the point with the first click and what is under it with the second.
+- Not changed: a corner is taken before a guide point on it, and an edge before a guide line and a dimension line. Edit > Delete Guides erases every guide, those on corners too. Box selection, the file format and every word the app shows are as they were.
+- In the kernel's answer the pick is still the edge, and `guide_point` names the point beside it (`crates/inference/src/pick.rs`); Select and the Eraser read it through `src/lib/guidePick.ts`.
+- Tests: `crates/inference/tests/guide_points.rs` (7 new), `src/tools/select.test.ts` (3 new), `src/tools/erase.test.ts` (4 new), `e2e/tape.spec.ts` (2 new: the report followed step by step, and the Eraser with Ctrl and the Tape on an edge with a guide point on it).
+
 ### Fixed (Esc during a Line segment, a pull request from @Beehtrix, 2026-12-18)
 
 - **Esc or a tool key while a Line segment is being applied no longer throws `TypeError: Cannot read properties of null (reading 'target')`** ([#189](https://github.com/sawhorse3d/sawhorse/pull/189), from @Beehtrix; [#186](https://github.com/sawhorse3d/sawhorse/issues/186)). The Line waited for the edit to be applied, then read the drawing plane, which a reset during the wait had set to null. The error was the only difference a person could meet there: the segment was drawn, the status line, the model and Undo were right, and the next click started a new line, as they are now.

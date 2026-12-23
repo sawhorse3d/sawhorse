@@ -167,3 +167,61 @@ describe("Eraser, a sweep let go outside the view", () => {
     expect(h.ops).toEqual([{ op: "erase_dimension", dimension: 5 }]);
   });
 });
+
+// #212: the kernel's pick on an edge names a guide point there.
+describe("Eraser and a guide point on an edge (#212)", () => {
+  const L1 = { ...edge([0, 0, 0], [0, 0, 0.0254]), drawn: true } as Entity;
+  const both = (e: Entity): Picked => ({ ...picked(e), guide_point: { guide: 7, point: [0, 0, 0.01] } });
+  const point: Entity = { kind: "guide", guide: 7 };
+
+  it("a hover shows the point and a click erases it and leaves the edge", async () => {
+    const h = fakeHost({ outcome: { kind: "batch", outcomes: [] } as never });
+    const t = new EraseTool(h);
+    t.onEvent(ev("move", [0, 0, 0], { picked: both(L1) }));
+    expect(h.hovered).toEqual(point);
+    t.onEvent(ev("click", [0, 0, 0], { picked: both(L1) }));
+    await Promise.resolve();
+    expect(h.ops).toEqual([{ op: "erase_guide", guide: 7 }]);
+  });
+
+  it("with Ctrl, Shift or both the edge under it softens, hides or unsoftens, as before", async () => {
+    for (const [mods, set, clear] of [
+      [{ ctrl: true }, 3, 0],
+      [{ shift: true }, 4, 0],
+      [{ ctrl: true, shift: true }, 0, 7],
+    ] as const) {
+      const h = fakeHost({ outcome: { kind: "edges_set", changed: 1 } });
+      const t = new EraseTool(h);
+      t.onEvent(ev("move", [0, 0, 0], { ...mods, picked: both(E2) }));
+      expect(h.hovered).toEqual(E2);
+      expect(h.statuses.at(-1)?.text).toContain("This edge is soft and smooth");
+      t.onEvent(ev("click", [0, 0, 0], { ...mods, picked: both(E2) }));
+      t.onEvent(ev("drag", [0, 0, 0], { ...mods, picked: both(E2) }));
+      t.onEvent(ev("dragend", [0, 0, 0], { ...mods, picked: null }));
+      await Promise.resolve();
+      expect(h.ops).toHaveLength(2);
+      for (const op of h.ops) expect(op).toMatchObject({ op: "set_edge_flags", edges: [{ object: 3 }], set, clear });
+    }
+  });
+
+  it("a drag begun with Ctrl and let go without it erases the edge it crossed and no guide point", async () => {
+    const h = fakeHost({ outcome: { kind: "edge_erased" } as never });
+    const t = new EraseTool(h);
+    t.onEvent(ev("drag", [0, 0, 0], { ctrl: true, picked: both(L1) }));
+    t.onEvent(ev("dragend", [0, 0, 0], { picked: null }));
+    await Promise.resolve();
+    expect(h.ops).toHaveLength(1);
+    expect(h.ops[0]).toMatchObject({ op: "erase_edge", object: 3 });
+  });
+
+  it("a drag over it takes the edge, as before, and the point, as it takes any guide it crosses", async () => {
+    const h = fakeHost({ outcome: { kind: "batch", outcomes: [] } as never });
+    const t = new EraseTool(h);
+    t.onEvent(ev("drag", [0, 0, 0], { picked: both(L1) }));
+    expect(h.hovered).toEqual(L1);
+    t.onEvent(ev("dragend", [0, 0, 0], { picked: null }));
+    await Promise.resolve();
+    expect(h.ops).toHaveLength(1);
+    expect(h.ops[0]).toMatchObject({ op: "batch", ops: [{ op: "erase_edge", object: 3 }, { op: "erase_guide", guide: 7 }] });
+  });
+});

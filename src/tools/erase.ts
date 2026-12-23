@@ -14,9 +14,14 @@
 // Curves (lane 23): any segment of a circle, an arc, a polygon or a polyline erases the whole
 // curve, on a click or across a drag, one undo step (Edit > Explode Curve first to erase one
 // segment). With a modifier, the flags go on every segment of the curve.
+//
+// Guide points (#212): with no modifier, a hover and a click take a guide point on an edge
+// before the edge, and a drag across one takes it beside the edge. With a modifier the edge
+// under it is what counts.
 import type { Entity, KernelOp, MeshData, V3 } from "../kernel/types";
 import { curveOf, curveSegments } from "../lib/curves";
 import { edgeFlagWords, entityKey, eraseOp, eraseOps } from "../lib/entities";
+import { guidePointFirst, guidePointOf } from "../lib/guidePick";
 import { scopeEntity } from "../lib/scope";
 import { GUIDE_REACH } from "../lib/annotations";
 import { dimensionLines } from "../lib/dimPick";
@@ -75,13 +80,14 @@ export class EraseTool extends Tool {
 
   onEvent(e: ToolEvent): void {
     const h = this.host;
+    const mode = edgeMode(e);
+    const picked = mode || e.type === "drag" ? e.picked : guidePointFirst(e.picked);
     // In the open context: a group or component that is not open erases as a whole; what
     // is outside the open one is not touched.
-    const raw = e.picked?.entity ?? null;
+    const raw = picked?.entity ?? null;
     const edge = scopeEntity(raw, h.state());
     // Lane 23: a curve's segment is the whole curve.
     const ent = curveOf(edge, h.mesh());
-    const mode = edgeMode(e);
     switch (e.type) {
       case "move": {
         h.hover(ent && ent.kind !== "vertex" && (!mode || ent.kind === "edge" || ent.kind === "curve") ? ent : null);
@@ -128,6 +134,8 @@ export class EraseTool extends Tool {
         // Edges and curves with a modifier too (their flags); regions, guides and dimensions
         // only when erasing (#129: a drag across a dimension or a guide takes it).
         if (ent && (ent.kind === "edge" || ent.kind === "curve" || (!mode && (ent.kind === "region" || ent.kind === "guide" || ent.kind === "dimension")))) this.swept.set(entityKey(ent), ent);
+        const point = mode ? null : guidePointOf(e.picked);
+        if (point) this.swept.set(entityKey(point), point);
         h.hover(ent);
         h.changed();
         return;
