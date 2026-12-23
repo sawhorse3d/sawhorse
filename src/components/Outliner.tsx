@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEven
 import type { DocState, Entity } from "../kernel/types";
 import { selectionLookup } from "../lib/entities";
 import { DRAG_PX } from "../lib/gesture";
-import { chain, graphOf } from "../lib/scope";
+import { canMakeUnique, chain, graphOf } from "../lib/scope";
 import { PanelGlyph } from "./glyphs";
 
 export type OutlinerAction =
@@ -52,8 +52,6 @@ export interface OutlineRow {
   open: boolean;
   /** The definition (instances). */
   definition: number | null;
-  /** How many instances its definition has (instances). */
-  instances: number;
   /** Section planes: the active one of its context. */
   active?: boolean;
 }
@@ -113,7 +111,6 @@ export function outlineRows(state: DocState | null, expanded: Set<number>): Outl
         children: holds(n.id),
         open: path.has(n.id),
         definition: n.definition,
-        instances: def?.instances ?? 0,
       });
       if (expanded.has(n.id)) walk(n.id, level + 1);
     }
@@ -133,7 +130,6 @@ export function outlineRows(state: DocState | null, expanded: Set<number>): Outl
         children: false,
         open: false,
         definition: null,
-        instances: 0,
       });
     }
     for (const m of meshesIn.get(parent) ?? []) {
@@ -151,7 +147,6 @@ export function outlineRows(state: DocState | null, expanded: Set<number>): Outl
         children: false,
         open: false,
         definition: null,
-        instances: 0,
       });
     }
     for (const s of sectionsIn.get(parent) ?? []) {
@@ -169,7 +164,6 @@ export function outlineRows(state: DocState | null, expanded: Set<number>): Outl
         children: false,
         open: false,
         definition: null,
-        instances: 0,
         active: s.active,
       });
     }
@@ -623,7 +617,7 @@ export function Outliner({ state, selection, onSelect, onAction, onRename, onMov
           <button type="button" role="menuitem" disabled={!sameParent || !solidsOrNodes || anyLocked} onClick={() => act("component")}>
             Make Component…
           </button>
-          <button type="button" role="menuitem" disabled={!(m.rows.length === 1 && m.rows[0].kind === "instance" && m.rows[0].instances > 1)} onClick={() => act("unique")}>
+          <button type="button" role="menuitem" disabled={!canMakeUnique(g, m.rows.map((r) => r.entity))} onClick={() => act("unique")}>
             Make Unique
           </button>
           <button type="button" role="menuitem" disabled={!nodesOnly || anyLocked} onClick={() => act("explode")}>

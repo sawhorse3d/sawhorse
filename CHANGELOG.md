@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (lane 125, 2026-12-23)
+
+- **Make Unique is greyed in the Edit menu and in the 3D view's right-click menu while a component has only one copy, as the Outliner's menu already had it** ([#198](https://github.com/sawhorse3d/sawhorse/issues/198)). In those two it could be clicked for any component, and with one copy the click ended in the refusal "this component is already unique: it is its definition's only copy".
+- The three menus now read one rule, `canMakeUnique` in `src/lib/scope.ts`: one component instance is selected, and its component has another copy. Hidden and locked copies count, and so do copies inside another component, as the kernel counts them.
+- Not changed: the refusal, for whatever else sends the step, the file format, any word the app shows. On a locked copy that is not the only one the command can still be clicked in all three menus and is refused as locked, as before.
+- Tests: `src/lib/makeUnique.test.ts` (4 new, 3 of them asking the WASM kernel about every group and component of a document: one copy and two, Undo and Redo, a copy deleted and brought back, hidden and locked copies, a component inside a component), `src/components/structure.test.tsx` (1 new: greyed in the Outliner with two component rows selected), `e2e/view-menu.spec.ts` (1 new: the three menus with one copy, after a Ctrl+Move copy, after Undo and after Redo, and Make Unique done from the Edit menu and from the view's menu).
+
 ### Fixed (lane 124, 2026-12-21)
 
 - **When the model cannot be rebuilt after a cancelled import or a kernel failure, Save no longer writes the empty model over your file** ([#204](https://github.com/sawhorse3d/sawhorse/issues/204)). The app then shows an empty model and says why. That model kept the name and the file of the one that was gone: Ctrl+S wrote it over the file without asking, and the next edit's autosave replaced your unsaved work. The one known way to get there, [#201](https://github.com/sawhorse3d/sawhorse/issues/201), is fixed below.

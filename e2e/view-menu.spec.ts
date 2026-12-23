@@ -314,6 +314,82 @@ test("Edit > Edit Group / Component opens the selected group, and is disabled on
   await expect(item(page, "Edit Group / Component")).toBeDisabled();
 });
 
+test("Make Unique is greyed in the Edit menu, the view's menu and the Outliner's while a component has one copy, and works from the first two when it has two (#198)", async ({ page }) => {
+  const vp = await ready(page);
+  await box(page);
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Control+a");
+  const edit = page.getByRole("button", { name: "Edit", exact: true });
+  const inEdit = page.getByRole("menu", { name: "Edit" }).getByRole("menuitem", { name: "Make Unique" });
+  const outliner = page.getByRole("menu", { name: "Outliner actions" });
+  const row = (key: string) => page.locator(`.outline li[data-row="${key}"]`);
+  await edit.click();
+  await page.getByRole("menuitem", { name: /Make Component/ }).click();
+  const name = page.getByRole("dialog", { name: "Make Component" }).getByLabel("Name");
+  await name.fill("Side");
+  await name.press("Enter");
+  await expect(hint(page)).toContainText("Made component 'Side'");
+  /** The first copy selected, then the command read in all three menus, each closed again. */
+  const offered = async (on: boolean) => {
+    await row("n:1").click();
+    await expect(row("n:1")).toHaveAttribute("aria-selected", "true");
+    await expect(vp).toHaveAttribute("data-selection", "1");
+    await edit.click();
+    await expect(inEdit).toBeEnabled({ enabled: on });
+    await edit.click();
+    await expect(inEdit).toHaveCount(0);
+    await hover(page, [6, 6, 6], "node", 1, -1, "data-hover");
+    await rightClick(page, [6, 6, 6]);
+    await expect(item(page, "Make Unique")).toBeEnabled({ enabled: on });
+    // The rest of the component's list is as it was, one copy or two.
+    for (const other of ["Edit Group / Component", /^Explode Ctrl/, "Hide", "Lock"]) await expect(item(page, other)).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(menu(page)).toHaveCount(0);
+    await row("n:1").click({ button: "right" });
+    await expect(outliner.getByRole("menuitem", { name: "Make Unique" })).toBeEnabled({ enabled: on });
+    await page.keyboard.press("Escape");
+    await expect(outliner).toHaveCount(0);
+  };
+  await offered(false);
+  // A Ctrl+Move copy 30 in along red: the first one has another copy now.
+  const copy = async () => {
+    await row("n:1").click();
+    await expect(vp).toHaveAttribute("data-selection", "1");
+    await page.keyboard.press("m");
+    await page.keyboard.press("Control");
+    await clickAt(page, [0, 0, 0], "endpoint", 1, 1);
+    await page.keyboard.press("ArrowRight");
+    await point(page, [10, 0, 0]);
+    await type(page, "30");
+    await expect(hint(page)).toContainText("Copied component 'Side'");
+    await expect(row("n:1")).toContainText("component · 1 of 2");
+    await page.keyboard.press("Space");
+  };
+  await copy();
+  await offered(true);
+  await page.keyboard.press("Control+z");
+  await expect(vp).toHaveAttribute("data-objects", "1");
+  await offered(false);
+  await page.keyboard.press("Control+y");
+  await expect(vp).toHaveAttribute("data-objects", "2");
+  await offered(true);
+  // It still does its work from the Edit menu, and neither copy has another then.
+  await row("n:1").click();
+  await edit.click();
+  await inEdit.click();
+  await expect(hint(page)).toContainText("Made unique: this copy has its own definition now.");
+  await expect(row("n:1")).toContainText("Side (2)");
+  await offered(false);
+  // And from the view's menu.
+  await page.keyboard.press("Control+z");
+  await expect(row("n:1")).toContainText("component · 1 of 2");
+  await hover(page, [6, 6, 6], "node", 1, -1, "data-hover");
+  await rightClick(page, [6, 6, 6]);
+  await item(page, "Make Unique").click();
+  await expect(hint(page)).toContainText("Made unique: this copy has its own definition now.");
+  await expect(row("n:1")).toContainText("Side (2)");
+});
+
 test("a right-click on a model dimension's number selects it as Select's click does; Delete from the menu is one undo step, and the Delete key closes the menu (#107, #129)", async ({ page }) => {
   const vp = await ready(page);
   await page.getByRole("button", { name: "Top", exact: true }).click();

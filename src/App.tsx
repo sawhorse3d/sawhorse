@@ -32,7 +32,7 @@ import { describeTarget, nextTarget, type Target } from "./lib/edit";
 import { entityKey, eraseOps, heldByModel, objectOf, selectionHighlight, selectionLookup, withHover } from "./lib/entities";
 import { thumbnailUrl } from "./lib/thumbnail";
 import { useBusySeconds } from "./lib/busy";
-import { contextTrail, describeNode, entityShown, graphOf, hidSomething, nodeById, objectParent, quoted, reachableContext, scopeEntity, solidsIn } from "./lib/scope";
+import { canMakeUnique, contextTrail, describeNode, entityShown, graphOf, hidSomething, nodeById, objectParent, quoted, reachableContext, scopeEntity, solidsIn } from "./lib/scope";
 import { meshIndex } from "./lib/meshIndex";
 import { isMac, quitLabel } from "./lib/platform";
 import { contextPick, describe } from "./tools/select";
@@ -3408,7 +3408,7 @@ export function App() {
         { label: "Make Component…", disabled: !selItems.length, onSelect: () => makeComponent(selItems) },
         {
           label: "Make Unique",
-          disabled: !(selection.length === 1 && selection[0].kind === "node" && (st?.graph?.nodes.find((n) => n.id === (selection[0] as { node: number }).node)?.kind ?? "") === "instance"),
+          disabled: !canMakeUnique(graphOf(st), selection),
           onSelect: () => selection[0]?.kind === "node" && void apply({ op: "make_unique", node: selection[0].node }, () => "Made unique: this copy has its own definition now."),
         },
         { label: "Explode", keys: "Ctrl+Shift+G", disabled: !selection.some((x) => x.kind === "node"), onSelect: () => void explode(selection.flatMap((x) => (x.kind === "node" ? [x.node] : []))) },

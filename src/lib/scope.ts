@@ -232,6 +232,16 @@ export function describeNode(g: SceneGraph, id: number): string {
   return `component ${quoted(n.label)}${d && d.instances > 1 ? ` (${k} of ${d.instances})` : ""}`;
 }
 
+/** #198: Make Unique has something to do: `es` is one component instance, and its component
+ * has another copy (the kernel counts them, hidden, locked and nested ones too, and refuses
+ * the op on the only one). The Edit menu, the 3D view's right-click menu and the Outliner's
+ * all grey the command by this. `null`: a row that stands for nothing selectable. */
+export function canMakeUnique(g: SceneGraph, es: readonly (Entity | null)[]): boolean {
+  const e = es.length === 1 ? es[0] : null;
+  const n = e?.kind === "node" ? nodeById(g, e.node) : undefined;
+  return n?.kind === "instance" && (g.definitions.find((d) => d.id === n.definition)?.instances ?? 0) > 1;
+}
+
 /** Drawn now: a node, or the solid a face, edge or point belongs to, is not hidden (itself, by
  * a tag or by a hidden group around it). What is not drawn must not stay selected: Delete
  * would erase what nobody can see. */

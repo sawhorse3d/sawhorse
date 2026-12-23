@@ -122,6 +122,14 @@ describe("Outliner", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: /Make Component/ }));
     expect(onAction).toHaveBeenLastCalledWith("component", [expect.objectContaining({ key: "o:16" })]);
   });
+
+  it("greys Make Unique with two component rows selected, though both have another copy (#198)", () => {
+    render(<Outliner state={state()} selection={[4, 5].map((node) => ({ kind: "node" as const, node }))} onSelect={vi.fn()} onAction={vi.fn()} onRename={vi.fn()} />);
+    fireEvent.contextMenu(screen.getAllByText("Shelf")[0].closest("li")!);
+    // The menu is of both rows: a menu of one has Edit Group / Component.
+    expect(screen.queryByRole("menuitem", { name: "Edit Group / Component" })).toBeNull();
+    expect((screen.getByRole("menuitem", { name: "Make Unique" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });
 
 describe("Outliner drag (#117)", () => {
@@ -139,7 +147,6 @@ describe("Outliner drag (#117)", () => {
     children: false,
     open: false,
     definition: null,
-    instances: 0,
     ...extra,
   });
 
