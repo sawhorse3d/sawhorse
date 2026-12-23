@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Esc during a Line segment, a pull request from @Beehtrix, 2026-12-18)
+
+- **Esc or a tool key while a Line segment is being applied no longer throws `TypeError: Cannot read properties of null (reading 'target')`** ([#189](https://github.com/sawhorse3d/sawhorse/pull/189), from @Beehtrix; [#186](https://github.com/sawhorse3d/sawhorse/issues/186)). The Line waited for the edit to be applied, then read the drawing plane, which a reset during the wait had set to null. The error was the only difference a person could meet there: the segment was drawn, the status line, the model and Undo were right, and the next click started a new line, as they are now.
+- **Esc while an unfinished line on a face is being refused no longer leaves "Line on a face: carry on to an edge of the face, or close the loop. Esc drops it." in the status line.** The line was dropped already. Nothing threw there.
+- Now `click()` and `faceStroke()` in `src/tools/line.ts` return early when the tool was reset while the edit was applied, so the drawn segment stays drawn and the tool is ready for the next click.
+- Tests: `src/tools/draw.test.ts`, 2 new: "Line: Esc while a segment is being applied leaves the tool ready, with no error", which fails without the change through the unhandled rejection, and "Line on a face: Esc while an unfinished stroke is being refused says nothing more of it", added when this landed, which fails without the return in `faceStroke()` and with it moved below the lines it protects. `npx vitest run src/tools`, with the WebAssembly package built, gives 336 passed.
+
 ### Fixed (lane 125, 2026-12-23)
 
 - **Make Unique is greyed in the Edit menu and in the 3D view's right-click menu while a component has only one copy, as the Outliner's menu already had it** ([#198](https://github.com/sawhorse3d/sawhorse/issues/198)). In those two it could be clicked for any component, and with one copy the click ended in the refusal "this component is already unique: it is its definition's only copy".

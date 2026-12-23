@@ -132,6 +132,63 @@ describe("draw tools", () => {
     expect(t.busy()).toBe(false);
   });
 
+  it("Line: Esc while a segment is being applied leaves the tool ready, with no error", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const h = fakeHost({ outcome: { kind: "drawn", sketch: 1, regions: [], faces: [], inside: null } });
+    const apply = h.apply;
+    let slow = false;
+    h.apply = async (op, describe) => {
+      if (slow) await gate;
+      return apply(op, describe);
+    };
+    const t = new LineTool(h);
+    t.onEvent(ev("click", [0, 0, 0], { snapKind: "grid" }));
+    await new Promise((r) => setTimeout(r, 0));
+    slow = true;
+    t.onEvent(ev("click", [1, 0, 0], { snapKind: "grid" }));
+    expect(t.cancel()).toBe(true);
+    release();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(h.ops).toHaveLength(1);
+    expect(t.busy()).toBe(false);
+    expect(t.start()).toBeNull();
+    // A fresh click starts a new line.
+    slow = false;
+    t.onEvent(ev("click", [2, 0, 0], { snapKind: "grid" }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(t.start()).toEqual([2, 0, 0]);
+  });
+
+  it("Line on a face: Esc while an unfinished stroke is being refused says nothing more of it", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const h = fakeHost({ outcome: null });
+    h.lastError = () => "a line on a face must start and end on its edges, or close into a loop";
+    const apply = h.apply;
+    let slow = false;
+    h.apply = async (op, describe) => {
+      if (slow) await gate;
+      return apply(op, describe);
+    };
+    const t = new LineTool(h);
+    const edge = { kind: "edge" as const, owner: { kind: "object" as const, id: 1 }, a: [0, 0, 1] as V3, b: [1, 0, 1] as V3, drawn: false };
+    t.onEvent(ev("click", [0.5, 0, 1], { snap: snap([0.5, 0, 1], "on-edge", topFace, edge) }));
+    await new Promise((r) => setTimeout(r, 0));
+    slow = true;
+    t.onEvent(ev("click", [0.5, 0.5, 1], { snap: snap([0.5, 0.5, 1], "on-face", topFace) }));
+    expect(t.cancel()).toBe(true);
+    release();
+    await new Promise((r) => setTimeout(r, 10));
+    // The stroke went to the kernel as a cut of the face, and its refusal came after Esc.
+    expect(h.ops).toHaveLength(1);
+    expect(lastOp(h)).toMatchObject({ op: "draw", target: { on: "face", object: 1, face: 2 } });
+    expect(h.statuses.at(-1)?.text ?? "").not.toMatch(/carry on to an edge/);
+    expect(t.busy()).toBe(false);
+    // Nothing of the dropped stroke is drawn.
+    expect(t.view().overlay).toEqual([]);
+  });
+
   it("Line: typed length along the cursor direction", async () => {
     const h = fakeHost({ outcome: { kind: "drawn", sketch: 1, regions: [], faces: [], inside: null } });
     const t = new LineTool(h);
