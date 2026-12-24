@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { box, clickAt } from "./helpers";
 import { bridge, desktopBridge, setBridge } from "./tauri";
 
 // Lane 67 (#97): no title in the menu bar does nothing on a click. Help had no entries in the
@@ -58,6 +59,60 @@ async function helpEntry(page: Page, name: string) {
   await page.getByRole("menu", { name: "Help" }).getByRole("menuitem", { name, exact: true }).click();
   await expect(page.getByRole("menu", { name: "Help" })).toHaveCount(0);
 }
+
+test("Escape closes only Edit, leaving the selection, open component or current tool step for the next Escape (#213)", async ({ page }) => {
+  const vp = await ready(page);
+  const edit = page.getByRole("button", { name: "Edit", exact: true });
+  const menu = page.getByRole("menu", { name: "Edit", exact: true });
+  const hud = page.locator(".vp .hud");
+  const hint = page.locator("#hint");
+
+  async function dismissEdit(unchanged: () => Promise<void>) {
+    const keys = await page.evaluateHandle(() => {
+      const seen: string[] = [];
+      window.addEventListener("keydown", (e) => seen.push(e.key), { once: true });
+      return seen;
+    });
+    await edit.click();
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(edit).toHaveAttribute("aria-expanded", "false");
+    await unchanged();
+    expect(await keys.jsonValue()).toEqual([]);
+
+    await page.keyboard.press("Escape");
+    expect(await keys.jsonValue()).toEqual(["Escape"]);
+  }
+
+  await box(page);
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Control+a");
+  await expect(vp).toHaveAttribute("data-selection", "1");
+  await dismissEdit(() => expect(vp).toHaveAttribute("data-selection", "1"));
+  await expect(vp).toHaveAttribute("data-selection", "0");
+
+  await page.keyboard.press("Control+a");
+  await edit.click();
+  await menu.getByRole("menuitem", { name: /Make Component/ }).click();
+  const name = page.getByRole("dialog", { name: "Make Component" }).getByLabel("Name");
+  await name.fill("Side");
+  await name.press("Enter");
+  await expect(hint).toContainText("Made component 'Side'");
+  await edit.click();
+  await menu.getByRole("menuitem", { name: "Edit Group / Component" }).click();
+  await expect(hud).toContainText("Edit: Model › Side");
+
+  await page.keyboard.press("l");
+  await clickAt(page, [6, 6, 6], "on-face");
+  await expect(hint).toContainText("Line started");
+  await dismissEdit(() => expect(hint).toContainText("Line started"));
+  await expect(hint).not.toContainText("Line started");
+  await expect(hud).toContainText("Edit: Model › Side");
+
+  await dismissEdit(() => expect(hud).toContainText("Edit: Model › Side"));
+  await expect(hud).toContainText("Edit: Model ·");
+});
 
 test("the browser build: every title in the bar opens a menu with an entry, and Help holds its four", async ({ page }) => {
   await ready(page);

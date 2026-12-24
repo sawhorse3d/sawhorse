@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { checkMenuEscape } from "../test/menuEscape";
 
 afterEach(cleanup);
 import type { DocState, GraphNode, SceneDef } from "../kernel/types";
@@ -80,6 +81,13 @@ describe("Outliner", () => {
       ["Solid 1", 2, false],
       ["Side", 1, false],
     ]);
+  });
+
+  it("Escape closes only the Outliner menu and the next Escape reaches the app (#213)", () => {
+    const onSelect = vi.fn();
+    render(<Outliner state={state()} selection={[{ kind: "node", node: 4 }]} onSelect={onSelect} onAction={vi.fn()} onRename={vi.fn()} />);
+    checkMenuEscape(screen.getAllByText("Shelf")[0].closest("li")!, "Outliner actions");
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it("selects, toggles the eye and the lock, renames, and offers the context menu", () => {
@@ -428,6 +436,13 @@ describe("Tags pane", () => {
 
 describe("Scene tabs", () => {
   const scene = (name: string): SceneDef => ({ name, eye: [1, -1, 1], target: [0, 0, 0], up: [0, 0, 1], fov: 35, parallel: true, hidden_tags: [], context: null });
+  it("Escape closes only the scene menu and the next Escape reaches the app (#213)", () => {
+    const onGo = vi.fn();
+    render(<SceneTabs scenes={[scene("Iso")]} active="Iso" onGo={onGo} onAdd={vi.fn()} onUpdate={vi.fn()} onRename={vi.fn()} onDelete={vi.fn()} />);
+    checkMenuEscape(screen.getByRole("tab", { name: "Iso" }), "Scene Iso");
+    expect(onGo).not.toHaveBeenCalled();
+  });
+
   it("goes to, adds, updates, renames and deletes scenes", () => {
     const calls: unknown[][] = [];
     const rec =

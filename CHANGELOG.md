@@ -4,6 +4,11 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (issue #213, 2026-12-24)
+
+- **Escape in an open menu no longer also clears the selection or closes an open group/component** ([#213](https://github.com/sawhorse3d/sawhorse/issues/213)). The menus in the top bar (Edit and the rest), the Outliner, the scene tabs and the cut list pane listened for Escape on `window` in the bubble phase, so the key kept travelling to the app's key handler and did its usual work on top of closing the menu. Those four menus now catch Escape in the capture phase and stop it there, the way the view's right-click menu already did: one Escape closes only the menu, and a second one (with no menu open) reaches the app.
+- Tests: `e2e/menus.spec.ts` (Edit menu), `src/components/Outliner`, `src/components/SceneTabs`, `src/components/CutListPane` (unit).
+
 ### Added (metric scales on sheets, a pull request from @aramshaw, 2026-12-23)
 
 - **In a document in mm, cm or m, a view on a sheet can be at 1:5, 1:10, 1:20 or 1:50, and a new view comes in at a metric scale** ([#208](https://github.com/sawhorse3d/sawhorse/pull/208), from @aramshaw; [#195](https://github.com/sawhorse3d/sawhorse/issues/195)). The Scale menu had the inch scales only, so a metric drawing came in at a scale such as 1:8 or 1:12, and 1:10 could not be picked.

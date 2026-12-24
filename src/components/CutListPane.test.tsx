@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { checkMenuEscape } from "../test/menuEscape";
 import { bookshelf } from "../cutlist/fixture";
 import { grainArrows, grainOverlay } from "../cutlist/arrows";
 import { columnWidths, CutListPane, materialWidth, overflowing, PART_MIN, pickRows, rowKey, STACK_BELOW, stacked, type CutListPaneProps } from "./CutListPane";
@@ -82,6 +83,13 @@ describe("Cut list pane", () => {
     expect(screen.getByTestId("tile-sheets").textContent).toBe("1sheet 4×8 1/4 birch ply, 1/4");
     expect((screen.getByRole("button", { name: /Nesting/ }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId("cutlist-note").textContent).toMatch(/Edge banding is not included; the sheet count here is a rough area estimate \(Nesting lays/);
+  });
+
+  it("Escape closes only the cut list menu and the next Escape reaches the app (#213)", () => {
+    const p = props({ selected: new Set([rowKey(bookshelf().rows[1])]) });
+    render(<CutListPane {...p} />);
+    checkMenuEscape(screen.getByText("Shelf").closest("tr")!, "Cut list: Shelf");
+    expect(p.onSelectRows).not.toHaveBeenCalled();
   });
 
   it("clicks select a row's pieces; right-click sets the grain, the stock, sheet or lumber", () => {

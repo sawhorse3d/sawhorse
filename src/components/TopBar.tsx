@@ -102,15 +102,20 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
   useEffect(() => {
     if (!open) return;
     const close = (e: Event) => {
-      if (e instanceof KeyboardEvent && e.key !== "Escape") return;
       if (e instanceof PointerEvent && navRef.current?.contains(e.target as Node)) return;
       setOpen(null);
     };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      e.preventDefault();
+      setOpen(null);
+    };
     window.addEventListener("pointerdown", close);
-    window.addEventListener("keydown", close);
+    window.addEventListener("keydown", esc, true);
     return () => {
       window.removeEventListener("pointerdown", close);
-      window.removeEventListener("keydown", close);
+      window.removeEventListener("keydown", esc, true);
     };
   }, [open]);
 
