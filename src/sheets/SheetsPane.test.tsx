@@ -44,6 +44,7 @@ function props(over: Partial<SheetsPaneProps> = {}): SheetsPaneProps {
     onCurrentView: vi.fn(),
     onExport: vi.fn(),
     exports: ["svg"],
+    metric: false,
     ...over,
   };
 }
@@ -140,6 +141,38 @@ describe("Sheets pane", () => {
     expect((within(item).getByRole("button", { name: "Send to back" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(item).getByRole("button", { name: "Delete" }));
     expect(p.onDeleteItems).toHaveBeenCalledWith([1]);
+  });
+
+  it("lists the metric scales first in a metric document, and the inch ones as before in an inch one (#195)", () => {
+    const p = props({ selection: [1] });
+    const { rerender } = render(<SheetsPane {...p} />);
+    const scale = () => within(screen.getByTestId("item-props")).getByRole("combobox", { name: "Scale" }) as HTMLSelectElement;
+    const menu = () => [...scale().children].map((c) => (c instanceof HTMLOptGroupElement ? [c.label, ...[...c.children].map((o) => o.textContent)] : c.textContent));
+    const architectural = ["Architectural", '3" = 1\'-0"', '1-1/2" = 1\'-0"', '1" = 1\'-0"', '3/4" = 1\'-0"', '1/2" = 1\'-0"', '1/4" = 1\'-0"'];
+    expect(menu()).toEqual(["Not to scale (fit)", ["Ratio", "1:1", "1:2", "1:4", "1:8", "1:12", "1:16", "1:24", "1:48"], architectural]);
+    // The units change: the view keeps its 1:12, and nothing is sent.
+    rerender(<SheetsPane {...p} metric />);
+    // 1:1 and 1:2 are in both sets and are listed once.
+    expect(menu()).toEqual(["Not to scale (fit)", ["Metric", "1:1", "1:2", "1:5", "1:10", "1:20", "1:50"], ["Inch", "1:4", "1:8", "1:12", "1:16", "1:24", "1:48"], architectural]);
+    expect(scale().value).toBe("1:12");
+    expect(p.onSetItem).not.toHaveBeenCalled();
+    fireEvent.change(scale(), { target: { value: "1:10" } });
+    expect(p.onSetItem).toHaveBeenLastCalledWith(1, expect.objectContaining({ scale: { kind: "ratio", paper: 1, model: 10 }, caption: "FRONT ELEVATION 1:10" }));
+    // An inch scale can still be picked.
+    fireEvent.change(scale(), { target: { value: '3" = 1\'-0"' } });
+    expect(p.onSetItem).toHaveBeenLastCalledWith(1, expect.objectContaining({ scale: { kind: "architect", inches_per_foot: 3 } }));
+    // A view at 1:10 in a document now in inches shows it, after the inch scales.
+    const tenth = sheet();
+    tenth.sheet.items[0] = { ...tenth.sheet.items[0], scale: { kind: "ratio", paper: 1, model: 10 } } as (typeof tenth.sheet.items)[number];
+    rerender(<SheetsPane {...p} sheets={[tenth]} metric={false} />);
+    expect(scale().value).toBe("1:10");
+    expect(menu().at(-1)).toBe("1:10");
+    expect(screen.getByRole("button", { name: "Fit scale" }).title).toBe("The largest standard scale the drawing fits at");
+    // In a metric one it is on the list, once.
+    rerender(<SheetsPane {...p} sheets={[tenth]} metric />);
+    expect(scale().value).toBe("1:10");
+    expect(menu().at(-1)).toEqual(architectural);
+    expect(screen.getByRole("button", { name: "Fit scale" }).title).toBe("The largest metric scale the drawing fits at");
   });
 
   it("edits a table's columns and a dimension's text", () => {

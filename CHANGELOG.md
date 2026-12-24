@@ -4,6 +4,14 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (metric scales on sheets, a pull request from @aramshaw, 2026-12-23)
+
+- **In a document in mm, cm or m, a view on a sheet can be at 1:5, 1:10, 1:20 or 1:50, and a new view comes in at a metric scale** ([#208](https://github.com/sawhorse3d/sawhorse/pull/208), from @aramshaw; [#195](https://github.com/sawhorse3d/sawhorse/issues/195)). The Scale menu had the inch scales only, so a metric drawing came in at a scale such as 1:8 or 1:12, and 1:10 could not be picked.
+- The menu lists 1:1, 1:2, 1:5, 1:10, 1:20 and 1:50 first, then the other inch scales and the architect scales. A new view, **Fit scale** and **Use 3D view** pick from the metric ones alone, so a view can come in smaller or larger than it did. A drawing too large for 1:50 gets 1 to a whole number that fits, as one too large for 1:48 does in an inch document.
+- The document's units decide (the unit chip), not the sheet's paper units.
+- Not changed: anything in an inch document; the scale of a view already on a sheet, when the units change or the file is opened; the file format, which took these ratios already.
+- Tests: `src/sheets/sheets.test.ts` (1 new: the scale picked for 478 sizes in both kinds of document, and at each metric scale's edge), `src/sheets/SheetsPane.test.tsx` (1 new: the menu in both, and across a change of units), `e2e/sheets.spec.ts` (1 new: new view, Fit scale, Use 3D view, title block and SVG, through mm, inches, cm and m).
+
 ### Fixed (lines missing from sheet views, a pull request from @aramshaw, 2026-12-22)
 
 - **A view on a sheet no longer leaves out a visible edge of a part whose faces are a hair off square** ([#206](https://github.com/sawhorse3d/sawhorse/pull/206), from @aramshaw; [#193](https://github.com/sawhorse3d/sawhorse/issues/193)). A board turned 30 degrees and back lost the left end of its Back view, and a cabinet top with a rounded corner, never turned, lost half the corner from below. A section could lose part of its cut outline the same way. Turning a part can leave its corners a few 1e-17 m off, more further from the origin.

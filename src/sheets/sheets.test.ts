@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IN, MM, canBeToScale, captionFor, fittingScale, localDate, newSetup, paperSize, paperText, parsePaper, scaleFactor, scaleLabel, STANDARD_SCALES } from "./paper";
+import { IN, MM, canBeToScale, captionFor, fittingScale, localDate, newSetup, paperSize, paperText, parsePaper, scaleFactor, scaleLabel, METRIC_SCALES, STANDARD_SCALES } from "./paper";
 import { circumcentre, dimOffset, dimPreview, hitItem, modelToPaper, sheetLayers, sheetSvg, snapPoint, toDrawing, toPaper, type SheetRender, type ViewportInfo } from "./render";
 import { nextSheetName } from "./SheetsWorkspace";
 import { PT, crc32, pngDpi, sheetsPdf, withDpi } from "./exports";
@@ -57,12 +57,37 @@ describe("paper", () => {
     expect((30 * IN * scaleFactor({ kind: "architect", inches_per_foot: 0.25 })!) / IN).toBeCloseTo(0.625, 12);
     // A 72 in bookshelf in a 6 in tall frame (92%): 1:13.04 fits, so 1:16 is the largest standard.
     const f = (0.92 * 6) / 72;
-    expect(scaleLabel(fittingScale(f))).toBe("1:16");
-    expect(scaleLabel(fittingScale(1 / 12))).toBe("1:12");
-    expect(scaleLabel(fittingScale(5))).toBe("1:1");
+    expect(scaleLabel(fittingScale(f, false))).toBe("1:16");
+    expect(scaleLabel(fittingScale(1 / 12, false))).toBe("1:12");
+    expect(scaleLabel(fittingScale(5, false))).toBe("1:1");
     // Nothing standard is small enough: a ratio that is.
-    expect(scaleFactor(fittingScale(1 / 1000))!).toBeLessThanOrEqual(1 / 1000);
+    expect(scaleFactor(fittingScale(1 / 1000, false))!).toBeLessThanOrEqual(1 / 1000);
     expect(STANDARD_SCALES.length).toBe(14);
+  });
+
+  it("fits a metric document's view at the largest metric scale that fits (#195)", () => {
+    expect(METRIC_SCALES.map(scaleLabel)).toEqual(["1:1", "1:2", "1:5", "1:10", "1:20", "1:50"]);
+    const fit = (factor: number) => scaleLabel(fittingScale(factor, true));
+    // Exactly a scale's factor takes it; a hair less takes the next one down.
+    const next = ["1:2", "1:5", "1:10", "1:20", "1:50", "1:51"];
+    for (const [i, s] of METRIC_SCALES.entries()) {
+      const f = scaleFactor(s)!;
+      expect(fit(f)).toBe(scaleLabel(s));
+      expect(fit(f * (1 - 1e-6))).toBe(next[i]);
+    }
+    expect(fit(5)).toBe("1:1");
+    // 1:4, 1:8 and 3" = 1'-0" fit here too, and are not picked.
+    expect(fit(1 / 4)).toBe("1:5");
+    expect(fit(1 / 8)).toBe("1:10");
+    // Smaller than 1:50: the whole-number ratio that fits, as in an inch document.
+    expect(fit(1 / 72.5)).toBe("1:73");
+    // The same for every factor, and in an inch document as before.
+    for (let d = 0.6; d < 120; d += 0.25) {
+      const want = [1, 2, 4, 8, 12, 16, 24, 48].find((n) => n >= d) ?? Math.ceil(d);
+      expect(scaleLabel(fittingScale(1 / d, false)), `1/${d}`).toBe(`1:${want}`);
+      const metric = [1, 2, 5, 10, 20, 50].find((n) => n >= d) ?? Math.ceil(d);
+      expect(fit(1 / d), `1/${d}`).toBe(`1:${metric}`);
+    }
   });
 
   it("knows which views can be to scale", () => {

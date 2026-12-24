@@ -53,6 +53,20 @@ export const STANDARD_SCALES: Scale[] = [
   ...[3, 1.5, 1, 0.75, 0.5, 0.25].map((i): Scale => ({ kind: "architect", inches_per_foot: i })),
 ];
 
+/** The scales of metric shop drawings, largest first (#195): a metric document's menu lists
+ * them first, and its new views and Fit scale pick from them alone. */
+export const METRIC_SCALES: Scale[] = [1, 2, 5, 10, 20, 50].map((n): Scale => ({ kind: "ratio", paper: 1, model: n }));
+
+/** The Scale menu's groups, in order. A metric document lists a scale of both sets once,
+ * with the metric ones. */
+export function scaleGroups(metric: boolean): { label: string; scales: Scale[] }[] {
+  const ratios = STANDARD_SCALES.filter((s) => s.kind === "ratio");
+  const architect = { label: "Architectural", scales: STANDARD_SCALES.filter((s) => s.kind === "architect") };
+  if (!metric) return [{ label: "Ratio", scales: ratios }, architect];
+  const listed = new Set(METRIC_SCALES.map(scaleKey));
+  return [{ label: "Metric", scales: METRIC_SCALES }, { label: "Inch", scales: ratios.filter((s) => !listed.has(scaleKey(s))) }, architect];
+}
+
 /** Paper metres per model metre (null: not to scale). */
 export function scaleFactor(s: Scale): number | null {
   if (s.kind === "ratio") return s.paper / s.model;
@@ -90,12 +104,14 @@ export function scaleLabel(s: Scale): string {
 export const scaleKey = (s: Scale) => scaleLabel(s);
 
 /** The largest standard scale whose factor is at most `factor` (what a fitted viewport
- * shows at to scale), in the sheet's family (architectural scales for inch sheets showing
- * buildings-size things is rare in a shop: ratios first, then the architect scales). */
-export function fittingScale(factor: number): Scale {
+ * shows at to scale): one of the metric scales in a metric document (#195), else one of the
+ * kernel's (architectural scales for inch sheets showing buildings-size things is rare in a
+ * shop: ratios first, then the architect scales). When even the smallest is too large, 1 to
+ * the whole number that fits. */
+export function fittingScale(factor: number, metric: boolean): Scale {
   let best: Scale | null = null;
   let bestF = 0;
-  for (const s of STANDARD_SCALES) {
+  for (const s of metric ? METRIC_SCALES : STANDARD_SCALES) {
     const f = scaleFactor(s)!;
     if (f <= factor * (1 + 1e-9) && f > bestF) {
       best = s;
