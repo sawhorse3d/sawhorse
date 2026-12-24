@@ -502,3 +502,27 @@ test("a right-drag pans the paper, and on macOS a Control+drag does too; neither
     expect((await render(page))!.viewports, how).toHaveLength(0);
   }
 });
+
+test("Escape in a sheet tab's menu closes only the menu; the next one clears the selection (#213)", async ({ page }) => {
+  await openShz(page, await goldenShz("sheet"), 9, "sheet.shz");
+  await sheetsMode(page);
+  await expect.poll(async () => (await render(page))?.items.length).toBe(8);
+  await page.keyboard.press("Control+a");
+  await expect.poll(async () => (await selection(page)).length).toBe(8);
+  const menu = page.getByRole("menu", { name: "Sheet", exact: true });
+  await page.locator('.sheet-tabs [role="tab"][data-sheet="Bookshelf"]').click({ button: "right" });
+  await expect(menu).toBeVisible();
+  // Heard by a listener after the menu's: only a key the menu let through.
+  const keys = await page.evaluateHandle(() => {
+    const seen: string[] = [];
+    window.addEventListener("keydown", (e) => seen.push(e.key));
+    return seen;
+  });
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  expect(await keys.jsonValue()).toEqual([]);
+  expect(await selection(page)).toHaveLength(8);
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await selection(page)).length).toBe(0);
+  expect(await keys.jsonValue()).toEqual(["Escape"]);
+});

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SheetRow } from "../kernel/sheetTypes";
+import { checkMenuEscape } from "../test/menuEscape";
 import { newSetup } from "./paper";
 import { SheetsPane, setupOf, viewportScaleFor, type SheetsPaneProps } from "./SheetsPane";
 import { ModeSwitch, SheetTabs } from "./SheetTabs";
@@ -244,6 +245,13 @@ describe("Sheets pane", () => {
 });
 
 describe("Sheet tabs", () => {
+  it("Escape closes only the sheet menu and the next Escape reaches the app (#213)", () => {
+    const go = vi.fn();
+    render(<SheetTabs lead={null} sheets={[sheet()]} active={1} onGo={go} onAdd={vi.fn()} onRename={vi.fn()} onMove={vi.fn()} onDelete={vi.fn()} />);
+    checkMenuEscape(screen.getByRole("tab", { name: "Bookshelf" }), "Sheet");
+    expect(go).not.toHaveBeenCalled();
+  });
+
   it("switches mode, shows, adds, renames and moves sheets", () => {
     const onMode = vi.fn();
     const go = vi.fn();

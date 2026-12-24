@@ -41,12 +41,18 @@ export function SheetTabs({ lead, sheets, active, onGo, onAdd, onRename, onMove,
       if (ref.current && e.target instanceof Node && ref.current.contains(e.target)) return;
       setMenu(null);
     };
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setMenu(null);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // Only the menu closes: Escape does not also clear the selection or drop the tool.
+      e.stopPropagation();
+      e.preventDefault();
+      setMenu(null);
+    };
     window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", esc);
+    window.addEventListener("keydown", esc, true);
     return () => {
       window.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", esc);
+      window.removeEventListener("keydown", esc, true);
     };
   }, [menu]);
   const index = (id: number) => sheets.findIndex((s) => s.id === id);
