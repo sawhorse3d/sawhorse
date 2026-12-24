@@ -5,7 +5,8 @@
 //!   faces removed (edges are sampled and each sample is ray-cast back to the eye through
 //!   a BVH of the model's triangles). A parallel view is drawn **to scale** in millimetres
 //!   (`width`/`height` in `mm`, 1 mm on paper = 1 mm in the model), so it prints or imports
-//!   at true size; a perspective view is drawn in pixels.
+//!   at true size; a perspective view is drawn in pixels, and
+//!   of an edge that passes the eye the part in front of it is drawn.
 //!
 //!   The drawing follows the document's edge style (lane 10): no edges when they are off;
 //!   every edge, front and back, for the wireframe and X-ray face styles; profiles
@@ -22,7 +23,7 @@ use sawhorse_inference::bvh::Bvh;
 use sawhorse_inference::geom::Aabb;
 use sawhorse_kernel::Model;
 
-use crate::{ExportError, MM_PER_M, Scope, dxf::normalised_rings};
+use crate::{ExportError, MM_PER_M, Scope, drawing::clip_params, dxf::normalised_rings};
 
 /// An edge to draw, with the outward normals of the faces that meet at it (zero: none), and
 /// whether it is soft (drawn only where it is the outline, lane 23b).
@@ -49,6 +50,9 @@ pub struct ViewSpec {
     pub width: f64,
     pub height: f64,
 }
+
+/// Perspective: a point no further in front of the eye than this is not on the drawing.
+const NEAR: f64 = 1e-6;
 
 fn default_fov() -> f64 {
     35.0
@@ -114,7 +118,7 @@ impl Camera {
         let (x, y) = if self.spec.ortho {
             (d.dot(self.r), d.dot(self.u))
         } else {
-            if depth <= 1e-6 {
+            if depth <= NEAR {
                 return None;
             }
             (d.dot(self.r) / depth, d.dot(self.u) / depth)
@@ -123,6 +127,24 @@ impl Camera {
             DVec2::new(self.w / 2.0 + x * self.scale, self.h / 2.0 - y * self.scale),
             depth,
         ))
+    }
+
+    /// Of an edge with an end behind the eye, the part in front of it and on the picture, or
+    /// no more than `margin` output units off it: as parameters along `a b`, `None` when there
+    /// is none. Near the eye an edge runs thousands of pictures out, so it is cut at the
+    /// picture and not only at the eye (#218).
+    fn in_picture(&self, a: DVec3, b: DVec3, margin: f64) -> Option<(f64, f64)> {
+        let side = |half: f64, across: DVec3| (self.eye, self.f * (half + margin) + across);
+        let (r, u) = (self.r * self.scale, self.u * self.scale);
+        let planes = [
+            // Twice `NEAR`, so that rounding leaves the cut end one `project` takes.
+            (self.eye + self.f * (2.0 * NEAR), self.f),
+            side(self.w / 2.0, r),
+            side(self.w / 2.0, -r),
+            side(self.h / 2.0, u),
+            side(self.h / 2.0, -u),
+        ];
+        clip_params(a, b, &planes)
     }
 
     /// Unit direction from `p` back towards the eye.
@@ -299,8 +321,25 @@ pub fn view(model: &Model, scope: &Scope, spec: &ViewSpec) -> Result<String, Exp
         0.0
     };
     let tip = 4.0 * stroke * 4.0;
-    for (a, b, n, soft) in edges {
-        let (Some((pa, _)), Some((pb, _))) = (cam.project(a), cam.project(b)) else {
+    for (mut a, mut b, n, soft) in edges {
+        // An edge that passes the eye is drawn from what is on the picture (#218). There is room
+        // round it for a tick or an extension that reaches in from an end just off it, and, as a
+        // tick is at most a third of what is drawn, for one that runs out across its side.
+        let (mut whole_a, mut whole_b, mut cut) = (true, true, false);
+        if cam.project(a).is_none() || cam.project(b).is_none() {
+            let Some((t0, t1)) = cam.in_picture(a, b, 2.0 * tip) else {
+                continue;
+            };
+            (whole_a, whole_b, cut) = (t0 == 0.0, t1 == 1.0, true);
+            let whole = (a, b);
+            if !whole_a {
+                a = whole.0.lerp(whole.1, t0);
+            }
+            if !whole_b {
+                b = whole.0.lerp(whole.1, t1);
+            }
+        }
+        let (Some((pa, za)), Some((pb, zb))) = (cam.project(a), cam.project(b)) else {
             continue;
         };
         if soft && !crate::soft_outline(n, cam.to_eye(a.lerp(b, 0.5))) {
@@ -345,14 +384,19 @@ pub fn view(model: &Model, scope: &Scope, spec: &ViewSpec) -> Result<String, Exp
             }
         };
         for k in 0..=steps {
-            let t = k as f64 / steps as f64;
+            let mut t = k as f64 / steps as f64;
+            if cut {
+                // Evenly spaced on the drawing: evenly along the edge, the samples nearest the
+                // eye would be far apart on it.
+                t = t * za / (zb + t * (za - zb));
+            }
             let p = a.lerp(b, t);
             let Some((q, _)) = cam.project(p) else {
                 continue;
             };
             if visible(p) {
                 if run.is_none() {
-                    run = Some((q, k == 0));
+                    run = Some((q, k == 0 && whole_a));
                 }
             } else if let Some((s, from_start)) = run.take() {
                 if s.distance(last) > 1e-9 {
@@ -366,7 +410,7 @@ pub fn view(model: &Model, scope: &Scope, spec: &ViewSpec) -> Result<String, Exp
             if s.distance(last) > 1e-9 {
                 runs += 1;
             }
-            emit(s, from_start, last, true, &mut paths);
+            emit(s, from_start, last, whole_b, &mut paths);
         }
     }
     let mut out = String::new();

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FAMILIES, rng } from "../src/io/corpus/models";
+import { buildShz, openShz } from "./shz";
 import { answerUnsaved, IN, near, solids, unsavedDialog, type Solid, type V3 } from "./helpers";
 
 // Lane 6: the File menu, import, export, save and open, drag-and-drop, on the production
@@ -262,6 +263,33 @@ test("over unsaved changes, Open and New wait for the answer: Cancel keeps the m
   await expect(page).toHaveTitle("parts - Sawhorse");
   // The browser's own confirm was never used.
   expect(natives).toEqual([]);
+});
+
+test("the 3D view saved as SVG from inside a room has the edges that pass the eye (#218)", async ({ page }) => {
+  // Four walls 2.4 m high, and a scene looking along them from inside.
+  const shz = await buildShz((apply) => {
+    apply({ op: "add_rectangle", sketch: 1, x: 0, y: 0, w: 4, h: 3 });
+    apply({ op: "add_rectangle", sketch: 1, x: 0.2, y: 0.2, w: 3.6, h: 2.6 });
+    apply({ op: "extrude", sketch: 1, region: 1, distance: 2.4 });
+    apply({ op: "add_scene", scene: { name: "Inside", eye: [1, 1.5, 1.2], target: [3.8, 1.5, 1.2], up: [0, 0, 1], fov: 60, parallel: false } });
+  });
+  await openShz(page, shz, 1, "room.shz");
+  await page.locator(".scenes").getByRole("tab", { name: "Inside" }).click();
+  await expect(page.locator("#hint")).toContainText("Scene 'Inside'");
+  const file = await download(page, () => menu(page, "File", "Export", "SVG drawing of this view…"));
+  expect(file.name).toBe("room.svg");
+  const svg = file.bytes.toString("utf8");
+  const [w, h] = svg.match(/viewBox="0 0 (\S+) (\S+)"/)!.slice(1).map(Number);
+  const lines = [...svg.matchAll(/M(\S+) (\S+?)L(\S+) ([\d.-]+)/g)].map((m) => m.slice(1).map(Number));
+  const inside = (x: number, y: number) => x > 0 && x < w && y > 0 && y < h;
+  // From each corner of the far wall, 2.8 m off, a line runs out to the edge of the picture.
+  const k = h / 2 / Math.tan(Math.PI / 6) / 2.8;
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const [cx, cy] = [w / 2 + sx * 1.3 * k, h / 2 + sy * 1.2 * k];
+    const from = lines.filter(([a, b, c, d]) => [[a, b, c, d], [c, d, a, b]].some(([x, y, u, v]) => Math.hypot(x - cx, y - cy) < 0.01 && !inside(u, v)));
+    expect(from.length, `${cx} ${cy} in ${JSON.stringify(lines)}`).toBeGreaterThan(0);
+  }
+  await page.screenshot({ path: "test-results/view-svg-218.png" });
 });
 
 test("drag and drop: an SVG becomes sketch regions on the ground", async ({ page }) => {

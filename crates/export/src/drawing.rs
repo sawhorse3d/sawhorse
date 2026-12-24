@@ -322,7 +322,7 @@ fn clip_segment(a: DVec3, b: DVec3, planes: &[Keep]) -> Option<(DVec3, DVec3)> {
 }
 
 /// The part of the segment `a b` on the kept side of every plane, as parameters along it.
-fn clip_params(a: DVec3, b: DVec3, planes: &[Keep]) -> Option<(f64, f64)> {
+pub(crate) fn clip_params(a: DVec3, b: DVec3, planes: &[Keep]) -> Option<(f64, f64)> {
     let (mut t0, mut t1) = (0.0f64, 1.0f64);
     for (o, n) in planes {
         let (da, db) = ((a - *o).dot(*n), (b - *o).dot(*n));
