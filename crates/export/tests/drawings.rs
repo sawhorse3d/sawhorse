@@ -4,7 +4,7 @@
 
 use glam::{DVec2, DVec3};
 use sawhorse_export::drawing::{
-    CameraSpec, DrawOptions, Drawing, LineKind, StdView, ViewSource, draw, draw_scene,
+    CameraSpec, DrawOptions, Drawing, Line, LineKind, StdView, ViewSource, draw, draw_scene,
 };
 use sawhorse_export::table::cut_table;
 use sawhorse_kernel::Document;
@@ -1340,10 +1340,7 @@ fn issue_193_every_golden_leaned_a_little_draws_as_it_does_square_on() {
                 let there = dots(&d);
                 views += 1;
                 assert_eq!(undrawn(&at, &d), 0, "{name} {v:?} {by:?}: lines lost");
-                // (With no face to size it by, a square view draws nothing.)
-                if !square.lines.is_empty() {
-                    assert_eq!(undrawn(&there, &square), 0, "{name} {v:?} {by:?}");
-                }
+                assert_eq!(undrawn(&there, &square), 0, "{name} {v:?} {by:?}");
                 if whole {
                     assert_eq!(covered(&m, &d, &there), 0, "{name} {v:?} {by:?}");
                 }
@@ -1868,4 +1865,259 @@ fn issue_214_random_eyes_beside_a_cut() {
     let met = [front, cut, behind, split, holes, points[0], points[1]];
     let least = [2000, 2000, 2000, 200, 400, 20_000, 5000];
     assert!(met.iter().zip(least).all(|(n, k)| *n >= k), "{met:?}");
+}
+
+/// The ground rectangle `[x, y, w, h]` with nothing pulled from it.
+fn rectangle([x, y, w, h]: [f64; 4]) -> Model {
+    let mut m = Model::with_ground_sketch();
+    let op = Op::AddRectangle {
+        sketch: 1,
+        x,
+        y,
+        w,
+        h,
+    };
+    m.apply(&op).unwrap();
+    m
+}
+
+/// `mesh` (an import item) on its own.
+fn imported(mesh: serde_json::Value) -> Model {
+    let mut m = Model::with_ground_sketch();
+    let import = serde_json::json!({ "op": "import", "items": [mesh] });
+    m.apply(&serde_json::from_value(import).unwrap()).unwrap();
+    m
+}
+
+/// The drawing's lines as pairs of model points to the micrometre, each pair and the pairs
+/// in order.
+fn model_lines(lines: &[([f64; 3], [f64; 3])]) -> Vec<[[i64; 3]; 2]> {
+    let um = |p: [f64; 3]| p.map(|x| (x * 1e6).round() as i64);
+    let mut out: Vec<[[i64; 3]; 2]> = lines
+        .iter()
+        .map(|&(a, b)| {
+            let mut l = [um(a), um(b)];
+            l.sort_unstable();
+            l
+        })
+        .collect();
+    out.sort_unstable();
+    out
+}
+
+fn drawn(d: &Drawing) -> Vec<[[i64; 3]; 2]> {
+    model_lines(&d.lines.iter().map(|l| (l.a3, l.b3)).collect::<Vec<_>>())
+}
+
+#[test]
+fn issue_207_a_sketch_on_its_own_draws_its_lines() {
+    let m = rectangle([0.5, 0.2, 0.7, 0.3]);
+    let c = [[0.5, 0.2], [1.2, 0.2], [1.2, 0.5], [0.5, 0.5]].map(|[x, y]| [x, y, 0.0]);
+    let sides = [(c[0], c[1]), (c[1], c[2]), (c[2], c[3]), (c[3], c[0])];
+    let along_x = [sides[0], sides[2]];
+    let along_y = [sides[1], sides[3]];
+    // From above, below and at an angle, all four; square on from a side, the two that are
+    // not seen end-on.
+    for (view, want) in [
+        (StdView::Top, &sides[..]),
+        (StdView::Bottom, &sides[..]),
+        (StdView::Iso, &sides[..]),
+        (StdView::Front, &along_x[..]),
+        (StdView::Back, &along_x[..]),
+        (StdView::Left, &along_y[..]),
+        (StdView::Right, &along_y[..]),
+    ] {
+        let d = seen(&m, &std(view));
+        assert_eq!(drawn(&d), model_lines(want), "{view:?}");
+        assert!(d.lines.iter().all(|l| l.kind == LineKind::Edge), "{view:?}");
+    }
+    let b = seen(&m, &std(StdView::Top)).bounds.unwrap();
+    assert!((b[2] - b[0] - 0.7).abs() < 1e-12 && (b[3] - b[1] - 0.3).abs() < 1e-12);
+    // Through the 3D view's camera, in perspective.
+    let camera = CameraSpec {
+        eye: [2.0, -3.0, 1.5],
+        target: [0.8, 0.3, 0.0],
+        up: [0.0, 0.0, 1.0],
+        parallel: false,
+        fov: 35.0,
+    };
+    let d = seen(&m, &ViewSource::Camera { camera });
+    assert_eq!(drawn(&d), model_lines(&sides));
+    // Nothing at all still draws nothing.
+    let d = seen(&Model::with_ground_sketch(), &std(StdView::Top));
+    assert!(d.lines.is_empty() && d.bounds.is_none());
+}
+
+#[test]
+fn issue_207_a_flat_open_mesh_seen_edge_on_draws_its_line() {
+    let corners = [
+        [1.0, 0.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [1.0, 1.0, 0.5],
+        [1.0, 0.0, 0.5],
+    ];
+    let m = imported(serde_json::json!({
+        "name": "Sheet", "positions": corners, "faces": [[[0, 1, 2, 3]]],
+    }));
+    let front = [(corners[1], corners[2]), (corners[3], corners[0])];
+    let top = [(corners[0], corners[1]), (corners[2], corners[3])];
+    assert_eq!(drawn(&seen(&m, &std(StdView::Front))), model_lines(&front));
+    assert_eq!(drawn(&seen(&m, &std(StdView::Top))), model_lines(&top));
+    // Loose lines alone (a drawing brought in with no faces).
+    let m = imported(serde_json::json!({
+        "name": "Lines", "positions": corners, "faces": [], "lines": [[0, 1], [1, 2]],
+    }));
+    let want = [(corners[0], corners[1]), (corners[1], corners[2])];
+    assert_eq!(drawn(&seen(&m, &std(StdView::Right))), model_lines(&want));
+}
+
+#[test]
+fn issue_207_a_line_far_past_the_faces_does_not_change_theirs() {
+    // A panel half a millimetre thick, and a sketch line from it out to 9 km. A size taken
+    // from the line too would leave out every piece under 0.9 mm: the panel's short edges.
+    let alone = board([0.0, 0.0], [0.4, 0.3, 5e-4]);
+    let with_line = |m: &Model| {
+        let mut m = m.clone();
+        m.apply(&Op::Draw {
+            target: sawhorse_kernel::model::DrawTarget::Sketch { sketch: 1 },
+            points: vec![[0.5, 0.0, 0.0], [9e3, 0.0, 0.0]],
+            closed: false,
+            curve: None,
+        })
+        .unwrap();
+        m
+    };
+    let beside = with_line(&alone);
+    for view in SQUARE.into_iter().chain([StdView::Iso]) {
+        let of = |m: &Model| draw(m, &std(view), &DrawOptions { hidden: true }).unwrap();
+        let (want, got) = (of(&alone), of(&beside));
+        let panel: Vec<_> = got.lines.iter().filter(|l| l.src.is_some()).collect();
+        assert_eq!(panel, want.lines.iter().collect::<Vec<_>>(), "{view:?}");
+        let short = |l: &&Line| (l.a3[2] - l.b3[2]).abs() > 4e-4;
+        let upright = !matches!(view, StdView::Top | StdView::Bottom);
+        assert_eq!(want.lines.iter().any(|l| short(&l)), upright, "{view:?}");
+    }
+    // One face is enough: an open sheet as thin, seen face-on.
+    let sheet = imported(serde_json::json!({
+        "name": "Sheet",
+        "positions": [[0.0, 0.0, 0.0], [0.4, 0.0, 0.0], [0.4, 0.0, 5e-4], [0.0, 0.0, 5e-4]],
+        "faces": [[[0, 1, 2, 3]]],
+    }));
+    let front = std(StdView::Front);
+    let mut got = seen(&with_line(&sheet), &front).lines;
+    got.retain(|l| l.a3[0].max(l.b3[0]) < 0.45);
+    assert_eq!(got.len(), 4, "{got:?}");
+    assert_eq!(got, seen(&sheet, &front).lines);
+}
+
+#[test]
+fn issue_207_a_small_sketch_far_from_the_origin_draws_its_lines() {
+    // A 5 mm square out to near the 10 km a sketch can hold.
+    for at in [0.0, 1.0, 1e3, -9.9e3] {
+        let m = rectangle([at, 0.5 * at, 5e-3, 5e-3]);
+        for (view, want) in [
+            (StdView::Top, 4),
+            (StdView::Iso, 4),
+            (StdView::Front, 2),
+            (StdView::Left, 2),
+        ] {
+            let d = seen(&m, &std(view));
+            assert_eq!(d.lines.len(), want, "{at} {view:?}: {:?}", d.lines);
+        }
+    }
+}
+
+#[test]
+fn issue_207_a_sketch_on_its_own_is_sized_by_its_lines_on_the_drawing() {
+    // Half a millimetre wide and 9.9 km behind the origin: from the front it is a small
+    // drawing, and how far back it is does not count.
+    let m = rectangle([0.0, 9.9e3, 5e-4, 5e-4]);
+    assert_eq!(seen(&m, &std(StdView::Front)).lines.len(), 2);
+    // A line 0.05 mm long, then one on to 1 km: beside that length no scale shows the short
+    // one, as with faces. Both ends of a line count: the short one alone is drawn.
+    let line = |points: Vec<[f64; 3]>| {
+        let mut m = Model::with_ground_sketch();
+        m.apply(&Op::Draw {
+            target: sawhorse_kernel::model::DrawTarget::Sketch { sketch: 1 },
+            points,
+            closed: false,
+            curve: None,
+        })
+        .unwrap();
+        seen(&m, &std(StdView::Top)).lines.len()
+    };
+    let points = [[0.0; 3], [5e-5, 0.0, 0.0], [1e3, 1.0, 0.0]];
+    assert_eq!(line(points[..2].to_vec()), 1);
+    assert_eq!(line(points.to_vec()), 1);
+    assert_eq!(line(points.iter().rev().copied().collect()), 1);
+}
+
+#[test]
+fn issue_207_a_sketch_draws_with_the_solids_beside_it_hidden() {
+    // The solid hidden itself, or its tag hidden by a scene: no face shows, the sketch does.
+    let mut m = rectangle([2.0, 0.0, 0.7, 0.3]);
+    let alone = seen(&m, &std(StdView::Top));
+    assert_eq!(alone.lines.len(), 4);
+    add_board(&mut m, [0.0, 0.0], [0.5, 0.4, 0.02]);
+    let apply = |m: &mut Model, op: serde_json::Value| {
+        m.apply(&serde_json::from_value(op).unwrap()).unwrap();
+    };
+    apply(
+        &mut m,
+        serde_json::json!({ "op": "set_tag", "object": 1, "tag": "Boards" }),
+    );
+    let scene = serde_json::json!({
+        "name": "Plan",
+        "eye": [0.0, 0.0, 5.0],
+        "target": [0.0, 0.0, 0.0],
+        "up": [0.0, 1.0, 0.0],
+        "hidden_tags": ["Boards"],
+    });
+    apply(
+        &mut m,
+        serde_json::json!({ "op": "add_scene", "scene": scene }),
+    );
+    let top = std(StdView::Top);
+    let opts = DrawOptions::default();
+    assert_eq!(draw(&m, &top, &opts).unwrap().lines.len(), 8);
+    let by_scene = draw_scene(&m, Some("Plan"), &top, &opts).unwrap();
+    assert_eq!(drawn(&by_scene), drawn(&alone));
+    let hide =
+        serde_json::json!({ "op": "set_hidden", "items": [{ "object": 1 }], "hidden": true });
+    apply(&mut m, hide);
+    assert_eq!(drawn(&draw(&m, &top, &opts).unwrap()), drawn(&alone));
+}
+
+#[test]
+fn issue_207_a_sketch_running_past_the_eye_draws_what_is_in_front() {
+    // The eye stands over the sketch, looking along it: the near side is behind the eye, and
+    // the two long sides are cut off there.
+    let m = rectangle([-2.0, -20.0, 4.0, 40.0]);
+    let camera = CameraSpec {
+        eye: [0.0, 0.0, 1.5],
+        target: [0.0, 10.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+        parallel: false,
+        fov: 35.0,
+    };
+    let d = seen(&m, &ViewSource::Camera { camera });
+    let mut long: Vec<f64> = d
+        .lines
+        .iter()
+        .map(|l| DVec3::from_array(l.a3).distance(DVec3::from_array(l.b3)))
+        .collect();
+    long.sort_by(f64::total_cmp);
+    assert_eq!(long.len(), 3, "{:?}", d.lines);
+    assert!((long[0] - 4.0).abs() < 1e-6, "{long:?}");
+    assert!(long[1] > 20.0 && long[2] > 20.0, "{long:?}");
+}
+
+#[test]
+fn issue_207_the_golden_views_with_no_face_showing_are_drawn() {
+    // The solids of `import_mixed` are on a hidden tag, and its open ramp is edge-on from
+    // the left and the right: the only two of the goldens' standard views main drew blank.
+    let m = golden("import_mixed");
+    for view in [StdView::Left, StdView::Right] {
+        assert_eq!(seen(&m, &std(view)).lines.len(), 5, "{view:?}");
+    }
 }

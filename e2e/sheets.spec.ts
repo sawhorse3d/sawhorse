@@ -450,6 +450,48 @@ test("a perspective view from inside a cut room is drawn on a sheet, its cut fac
   expect(await restarted()).toBeNull();
 });
 
+test("a sketch on its own draws its lines in a view, to scale (#207)", async ({ page }) => {
+  test.setTimeout(60_000);
+  const [width, depth] = [30 * IN, 16 * IN];
+  const shz = await buildShz((apply) => apply({ op: "add_rectangle", sketch: 1, x: 0, y: 0, w: width, h: depth }));
+  await openShz(page, shz, 0, "sketch.shz");
+  await sheetsMode(page);
+  await page.getByRole("button", { name: "Add a sheet", exact: true }).first().click();
+  // The lengths in the model of the lines a view draws (its caption has a line of its own, under it).
+  const place = async (shows: string, name: string, a: P2, b: P2) => {
+    await page.locator('.tool[data-sheet-tool="viewport"]').click();
+    await page.getByRole("combobox", { name: "Shows" }).selectOption(shows);
+    await drag(page, a, b);
+    await expect(hint(page)).toContainText(`Viewport: ${name} at 1:8.`);
+    const r = (await render(page))!;
+    const v = r.viewports[r.viewports.length - 1];
+    const item = r.items.find((i) => i.id === v.id)!;
+    const [x, y, w, h] = v.rect;
+    const inside = (p: P2) => p[0] > x && p[0] < x + w && p[1] > y && p[1] < y + h;
+    const lines = (r.prims.slice(item.prims[0], item.prims[1]).filter((p) => p.p === "line") as unknown as { a: P2; b: P2 }[]).filter((l) => inside(l.a) && inside(l.b));
+    return lines.map((l) => Math.hypot(l.a[0] - l.b[0], l.a[1] - l.b[1]) / v.factor).sort((m, n) => m - n);
+  };
+  const near = (want: number[]) => want.map((x) => expect.closeTo(x, 6));
+  expect(await place("std:top", "Top (plan)", [0.75 * IN, 0.75 * IN], [5 * IN, 3.75 * IN])).toEqual(near([depth, depth, width, width]));
+  // From the front it is a line: its near and far sides, one over the other.
+  expect(await place("std:front", "Front", [0.75 * IN, 4.5 * IN], [5 * IN, 6.5 * IN])).toEqual(near([width, width]));
+  // A dimension snaps to the sketch's corners and reads its true width.
+  const top = (await render(page))!.viewports[0];
+  await page.locator('.tool[data-sheet-tool="dimension"]').click();
+  await page.getByRole("radio", { name: "Horizontal", exact: true }).click();
+  for (const m of [[0, 0, 0], [width, 0, 0]] as V3[]) {
+    const c = await modelClient(page, top, m);
+    await page.mouse.move(c[0] + 2, c[1] - 2, { steps: 3 });
+    await expect(page.locator(".sh-snap")).toBeAttached();
+    await page.mouse.click(c[0] + 2, c[1] - 2);
+  }
+  await expect(hint(page)).toContainText("where the dimension line goes");
+  const at = await client(page, [top.rect[0] + top.rect[2] / 2, top.rect[1] + top.rect[3] - 0.1 * IN]);
+  await page.mouse.click(at[0], at[1]);
+  await expect.poll(async () => (await render(page))?.items.filter((i) => i.kind === "dimension").map((i) => i.text)).toEqual(['30"']);
+  await page.screenshot({ path: "test-results/sheets-sketch-alone.png" });
+});
+
 test("off a Mac a right-drag pans the paper too, and a Ctrl+drag is still the tool's drag (#42)", async ({ page }) => {
   // The platform as it is (Windows here, Linux in CI): nothing is said about it.
   await ready(page);
