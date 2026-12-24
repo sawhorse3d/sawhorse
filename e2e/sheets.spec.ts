@@ -411,6 +411,45 @@ test("a board turned 30 degrees and back draws all four of its lines in a view (
   expect(new Set(corners).size).toBe(4);
 });
 
+test("a perspective view from inside a cut room is drawn on a sheet, its cut faces filled (#214)", async ({ page }) => {
+  test.setTimeout(90_000);
+  type Fill = { p: string; rings?: P2[][] };
+  // Four walls cut level at 1.2 m, and a scene looking over the cut from inside them: the wall
+  // behind the eye is cut too. The sheet's one view is the front.
+  const shz = await buildShz((apply) => {
+    apply({ op: "add_rectangle", sketch: 1, x: 0, y: 0, w: 4, h: 3 });
+    apply({ op: "add_rectangle", sketch: 1, x: 0.15, y: 0.15, w: 3.7, h: 2.7 });
+    apply({ op: "extrude", sketch: 1, region: 1, distance: 2.4 });
+    apply({ op: "add_section", origin: [2, 1.5, 1.2], normal: [0, 0, -1] });
+    apply({ op: "add_scene", scene: { name: "Inside", eye: [1, 0.8, 1.6], target: [3.5, 2.2, 1.2], up: [0, 0, 1], fov: 60, parallel: false, sections: { active: [1] } } });
+    apply({ op: "add_sheet", setup: { name: "Room", paper: { kind: "letter" }, landscape: true, margins: [0.0127, 0.0127, 0.0127, 0.0127], units: "inches", grid: 0.003175, format: { kind: "fraction", den: 16 } } });
+    apply({ op: "add_sheet_item", sheet: 1, item: { kind: "viewport", rect: [0.03, 0.03, 0.18, 0.13], source: { from: "standard", view: "front" }, scale: { kind: "nts" } } });
+  });
+  const restarted = () => page.evaluate(() => (window as unknown as { __sawhorse: { lastRestart?: object } }).__sawhorse.lastRestart ?? null);
+  const fills = async () => ((await render(page))?.prims as Fill[] | undefined)?.filter((p) => p.p === "fill").map((p) => p.rings!.length);
+  await openShz(page, shz, 1, "room.shz");
+  await page.locator(".scenes").getByRole("tab", { name: "Inside" }).click();
+  await expect(hint(page)).toContainText("Scene 'Inside'");
+  await sheetsMode(page);
+  await expect.poll(fills).toEqual([]);
+  // The front view takes the 3D view's camera: one cut face, its hole open.
+  const c = await client(page, [0.12, 0.095]);
+  await page.mouse.click(c[0], c[1]);
+  await expect.poll(() => selection(page)).toEqual([1]);
+  await page.getByRole("button", { name: "Use 3D view" }).click();
+  await expect(hint(page)).toContainText("Viewport shows the 3D view (perspective: not to scale)");
+  await expect.poll(fills).toEqual([2]);
+  await page.screenshot({ path: "test-results/sheets-214.png" });
+  // The same from the scene, on the same sheet.
+  await page.getByRole("combobox", { name: "Shows" }).selectOption("scene:Inside");
+  await expect.poll(async () => (await render(page))?.viewports.length).toBe(1);
+  await expect.poll(fills).toEqual([2]);
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  await expect.poll(fills).toEqual([]);
+  expect(await restarted()).toBeNull();
+});
+
 test("off a Mac a right-drag pans the paper too, and a Ctrl+drag is still the tool's drag (#42)", async ({ page }) => {
   // The platform as it is (Windows here, Linux in CI): nothing is said about it.
   await ready(page);

@@ -4,6 +4,14 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (lane 126, 2026-12-23)
+
+- **A sheet can show a perspective view whose section passes the eye** ([#214](https://github.com/sawhorse3d/sawhorse/issues/214)): a room cut level at half its height, say, seen from inside it, above the cut. The sheet stayed blank, with everything else on it, and the status line said "The kernel stopped (unreachable) and was restarted from your last step".
+- It happened with **Use 3D view**, with a scene picked under **Shows** and with a new view of such a scene. The model was not harmed and Undo brought the sheet back, but the view was in the document: showing the sheet again, or opening the saved file and its sheet, stopped the kernel again, and the fourth time in half a minute it asked for the page to be reloaded. Such a file opens and draws now.
+- The cause, in `crates/export/src/drawing.rs`: in perspective, lines and faces were cut off a millimetre in front of the eye, and the filled cut faces were not. They are now, holes and all; a cut face behind the eye is left out.
+- Not changed: a cut face wholly in front of the eye, which draws point for point as before; parallel views; the lines of any view; the file format; any word the app shows. A perspective view is still fitted to all its lines, and those that pass the eye reach far out, with a section or without, so in a view from inside a room the far end of the room comes out very small.
+- Tests: `crates/export/tests/drawings.rs` (7 new: a cut face partly and wholly behind the eye, with a hole cut through, cut in two, wholly in front with the hashes from before, whole in a parallel view from inside the cut, and 4,000 seeded random views whose filled area and points are checked against the cut face's triangles), `crates/export/src/drawing.rs` (1 new: rings that only touch the cut-off), `e2e/sheets.spec.ts` (1 new: Use 3D view and the scene from inside a cut room).
+
 ### Added (metric scales on sheets, a pull request from @aramshaw, 2026-12-23)
 
 - **In a document in mm, cm or m, a view on a sheet can be at 1:5, 1:10, 1:20 or 1:50, and a new view comes in at a metric scale** ([#208](https://github.com/sawhorse3d/sawhorse/pull/208), from @aramshaw; [#195](https://github.com/sawhorse3d/sawhorse/issues/195)). The Scale menu had the inch scales only, so a metric drawing came in at a scale such as 1:8 or 1:12, and 1:10 could not be picked.

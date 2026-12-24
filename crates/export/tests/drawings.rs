@@ -1352,3 +1352,520 @@ fn issue_193_every_golden_leaned_a_little_draws_as_it_does_square_on() {
     }
     assert!(views >= 600, "{views}");
 }
+
+// ---- a section's cap that passes the eye (#214) -------------------------------------------
+
+/// Perspective: nothing nearer the eye than this is drawn (`NEAR` in `drawing.rs`).
+const NEAR: f64 = 1e-3;
+
+/// A solid 1 m tall on the ground: the closed outline `outer` with `holes` through it.
+fn prism(outer: &[[f64; 2]], holes: &[&[[f64; 2]]]) -> Model {
+    use sawhorse_kernel::model::DrawTarget;
+    let mut m = Model::with_ground_sketch();
+    for ring in std::iter::once(&outer).chain(holes) {
+        m.apply(&Op::Draw {
+            target: DrawTarget::Sketch { sketch: 1 },
+            points: ring.iter().map(|p| [p[0], p[1], 0.0]).collect(),
+            closed: true,
+            curve: None,
+        })
+        .unwrap();
+    }
+    // The first region is the outline's, its holes taken out of it.
+    m.apply(&Op::Extrude {
+        sketch: 1,
+        region: 1,
+        distance: 1.0,
+    })
+    .unwrap();
+    m
+}
+
+fn corners(x: [f64; 2], y: [f64; 2]) -> [[f64; 2]; 4] {
+    [[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]]
+}
+
+/// Four walls 0.2 m thick round a floor 3.6 m by 2.6 m, as a room.
+fn room() -> Model {
+    prism(
+        &corners([0.0, 4.0], [0.0, 3.0]),
+        &[&corners([0.2, 3.8], [0.2, 2.8])],
+    )
+}
+
+/// `m` cut by an active section plane.
+fn cut_by(m: &Model, origin: [f64; 3], normal: [f64; 3]) -> Model {
+    let mut m = m.clone();
+    m.apply(&Op::AddSection {
+        origin,
+        normal,
+        name: None,
+        active: true,
+        hidden: false,
+    })
+    .unwrap();
+    m
+}
+
+/// `m` cut level at half its metre, what is above taken away: looking down at the cap.
+fn level(m: &Model) -> Model {
+    cut_by(m, [0.0, 0.0, 0.5], [0.0, 0.0, -1.0])
+}
+
+fn persp(eye: [f64; 3], target: [f64; 3]) -> ViewSource {
+    ViewSource::Camera {
+        camera: CameraSpec {
+            eye,
+            target,
+            up: [0.0, 0.0, 1.0],
+            parallel: false,
+            fov: 35.0,
+        },
+    }
+}
+
+/// Even-odd, as the canvas, the SVG and the PDF fill: `p` in `rings`.
+fn filled_at(rings: &[Vec<[f64; 2]>], p: DVec2) -> bool {
+    let mut odd = false;
+    for r in rings {
+        for (i, a) in r.iter().enumerate() {
+            let b = r[(i + 1) % r.len()];
+            if (a[1] > p.y) != (b[1] > p.y)
+                && p.x < a[0] + (p.y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+            {
+                odd = !odd;
+            }
+        }
+    }
+    odd
+}
+
+/// The area of a fill: its outer ring less its holes (they run the other way round).
+fn fill_area(rings: &[Vec<[f64; 2]>]) -> f64 {
+    let ring = |r: &Vec<[f64; 2]>| {
+        let o = DVec2::from_array(r[0]);
+        let from = |k: usize| DVec2::from_array(r[k]) - o;
+        (1..r.len() - 1)
+            .map(|k| from(k).perp_dot(from(k + 1)) / 2.0)
+            .sum::<f64>()
+    };
+    rings.iter().map(ring).sum::<f64>().abs()
+}
+
+/// The caps of every active section of `m` as triangles in the model.
+fn cap_triangles(m: &Model) -> Vec<[DVec3; 3]> {
+    let mut out = Vec::new();
+    for (id, s) in m.sections() {
+        if s.active {
+            let (p, ts) = m.section_cut(id).unwrap().triangles();
+            out.extend(ts.iter().map(|t| t.map(|i| p[i as usize])));
+        }
+    }
+    out
+}
+
+/// The area on the drawing of the parts of `tris` further than `NEAR` in front of the eye,
+/// worked out triangle by triangle and not by the drawing's own code.
+fn seen_area(d: &Drawing, tris: &[[DVec3; 3]]) -> f64 {
+    let f = &d.frame;
+    let [e, r, u, n] = [f.eye, f.right, f.up, f.forward].map(DVec3::from_array);
+    let on_paper = |p: DVec3| {
+        let q = p - e;
+        DVec2::new(q.dot(r), q.dot(u)) * (f.scale / q.dot(n))
+    };
+    let area = |a: DVec3, b: DVec3, c: DVec3| {
+        let [a, b, c] = [a, b, c].map(on_paper);
+        ((b - a).perp_dot(c - a) / 2.0).abs()
+    };
+    let ahead = |p: DVec3| (p - e).dot(n) - NEAR;
+    // Where the edge from `a` to `b` meets the near plane.
+    let meet = |a: DVec3, b: DVec3| a.lerp(b, ahead(a) / (ahead(a) - ahead(b)));
+    tris.iter()
+        .map(|t| {
+            let (front, back): (Vec<DVec3>, Vec<DVec3>) = t.iter().partition(|p| ahead(**p) > 0.0);
+            match (&front[..], &back[..]) {
+                ([a, b, c], []) => area(*a, *b, *c),
+                ([a], [b, c]) => area(*a, meet(*a, *b), meet(*a, *c)),
+                ([a, b], [c]) => area(*a, *b, meet(*b, *c)) + area(*a, meet(*b, *c), meet(*a, *c)),
+                _ => 0.0,
+            }
+        })
+        .sum()
+}
+
+/// The drawing's rings: some, with three points or more each, all finite and in its bounds.
+fn rings_are_sound(d: &Drawing) {
+    for f in &d.fills {
+        assert!(!f.rings.is_empty());
+        let [x0, y0, x1, y1] = d.bounds.expect("a fill has bounds");
+        for r in &f.rings {
+            assert!(r.len() >= 3, "{r:?}");
+            assert!(r.iter().flatten().all(|x| x.is_finite()), "{r:?}");
+            for [x, y] in r {
+                assert!(
+                    (x0..=x1).contains(x) && (y0..=y1).contains(y),
+                    "{x} {y} not in {:?}",
+                    d.bounds
+                );
+            }
+        }
+    }
+}
+
+/// The rings of the drawing's only fill.
+fn only_fill(d: &Drawing) -> &[Vec<[f64; 2]>] {
+    assert_eq!(d.fills.len(), 1);
+    &d.fills[0].rings
+}
+
+fn close(got: f64, want: f64) {
+    assert!((got - want).abs() <= 1e-9 * want.abs(), "{got} not {want}");
+}
+
+#[test]
+fn issue_214_a_cap_partly_behind_the_eye_is_cut_off_at_the_near_plane() {
+    // Half a metre above the cap of a 2 m square, over its middle, looking level along +Y.
+    let mut m = level(&prism(&corners([-1.0, 1.0], [-1.0, 1.0]), &[]));
+    let source = persp([0.0, 0.0, 1.0], [0.0, 1.0, 1.0]);
+    let d = seen(&m, &source);
+    rings_are_sound(&d);
+    let [ring] = only_fill(&d) else {
+        panic!("{:?}", d.fills)
+    };
+    // Its far edge 1 m away, its near one a millimetre away: 1000 times as large.
+    let mut got: Vec<[i64; 2]> = ring
+        .iter()
+        .map(|p| p.map(|x| (x * 1e6).round() as i64))
+        .collect();
+    got.sort_unstable();
+    let far = [[-1_000_000, -500_000], [1_000_000, -500_000]];
+    let near = far.map(|p| p.map(|x| x * 1000));
+    assert_eq!(got, [near[0], far[0], far[1], near[1]]);
+    close(fill_area(only_fill(&d)), seen_area(&d, &cap_triangles(&m)));
+    // The cap's outline is cut off there too: the fill makes the drawing no larger.
+    m.apply(&Op::SetStyle {
+        style: Some(sawhorse_kernel::looks::Style {
+            section_fill: false,
+            ..Default::default()
+        }),
+    })
+    .unwrap();
+    let lines = seen(&m, &source);
+    assert!(lines.fills.is_empty() && lines.bounds.is_some());
+    assert_eq!(lines.bounds, d.bounds);
+}
+
+#[test]
+fn issue_214_a_cap_wholly_behind_the_eye_is_left_out() {
+    let square = level(&prism(&corners([-1.0, 1.0], [-1.0, 1.0]), &[]));
+    let ahead = persp([0.0, 2.0, 1.0], [0.0, 3.0, 1.0]);
+    let d = seen(&square, &ahead);
+    assert!(d.fills.is_empty() && d.lines.is_empty() && d.bounds.is_none());
+    // Of two caps the one in front stays.
+    let mut two = prism(&corners([-1.0, 1.0], [-1.0, 1.0]), &[]);
+    add_board(&mut two, [-0.5, 4.0], [1.0, 1.0, 1.0]);
+    let d = seen(&level(&two), &ahead);
+    rings_are_sound(&d);
+    assert_eq!(d.fills.len(), 1);
+    assert_eq!(d.fills[0].rings[0].len(), 4);
+}
+
+#[test]
+fn issue_214_a_hole_cut_through_stays_open() {
+    // In the room, above the cut, looking level at the far wall.
+    let m = level(&room());
+    let d = seen(&m, &persp([1.0, 1.0, 1.0], [2.0, 1.0, 1.0]));
+    rings_are_sound(&d);
+    assert_eq!(d.fills.len(), 1);
+    let rings = &d.fills[0].rings;
+    assert_eq!(rings.len(), 2);
+    close(fill_area(rings), seen_area(&d, &cap_triangles(&m)));
+    let at = |x: f64, y: f64| {
+        let p = d.frame.project(DVec3::new(x, y, 0.5)).unwrap();
+        filled_at(rings, p.truncate())
+    };
+    // The far wall and both side walls, up to the eye; not the floor, nor outside.
+    for [x, y] in [[3.9, 1.0], [3.9, 2.9], [2.0, 0.1], [2.0, 2.9], [1.01, 0.1]] {
+        assert!(at(x, y), "{x} {y}");
+    }
+    for [x, y] in [[3.7, 1.0], [2.0, 0.3], [2.0, 2.7], [1.01, 1.0], [4.1, 1.0]] {
+        assert!(!at(x, y), "{x} {y}");
+    }
+    // From past the hole it is gone, and what is left of the wall is whole.
+    let d = seen(&m, &persp([3.9, 1.0, 1.0], [4.9, 1.0, 1.0]));
+    rings_are_sound(&d);
+    assert_eq!(d.fills.len(), 1);
+    assert_eq!(d.fills[0].rings.len(), 1);
+    close(fill_area(only_fill(&d)), seen_area(&d, &cap_triangles(&m)));
+}
+
+#[test]
+fn issue_214_a_cap_cut_in_two_is_filled_in_both_and_not_between() {
+    // A U, its base behind the eye and its legs in front: 0.5 m wide, 1 m apart.
+    let u = [
+        [-1.0, -1.0],
+        [1.0, -1.0],
+        [1.0, 2.0],
+        [0.5, 2.0],
+        [0.5, -0.5],
+        [-0.5, -0.5],
+        [-0.5, 2.0],
+        [-1.0, 2.0],
+    ];
+    let m = level(&prism(&u, &[]));
+    let d = seen(&m, &persp([0.0, 0.0, 1.0], [0.0, 1.0, 1.0]));
+    rings_are_sound(&d);
+    assert_eq!(d.fills.len(), 1);
+    let rings = &d.fills[0].rings;
+    close(fill_area(rings), seen_area(&d, &cap_triangles(&m)));
+    for y in [0.0011, 0.01, 0.1, 1.0, 1.99] {
+        for (x, want) in [
+            (-1.1, false),
+            (-0.75, true),
+            (-0.4, false),
+            (0.0, false),
+            (0.4, false),
+            (0.75, true),
+            (1.1, false),
+        ] {
+            let p = d.frame.project(DVec3::new(x, y, 0.5)).unwrap();
+            assert_eq!(filled_at(rings, p.truncate()), want, "{x} {y}");
+        }
+    }
+}
+
+#[test]
+fn issue_214_a_cap_wholly_in_front_draws_as_before() {
+    // The drawings' hashes on main at `d40d6c7`, before the change.
+    let section = golden("section");
+    let shelves = |eye: [f64; 3]| {
+        let source = persp(eye, [0.3, 0.1, 0.9]);
+        draw_scene(
+            &section,
+            Some("Section A"),
+            &source,
+            &DrawOptions::default(),
+        )
+        .unwrap()
+    };
+    let room = level(&room());
+    let got = [
+        shelves([-2.0, -1.5, 1.4]),
+        shelves([-0.6, 0.1, 0.9]),
+        seen(&room, &persp([-3.0, -2.0, 2.5], [2.0, 1.5, 0.5])),
+        seen(&room, &persp([2.0, -0.1, 0.8], [2.0, 3.0, 0.4])),
+    ];
+    let fills = got.each_ref().map(|d| d.fills.len());
+    let hashes = got.each_ref().map(|d| d.hash.as_str());
+    assert_eq!(
+        (fills, hashes),
+        (
+            [7, 7, 1, 1],
+            [
+                "d5f6f61b7f5a1d88",
+                "31a23f676830daa9",
+                "205658b17fac5df9",
+                "e7a638792ad11262"
+            ]
+        )
+    );
+}
+
+#[test]
+fn issue_214_a_parallel_view_draws_the_cap_behind_its_eye_too() {
+    // A parallel view has no near plane. The eye is in the room, with half the cap behind it.
+    let m = level(&room());
+    let eye = DVec3::new(2.0, 1.5, 0.8);
+    for toward in [[1.0, 0.4, -0.7], [0.0, 1.0, -0.2], [-1.0, -1.0, -1.0]] {
+        let source = ViewSource::Camera {
+            camera: CameraSpec {
+                eye: eye.to_array(),
+                target: (eye + DVec3::from_array(toward)).to_array(),
+                up: [0.0, 0.0, 1.0],
+                parallel: true,
+                fov: 35.0,
+            },
+        };
+        let d = seen(&m, &source);
+        rings_are_sound(&d);
+        let forward = DVec3::from_array(d.frame.forward);
+        let c = m.section_cut(m.sections()[0].0).unwrap();
+        let cap = &c.caps[0];
+        let depths = cap
+            .outer
+            .iter()
+            .map(|p| (c.to_world(*p) - eye).dot(forward));
+        let (behind, ahead): (Vec<f64>, Vec<f64>) = depths.partition(|z| *z < 0.0);
+        assert!(!behind.is_empty() && !ahead.is_empty());
+        // Whole, point for point.
+        let want: Vec<Vec<[f64; 2]>> = std::iter::once(&cap.outer)
+            .chain(&cap.holes)
+            .map(|r| {
+                r.iter()
+                    .map(|p| d.frame.project(c.to_world(*p)).unwrap())
+                    .map(|p| p.truncate().to_array())
+                    .collect()
+            })
+            .collect();
+        assert_eq!(only_fill(&d), want);
+    }
+}
+
+/// Seeded random eyes in and around cut solids, in perspective: nothing panics, and the fills
+/// are what the caps' own triangles show, in area and at points in and round them.
+#[test]
+fn issue_214_random_eyes_beside_a_cut() {
+    let comb: Vec<[f64; 2]> = (0..4)
+        .flat_map(|k| {
+            let x = f64::from(k);
+            [[x, 3.0], [x + 0.6, 3.0], [x + 0.6, 0.4], [x + 1.0, 0.4]]
+        })
+        .take(14)
+        .chain([[3.6, 0.0], [0.0, 0.0]])
+        .collect();
+    let windows = prism(
+        &corners([0.0, 4.0], [0.0, 3.0]),
+        &[
+            &corners([0.3, 1.2], [0.4, 2.0]),
+            &[[1.5, 0.5], [2.5, 0.3], [2.1, 1.2], [2.6, 2.4], [1.6, 2.0]],
+            &corners([2.9, 3.7], [1.0, 2.9]),
+        ],
+    );
+    let shelves = golden("cutlist");
+    assert!(shelves.sections().is_empty());
+    // Each with the box its cuts and eyes are in.
+    let models = [
+        (room(), [4.0, 3.0, 1.0]),
+        (prism(&comb, &[]), [3.6, 3.0, 1.0]),
+        (windows, [4.0, 3.0, 1.0]),
+        (shelves, [0.9, 0.28, 1.8]),
+    ];
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+    let mut unit = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as f64 / (1u64 << 53) as f64
+    };
+    // Caps wholly in front, cut, wholly behind; those cut in two or more; holes cut; points.
+    let (mut front, mut cut, mut behind, mut split, mut holes) = (0, 0, 0, 0, 0);
+    let mut points = [0usize; 2];
+    for round in 0..4000 {
+        let (m, size) = &models[round % models.len()];
+        let size = DVec3::from_array(*size);
+        let mut within = |by: f64| {
+            let p = DVec3::new(unit(), unit(), unit());
+            size * (p * (1.0 + 2.0 * by) - by)
+        };
+        let origin = within(-0.1);
+        let axes = [DVec3::X, DVec3::Y, DVec3::Z];
+        let mut normal = match round / 4 % 4 {
+            3 => (within(0.0) / size - 0.5).normalize(),
+            k => axes[k],
+        };
+        let at = within(0.1);
+        // The eye on the side cut away, where the cap shows.
+        if (origin - at).dot(normal) < 0.0 {
+            normal = -normal;
+        }
+        let m = cut_by(m, origin.to_array(), normal.to_array());
+        let target = within(0.5);
+        let source = persp(at.to_array(), target.to_array());
+        let d = seen(&m, &source);
+        rings_are_sound(&d);
+
+        let (id, _) = m.sections()[0];
+        let c = m.section_cut(id).unwrap();
+        let f = DVec3::from_array(d.frame.forward);
+        let ahead = |p: DVec3| (p - (at + f * NEAR)).dot(f);
+        let mut fills = d.fills.iter();
+        for cap in &c.caps {
+            let depth =
+                |r: &Vec<[f64; 2]>| r.iter().map(|p| ahead(c.to_world(*p))).collect::<Vec<_>>();
+            let outer = depth(&cap.outer);
+            if outer.iter().all(|z| *z <= 0.0) {
+                behind += 1;
+                continue;
+            }
+            let fill = fills.next().expect("a cap in front of the eye is filled");
+            if outer.iter().all(|z| *z >= 0.0) {
+                front += 1;
+                // Point for point.
+                let want: Vec<Vec<[f64; 2]>> = std::iter::once(&cap.outer)
+                    .chain(&cap.holes)
+                    .map(|r| {
+                        let on_paper = |p| d.frame.project(c.to_world(p)).unwrap();
+                        r.iter()
+                            .map(|p| on_paper(*p).truncate().to_array())
+                            .collect()
+                    })
+                    .collect();
+                assert_eq!(fill.rings, want);
+                continue;
+            }
+            cut += 1;
+            let leaves = (0..outer.len())
+                .filter(|&i| outer[i] >= 0.0 && outer[(i + 1) % outer.len()] < 0.0)
+                .count();
+            split += usize::from(leaves > 1);
+            holes += cap
+                .holes
+                .iter()
+                .map(depth)
+                .filter(|z| z.iter().any(|z| *z > 0.0) && z.iter().any(|z| *z < 0.0))
+                .count();
+        }
+        assert!(fills.next().is_none(), "round {round}: a fill with no cap");
+
+        let tris = cap_triangles(&m);
+        let got: f64 = d.fills.iter().map(|f| fill_area(&f.rings)).sum();
+        let want = seen_area(&d, &tris);
+        let reach = d
+            .bounds
+            .map_or(0.0, |b| b.iter().fold(0.0f64, |m, x| m.max(x.abs())));
+        assert!(
+            (got - want).abs() <= 1e-9 * want + 1e-12 * reach * reach,
+            "round {round}: {got} not {want} (reach {reach})"
+        );
+        // Points of the drawing: where a line of sight through one meets a cap's triangle.
+        let [r, u] = [d.frame.right, d.frame.up].map(DVec3::from_array);
+        for k in 0..12 {
+            let p = if k < 8 {
+                // Over a point of the section's plane, in and round the solid.
+                let q = within(0.1);
+                let q = q - normal * (q - origin).dot(normal);
+                match d.frame.project(q) {
+                    Some(q) => q.truncate(),
+                    None => continue,
+                }
+            } else {
+                ((within(0.0) / size).truncate() - 0.5) * 6.0 * d.frame.scale
+            };
+            let dir = f + (r * p.x + u * p.y) / d.frame.scale;
+            let z = (origin - at).dot(normal) / dir.dot(normal);
+            let hit = at + dir * z;
+            // How far inside the triangle, as a share of it (below 0: outside).
+            let inside = |t: &[DVec3; 3]| {
+                let whole = (t[1] - t[0]).cross(t[2] - t[0]).dot(normal);
+                (0..3)
+                    .map(|i| {
+                        let (a, b) = (t[i], t[(i + 1) % 3]);
+                        (b - a).cross(hit - a).dot(normal) / whole
+                    })
+                    .fold(f64::INFINITY, f64::min)
+            };
+            let deep = tris.iter().map(inside).fold(f64::NEG_INFINITY, f64::max);
+            if deep.abs() < 1e-6 || (z - NEAR).abs() < 1e-6 {
+                continue; // on the edge
+            }
+            let want = z > NEAR && deep > 0.0;
+            let got = d.fills.iter().any(|f| filled_at(&f.rings, p));
+            assert_eq!(got, want, "round {round}: at {p}, {z} from the eye, {deep}");
+            points[usize::from(want)] += 1;
+        }
+    }
+    // Every case came up often.
+    let met = [front, cut, behind, split, holes, points[0], points[1]];
+    let least = [2000, 2000, 2000, 200, 400, 20_000, 5000];
+    assert!(met.iter().zip(least).all(|(n, k)| *n >= k), "{met:?}");
+}

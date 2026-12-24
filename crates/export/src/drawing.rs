@@ -204,7 +204,9 @@ pub struct EdgeRef {
     pub b: Vec<u64>,
 }
 
-/// A filled area (a section cap): rings in drawing coordinates, outer first.
+/// A filled area (a section cap): rings in drawing coordinates, outer first, filled even-odd.
+/// Every ring has three points or more. In perspective a ring cut off at the eye's near plane
+/// runs along it from piece to piece (see [`clip_cap`]).
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Fill {
     pub rings: Vec<Vec<[f64; 2]>>,
@@ -286,6 +288,33 @@ fn clip_polygon(ring: &[DVec3], planes: &[Keep]) -> Vec<DVec3> {
         }
     }
     out
+}
+
+/// A cap's rings (outer first) on the kept side of `plane`; `None` when none of the cap is.
+///
+/// [`clip_polygon`] is right here though the rings are not convex: it swaps each stretch of a
+/// ring behind the plane for the straight line along the plane between where it left and where
+/// it came back, which changes neither what the ring goes round on the kept side nor anything
+/// even-odd filling shows. A ring cut in several pieces stays one ring, its pieces joined along
+/// the plane by lines that run both ways and enclose nothing; a hole cut through opens onto
+/// the plane, where its line and the outer ring's lie on each other.
+///
+/// A ring that only touches the plane encloses nothing in front of it, so it goes, and the
+/// whole cap with its outer ring: a hole left alone would be filled.
+fn clip_cap(rings: &[Vec<DVec3>], plane: Keep) -> Option<Vec<Vec<DVec3>>> {
+    let (o, n) = plane;
+    let clip = |r: &Vec<DVec3>| {
+        r.iter()
+            .any(|p| (*p - o).dot(n) > 0.0)
+            .then(|| clip_polygon(r, &[plane]))
+    };
+    let (outer, holes) = rings.split_first()?;
+    let outer = clip(outer)?;
+    Some(
+        std::iter::once(outer)
+            .chain(holes.iter().filter_map(clip))
+            .collect(),
+    )
 }
 
 fn clip_segment(a: DVec3, b: DVec3, planes: &[Keep]) -> Option<(DVec3, DVec3)> {
@@ -513,8 +542,9 @@ fn gather(model: &Model, frame: &Frame) -> Result<Picture, ExportError> {
 }
 
 /// A triangle within this of edge-on (the sine of the angle between it and the view) is
-/// seen almost edge-on (#193): see [`Tri2::slack`]. Lines were lost from 1e-7 down, so this
-/// leaves room; much wider and ordinary views would change, which the tests pin.
+/// seen almost edge-on (#193): see [`Tri2::slack`]. Without the slack lines were lost below
+/// about 1e-6, so this leaves room; much wider and ordinary views would change, which the
+/// tests pin.
 const EDGE_ON: f64 = 1e-4;
 
 /// A triangle in drawing coordinates, counter-clockwise, with its depth plane.
@@ -661,6 +691,12 @@ pub fn draw(
                 }
                 None => false,
             });
+        // The caps too: a cut that passes the eye was projected from behind it (#214).
+        pic.caps = pic
+            .caps
+            .iter()
+            .filter_map(|rings| clip_cap(rings, near))
+            .collect();
     }
     let project = |p: DVec3| frame.project(p).expect("in front of the eye");
     let view_dir = |p: DVec3| {
@@ -1109,6 +1145,41 @@ mod tests {
         let b = draw(&m, &std(StdView::Back), &DrawOptions::default()).unwrap();
         assert!(b.fills.is_empty());
         assert_eq!(visible(&b), 4);
+    }
+
+    #[test]
+    fn a_cap_is_clipped_with_its_holes() {
+        let ring = |ps: &[[f64; 2]]| -> Vec<DVec3> {
+            ps.iter().map(|p| DVec3::new(p[0], p[1], 0.0)).collect()
+        };
+        // What is kept: y from 0 up.
+        let keep: Keep = (DVec3::ZERO, DVec3::Y);
+        let outer = ring(&[[0.0, -1.0], [4.0, -1.0], [4.0, 2.0], [0.0, 2.0]]);
+        let hole = |y0: f64, y1: f64| ring(&[[1.0, y0], [1.0, y1], [3.0, y1], [3.0, y0]]);
+        // A hole cut through is cut, one in front stays point for point; one behind and one
+        // that only touches the plane go.
+        let ahead = hole(0.5, 1.0);
+        let cap = [
+            outer.clone(),
+            hole(-0.5, 1.0),
+            ahead.clone(),
+            hole(-0.5, -0.2),
+            hole(-0.5, 0.0),
+        ];
+        let got = clip_cap(&cap, keep).unwrap();
+        let cut = ring(&[[4.0, 0.0], [4.0, 2.0], [0.0, 2.0], [0.0, 0.0]]);
+        let through = ring(&[[1.0, 0.0], [1.0, 1.0], [3.0, 1.0], [3.0, 0.0]]);
+        assert_eq!(got, [cut, through, ahead.clone()]);
+        // In front, even on the plane: point for point.
+        let on = ring(&[[0.0, 0.0], [4.0, 0.0], [4.0, 2.0], [0.0, 2.0]]);
+        let whole = vec![on, ahead];
+        assert_eq!(clip_cap(&whole, keep), Some(whole));
+        // Touching the plane from behind, by an edge or by a corner: nothing. The hole of an
+        // outer ring that goes goes with it.
+        let below = ring(&[[0.0, -2.0], [4.0, -2.0], [4.0, 0.0], [0.0, 0.0]]);
+        let tip = ring(&[[0.0, -2.0], [4.0, -2.0], [2.0, 0.0]]);
+        assert_eq!(clip_cap(&[below], keep), None);
+        assert_eq!(clip_cap(&[tip, hole(0.5, 1.0)], keep), None);
     }
 
     #[test]
