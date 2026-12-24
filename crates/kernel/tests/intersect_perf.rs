@@ -337,9 +337,7 @@ fn self_intersection_timings() {
     );
 }
 
-/// Round solids, where nearly every face's normal is its own, so the normal bins would save
-/// nothing. A sphere of few bands, its poles full, still makes the bins. Compare the fastest
-/// runs.
+/// Round solids, where nearly every face's normal is its own. Compare the fastest runs.
 #[test]
 #[ignore = "a timing, run on demand in release"]
 fn self_intersection_timings_round() {
@@ -351,8 +349,27 @@ fn self_intersection_timings_round() {
     time("sphere, 500 by 250", &sphere(500, 250), 3);
 }
 
+/// A cone of 5,000 sides cut off near its point, its corners rounded to 1 um as a file might
+/// write them, so nearly every face is off its plane and check 4 tries every face near it. Run
+/// it under `/usr/bin/time -v` to see its memory.
+#[test]
+#[ignore = "a timing, run on demand in release"]
+fn self_intersection_timing_faces_off_their_planes() {
+    let n = 5_000;
+    let mut solid = prism(n, 1.0, 1.0, DVec3::Z);
+    for (i, p) in solid.points.iter_mut().enumerate() {
+        let r = if i < n { 2.0 } else { 0.1 };
+        *p = (DVec3::new(p.x * r, p.y * r, p.z) * 1e6).round() / 1e6;
+    }
+    time(
+        "cut-off cone, corners rounded to 1 um, 5,000 sides",
+        &solid,
+        3,
+    );
+}
+
 /// A cylinder whose ends are fans of triangles, slow for the pyramid's reason: every triangle
-/// reaches the centre. One run, about two minutes.
+/// reaches the centre. One run, about 40 seconds.
 #[test]
 #[ignore = "a timing, run on demand in release"]
 fn self_intersection_timing_fan_ended_cylinder() {

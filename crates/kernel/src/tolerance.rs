@@ -49,10 +49,6 @@ pub const PARALLEL_EPS: f64 = 1e-9;
 /// about 4.5e-5 radians apart, the sine's 1e-9 radians.
 pub const PLANES_PARALLEL: f64 = 1e-9;
 
-/// How far from unit length a face's normal may be for the self-intersection check to find
-/// its parallel faces by direction (#164); past it every face is tried.
-pub const UNIT_NORMAL: f64 = 1e-9;
-
 /// Shortest push/pull or extrude distance (same as the merge distance: anything
 /// shorter would create edges the kernel then refuses).
 pub const MIN_EXTRUDE: f64 = POINT_MERGE;
@@ -87,6 +83,18 @@ pub const MAX_COORD: f64 = 1e4;
 /// prism built on a face's own vertices). Deviations above it, up to POINT_MERGE, are
 /// drift and get snapped.
 pub const SNAP_FLOOR: f64 = 1e-12;
+
+/// The self-intersection check works a crossing of two edges out a second way when the angle
+/// between them (rad) is no more than this and the first of them is longer than [`LONG_EDGE`]
+/// (#164): its distance between two edges can lose such a crossing to rounding.
+pub const NEAR_PARALLEL: f64 = 1e-6;
+
+/// The shortest edge whose crossings are worked out a second way ([`NEAR_PARALLEL`]). At an
+/// angle `t` the distance between two edges can be out by about `1e-16 * length / t`. Two faces
+/// more than POINT_MERGE wide crossing with no corner of one over the other have `t` over
+/// `1e-5 / length`, `length` being the shorter's, so an error of PLANARITY, which the check
+/// allows for, takes edges of about 300 m, or one of 10 m across one of 10 km.
+pub const LONG_EDGE: f64 = 10.0;
 
 /// Quantum for the deterministic model hash (1 nm). Positions are rounded to this
 /// before hashing so the hash is stable across platforms and builds.
