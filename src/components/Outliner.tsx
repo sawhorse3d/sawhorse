@@ -296,12 +296,17 @@ export function Outliner({ state, selection, onSelect, onAction, onRename, onMov
       if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) return;
       setMenu(null);
     };
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setMenu(null);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      e.preventDefault();
+      setMenu(null);
+    };
     window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", esc);
+    window.addEventListener("keydown", esc, true);
     return () => {
       window.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", esc);
+      window.removeEventListener("keydown", esc, true);
     };
   }, [menu]);
 

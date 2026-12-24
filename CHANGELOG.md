@@ -4,6 +4,11 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Escape in an open menu, a pull request from @stan270, 2026-12-23)
+
+- **Escape in an open menu no longer also clears the selection or closes an open group/component** ([#215](https://github.com/sawhorse3d/sawhorse/pull/215), from @stan270; [#213](https://github.com/sawhorse3d/sawhorse/issues/213)). The menus in the top bar (Edit and the rest), the Outliner, the scene tabs and the cut list pane listened for Escape on `window` in the bubble phase, so the key kept travelling to the app's key handler and did its usual work on top of closing the menu. Those four menus now catch Escape in the capture phase and stop it there, the way the view's right-click menu already did: one Escape closes only the menu, and a second one (with no menu open) reaches the app.
+- Tests: `e2e/menus.spec.ts` (Edit menu), `src/components/Outliner`, `src/components/SceneTabs`, `src/components/CutListPane` (unit).
+
 ### Fixed (lane 126, 2026-12-23)
 
 - **A sheet can show a perspective view whose section passes the eye** ([#214](https://github.com/sawhorse3d/sawhorse/issues/214)): a room cut level at half its height, say, seen from inside it, above the cut. The sheet stayed blank, with everything else on it, and the status line said "The kernel stopped (unreachable) and was restarted from your last step".
