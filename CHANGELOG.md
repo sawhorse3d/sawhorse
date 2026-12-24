@@ -4,6 +4,14 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (lines missing from sheet views, a pull request from @aramshaw, 2026-12-22)
+
+- **A view on a sheet no longer leaves out a visible edge of a part whose faces are a hair off square** ([#206](https://github.com/sawhorse3d/sawhorse/pull/206), from @aramshaw; [#193](https://github.com/sawhorse3d/sawhorse/issues/193)). A board turned 30 degrees and back lost the left end of its Back view, and a cabinet top with a rounded corner, never turned, lost half the corner from below. A section could lose part of its cut outline the same way. Turning a part can leave its corners a few 1e-17 m off, more further from the origin.
+- The cause, in `crates/export/src/drawing.rs`: a face seen almost edge-on hid its own edges. A face's depth is worked out from its outline, and on a face that steep the rounding of a point on the outline, or the small tolerance beside it that still counts as inside, moves the depth so far (for a 1 m drawing, up to a metre at a billionth of a radian off edge-on) that the face's own edge could read as behind it. Now a face within 1e-4 of edge-on hides only what is behind it by more than its depth changes over the tolerance. For a 1 m drawing that is 10 micrometres at 1e-4 and 1 mm at 1e-6; closer still to edge-on the face is too narrow on the paper to hide anything that shows.
+- Drawings that change: only those with a face that close to edge-on. Of the 26 goldens in the seven standard views, 16 of 182 views gain visible line, 4 more move the end of a line by under a nanometre, and none loses any. No golden file moved.
+- Not changed: any view with no such face, the SVG export of the 3D view (it has its own code), the file format, any word the app shows.
+- Tests: `crates/export/tests/drawings.rs` (10 new: the two cases above; a section of the turned board, its cut outline whole; twelve boards off square by 1e-17 to 1e-4 rad; an eye almost in the plane of a face; an open sheet almost edge-on hiding a board behind it, in parallel and in perspective; how far behind an edge must be; the line counts of every golden in ordinary views, as on main; every golden leaned a little against itself square on), `e2e/sheets.spec.ts` (1 new: the turned board's Back view).
+
 ### Fixed (lane 125, 2026-12-23)
 
 - **A guide point on an edge can be clicked: Select takes it, Delete then erases it, and the Eraser takes it and leaves the edge** ([#212](https://github.com/sawhorse3d/sawhorse/issues/212), reported by @BiquinaryLead). A point on an edge is never nearer the cursor than the edge, and edges were looked for first, so Select took the edge, or the whole component when the edge was in a closed one, and the Eraser went for the edge.

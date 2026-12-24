@@ -16,11 +16,12 @@
 //!
 //! In those coordinates an edge is hidden by a triangle exactly where it lies inside the
 //! triangle's outline (a closed test: an edge on the outline counts as inside) and behind
-//! its plane (by more than a depth tolerance, so a face never hides its own edges). Both are
-//! linear along the edge, so each triangle hides at most one interval of it; the union of
-//! those intervals, found through a 2D BVH, is the hidden part, the rest is visible. No
-//! sampling, no raster: a box drawn face-on is its four front edges, and in a three-quarter
-//! view its nine visible edges, exactly.
+//! its plane (by more than a depth tolerance, so a face never hides its own edges; for a
+//! face seen almost edge-on the tolerance grows with its slope, #193). Both are linear
+//! along the edge, so each triangle hides at most one interval of it; the union of those
+//! intervals, found through a 2D BVH, is the hidden part, the rest is visible. No sampling,
+//! no raster: a box drawn face-on is its four front edges, and in a three-quarter view its
+//! nine visible edges, exactly.
 //!
 //! Profiles (silhouettes and the boundaries of open meshes) are marked so a drawing can
 //! weigh them heavier; hidden parts can be kept as dashed lines. Deterministic: the lines
@@ -511,16 +512,23 @@ fn gather(model: &Model, frame: &Frame) -> Result<Picture, ExportError> {
     Ok(pic)
 }
 
+/// A triangle within this of edge-on (the sine of the angle between it and the view) is
+/// seen almost edge-on (#193): see [`Tri2::slack`]. Lines were lost from 1e-7 down, so this
+/// leaves room; much wider and ordinary views would change, which the tests pin.
+const EDGE_ON: f64 = 1e-4;
+
 /// A triangle in drawing coordinates, counter-clockwise, with its depth plane.
 #[derive(Clone, Copy)]
 struct Tri2 {
     p: [DVec2; 3],
     /// depth = d0 + dx x + dy y.
     depth: [f64; 3],
+    /// Seen almost edge-on (see [`EDGE_ON`]).
+    edge_on: bool,
 }
 
 impl Tri2 {
-    fn of(q: [DVec3; 3]) -> Option<Tri2> {
+    fn of(q: [DVec3; 3], edge_on: bool) -> Option<Tri2> {
         let mut p = [q[0].truncate(), q[1].truncate(), q[2].truncate()];
         let mut z = [q[0].z, q[1].z, q[2].z];
         let area = (p[1] - p[0]).perp_dot(p[2] - p[0]);
@@ -541,7 +549,21 @@ impl Tri2 {
         Some(Tri2 {
             p,
             depth: [d0, dx, dy],
+            edge_on,
         })
+    }
+
+    /// How much further behind it an edge must be to be hidden, for a triangle seen almost
+    /// edge-on (#193): as far as its depth changes over `tol`. An edge up to `tol` outside
+    /// the outline counts as inside, and there the plane is so steep that the depth it gives
+    /// can be nearer than the edge by metres; for its own edges, by rounding alone. Zero for
+    /// any other triangle.
+    fn slack(&self, tol: f64) -> f64 {
+        if self.edge_on {
+            self.depth[1].hypot(self.depth[2]) * tol
+        } else {
+            0.0
+        }
     }
 
     fn depth_at(&self, q: DVec2) -> f64 {
@@ -641,10 +663,21 @@ pub fn draw(
             });
     }
     let project = |p: DVec3| frame.project(p).expect("in front of the eye");
+    let view_dir = |p: DVec3| {
+        if frame.ortho {
+            frame.f()
+        } else {
+            (p - frame.e()).normalize_or_zero()
+        }
+    };
     let tris: Vec<Tri2> = pic
         .tris
         .iter()
-        .filter_map(|t| Tri2::of(t.map(project)))
+        .filter_map(|t| {
+            let n = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
+            let edge_on = n.dot(view_dir(t[0])).abs() < EDGE_ON;
+            Tri2::of(t.map(project), edge_on)
+        })
         .collect();
     let boxes: Vec<Aabb> = tris
         .iter()
@@ -668,13 +701,6 @@ pub fn draw(
         // depth = -1/z: a relative tolerance of the inverse distance.
         1e-9
     };
-    let view_dir = |p: DVec3| {
-        if frame.ortho {
-            frame.f()
-        } else {
-            (p - frame.e()).normalize_or_zero()
-        }
-    };
     let mut lines = Vec::new();
     for e in &pic.edges {
         if e.soft && !crate::soft_outline(e.normals, -view_dir(e.a.lerp(e.b, 0.5))) {
@@ -696,8 +722,9 @@ pub fn draw(
                     return;
                 };
                 // Behind the triangle's plane by more than the tolerance: h(t) > 0.
-                let h0 = qa.z - t.depth_at(a2) - depth_tol;
-                let h1 = qb.z - t.depth_at(b2) - depth_tol;
+                let tol = depth_tol + t.slack(tol2);
+                let h0 = qa.z - t.depth_at(a2) - tol;
+                let h1 = qb.z - t.depth_at(b2) - tol;
                 if let Some((s0, s1)) = half_interval_strict(h0, h1) {
                     let (u0, u1) = (t0.max(s0), t1.min(s1));
                     if u1 > u0 {
