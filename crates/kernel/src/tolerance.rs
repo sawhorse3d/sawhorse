@@ -85,15 +85,23 @@ pub const MAX_COORD: f64 = 1e4;
 pub const SNAP_FLOOR: f64 = 1e-12;
 
 /// The self-intersection check works a crossing of two edges out a second way when the angle
-/// between them (rad) is no more than this and the first of them is longer than [`LONG_EDGE`]
-/// (#164): its distance between two edges can lose such a crossing to rounding.
-pub const NEAR_PARALLEL: f64 = 1e-6;
+/// between them (rad) is no more than this and either is longer than [`LONG_EDGE`] (#164): its
+/// distance between two edges can lose such a crossing to rounding.
+///
+/// Where edges `u` and `v` cross at an angle `t`, that distance is out sideways by at most
+/// `14 * 2^-53 * (|u| + |w|) / t`, `w` going from one edge's start to the other's: 14 roundings of
+/// products that nearly cancel, divided by the square of the angle and met again at the angle.
+/// The most measured, on random crossings and on ones worked toward the worst, is 6.7 of those
+/// 14 (#181). A contact can be lost once it is over 4.35e-6: that takes two edges 9e-6 apart
+/// past POINT_MERGE, and 4.58e-6 takes two POINT_MERGE apart past POINT_MERGE + PLANARITY. With
+/// `|u| + |w|` at most 69.3 km, twice the diagonal of a box of MAX_COORD, that needs an angle
+/// under 2.5e-5. This is four times that.
+pub const NEAR_PARALLEL: f64 = 1e-4;
 
-/// The shortest edge whose crossings are worked out a second way ([`NEAR_PARALLEL`]). At an
-/// angle `t` the distance between two edges can be out by about `1e-16 * length / t`. Two faces
-/// more than POINT_MERGE wide crossing with no corner of one over the other have `t` over
-/// `1e-5 / length`, `length` being the shorter's, so an error of PLANARITY, which the check
-/// allows for, takes edges of about 300 m, or one of 10 m across one of 10 km.
+/// The shortest edge whose crossings are worked out a second way ([`NEAR_PARALLEL`]). The
+/// sideways error there is also never more than `|u| * t`, the whole edge at the angle. Both
+/// bounds pass 4.35e-6 only where `|u| * (|u| + |w|)` is over 1.2e4 square metres. `w` is no
+/// longer than the two edges together, so the longer of them is then over 63 m.
 pub const LONG_EDGE: f64 = 10.0;
 
 /// Quantum for the deterministic model hash (1 nm). Positions are rounded to this

@@ -64,10 +64,10 @@
 //! overlap. Their corners may lie a picometre off those planes, so where checks 2 and 3 see a
 //! corner or an edge pass just past the merge distance, the faces there are put to check 4's
 //! question too ([`NearMisses`]). A face with a corner off its plane is tried against every
-//! face near it, as before #164 (see check 4 in `detail_with`). A fan's triangles, all in one plane and
-//! all reaching the centre, are tried a few at a time, not every pair. A prism turned off the axes
-//! still puts its sides in a few cells, and a pyramid's checks 1 and 2 still try a quarter of its
-//! faces per edge and corner: both stay slow at tens of thousands of sides.
+//! face near it, as before #164 (see check 4 in `detail_with`). A fan's triangles, all in one
+//! plane and all reaching the centre, are tried a few at a time, not every pair. A prism turned
+//! off the axes still puts its sides in a few cells, and a pyramid's checks 1 and 2 still try a
+//! quarter of its faces per edge and corner: both stay slow at tens of thousands of sides.
 
 use std::collections::BTreeSet;
 
@@ -204,7 +204,10 @@ fn seg_seg_distance(a: DVec3, b: DVec3, c: DVec3, d: DVec3) -> f64 {
 /// [`NEAR_PARALLEL`]) that [`seg_seg_distance`] can lose the crossing to rounding, or `None` at
 /// any other angle or where their lines cross past an end. Read only for near misses (#164).
 /// Rounding slides the crossing along `ab` too, by far more than `POINT_MERGE` on edges
-/// kilometres long, so `cd` is measured from that point and not from its own crossing.
+/// kilometres long, so `cd` is measured from that point and not from its own crossing. The
+/// crossing comes from the cross product of the two directions, not from products of lengths
+/// that nearly cancel: out sideways by 1.1e-11 m at most, measured from 1e-9 to 1e-3 rad on
+/// edges up to 28 km (#181).
 #[cold]
 #[inline(never)]
 fn crossing_gap_near_parallel(a: DVec3, b: DVec3, c: DVec3, d: DVec3) -> Option<f64> {
@@ -299,7 +302,8 @@ thread_local! {
     /// Tests: how many faces have been looked at to find check 4's pairs on this thread: in
     /// the grid, and in `sharing_two_corners`, whose list check 5 also walks (#164).
     static CHECK_4_LOOKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    /// Tests: how many pairs of faces have had their overlap in area worked out for a near miss (#164).
+    /// Tests: how many pairs of faces have had their overlap in area worked out for a near
+    /// miss (#164).
     static NEAR_MISS_PAIRS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Tests: how many cell entries grid queries have gathered on this thread (#164).
     static GRID_GATHERED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -685,7 +689,9 @@ fn detail_with(brep: &Brep, grid: bool, every: bool) -> Option<SelfHit> {
     // 3. Edges sharing no vertex must keep their distance. Each edge's least x is kept beside it:
     //    the sweep reads it for every edge it looks at. The faces at two edges just past the
     //    merge distance, as at check 2's corners, are put to check 4's question (#164); a pair
-    //    it refuses is reported only once this check has found nothing.
+    //    it refuses is reported only once this check has found nothing. Where either edge is
+    //    long, the distance can have lost their crossing to rounding, so it is worked out a
+    //    second way (`LONG_EDGE`, `NEAR_PARALLEL`).
     let mut misses: Option<NearMisses> = None;
     let lo_x = |k: usize| pos[edges[k].0].x.min(pos[edges[k].1].x);
     let mut order: Vec<(f64, usize)> = (0..edges.len()).map(|k| (lo_x(k), k)).collect();
@@ -708,10 +714,15 @@ fn detail_with(brep: &Brep, grid: bool, every: bool) -> Option<SelfHit> {
                 continue;
             }
             let gap = seg_seg_distance(pa, pb, pc, pd);
+            let long = long || pc.distance_squared(pd) > LONG_EDGE * LONG_EDGE;
             if gap > NEAR_MISS && !long {
                 continue;
             }
-            if gap <= POINT_MERGE {
+            // A contact only where their boxes are within `POINT_MERGE` too, as in check 2: the
+            // distance can round down to it from a few doubles past.
+            if gap <= POINT_MERGE
+                && overlap(pa.min(pb), pa.max(pb), pc.min(pd), pc.max(pd), POINT_MERGE)
+            {
                 return Some(SelfHit::EdgesTouch {
                     a: (a, b),
                     b: (c, d),
@@ -1195,6 +1206,7 @@ mod tests {
     use crate::boolean::BoolOp;
     use crate::brep::{PolyFace, Polys};
     use crate::object::Object;
+    use crate::tolerance::{LENGTH_EPS, MAX_COORD};
 
     fn v(x: f64, y: f64, z: f64) -> DVec3 {
         DVec3::new(x, y, z)
@@ -2430,6 +2442,157 @@ mod tests {
             }
         }
         assert!(pairs > 1500 && near > 0, "{pairs} {near}");
+    }
+
+    /// Two bars of one length and width, 10 mm thick, both centred on the z axis: the top of one
+    /// at 0 and the underside of the other at `lift`, the other turned by `angle` against it and
+    /// both by `whole`.
+    fn crossed_bars(length: f64, width: f64, angle: f64, lift: f64, whole: f64) -> Brep {
+        let (x, y) = (length / 2.0, width / 2.0);
+        let turned = |by: f64| {
+            [(-x, -y), (x, -y), (x, y), (-x, y)]
+                .map(|(a, b)| DVec2::from_angle(by).rotate(DVec2::new(a, b)))
+        };
+        two(
+            slab_polys(&turned(whole), &[0.0; 4], -0.01),
+            slab_polys(&turned(whole + angle), &[lift + 0.01; 4], lift),
+        )
+    }
+
+    #[test]
+    fn issue_181_bars_of_20_km_crossing_at_just_over_a_microradian_are_still_found() {
+        // Check 3's distance loses all four crossings of the bars' sides to rounding, and check 4
+        // used to find the faces. At these angles the second measure (`NEAR_PARALLEL`) once
+        // stopped short: nothing was found, and a union with a box through one bar was refused.
+        for (length, width, angle, whole) in [
+            (20_000.0, 2e-5, 1.05e-6, 0.7352),
+            (24_000.0, 2e-5, 1.1e-6, 0.73),
+            (26_000.0, 2e-5, 1.05e-6, 0.7088),
+        ] {
+            let b = crossed_bars(length, width, angle, POINT_MERGE, whole);
+            let want = Some(SelfHit::FacesOverlap { a: 1, b: 6 });
+            assert_eq!(self_intersection_detail(&b), want, "{length}");
+            assert_eq!(detail(&b, false), want, "{length}");
+            assert_eq!(self_intersection_as_saved(&b), want, "{length}");
+        }
+    }
+
+    #[test]
+    fn issue_181_bars_under_a_kilometre_crossing_at_a_hair_are_still_found() {
+        // The same on bars of 800 and 900 m, 12 um wide: `LONG_EDGE` has to be well under them.
+        for (length, angle, whole) in [
+            (800.0, 4.2e-8, 0.042),
+            (800.0, 4.2e-8, 0.156),
+            (900.0, 12e-6 / 450.0 * 1.4, 0.338),
+        ] {
+            let b = crossed_bars(length, 1.2e-5, angle, 9.99e-6, whole);
+            let want = Some(SelfHit::FacesOverlap { a: 1, b: 6 });
+            assert_eq!(self_intersection_detail(&b), want, "{length} {whole}");
+            assert_eq!(detail(&b, false), want, "{length} {whole}");
+            assert_eq!(self_intersection_as_saved(&b), want, "{length} {whole}");
+        }
+    }
+
+    #[test]
+    fn issue_181_long_bars_whose_crossing_comes_out_just_past_the_merge_distance_are_still_found() {
+        // Faces 8.99 um apart, nearer than any `could_be_missed` asks about, and all four
+        // distances between their sides brought to between `POINT_MERGE` and `NEAR_MISS` by
+        // rounding: a near miss, so the crossing has to count as lost there too.
+        for whole in [0.0, 0.004, 0.016] {
+            let b = crossed_bars(10_000.0, 2e-5, 2e-7, 8.99e-6, whole);
+            let want = Some(SelfHit::FacesOverlap { a: 1, b: 6 });
+            assert_eq!(self_intersection_detail(&b), want, "{whole}");
+            assert_eq!(detail(&b, false), want, "{whole}");
+            assert_eq!(self_intersection_as_saved(&b), want, "{whole}");
+        }
+    }
+
+    #[test]
+    fn issue_181_check_3s_distance_is_out_by_no_more_than_its_limits_allow_for() {
+        // Two edges in the plane z = 0 that cross (by the exact predicates), so the distance
+        // between them is 0 and whatever comes out is the error: within the two bounds stated at
+        // `NEAR_PARALLEL` and `LONG_EDGE`, and next to nothing the second way.
+        let round = 14.0 * f64::EPSILON / 2.0;
+        let mut rand = lcg(0x0181_0014_u64);
+        let (mut crossings, mut most) = (0, 0.0_f64);
+        for _ in 0..60_000 {
+            let mut between = |a: f64, b: f64| a + (b - a) * rand();
+            let angle = between(1e-8_f64.ln(), NEAR_PARALLEL.ln()).exp();
+            let (p, q) = (between(0.0, 6.3), between(5.0_f64.ln(), 2e4_f64.ln()).exp());
+            let other = between(5.0_f64.ln(), 2e4_f64.ln()).exp();
+            let at =
+                DVec2::new(between(-1.0, 1.0), between(-1.0, 1.0)) * (MAX_COORD - q.max(other));
+            let mut edge = |by: f64, length: f64| {
+                let (d, k) = (DVec2::from_angle(by) * length, between(-1.0, 0.0));
+                [at + d * k, at + d * (k + 1.0)].map(|e| v(e.x, e.y, 0.0))
+            };
+            let ([a, b], [c, d]) = (edge(p, q), edge(p + angle, other));
+            let o = |x: DVec3, y: DVec3, z: DVec3| o2(x.truncate(), y.truncate(), z.truncate());
+            if [a, b, c, d]
+                .iter()
+                .any(|e| e.abs().max_element() > MAX_COORD)
+                || o(a, b, c) * o(a, b, d) >= 0.0
+                || o(c, d, a) * o(c, d, b) >= 0.0
+            {
+                continue;
+            }
+            crossings += 1;
+            let (u, w) = (a.distance(b), a.distance(c));
+            let t = (b - a).cross(d - c).length() / (u * c.distance(d));
+            let out = seg_seg_distance(a, b, c, d);
+            assert!(out <= round * (u + w) / t, "{out} {a} {b} {c} {d}");
+            assert!(out <= u * t * 1.001 + LENGTH_EPS, "{out} {a} {b} {c} {d}");
+            most = most.max(out * t / (u + w) / round);
+            let second = crossing_gap_near_parallel(a, b, c, d);
+            assert!(
+                second.is_none_or(|g| g < 2e-11),
+                "{second:?} {a} {b} {c} {d}"
+            );
+            assert!(
+                second.is_some() || t > NEAR_PARALLEL * 0.999,
+                "{a} {b} {c} {d}"
+            );
+        }
+        assert!(crossings > 10_000 && most > 0.2, "{crossings} {most}");
+        // The least error that loses a contact: past `NEAR_MISS` from `POINT_MERGE`, or past
+        // `POINT_MERGE` from where `could_be_missed` stops asking. Against both bounds: four
+        // times in the angle in a box of `MAX_COORD`, six in the length.
+        let past = |from: f64, to: f64| (to * to - from * from).sqrt();
+        let lost = past(POINT_MERGE, NEAR_MISS).min(past(POINT_MERGE - PLANARITY, POINT_MERGE));
+        let farthest = 2.0 * DVec3::splat(2.0 * MAX_COORD).length();
+        assert!(round * farthest / NEAR_PARALLEL < lost / 4.0);
+        assert!(lost * lost / round > 3.0 * (6.0 * LONG_EDGE).powi(2));
+    }
+
+    #[test]
+    fn issue_181_edges_a_few_doubles_past_the_merge_distance_are_no_contact() {
+        // Two slabs, one beside the end of the other and the merge distance over it but for the
+        // last bits, stood on edge by a quarter turn. The distance between an edge of each rounds
+        // down to `POINT_MERGE`, and their boxes are further apart than that: no contact, as
+        // before #164, and the solid can be combined.
+        let ring = |x0: f64, y0: f64, x1: f64, y1: f64| {
+            [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| DVec2::new(x, y))
+        };
+        let lift = f64::from_bits(POINT_MERGE.to_bits() + 2);
+        let mut both = joined(
+            slab_polys(&ring(0.0, 0.0, 0.1, 0.02), &[0.0; 4], -0.01),
+            slab_polys(&ring(0.1, -0.005, 0.15, 0.015), &[lift + 0.01; 4], lift),
+        );
+        let turn = glam::DMat3::from_rotation_y(std::f64::consts::FRAC_PI_2);
+        both.points.iter_mut().for_each(|p| *p = turn * *p);
+        let p = &both.points;
+        assert!(seg_seg_distance(p[1], p[5], p[8], p[11]) <= POINT_MERGE);
+        assert!(p[8].x - p[5].x > POINT_MERGE);
+        let b = Brep::build(&both).unwrap();
+        assert_eq!(self_intersection_detail(&b), None);
+        assert_eq!(detail(&b, false), None);
+        assert_eq!(self_intersection_as_saved(&b), None);
+        let solid = Object::from_brep(b);
+        let cutter =
+            Object::from_brep(Brep::build(&cube_polys(v(-0.015, 0.005, -0.055), 0.01)).unwrap());
+        for op in [BoolOp::Union, BoolOp::Difference] {
+            assert!(matches!(solid.combine(&cutter, op), Ok(Some(_))), "{op:?}");
+        }
     }
 
     /// A thin plate whose top and underside are each a fan of `n` triangles about its corner
