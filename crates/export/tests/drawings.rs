@@ -2230,6 +2230,50 @@ impl InModel {
         }
         plain.then_some(true)
     }
+
+    /// As [`InModel::in_sight`] in a parallel view along `f`: lines of sight run side by side,
+    /// and nothing is too near to hide.
+    fn in_sight_along(&self, f: DVec3, p: DVec3) -> Option<bool> {
+        let fine = 1e-10 * (1.0 + p.abs().max_element());
+        let mut plain = true;
+        for (t, keep) in &self.tris {
+            let n = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
+            let slope = n.dot(f);
+            let behind = n.dot(p - t[0]) * slope.signum();
+            if n == DVec3::ZERO || behind <= fine {
+                continue;
+            }
+            // Where the line of sight meets the plane, and how far inside.
+            let at = p - f * (n.dot(p - t[0]) / slope);
+            let inside = (0..3)
+                .map(|k| {
+                    let e = t[(k + 1) % 3] - t[k];
+                    n.dot(e.cross(at - t[k])) / e.length()
+                })
+                .chain(keep.map(|(o, n)| (at - o).dot(n)))
+                .fold(f64::INFINITY, f64::min);
+            // A margin on the drawing: in a face seen almost edge-on it reaches further.
+            let margin = 1e2 * fine / slope.abs().max(1e-12);
+            if inside < -margin {
+                continue;
+            }
+            if inside > margin && behind > 1e3 * fine && slope.abs() > 2e-4 {
+                return Some(false);
+            }
+            plain = false;
+        }
+        plain.then_some(true)
+    }
+
+    /// The two for the view `d` is of.
+    fn sight(&self, d: &Drawing, p: DVec3) -> Option<bool> {
+        let [eye, f] = [d.frame.eye, d.frame.forward].map(DVec3::from_array);
+        if d.frame.ortho {
+            self.in_sight_along(f, p)
+        } else {
+            self.in_sight(eye, f, p)
+        }
+    }
 }
 
 /// Cuts `e` off at the plane through `o`, keeping the side `n` points to; false: none left.
@@ -2250,6 +2294,8 @@ fn along(d: &Drawing, [a, b]: [DVec3; 2]) -> impl Iterator<Item = DVec3> {
         let [e, f] = [d.frame.eye, d.frame.forward].map(DVec3::from_array);
         (p - e).dot(f)
     });
+    // In a parallel view the two are one: five more points, closer to `a`.
+    let [za, zb] = if d.frame.ortho { [1.0, 3.0] } else { [za, zb] };
     (0..10).map(move |k| {
         let u = (f64::from(k % 5) + 0.5) / 5.0;
         let even_on_drawing = u * za / (zb + u * (za - zb));
@@ -2275,16 +2321,17 @@ fn against_rays(m: &InModel, d: &Drawing) -> [usize; 4] {
     let mut n = [0; 4];
     for e in &m.edges {
         let mut e = *e;
-        if !cut_short(&mut e, eye + f * NEAR * 1.01, f) {
+        if !d.frame.ortho && !cut_short(&mut e, eye + f * NEAR * 1.01, f) {
             continue;
         }
         // Shorter than this on the drawing it may be left out.
         let [a, b] = e.map(|p| d.frame.project(p).unwrap().truncate());
-        if a.distance(b) < 1e-4 * d.frame.scale {
+        let scale = if d.frame.ortho { 1.0 } else { d.frame.scale };
+        if a.distance(b) < 1e-4 * scale {
             continue;
         }
         for p in along(d, e) {
-            if m.in_sight(eye, f, p) == Some(true) {
+            if m.sight(d, p) == Some(true) {
                 n[0] += 1;
                 n[1] += usize::from(!is_drawn(d, p));
             }
@@ -2294,13 +2341,14 @@ fn against_rays(m: &InModel, d: &Drawing) -> [usize; 4] {
         assert!(l.a.iter().chain(&l.b).all(|x| x.is_finite()), "{l:?}");
         assert!(l.a3.iter().chain(&l.b3).all(|x| x.is_finite()), "{l:?}");
         for p in along(d, [l.a3, l.b3].map(DVec3::from_array)) {
-            if m.in_sight(eye, f, p) == Some(false) {
+            if m.sight(d, p) == Some(false) {
                 n[3] += 1;
             }
         }
     }
     let hidden = |e: &[DVec3; 2]| {
-        let hid = |p: &DVec3| (*p - eye).dot(f) > NEAR && m.in_sight(eye, f, *p) == Some(false);
+        let ahead = |p: &DVec3| d.frame.ortho || (*p - eye).dot(f) > NEAR;
+        let hid = |p: &DVec3| ahead(p) && m.sight(d, *p) == Some(false);
         along(d, *e).filter(hid).count()
     };
     n[2] = m.edges.iter().map(hidden).sum();
@@ -2709,5 +2757,535 @@ fn issue_217_views_with_nothing_near_the_eye_draw_as_before() {
         got.each_ref()
             .map(|(n, h)| (*n, h.each_ref().map(|h| h.as_str()))),
         want
+    );
+}
+
+// #221: the same needles in parallel views.
+
+/// A parallel scene camera looking along `f` at `at`.
+fn parallel(at: DVec3, f: DVec3) -> ViewSource {
+    ViewSource::Camera {
+        camera: CameraSpec {
+            eye: (at - f * 3.0).to_array(),
+            target: at.to_array(),
+            up: [0.0, 0.0, 1.0],
+            parallel: true,
+            fov: 35.0,
+        },
+    }
+}
+
+const SEVEN: [StdView; 7] = [
+    StdView::Front,
+    StdView::Back,
+    StdView::Left,
+    StdView::Right,
+    StdView::Top,
+    StdView::Bottom,
+    StdView::Iso,
+];
+
+/// Seeded numbers: `unit` in [0, 1), `below` a whole number, `way` a direction.
+struct Dice(u64);
+
+impl Dice {
+    fn unit(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+    fn below(&mut self, n: usize) -> usize {
+        (self.unit() * n as f64) as usize
+    }
+    fn way(&mut self) -> DVec3 {
+        loop {
+            let v = DVec3::new(self.unit(), self.unit(), self.unit()) * 2.0 - 1.0;
+            if (0.1..1.0).contains(&v.length()) {
+                return v.normalize();
+            }
+        }
+    }
+}
+
+/// The issue's two cuts, and the line each makes across a flat face.
+fn issue_221_cuts() -> [(&'static str, Model, [DVec3; 2]); 2] {
+    let line = |a, b| [a, b].map(DVec3::from_array);
+    [
+        (
+            "the board",
+            cut_by(
+                &board([0.0, 0.0], [0.6, 0.4, 0.3]),
+                [0.3, 0.2, 0.15],
+                [-0.8, 0.9, -0.4],
+            ),
+            line([0.6, 0.4, 0.0], [0.15, 0.0, 0.0]),
+        ),
+        (
+            "face_edits",
+            cut_by(
+                &golden("face_edits"),
+                [0.67, 0.402, 0.201],
+                [-0.6, -0.5, -0.3],
+            ),
+            line([0.9555, 0.0, 0.3], [0.4555, 0.6, 0.3]),
+        ),
+    ]
+}
+
+/// How many of 100 points along `[a, b]` no line of `d` runs through.
+fn gone(d: &Drawing, [a, b]: [DVec3; 2]) -> usize {
+    (0..100)
+        .map(|k| a.lerp(b, (f64::from(k) + 0.5) / 100.0))
+        .filter(|p| !is_drawn(d, *p))
+        .count()
+}
+
+#[test]
+fn issue_221_a_tilted_cut_across_a_flat_face_is_drawn_whole() {
+    for (name, m, line) in issue_221_cuts() {
+        let rays = InModel::of(&m);
+        // Isometric, and a scene's parallel camera the same way and near it.
+        let (iso, _) = StdView::Iso.axes();
+        let mut views = vec![("Iso".to_string(), std(StdView::Iso))];
+        for by in [[0.0, 0.0, 0.0], [0.05, 0.0, 0.02], [-0.1, 0.07, 0.0]] {
+            let f = (iso + DVec3::from_array(by)).normalize();
+            views.push((format!("Iso and {by:?}"), parallel(line[0], f)));
+        }
+        for (view, source) in &views {
+            assert_eq!(gone(&seen(&m, source), line), 0, "{name}, {view}");
+        }
+        // All seven views, against lines of sight.
+        views.extend(SEVEN.map(|v| (format!("{v:?}"), std(v))));
+        let mut n = [0; 4];
+        for (view, source) in &views {
+            let got = against_rays(&rays, &seen(&m, source));
+            assert_eq!([got[1], got[3]], [0, 0], "{name}, {view}");
+            n = std::array::from_fn(|i| n[i] + got[i]);
+        }
+        assert!(n[0] > 500 && n[2] > 50, "{name}: {n:?}");
+    }
+}
+
+#[test]
+fn issue_221_a_section_view_on_a_sheet_draws_the_cut_whole() {
+    use sawhorse_kernel::sheets::ItemKind;
+    for (name, mut m, line) in issue_221_cuts() {
+        // A scene with the section, looking isometrically, placed on a sheet.
+        let (f, _) = StdView::Iso.axes();
+        let scene: Op = serde_json::from_value(serde_json::json!({
+            "op": "add_scene",
+            "scene": {
+                "name": "Section", "eye": (line[0] - f * 3.0).to_array(),
+                "target": line[0].to_array(), "up": [0.0, 0.0, 1.0], "fov": 35.0,
+                "parallel": true, "sections": {"active": [m.sections().first().unwrap().0]},
+            },
+        }))
+        .unwrap();
+        m.apply(&scene).unwrap();
+        let view: ItemKind = serde_json::from_value(serde_json::json!({
+            "kind": "viewport", "rect": [0.0, 0.0, 0.2, 0.2],
+            "source": {"from": "scene", "name": "Section"},
+            "scale": {"kind": "ratio", "paper": 1.0, "model": 10.0},
+        }))
+        .unwrap();
+        let (d, info) = sawhorse_export::sheet::viewport_drawing(&m, &view, 1).unwrap();
+        assert_eq!(info.problem, None);
+        assert_eq!(gone(&d, line), 0, "{name}");
+    }
+}
+
+/// Models with flat faces of many triangles, whole and turned out of square.
+fn issue_221_models() -> Vec<(&'static str, Model)> {
+    let axis = DVec3::new(0.3, -0.5, 0.8).normalize();
+    let turned = |mut m: Model| {
+        turn(&mut m, DVec3::ONE, axis, 0.7);
+        m
+    };
+    let furnished = furnished(&[
+        ([0.5, 0.6], [0.4, 0.9, 1.1]),
+        ([1.7, 1.2], [0.6, 0.02, 2.0]),
+    ]);
+    vec![
+        ("board", board([0.0, 0.0], [0.6, 0.4, 0.3])),
+        ("board turned", turned(board([0.0, 0.0], [0.6, 0.4, 0.3]))),
+        ("face_edits", golden("face_edits")),
+        ("offset", golden("offset")),
+        ("push_boss", golden("push_boss")),
+        ("comb", comb()),
+        ("comb turned", turned(comb())),
+        ("room turned", turned(furnished.clone())),
+        ("room", furnished),
+    ]
+}
+
+/// A slab with ten slots, their bottoms in one line: its top and bottom have triangles with
+/// three corners in a line.
+fn comb() -> Model {
+    comb_of(1.0)
+}
+
+fn comb_of(size: f64) -> Model {
+    let mut outer = vec![[0.0, 0.0], [2.0, 0.0]];
+    for k in (0..10).map(f64::from).rev() {
+        let (x, top) = (0.2 * k, 1.0 + 0.03 * k);
+        outer.extend([
+            [x + 0.2, top],
+            [x + 0.1, top],
+            [x + 0.1, 0.4],
+            [x + 0.02, 0.4],
+        ]);
+    }
+    outer.push([0.0, 0.5]);
+    let outer: Vec<_> = outer.iter().map(|p| p.map(|x| x * size)).collect();
+    prism_to(&outer, &[], 0.35 * size)
+}
+
+/// 508 seeded random cuts, 477 of them tilted (the others go through corners in one plane square
+/// to an axis), in four random parallel views each: every edge in plain sight is drawn and no
+/// line that is plainly hidden is, by rays in the model.
+#[test]
+fn issue_221_random_tilted_cuts_in_parallel_views() {
+    let mut dice = Dice(0x2545_f491_4f6c_dd1d);
+    for (name, m) in issue_221_models() {
+        let solid: Vec<[DVec3; 3]> = InModel::of(&m).tris.iter().map(|(t, _)| *t).collect();
+        let (lo, hi) = solid
+            .iter()
+            .flatten()
+            .fold((solid[0][0], solid[0][0]), |(lo, hi), p| {
+                (lo.min(*p), hi.max(*p))
+            });
+        let mut n = [0; 4];
+        for round in 0..60 {
+            let mut corner = || solid[dice.below(solid.len())][dice.below(3)];
+            let c = [corner(), corner(), corner()];
+            let across = (c[1] - c[0]).cross(c[2] - c[0]).normalize_or_zero();
+            let share = DVec3::new(dice.unit(), dice.unit(), dice.unit());
+            let (origin, normal) = match round % 3 {
+                0 => (lo + (hi - lo) * share, dice.way()),
+                1 => (c[0], dice.way()),
+                _ if across == DVec3::ZERO => continue,
+                _ => (c[0], across),
+            };
+            let cut = cut_by(&m, origin.to_array(), normal.to_array());
+            let rays = InModel::of(&cut);
+            for k in 0..4 {
+                let f = dice.way();
+                let source = if k % 2 == 0 || f.z.abs() > 0.99 {
+                    std(SEVEN[dice.below(7)])
+                } else {
+                    parallel(lo, f)
+                };
+                let got = against_rays(&rays, &seen(&cut, &source));
+                assert_eq!(
+                    [got[1], got[3]],
+                    [0, 0],
+                    "{name}, round {round}: not drawn and drawn though hidden, {source:?}, {:?}",
+                    cut.sections()
+                );
+                n = std::array::from_fn(|i| n[i] + got[i]);
+            }
+        }
+        assert!(n[0] > 5000 && n[2] > 1000, "{name}: {n:?}");
+    }
+}
+
+#[test]
+fn issue_221_a_solid_s_own_flat_face_keeps_its_edges() {
+    // No section: turned out of square, the slab's top has triangles with three corners in a
+    // line but for rounding, as a cut face has.
+    let mut m = comb();
+    let axis = DVec3::new(0.3, -0.5, 0.8).normalize();
+    turn(&mut m, DVec3::ONE, axis, 0.7);
+    let rays = InModel::of(&m);
+    let mut dice = Dice(0x6311_d7c3_c19a_a739);
+    let ways = (0..60).map(|_| dice.way()).filter(|f| f.z.abs() < 0.99);
+    let views = SEVEN.map(std).into_iter();
+    let mut n = [0; 4];
+    for source in views.chain(ways.map(|f| parallel(DVec3::ONE, f))) {
+        let got = against_rays(&rays, &seen(&m, &source));
+        assert_eq!([got[1], got[3]], [0, 0], "{source:?}");
+        n = std::array::from_fn(|i| n[i] + got[i]);
+    }
+    assert!(n[0] > 10_000 && n[2] > 5000, "{n:?}");
+}
+
+#[test]
+fn issue_221_a_needle_keeps_its_own_edges_and_what_is_past_its_tip() {
+    // Imported triangles 4 m long, a tenth of a nanometre to a tenth of a millimetre high (the
+    // importer leaves out what is thinner), no section.
+    let mut dice = Dice(0x9e37_79b9_7f4a_7c15);
+    for high in [1e-10, 1e-9, 1e-8, 1e-7, 1e-6, 1e-5, 1e-4] {
+        for _ in 0..40 {
+            let at = DVec3::new(1.3, 0.7, 0.4);
+            let way = dice.way();
+            let side = way.any_orthonormal_vector();
+            let f = (way.cross(dice.way()).normalize() + way * dice.unit()).normalize();
+            if f.z.abs() > 0.99 {
+                continue;
+            }
+            let (far, mid) = (at + way * 4.0, at + way * 2.7 + side * high);
+            // A line half a metre behind it and in line with it on the drawing, from beside it
+            // to 2 m past its tip.
+            let past = |s: f64| at + way * s + f * 0.5;
+            let corners = [at, far, mid, past(3.0), past(6.0)].map(|p| p.to_array());
+            let m = imported(serde_json::json!({
+                "name": "Needle",
+                "positions": corners,
+                "faces": [[[0, 1, 2]]],
+                "lines": [[3, 4]],
+            }));
+            let d = seen(&m, &parallel(at, f));
+            assert_eq!(gone(&d, [at, far]), 0, "{high} high, its edge: {way} {f}");
+            // The plane is found for a triangle 40,000 times as long as high, and it hides within
+            // the tolerance of its outline: a hair past the tip.
+            assert_eq!(
+                gone(&d, [4.01, 6.0].map(past)),
+                0,
+                "{high} high, past: {way} {f}"
+            );
+        }
+    }
+}
+
+#[test]
+fn issue_221_a_needle_seen_almost_end_on() {
+    // 4 m long and 4 cm on the drawing: 10,000 times its height there, but in the model a million
+    // times, and that makes it a needle. Of a line behind it and in line with it, the
+    // 20 micrometres past its tip are drawn, but for the length that is left out anyway.
+    let mut dice = Dice(0x2127_599b_f432_5c37);
+    let mut n = 0;
+    for _ in 0..80 {
+        let at = DVec3::new(1.3, 0.7, 0.4);
+        let way = dice.way();
+        let side = way.any_orthonormal_vector();
+        let f = (way + way.cross(side) * 0.01).normalize();
+        if f.z.abs() > 0.99 {
+            continue;
+        }
+        let (far, mid) = (at + way * 4.0, at + way + side * 4e-6);
+        let on = (way - f * way.dot(f)).normalize();
+        let past = [-1e-3, 2e-5].map(|s| far + on * s + f * 0.5);
+        let corners = [at, far, mid, past[0], past[1]].map(|p| p.to_array());
+        let m = imported(serde_json::json!({
+            "name": "Needle",
+            "positions": corners,
+            "faces": [[[0, 1, 2]]],
+            "lines": [[3, 4]],
+        }));
+        let d = seen(&m, &parallel(at, f));
+        let drawn = |l: &&Line| (DVec3::from_array(l.a3) - far).dot(f) > 0.4;
+        let long: f64 = d.lines.iter().filter(drawn).map(on_paper).sum();
+        assert!((1.95e-5..2.05e-5).contains(&long), "{way} {f}: {long:e}");
+        n += 1;
+    }
+    assert!(n > 60, "{n}");
+}
+
+/// How long a line is on the drawing.
+fn on_paper(l: &Line) -> f64 {
+    DVec2::from_array(l.a).distance(DVec2::from_array(l.b))
+}
+
+#[test]
+fn issue_221_far_from_the_origin_along_the_view() {
+    // The slab at a hundredth of its size, turned and cut, then the same 9 km off along the
+    // view: small numbers on the drawing, large ones in the model, and it is those that round.
+    // No line drawn at the origin is lost there, and none shows that is hidden by a face more than
+    // 10 micrometres in front of it, but for pieces shorter than that.
+    let mut dice = Dice(0x94d0_49bb_1331_11eb);
+    let mut n = 0;
+    for round in 0..400 {
+        let mut m = comb_of(0.01);
+        turn(&mut m, DVec3::ZERO, dice.way(), 6.0 * dice.unit());
+        let (p, _, _) = sawhorse_export::solid_triangles(m.objects()[0].1).unwrap();
+        let at = p[dice.below(p.len())].lerp(p[dice.below(p.len())], 0.4);
+        let normal = dice.way();
+        let f = dice.way();
+        if f.z.abs() > 0.99 {
+            continue;
+        }
+        let drawn = |by: DVec3| {
+            let mut m = m.clone();
+            let objects = m.objects().iter().map(|(id, _)| *id).collect();
+            m.apply(&Op::Transform {
+                objects,
+                xform: sawhorse_kernel::transform::Xform::translation(by),
+                nodes: Vec::new(),
+            })
+            .unwrap();
+            let m = cut_by(&m, (at + by).to_array(), normal.to_array());
+            let d = seen(&m, &parallel(by, f));
+            (InModel::of(&m), d)
+        };
+        let ((rays, near), (_, far)) = (drawn(DVec3::ZERO), drawn(f * 9000.0));
+        let [long, long_far] = [&near, &far].map(|d| d.lines.iter().map(on_paper).sum::<f64>());
+        assert!(
+            long_far > long - 1e-5,
+            "round {round}: {long} m of line, {long_far} m far off, {f}"
+        );
+        for l in far.lines.iter().filter(|l| on_paper(l) > 1e-5) {
+            let [a, b] = [l.a3, l.b3].map(|p| DVec3::from_array(p) - f * 9000.0);
+            for s in [0.1, 0.5, 0.9] {
+                let sight = rays.in_sight_along(f, a.lerp(b, s) - f * 1e-5);
+                assert_ne!(sight, Some(false), "round {round}: {l:?}, {f}");
+            }
+        }
+        n += usize::from(long > 0.05);
+    }
+    assert!(n > 200, "{n}");
+}
+
+#[test]
+fn issue_221_a_needle_still_hides_what_is_behind_it() {
+    // A sheet 2 m by 1 m with a strip across it as wide as it says, in two needles. Lines a
+    // millimetre behind, along the strip and across it, stay hidden, as before the change: a
+    // strip that hid nothing would leave them showing through.
+    let mut dice = Dice(0xd1b5_4a32_d192_ed03);
+    let mut n = 0;
+    for wide in [1e-12, 1e-9, 3e-9, 1e-8, 1e-7, 1e-6, 1e-5, 1e-4] {
+        for _ in 0..30 {
+            let turn = glam::DQuat::from_axis_angle(dice.way(), 6.0 * dice.unit());
+            let p = |x: f64, y: f64, z: f64| (DVec3::ONE + turn * DVec3::new(x, y, z)).to_array();
+            let (a, b, behind) = (0.5, 0.5 + wide, -1e-3);
+            let m = imported(serde_json::json!({
+                "name": "Sheet",
+                "positions": [
+                    p(0.0, 0.0, 0.0), p(2.0, 0.0, 0.0), p(2.0, a, 0.0), p(0.0, a, 0.0),
+                    p(2.0, b, 0.0), p(0.0, b, 0.0), p(2.0, 1.0, 0.0), p(0.0, 1.0, 0.0),
+                    p(0.3, 0.2, behind), p(1.7, 0.8, behind),
+                    p(0.1, 0.5 * (a + b), behind), p(1.9, 0.5 * (a + b), behind),
+                ],
+                "faces": [[[0, 1, 2]], [[0, 2, 3]], [[3, 2, 4]], [[3, 4, 5]], [[5, 4, 6]],
+                    [[5, 6, 7]]],
+                "lines": [[8, 9], [10, 11]],
+            }));
+            let lean = DVec3::new(0.1 * dice.unit(), 0.1 * dice.unit(), -1.0).normalize();
+            let f = turn * lean;
+            if f.z.abs() > 0.99 {
+                continue;
+            }
+            let at = DVec3::from_array(p(0.0, 0.0, 0.0));
+            let d = seen(&m, &parallel(at, f));
+            let back = turn * DVec3::Z;
+            let shows = |l: &&Line| {
+                let ends = [l.a3, l.b3].map(DVec3::from_array);
+                ends.iter().all(|q| (*q - at).dot(back) < 0.5 * behind)
+            };
+            assert_eq!(d.lines.iter().find(shows), None, "{wide} wide, {f}");
+            n += 1;
+        }
+    }
+    assert!(n > 200, "{n}");
+}
+
+#[test]
+fn issue_221_hidden_lines_are_dashed_once() {
+    // Also so before the change: with hidden lines asked for, the lines in sight are the same
+    // ones, and each edge of the solid is drawn or dashed along all of its length, nowhere twice.
+    let mut cuts: Vec<(&str, Model)> = issue_221_cuts().map(|(n, m, _)| (n, m)).into();
+    let mut dice = Dice(0xbf58_476d_1ce4_e5b9);
+    for name in ["offset", "push_boss"] {
+        for _ in 0..6 {
+            let m = golden(name);
+            let (p, _, _) = sawhorse_export::solid_triangles(m.objects()[0].1).unwrap();
+            let at = p[dice.below(p.len())].lerp(p[dice.below(p.len())], 0.4);
+            cuts.push((name, cut_by(&m, at.to_array(), dice.way().to_array())));
+        }
+    }
+    for (name, m) in &cuts {
+        for view in SEVEN {
+            let with = draw(m, &std(view), &DrawOptions { hidden: true }).unwrap();
+            let mut in_sight = with.lines.clone();
+            in_sight.retain(|l| l.kind != LineKind::Hidden);
+            assert_eq!(in_sight, seen(m, &std(view)).lines, "{name}, {view:?}");
+            for e in 0..with.edges.len() {
+                let mut parts: Vec<[f64; 2]> = with
+                    .lines
+                    .iter()
+                    .filter_map(|l| l.src.filter(|s| s.edge == e))
+                    .map(|s| [s.ta.min(s.tb), s.ta.max(s.tb)])
+                    .collect();
+                parts.sort_by(|a, b| a[0].total_cmp(&b[0]));
+                for w in parts.windows(2) {
+                    let gap = w[1][0] - w[0][1];
+                    assert!(gap.abs() < 1e-5, "{name}, {view:?}, edge {e}: {parts:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn issue_221_views_with_no_section_or_a_level_one_draw_as_before() {
+    // The drawings' hashes on `4a172d5`, before the change, hidden lines too: as it is from
+    // the front and isometric, and cut level from above.
+    let want = [
+        (
+            "cutlist",
+            ["b6a8bddb58551781", "ead65ebf7628ab2e", "e4f7a496ef8c7070"],
+        ),
+        (
+            "face_edits",
+            ["4e6bd352fa3a68aa", "ad59e89eb69137c5", "d7ae3f16408da8ab"],
+        ),
+        (
+            "follow_me",
+            ["fd338af521d066e5", "0a79fd4d40179d57", "b538c79969678e55"],
+        ),
+        (
+            "import_mixed",
+            ["7dfa2e8e175c20ba", "9fe8c0bc4faedbdb", "9fe8c0bc4faedbdb"],
+        ),
+        (
+            "push_tilted_boolean",
+            ["43126022d9d9da36", "1dac71801dd55147", "5f209e37aaa53a45"],
+        ),
+    ];
+    let hidden = DrawOptions { hidden: true };
+    let got = want.map(|(name, _)| {
+        let m = golden(name);
+        let cut = cut_by(&m, [0.1, 0.1, 0.2], [0.0, 0.0, -1.0]);
+        let views = [
+            (&m, StdView::Front),
+            (&m, StdView::Iso),
+            (&cut, StdView::Iso),
+        ];
+        (
+            name,
+            views.map(|(m, v)| draw(m, &std(v), &hidden).unwrap().hash),
+        )
+    });
+    assert_eq!(
+        got.each_ref()
+            .map(|(n, h)| (*n, h.each_ref().map(|h| h.as_str()))),
+        want
+    );
+}
+
+#[test]
+fn issue_221_perspective_views_of_needles_draw_as_before() {
+    // The drawings' hashes on `4a172d5`: the slab turned, from eyes where a bound taken for
+    // the one of a parallel view shows.
+    let mut m = comb();
+    let axis = DVec3::new(0.3, -0.5, 0.8).normalize();
+    turn(&mut m, DVec3::ONE, axis, 0.7);
+    let views = [
+        persp(
+            [1.4470141376148944, 2.558748191855055, 1.3530941845373747],
+            [1.526758623532229, 0.6757302037403616, -0.21087175441391104],
+        ),
+        persp(
+            [0.3288588723198424, -1.8176994531311605, -0.664220510269734],
+            [0.6190275167964594, 0.5272666230779919, -0.1388636792800887],
+        ),
+        persp(
+            [0.8051683334212196, 1.5941160232142193, 0.8186299234403565],
+            [1.9539530910904945, -0.1126150395961579, -0.3507325699852445],
+        ),
+    ];
+    assert_eq!(
+        views.map(|v| seen(&m, &v).hash),
+        ["97290df04171e597", "952a1da762df6755", "bb806e2b9cd8ba6a"]
     );
 }

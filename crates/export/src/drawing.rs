@@ -17,8 +17,9 @@
 //! In those coordinates an edge is hidden by a triangle exactly where it lies inside the
 //! triangle's outline (a closed test: an edge on the outline counts as inside) and behind
 //! its plane (by more than a depth tolerance, so a face never hides its own edges; for a
-//! face seen almost edge-on the tolerance grows with its slope, #193; in perspective the
-//! plane is the triangle's in the model, mapped, #217). Both are linear
+//! face seen almost edge-on the tolerance grows with its slope, #193; for a needle, in a
+//! parallel view, with what rounding does to its plane, #221; in perspective the plane is the
+//! triangle's in the model, mapped, #217). Both are linear
 //! along the edge, so each triangle hides at most one interval of it; the union of those
 //! intervals, found through a 2D BVH, is the hidden part, the rest is visible. No sampling,
 //! no raster: a box drawn face-on is its four front edges, and in a three-quarter view its
@@ -595,12 +596,21 @@ struct Tri2 {
     depth: [f64; 3],
     /// Seen almost edge-on (see [`EDGE_ON`]).
     edge_on: bool,
-    /// How far off the depth plane can be, as a share of the depth at a point: in perspective
-    /// (see [`Frame::depth_plane`]), else 0.
+    /// How far off the depth plane can be: in a parallel view in metres (see [`Tri2::of`]), in
+    /// perspective as a share of the depth at a point (see [`Frame::depth_plane`]).
     off: f64,
 }
 
 impl Tri2 {
+    /// The triangle with these corners on the drawing, its depth plane solved from them.
+    ///
+    /// How far off that plane can be within the triangle (#221): the corners are right to a few
+    /// units in the last place of the largest coordinate, and solving for the plane multiplies
+    /// that by the triangle's length over its height on the drawing. A face with a corner in
+    /// the middle of a side (a section's cut face has one at every joint it crosses) can have a
+    /// triangle with three corners in a line: its plane is rounding alone.
+    /// The 64 units are margin: worked out exactly for 120,000 random needles, their own corners
+    /// were never more than 0.6 of a unit off.
     fn of(q: [DVec3; 3], edge_on: bool) -> Option<Tri2> {
         let mut p = [q[0].truncate(), q[1].truncate(), q[2].truncate()];
         let mut z = [q[0].z, q[1].z, q[2].z];
@@ -619,11 +629,15 @@ impl Tri2 {
         let dx = (dz1 * e2.y - dz2 * e1.y) / det;
         let dy = (dz2 * e1.x - dz1 * e2.x) / det;
         let d0 = z[0] - dx * p[0].x - dy * p[0].y;
+        let largest = q.iter().fold(0.0, |m: f64, c| m.max(c.abs().max_element()));
+        let sides = [q[1] - q[0], q[2] - q[1], q[0] - q[2]];
+        let longest = |len: fn(&DVec3) -> f64| sides.iter().map(len).fold(0.0, f64::max);
+        let height = det / longest(|s| s.truncate().length());
         Some(Tri2 {
             p,
             depth: [d0, dx, dy],
             edge_on,
-            off: 0.0,
+            off: 64.0 * f64::EPSILON * largest * longest(|s| s.length()) / height,
         })
     }
 
@@ -819,9 +833,6 @@ pub fn draw(
         // depth = -1/z: a relative tolerance of the inverse distance.
         1e-9
     };
-    // How far past its tip a needle may hide: in perspective no more than is left out anyway.
-    // Parallel views are left as they are.
-    let past = if frame.ortho { f64::INFINITY } else { min_len };
     let mut lines = Vec::new();
     for e in &pic.edges {
         if e.soft && !crate::soft_outline(e.normals, -view_dir(e.a.lerp(e.b, 0.5))) {
@@ -845,13 +856,24 @@ pub fn draw(
                 // Behind the triangle's plane by more than the tolerance and what the plane can
                 // be off (a depth is negative): h(t) > 0, linear in t like the depth.
                 let tol = depth_tol + t.slack(tol2);
-                let h0 = qa.z - t.depth_at(a2) - tol + t.off * qa.z;
-                let h1 = qb.z - t.depth_at(b2) - tol + t.off * qb.z;
+                // A needle in a parallel view: its plane can be off by more than that (#221).
+                let needle = frame.ortho && t.off > tol;
+                let tol = if needle { t.off } else { tol };
+                let off = if frame.ortho { 0.0 } else { t.off };
+                let h0 = qa.z - t.depth_at(a2) - tol + off * qa.z;
+                let h1 = qb.z - t.depth_at(b2) - tol + off * qb.z;
                 if let Some((s0, s1)) = half_interval_strict(h0, h1) {
                     let (u0, u1) = (t0.max(s0), t1.min(s1));
                     if u1 <= u0 {
                         return;
                     }
+                    // How far past its tip a needle may hide: no more than is left out anyway.
+                    // Other triangles in a parallel view are left as they are.
+                    let past = if needle || !frame.ortho {
+                        min_len
+                    } else {
+                        f64::INFINITY
+                    };
                     if let Some((v0, v1)) = t.in_box(a2, b2, past) {
                         let (u0, u1) = (u0.max(v0), u1.min(v1));
                         if u1 > u0 {
