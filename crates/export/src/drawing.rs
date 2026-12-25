@@ -17,7 +17,8 @@
 //! In those coordinates an edge is hidden by a triangle exactly where it lies inside the
 //! triangle's outline (a closed test: an edge on the outline counts as inside) and behind
 //! its plane (by more than a depth tolerance, so a face never hides its own edges; for a
-//! face seen almost edge-on the tolerance grows with its slope, #193). Both are linear
+//! face seen almost edge-on the tolerance grows with its slope, #193; in perspective the
+//! plane is the triangle's in the model, mapped, #217). Both are linear
 //! along the edge, so each triangle hides at most one interval of it; the union of those
 //! intervals, found through a 2D BVH, is the hidden part, the rest is visible. No sampling,
 //! no raster: a box drawn face-on is its four front edges, and in a three-quarter view its
@@ -63,6 +64,12 @@ pub struct Frame {
 
 /// Perspective: nothing nearer the eye than this is drawn (metres).
 const NEAR: f64 = 1e-3;
+
+/// Perspective: the size the tolerances are taken from is at most this many times the frame's
+/// scale, which is a point seen 89.4 degrees off the middle of the view. What passes the eye
+/// `d` metres to the side reaches `d / NEAR` times the scale, off any picture, and tolerances
+/// taken from there left out edges a hand long across a hall (#217).
+const WIDE: f64 = 100.0;
 
 impl Frame {
     /// The frame for a view source.
@@ -151,6 +158,37 @@ impl Frame {
             + self.f() * z
             + self.r() * (q.x * z / self.scale)
             + self.u() * (q.y * z / self.scale)
+    }
+
+    /// Perspective: the depth plane of the model triangle `t` (as [`Tri2`] holds it), and how
+    /// far off it can be, as a share of the depth at a point. `None`: the eye is in the
+    /// triangle's plane, and it hides nothing.
+    ///
+    /// Worked out in the model and not from the corners on the drawing (#217). A corner cut
+    /// off at the near plane has depth -1000, right to 1e-13, and solving for the plane
+    /// multiplies that by the triangle's length over its height on the drawing, thousands for
+    /// a wall beside the eye: at the far end more than the depth tolerance, so that the
+    /// triangle hid its own edge.
+    ///
+    /// How far off: a point `z` in front of the eye and `g` behind the plane, itself `d` from
+    /// the eye, is `g / (z d)` behind it in depth. Projecting the point, cutting its edge and
+    /// working out `n`, `d` and the depth put `g` off by less than 64 units in the last place
+    /// of the largest coordinate; the normal of a needle can miss its own corners by more,
+    /// which is measured. So `g` is right to `off`, for a room under a ten-millionth of a
+    /// micrometre, and the depth to `off / d` of itself.
+    fn depth_plane(&self, t: &[DVec3; 3]) -> Option<([f64; 3], f64)> {
+        let n = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
+        let d = n.dot(t[0] - self.e());
+        let largest = t.iter().fold(self.e().abs(), |m, p| m.max(p.abs()));
+        let missed = t.iter().map(|p| n.dot(*p - t[0]).abs());
+        let off = missed.fold(0.0, f64::max) + 64.0 * f64::EPSILON * largest.max_element();
+        let c = n / -d;
+        let plane = [
+            c.dot(self.f()),
+            c.dot(self.r()) / self.scale,
+            c.dot(self.u()) / self.scale,
+        ];
+        (d.abs() > off).then_some((plane, off / d.abs()))
     }
 
     /// The view plane's coordinates of a model point, metres (what a dimension measures):
@@ -341,10 +379,11 @@ pub(crate) fn clip_params(a: DVec3, b: DVec3, planes: &[Keep]) -> Option<(f64, f
     (t1 - t0 > 1e-12).then_some((t0, t1))
 }
 
-/// Everything a view of `model` draws: triangles that hide (model points), edges, and the
-/// section caps facing the eye (model points, rings).
+/// Everything a view of `model` draws: triangles that hide (model points), each with the whole
+/// triangle a section cut it from (or itself), edges, and the section caps facing the eye
+/// (model points, rings).
 struct Picture {
-    tris: Vec<[DVec3; 3]>,
+    tris: Vec<([DVec3; 3], [DVec3; 3])>,
     edges: Vec<Edge3>,
     caps: Vec<Vec<Vec<DVec3>>>,
     refs: Vec<EdgeRef>,
@@ -375,12 +414,12 @@ fn gather(model: &Model, frame: &Frame) -> Result<Picture, ExportError> {
             || t.iter()
                 .all(|p| clip.iter().all(|(o, n)| (*p - *o).dot(*n) >= 0.0))
         {
-            pic.tris.push(t);
+            pic.tris.push((t, t));
             return;
         }
         let poly = clip_polygon(&t, clip);
         for k in 1..poly.len().saturating_sub(1) {
-            pic.tris.push([poly[0], poly[k], poly[k + 1]]);
+            pic.tris.push(([poly[0], poly[k], poly[k + 1]], t));
         }
     };
     for (id, o) in model.objects() {
@@ -506,7 +545,8 @@ fn gather(model: &Model, frame: &Frame) -> Result<Picture, ExportError> {
                 .map_err(|e| ExportError::BadView(e.to_string()))?;
             let (pos, tris) = cut.triangles();
             for t in &tris {
-                pic.tris.push(t.map(|i| pos[i as usize]));
+                let t = t.map(|i| pos[i as usize]);
+                pic.tris.push((t, t));
             }
             for [a, b] in &cut.outline {
                 pic.edges.push(Edge3 {
@@ -555,6 +595,9 @@ struct Tri2 {
     depth: [f64; 3],
     /// Seen almost edge-on (see [`EDGE_ON`]).
     edge_on: bool,
+    /// How far off the depth plane can be, as a share of the depth at a point: in perspective
+    /// (see [`Frame::depth_plane`]), else 0.
+    off: f64,
 }
 
 impl Tri2 {
@@ -580,6 +623,7 @@ impl Tri2 {
             p,
             depth: [d0, dx, dy],
             edge_on,
+            off: 0.0,
         })
     }
 
@@ -617,6 +661,25 @@ impl Tri2 {
             if lo > hi {
                 return None;
             }
+        }
+        Some((lo, hi))
+    }
+
+    /// The interval of `t` where `a + t (b - a)` is no more than `past` outside the triangle's
+    /// box: the three sides of a needle alone let in what is in line with it far past its tip.
+    fn in_box(&self, a: DVec2, b: DVec2, past: f64) -> Option<(f64, f64)> {
+        let (mut lo, mut hi) = (0.0f64, 1.0f64);
+        let [p, q, r] = self.p;
+        let (min, max) = (p.min(q).min(r) - past, p.max(q).max(r) + past);
+        for (g0, g1) in [
+            (a.x - min.x, b.x - min.x),
+            (a.y - min.y, b.y - min.y),
+            (max.x - a.x, max.x - b.x),
+            (max.y - a.y, max.y - b.y),
+        ] {
+            let (lo2, hi2) = half_interval(g0, g1)?;
+            lo = lo.max(lo2);
+            hi = hi.min(hi2);
         }
         Some((lo, hi))
     }
@@ -667,14 +730,35 @@ pub fn draw(
 ) -> Result<Drawing, ExportError> {
     let frame = Frame::of(source)?;
     let mut pic = gather(model, &frame)?;
-    // Perspective: what lies behind the eye's near plane is not drawn.
-    if !frame.ortho {
+    let project = |p: DVec3| frame.project(p).expect("in front of the eye");
+    let view_dir = |p: DVec3| {
+        if frame.ortho {
+            frame.f()
+        } else {
+            (p - frame.e()).normalize_or_zero()
+        }
+    };
+    let on_drawing = |t: [DVec3; 3]| {
+        let n = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
+        let edge_on = n.dot(view_dir(t[0])).abs() < EDGE_ON;
+        Tri2::of(t.map(project), edge_on)
+    };
+    let mut tris: Vec<Tri2> = Vec::new();
+    if frame.ortho {
+        tris.extend(pic.tris.iter().filter_map(|(t, _)| on_drawing(*t)));
+    } else {
+        // Perspective: what lies behind the eye's near plane is not drawn. What is left of a
+        // triangle, here or at a section, has the plane of the whole: a sliver has none to
+        // speak of.
         let near: Keep = (frame.e() + frame.f() * NEAR, frame.f());
-        let tris = std::mem::take(&mut pic.tris);
-        for t in tris {
-            let poly = clip_polygon(&t, &[near]);
+        for (t, whole) in &pic.tris {
+            let Some((depth, off)) = frame.depth_plane(whole) else {
+                continue;
+            };
+            let poly = clip_polygon(t, &[near]);
             for k in 1..poly.len().saturating_sub(1) {
-                pic.tris.push([poly[0], poly[k], poly[k + 1]]);
+                let piece = on_drawing([poly[0], poly[k], poly[k + 1]]);
+                tris.extend(piece.map(|p| Tri2 { depth, off, ..p }));
             }
         }
         pic.edges
@@ -698,23 +782,6 @@ pub fn draw(
             .filter_map(|rings| clip_cap(rings, near))
             .collect();
     }
-    let project = |p: DVec3| frame.project(p).expect("in front of the eye");
-    let view_dir = |p: DVec3| {
-        if frame.ortho {
-            frame.f()
-        } else {
-            (p - frame.e()).normalize_or_zero()
-        }
-    };
-    let tris: Vec<Tri2> = pic
-        .tris
-        .iter()
-        .filter_map(|t| {
-            let n = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
-            let edge_on = n.dot(view_dir(t[0])).abs() < EDGE_ON;
-            Tri2::of(t.map(project), edge_on)
-        })
-        .collect();
     let boxes: Vec<Aabb> = tris
         .iter()
         .map(|t| Aabb::of(&t.p.map(|q| q.extend(0.0))))
@@ -737,6 +804,11 @@ pub fn draw(
         .corners()
         .iter()
         .fold(1e-3f64, |m, p| m.max(p.abs().max_element()));
+    let size = if frame.ortho {
+        size
+    } else {
+        size.min((frame.scale * WIDE).max(1e-3))
+    };
     let tol2 = size * 1e-9;
     // Pieces shorter than this are left out: no scale shows them, and where a hidden edge
     // meets the outline at a shared corner the depth tolerance leaves a sliver this short.
@@ -747,6 +819,9 @@ pub fn draw(
         // depth = -1/z: a relative tolerance of the inverse distance.
         1e-9
     };
+    // How far past its tip a needle may hide: in perspective no more than is left out anyway.
+    // Parallel views are left as they are.
+    let past = if frame.ortho { f64::INFINITY } else { min_len };
     let mut lines = Vec::new();
     for e in &pic.edges {
         if e.soft && !crate::soft_outline(e.normals, -view_dir(e.a.lerp(e.b, 0.5))) {
@@ -767,14 +842,21 @@ pub fn draw(
                 let Some((t0, t1)) = t.inside(a2, b2, tol2) else {
                     return;
                 };
-                // Behind the triangle's plane by more than the tolerance: h(t) > 0.
+                // Behind the triangle's plane by more than the tolerance and what the plane can
+                // be off (a depth is negative): h(t) > 0, linear in t like the depth.
                 let tol = depth_tol + t.slack(tol2);
-                let h0 = qa.z - t.depth_at(a2) - tol;
-                let h1 = qb.z - t.depth_at(b2) - tol;
+                let h0 = qa.z - t.depth_at(a2) - tol + t.off * qa.z;
+                let h1 = qb.z - t.depth_at(b2) - tol + t.off * qb.z;
                 if let Some((s0, s1)) = half_interval_strict(h0, h1) {
                     let (u0, u1) = (t0.max(s0), t1.min(s1));
-                    if u1 > u0 {
-                        hidden.push((u0, u1));
+                    if u1 <= u0 {
+                        return;
+                    }
+                    if let Some((v0, v1)) = t.in_box(a2, b2, past) {
+                        let (u0, u1) = (u0.max(v0), u1.min(v1));
+                        if u1 > u0 {
+                            hidden.push((u0, u1));
+                        }
                     }
                 }
             },
