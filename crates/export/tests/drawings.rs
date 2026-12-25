@@ -1997,17 +1997,19 @@ fn issue_207_a_line_far_past_the_faces_does_not_change_theirs() {
         let upright = !matches!(view, StdView::Top | StdView::Bottom);
         assert_eq!(want.lines.iter().any(|l| short(&l)), upright, "{view:?}");
     }
-    // One face is enough: an open sheet as thin, seen face-on.
-    let sheet = imported(serde_json::json!({
-        "name": "Sheet",
-        "positions": [[0.0, 0.0, 0.0], [0.4, 0.0, 0.0], [0.4, 0.0, 5e-4], [0.0, 0.0, 5e-4]],
-        "faces": [[[0, 1, 2, 3]]],
-    }));
-    let front = std(StdView::Front);
-    let mut got = seen(&with_line(&sheet), &front).lines;
-    got.retain(|l| l.a3[0].max(l.b3[0]) < 0.45);
-    assert_eq!(got.len(), 4, "{got:?}");
-    assert_eq!(got, seen(&sheet, &front).lines);
+    // One face is enough, even a single triangle: an open sheet as thin, seen face-on.
+    for ring in [vec![0, 1, 2, 3], vec![0, 1, 2]] {
+        let sheet = imported(serde_json::json!({
+            "name": "Sheet",
+            "positions": [[0.0, 0.0, 0.0], [0.4, 0.0, 0.0], [0.4, 0.0, 5e-4], [0.0, 0.0, 5e-4]],
+            "faces": [[ring]],
+        }));
+        let front = std(StdView::Front);
+        let mut got = seen(&with_line(&sheet), &front).lines;
+        got.retain(|l| l.a3[0].max(l.b3[0]) < 0.45);
+        assert_eq!(got.len(), ring.len(), "{got:?}");
+        assert_eq!(got, seen(&sheet, &front).lines);
+    }
 }
 
 #[test]
@@ -2025,6 +2027,19 @@ fn issue_207_a_small_sketch_far_from_the_origin_draws_its_lines() {
             assert_eq!(d.lines.len(), want, "{at} {view:?}: {:?}", d.lines);
         }
     }
+    // The size is how far the drawing reaches from the origin, and a line under a
+    // ten-millionth of it is left out: 9 km out, 0.8 mm is and 1 mm is not.
+    let mut m = Model::with_ground_sketch();
+    for (y, long) in [(0.0, 8e-4), (1.0, 1e-3)] {
+        m.apply(&Op::InsertSegment {
+            sketch: 1,
+            a: [9e3, y],
+            b: [9e3, y + long],
+        })
+        .unwrap();
+    }
+    let want = [([9e3, 1.0, 0.0], [9e3, 1.001, 0.0])];
+    assert_eq!(drawn(&seen(&m, &std(StdView::Top))), model_lines(&want));
 }
 
 #[test]

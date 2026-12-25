@@ -457,12 +457,17 @@ test("a sketch on its own draws its lines in a view, to scale (#207)", async ({ 
   await openShz(page, shz, 0, "sketch.shz");
   await sheetsMode(page);
   await page.getByRole("button", { name: "Add a sheet", exact: true }).first().click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).__sawhorse.sheet.toClient([0, 0]))).not.toBeNull();
   // The lengths in the model of the lines a view draws (its caption has a line of its own, under it).
+  let placed = 0;
   const place = async (shows: string, name: string, a: P2, b: P2) => {
     await page.locator('.tool[data-sheet-tool="viewport"]').click();
     await page.getByRole("combobox", { name: "Shows" }).selectOption(shows);
     await drag(page, a, b);
     await expect(hint(page)).toContainText(`Viewport: ${name} at 1:8.`);
+    // The status line can change before the sheet is laid out again.
+    placed++;
+    await expect.poll(async () => (await render(page))?.viewports.length).toBe(placed);
     const r = (await render(page))!;
     const v = r.viewports[r.viewports.length - 1];
     const item = r.items.find((i) => i.id === v.id)!;
@@ -479,13 +484,13 @@ test("a sketch on its own draws its lines in a view, to scale (#207)", async ({ 
   const top = (await render(page))!.viewports[0];
   await page.locator('.tool[data-sheet-tool="dimension"]').click();
   await page.getByRole("radio", { name: "Horizontal", exact: true }).click();
-  for (const m of [[0, 0, 0], [width, 0, 0]] as V3[]) {
+  for (const [m, next] of [[[0, 0, 0], "One more point"], [[width, 0, 0], "where the dimension line goes"]] as [V3, string][]) {
     const c = await modelClient(page, top, m);
     await page.mouse.move(c[0] + 2, c[1] - 2, { steps: 3 });
     await expect(page.locator(".sh-snap")).toBeAttached();
     await page.mouse.click(c[0] + 2, c[1] - 2);
+    await expect(hint(page)).toContainText(next);
   }
-  await expect(hint(page)).toContainText("where the dimension line goes");
   const at = await client(page, [top.rect[0] + top.rect[2] / 2, top.rect[1] + top.rect[3] - 0.1 * IN]);
   await page.mouse.click(at[0], at[1]);
   await expect.poll(async () => (await render(page))?.items.filter((i) => i.kind === "dimension").map((i) => i.text)).toEqual(['30"']);
