@@ -4,6 +4,15 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (interface size and high contrast, a request from @Platvoet, 2026-12-25)
+
+- **Edit > Settings… has a Display section: Interface size (100 / 125 / 150 %) and Contrast (Normal / High)** ([#205](https://github.com/sawhorse3d/sawhorse/issues/205)). Every label, icon and the tool rail were a fixed 8 to 13 px and the palette had one value for light and one for dark; on a 15 inch screen at 100 % the labels were small and separators faint.
+- What it does: `--ui-scale` multiplies every px size in `src/styles/app.css` and `drawings.css` (font sizes, the 20 px tool glyphs, the rail's width, dialog widths and padding); `data-contrast="high"` swaps the tokens for a palette with near-black ink on white and rules at about 6:1 and an accent at about 10:1, with a dark counterpart. Both are written on `<html>` from `src/lib/a11y.ts`, kept in `localStorage` (`sawhorse.uiScale`, `sawhorse.contrast`) and applied before the first paint in `src/main.tsx`. The viewport repaints on a contrast change (`Viewport.tsx` observes `data-contrast` beside `data-theme`).
+- The default (100 %, Normal) is the approved mock unchanged: no attribute, the same pixels. Dialogs scale their width and are centred; the key cap on each tool button (the shortcut letter beside the glyph) stays at full strength in the high-contrast palette instead of the mock's 60 % opacity. The panel's tab strip wraps onto a second line rather than running past the panel's edge.
+- Not changed: the model, the `.shz` format, the kernel, the golden hashes; no new dependency.
+- Tests: `src/components/SettingsDialog.test.tsx` (3 new: scale written to `<html>` and `localStorage`, contrast toggled and back, saved values restored). Checked by hand in Chromium (Playwright) at 100 %, 125 % and 150 %: tool 44 px to 66 px at 150 %, no horizontal overflow, viewport background `#f4f5f1` to `#ffffff` on High. The Rust gate (`cargo fmt`, `clippy -D warnings`, `cargo test --workspace`, 1336 tests) passed; Playwright 441 passed with 7 timeout failures that pass alone with `--workers=1`; a Tauri desktop build was made and run on Linux. Not run: `cargo check --target wasm32-unknown-unknown`, `golden:wasm`, `boolean:diff`, `corpus:skp`, the site checks.
+- Known gap: the right panel's 360 px width is still a fixed number (drag its edge to widen it at 150 %).
+
 ### Fixed (part of a tilted cut's line missing from a parallel view, lane 128, 2026-12-25)
 
 - **A section that is not square to the model draws the whole line it cuts in Iso, Top and the other parallel views** ([#221](https://github.com/sawhorse3d/sawhorse/issues/221)), on a sheet and in scenes with a parallel camera. Part of the line across a flat face could be missing with nothing in front of it: on a board 60 cm long, 57 of 100 points along one line in Iso.

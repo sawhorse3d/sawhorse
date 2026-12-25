@@ -187,7 +187,8 @@ export function Viewport(props: ViewportProps) {
     const onTheme = () => engine.applyTheme();
     mq?.addEventListener?.("change", onTheme);
     const mo = new MutationObserver(onTheme);
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    // data-contrast (#205) swaps the palette too, so the scene repaints as well.
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-contrast"] });
 
     return () => {
       off();

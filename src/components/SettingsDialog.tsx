@@ -1,7 +1,22 @@
 // Settings (lane 15, Edit > Settings…): the render service's address. Renders are off until
 // one is set and answers its health check; one line says which it is.
+//
+// #205: the interface scale and a high-contrast palette, for older users and for people who
+// do not see sharply. Both are per-device and kept in localStorage via src/lib/a11y.ts; the
+// stylesheets read the attributes they set on <html>.
 import { useState } from "react";
 import { checkServiceUrl, gateLine, type GateStatus } from "../credits/gate";
+import {
+  applyA11y,
+  CONTRASTS,
+  loadContrast,
+  loadUiScale,
+  saveContrast,
+  saveUiScale,
+  UI_SCALES,
+  type Contrast,
+  type UiScale,
+} from "../lib/a11y";
 
 export interface SettingsDialogProps {
   url: string | null;
@@ -14,7 +29,27 @@ export interface SettingsDialogProps {
 export function SettingsDialog({ url, status, onUrl, onRecheck, onClose }: SettingsDialogProps) {
   const [text, setText] = useState(url ?? "");
   const [err, setErr] = useState<string | null>(null);
+  const [scale, setScale] = useState<UiScale>(() => loadUiScale());
+  const [contrast, setContrast] = useState<Contrast>(() => loadContrast());
+
+  const chooseScale = (v: UiScale) => {
+    setScale(v);
+    saveUiScale(v);
+    applyA11y(v, contrast);
+  };
+
+  const chooseContrast = (v: Contrast) => {
+    setContrast(v);
+    saveContrast(v);
+    applyA11y(scale, v);
+  };
+
+  // Save (at the foot of the dialog) commits everything on screen: the render address and,
+  // as a belt-and-braces, the display settings already applied on each click.
   const save = () => {
+    applyA11y(scale, contrast);
+    saveUiScale(scale);
+    saveContrast(contrast);
     const r = checkServiceUrl(text);
     if (!r.ok) {
       setErr(r.error);
@@ -37,6 +72,41 @@ export function SettingsDialog({ url, status, onUrl, onRecheck, onClose }: Setti
       <header>
         <b>Settings</b>
       </header>
+      <h5>Display</h5>
+      <div className="a11y-row" role="group" aria-label="Interface size">
+        <span>Interface size</span>
+        <div className="a11y-seg">
+          {UI_SCALES.map((s) => (
+            <button
+              key={s}
+              type="button"
+              aria-pressed={scale === s}
+              title={`Draw the buttons, icons and labels at ${s} %`}
+              onClick={() => chooseScale(s)}
+            >
+              {s}%
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="a11y-row" role="group" aria-label="Contrast">
+        <span>Contrast</span>
+        <div className="a11y-seg">
+          {CONTRASTS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              aria-pressed={contrast === c}
+              title={c === "high" ? "Darker ink and stronger rules, for low vision" : "The standard palette"}
+              onClick={() => chooseContrast(c)}
+            >
+              {c === "high" ? "High" : "Normal"}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="note">Interface size and contrast are saved on this device only and do not change the model.</p>
+
       <h5>Renders</h5>
       <label>
         <span>Render service</span>
@@ -53,6 +123,7 @@ export function SettingsDialog({ url, status, onUrl, onRecheck, onClose }: Setti
       <p className="note" data-testid="render-gate" data-status={status}>
         {gateLine(status, url)}
       </p>
+      <p className="note">Saved on this device only. A render sends the current view (depth, edges and a clay image) and your prompt to that service; nothing else leaves the app.</p>
       <div className="btnrow">
         <button type="button" className="btn primary" onClick={save}>
           Save
@@ -75,7 +146,6 @@ export function SettingsDialog({ url, status, onUrl, onRecheck, onClose }: Setti
           Done
         </button>
       </div>
-      <p className="note">Saved on this device only. A render sends the current view (depth, edges and a clay image) and your prompt to that service; nothing else leaves the app.</p>
     </section>
   );
 }
