@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (the 3D view saved as SVG from inside a room, a pull request from @aramshaw, 2026-12-24)
+
+- **File > Export > SVG drawing of this view draws the edges that pass the eye** ([#220](https://github.com/sawhorse3d/sawhorse/pull/220), from @aramshaw; [#218](https://github.com/sawhorse3d/sawhorse/issues/218)). In a perspective view an edge with either end behind the eye was left out whole, so from inside a room the file held the far wall's outline and nothing else. Now what is in front of the eye is drawn, out to the edge of the picture.
+- In `crates/export/src/svg.rs`: such an edge is cut just in front of the eye and at the picture, with 32 pixels to spare, since an extension or an endpoint of an end just off the picture reaches in. What hides it is looked for at points evenly spaced on the drawing, not along the edge: near the eye those would be far apart. A cut end gets no extension and no endpoint.
+- Not changed: an edge wholly behind the eye, which is left out; the file of a parallel view, and of a view with everything in front of the eye, byte for byte; drawings on sheets, which have their own code; any word the app shows.
+- Tests: `crates/export/tests/svg_view.rs` (9 new: a room from inside, three ways; an edge behind the eye, and one passing far to the side; where a line that passes the eye breaks behind a sheet; extensions and endpoints at a cut end, a true one and one just off the picture; the outline's pen; a round column; an edge a tenth of a micrometre beside the eye; 3,000 random edges that pass the eye; seven files with the checksums from before), `e2e/files.spec.ts` (1 new: a room from inside, exported from the File menu).
+
 ### Fixed (a sketch on its own in a sheet view, a pull request from @aramshaw, 2026-12-24)
 
 - **A view on a sheet draws a sketch that is on its own** ([#219](https://github.com/sawhorse3d/sawhorse/pull/219), from @aramshaw; [#207](https://github.com/sawhorse3d/sawhorse/issues/207)). A sketch with nothing pulled from it, alone in the model or with every solid beside it hidden, drew nothing in any view. A flat open mesh seen edge-on, with nothing else in the view, drew nothing either. Now each draws its lines, a square view of one gets a scale that fits, and a dimension snaps to them.
