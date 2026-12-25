@@ -720,9 +720,19 @@ pub fn draw(
         .map(|t| Aabb::of(&t.p.map(|q| q.extend(0.0))))
         .collect();
     let bvh = Bvh::build(&boxes);
-    // Tolerances from the drawing's size.
+    // Tolerances from the drawing's size: its faces', or its edges' when no face shows (a
+    // sketch on its own, an open mesh seen edge-on; #207). Never both: a line reaching far
+    // past the faces would loosen the tolerances they are drawn with.
+    let of_edges: Vec<Aabb> = if boxes.is_empty() {
+        let flat = |p: DVec3| project(p).truncate().extend(0.0);
+        let ends = pic.edges.iter().map(|e| [e.a, e.b].map(flat));
+        ends.map(|e| Aabb::of(&e)).collect()
+    } else {
+        Vec::new()
+    };
     let size = boxes
         .iter()
+        .chain(&of_edges)
         .fold(Aabb::EMPTY, |a, b| a.union(*b))
         .corners()
         .iter()
