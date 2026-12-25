@@ -1501,62 +1501,6 @@ pub fn write_repro(
     Ok(path)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn clean_sequence_passes() {
-        let ops = vec![
-            Op::NewSketch {
-                origin: [0.0; 3],
-                normal: [0.0, 0.0, 1.0],
-            },
-            Op::AddRectangle {
-                sketch: 1,
-                x: 0.0,
-                y: 0.0,
-                w: 1.0,
-                h: 1.0,
-            },
-            Op::AddRectangle {
-                sketch: 1,
-                x: 0.5,
-                y: 0.5,
-                w: 1.0,
-                h: 1.0,
-            }, // crossing: splits into three regions
-            Op::Extrude {
-                sketch: 1,
-                region: 1,
-                distance: 0.5,
-            },
-            Op::PushPull {
-                object: 1,
-                face: 2, // the cap (persistent id 2)
-                distance: 0.25,
-            },
-        ];
-        let s = check_sequence(&ops).unwrap();
-        assert_eq!((s.accepted, s.refused, s.objects), (5, 0, 1));
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn repro_round_trip() {
-        let dir = std::env::temp_dir().join(format!("sawhorse-repro-{}", std::process::id()));
-        let ops = vec![Op::NewSketch {
-            origin: [0.0; 3],
-            normal: [0.0, 0.0, 1.0],
-        }];
-        let path = write_repro(&dir, "pending-test", "example", &ops).unwrap();
-        let back: Repro = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(back.ops, ops);
-        assert_eq!(back.error, "example");
-        std::fs::remove_dir_all(&dir).ok();
-    }
-}
-
 // ---- boolean differential cases (tests/booleans/cases.json) ----------------------------
 //
 // The same case file drives the Rust test (`tests/booleans.rs`, hand-computed expectations)
@@ -1844,4 +1788,60 @@ pub fn kids_builds<R>(f: impl FnOnce() -> R) -> (R, u64) {
     let before = crate::nodes::kids_builds();
     let out = f();
     (out, crate::nodes::kids_builds().wrapping_sub(before))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clean_sequence_passes() {
+        let ops = vec![
+            Op::NewSketch {
+                origin: [0.0; 3],
+                normal: [0.0, 0.0, 1.0],
+            },
+            Op::AddRectangle {
+                sketch: 1,
+                x: 0.0,
+                y: 0.0,
+                w: 1.0,
+                h: 1.0,
+            },
+            Op::AddRectangle {
+                sketch: 1,
+                x: 0.5,
+                y: 0.5,
+                w: 1.0,
+                h: 1.0,
+            }, // crossing: splits into three regions
+            Op::Extrude {
+                sketch: 1,
+                region: 1,
+                distance: 0.5,
+            },
+            Op::PushPull {
+                object: 1,
+                face: 2, // the cap (persistent id 2)
+                distance: 0.25,
+            },
+        ];
+        let s = check_sequence(&ops).unwrap();
+        assert_eq!((s.accepted, s.refused, s.objects), (5, 0, 1));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn repro_round_trip() {
+        let dir = std::env::temp_dir().join(format!("sawhorse-repro-{}", std::process::id()));
+        let ops = vec![Op::NewSketch {
+            origin: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+        }];
+        let path = write_repro(&dir, "pending-test", "example", &ops).unwrap();
+        let back: Repro = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(back.ops, ops);
+        assert_eq!(back.error, "example");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

@@ -35,9 +35,9 @@ impl Scale {
     /// Paper length per model length (`None`: not to scale).
     pub fn factor(&self) -> Option<f64> {
         match *self {
-            Scale::Ratio { paper, model } => (paper > 0.0 && model > 0.0).then(|| paper / model),
+            Scale::Ratio { paper, model } => (paper > 0.0 && model > 0.0).then_some(paper / model),
             Scale::Architect { inches_per_foot } => {
-                (inches_per_foot > 0.0).then(|| inches_per_foot / 12.0)
+                (inches_per_foot > 0.0).then_some(inches_per_foot / 12.0)
             }
             Scale::Nts => None,
         }
