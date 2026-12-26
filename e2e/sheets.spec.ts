@@ -14,7 +14,7 @@ type P2 = [number, number];
 type V3 = [number, number, number];
 type Info = { id: number; rect: [number, number, number, number]; factor: number; centre: P2; frame: { right: V3; up: V3 } };
 type Item = { id: number; kind: string; bounds: [number, number, number, number]; text?: string; points?: V3[]; detached?: boolean; prims: [number, number] };
-type Render = { id: number; name: string; size: P2; items: Item[]; viewports: Info[]; prims: { p: string; text?: string; at?: P2; size?: number; anchor?: string }[] };
+type Render = { id: number; name: string; size: P2; items: Item[]; viewports: Info[]; prims: { p: string; text?: string; at?: P2; size?: number; anchor?: string; rings?: P2[][] }[] };
 type W = { __sawhorse: { sheet: { render(): Render | null; selection(): number[]; tool(): string; toClient(p: P2): P2 | null } } };
 
 const IN = 0.0254;
@@ -378,6 +378,92 @@ test("a dimension on the model follows it when the model changes; a click on it 
   expect(((b[0] - a[0]) * f) / IN).toBeCloseTo(36 * f, 9);
   expect(d1.bounds[2]).toBeGreaterThan(36 * IN * f - 1e-9);
   await page.screenshot({ path: "test-results/sheets-dimension-follows.png" });
+});
+
+test("a 20 mm board's thickness on a sheet saved at 1:8 has its arrows outside and its number past the end (#197)", async ({ page }) => {
+  test.setTimeout(60_000);
+  const shz = await buildShz((apply) => {
+    apply({ op: "add_rectangle", sketch: 1, x: 0, y: 0, w: 0.6, h: 0.02 });
+    apply({ op: "extrude", sketch: 1, region: 1, distance: 0.3 });
+    apply({
+      op: "add_sheet",
+      setup: { name: "Board", paper: { kind: "a4" }, landscape: true, margins: [0.0127, 0.0127, 0.0127, 0.0127], units: "millimetres", grid: 0.005, format: { kind: "millimetres", places: 0 }, title: { title: "Board" } },
+    });
+    apply({ op: "add_sheet_item", sheet: 1, item: { kind: "viewport", rect: [0.03, 0.03, 0.12, 0.05], source: { from: "standard", view: "top" }, scale: { kind: "ratio", paper: 1, model: 8 } } });
+    const dim = (d: string, points: V3[], offset: number) => apply({ op: "add_sheet_item", sheet: 1, item: { kind: "dimension", viewport: 1, dim: d, points, offset, style: "arrows" } });
+    dim("horizontal", [[0, 0, 0], [0.6, 0, 0]], -0.01);
+    dim("vertical", [[0.6, 0, 0], [0.6, 0.02, 0]], 0.01);
+  });
+  await openShz(page, shz, 1, "board.shz");
+  await sheetsMode(page);
+  await expect.poll(async () => (await render(page))?.items.length).toBe(3);
+  const r = (await render(page))!;
+  const [, long, short] = r.items;
+  expect(short.text).toBe("20 mm");
+  const drawn = (it: Item) => r.prims.slice(it.prims[0], it.prims[1]);
+  // An arrowhead's first corner is its tip; the middle of the other two is behind it.
+  const heads = (it: Item, k: 0 | 1) => drawn(it).filter((p) => p.p === "fill").map((p) => ({ tip: p.rings![0][0][k], tail: (p.rings![0][1][k] + p.rings![0][2][k]) / 2 }));
+  // 600 mm is 75 mm of paper: the arrows are between its ends, pointing out.
+  const [l0, l1] = heads(long, 0).sort((a, b) => a.tip - b.tip);
+  expect(l0.tail).toBeGreaterThan(l0.tip);
+  expect(l1.tail).toBeLessThan(l1.tip);
+  // 20 mm is 2.5 mm of paper: the arrows are outside, pointing in, and the number starts past
+  // the top end (paper y runs down).
+  const [top, bottom] = heads(short, 1).sort((a, b) => a.tip - b.tip);
+  expect(bottom.tip - top.tip).toBeCloseTo(0.0025, 9);
+  expect(top.tail).toBeLessThan(top.tip);
+  expect(bottom.tail).toBeGreaterThan(bottom.tip);
+  const number = drawn(short).find((p) => p.p === "text")!;
+  expect(short.bounds[1]).toBeLessThan(number.at![1]);
+  expect(number.at![1]).toBeLessThan(top.tip - 0.0016);
+  // The number is picked where it is now drawn, once the canvas has its place on the page.
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).__sawhorse.sheet.toClient([0, 0]))).not.toBeNull();
+  const at = await client(page, [number.at![0] - 0.4 * number.size!, number.at![1]]);
+  await page.mouse.click(at[0], at[1]);
+  expect(await selection(page)).toEqual([short.id]);
+  await page.screenshot({ path: "test-results/sheets-short-dimension.png" });
+});
+
+test("the number of a 20 mm side goes past the end away from the bay's number, and back when the bay's is stood off (#197)", async ({ page }) => {
+  test.setTimeout(60_000);
+  const shz = await buildShz((apply) => {
+    apply({ op: "add_rectangle", sketch: 1, x: 0, y: 0, w: 0.18, h: 0.1 });
+    apply({ op: "extrude", sketch: 1, region: 1, distance: 0.3 });
+    apply({
+      op: "add_sheet",
+      setup: { name: "Bay", paper: { kind: "a4" }, landscape: true, margins: [0.0127, 0.0127, 0.0127, 0.0127], units: "millimetres", grid: 0.005, format: { kind: "millimetres", places: 0 }, title: { title: "Bay" } },
+    });
+    apply({ op: "add_sheet_item", sheet: 1, item: { kind: "viewport", rect: [0.03, 0.03, 0.12, 0.05], source: { from: "standard", view: "top" }, scale: { kind: "ratio", paper: 1, model: 8 } } });
+    const dim = (from: number, to: number) => apply({ op: "add_sheet_item", sheet: 1, item: { kind: "dimension", viewport: 1, dim: "horizontal", points: [[from, 0, 0], [to, 0, 0]], offset: -0.01, style: "arrows" } });
+    dim(0, 0.02);
+    dim(0.02, 0.18);
+  });
+  await openShz(page, shz, 1, "bay.shz");
+  await sheetsMode(page);
+  await expect.poll(async () => (await render(page))?.items.length).toBe(3);
+  // Where the two numbers are, and the corner the side and the bay share.
+  const layout = async () => {
+    const r = (await render(page))!;
+    const [view] = r.viewports;
+    const x = (m: number) => view.rect[0] + view.rect[2] / 2 + (m - view.centre[0]) * view.factor;
+    const [side, bay] = r.items.slice(1).map((it) => ({ text: it.text, at: r.prims.slice(it.prims[0], it.prims[1]).find((p) => p.p === "text")!.at! }));
+    return { side, bay, left: x(0), shared: x(0.02), right: x(0.18) };
+  };
+  const before = await layout();
+  expect([before.side.text, before.bay.text]).toEqual(["20 mm", "160 mm"]);
+  expect(before.side.at[0]).toBeLessThan(before.left - 0.0016);
+  expect(before.bay.at[0]).toBeCloseTo((before.shared + before.right) / 2, 9);
+  await page.screenshot({ path: "test-results/sheets-short-beside-a-bay.png" });
+  // The bay's dimension dragged 10 mm further off: the usual end is free again.
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).__sawhorse.sheet.toClient([0, 0]))).not.toBeNull();
+  const line: P2 = [before.right - 0.004, before.bay.at[1] + 0.001];
+  const [from, to] = [await client(page, line), await client(page, [line[0], line[1] + 0.01])];
+  await page.mouse.move(from[0], from[1]);
+  await page.mouse.down();
+  await page.mouse.move(to[0], to[1], { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await layout()).bay.at[1]).toBeGreaterThan(before.bay.at[1] + 0.005);
+  expect((await layout()).side.at[0]).toBeGreaterThan(before.shared + 0.0016);
 });
 
 test("a board turned 30 degrees and back draws all four of its lines in a view (#193)", async ({ page }) => {

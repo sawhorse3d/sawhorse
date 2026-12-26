@@ -350,6 +350,8 @@ fn the_sheet_golden_lays_out() {
         .filter_map(|i| i.text.as_deref())
         .collect();
     assert_eq!(dims, ["36\"", "72\"", "17 1/4\""]);
+    // Its dimensions all fit, so it draws as it did before short ones changed (#197).
+    assert_eq!(r.hash, "3ba75916b51d1ea1");
     let f: Vec<f64> = r.viewports.iter().map(|v| v.factor).collect();
     assert!(
         (f[0] - 1.0 / 12.0).abs() < 1e-15 && (f[2] - 0.25).abs() < 1e-15,
@@ -822,6 +824,352 @@ fn dimensions_in_views_not_to_scale_read_the_model() {
             .find(|i| i.id == item)
             .and_then(|i| i.text.clone());
         assert_eq!(got.as_deref(), Some(text.as_str()), "item {item}");
+    }
+}
+
+/// #197: every kind of dimension with every kind of end, its points either way round, long
+/// enough for its arrows and its number: the sheet has the hash it had before short ones changed.
+#[test]
+fn dimensions_that_fit_draw_as_before() {
+    use sawhorse_export::sheet::{RenderOptions, render};
+    use sawhorse_kernel::sheets::{DimStyle, ItemKind, SheetSetup, ViewportSource};
+    let mut m = board([0.0, 0.0], [0.6, 0.4, 0.3]);
+    m.apply(&Op::AddSheet {
+        setup: Box::new(SheetSetup::named("Dims")),
+    })
+    .unwrap();
+    let (sheet, _) = m.sheets()[0];
+    let mut add = |item: ItemKind| {
+        m.apply(&Op::AddSheetItem {
+            sheet,
+            item: Box::new(item),
+        })
+        .unwrap();
+    };
+    add(ItemKind::Viewport {
+        rect: [2.0 * IN, 2.0 * IN, 5.0 * IN, 4.0 * IN],
+        source: ViewportSource::Standard { view: StdView::Top },
+        scale: Scale::Ratio {
+            paper: 1.0,
+            model: 8.0,
+        },
+        centre: None,
+        hidden_lines: false,
+        caption: None,
+        border: false,
+        ortho_scale: None,
+    });
+    for dim in [
+        DimKind::Horizontal,
+        DimKind::Vertical,
+        DimKind::Aligned,
+        DimKind::Angular,
+        DimKind::Radius,
+        DimKind::Diameter,
+    ] {
+        for style in [DimStyle::Arrows, DimStyle::Ticks, DimStyle::Dots] {
+            for turned in [false, true] {
+                let mut points = vec![[0.1, 0.05, 0.3], [0.5, 0.35, 0.3], [0.2, 0.3, 0.3]];
+                points.truncate(dim.points());
+                if turned {
+                    points.reverse();
+                }
+                add(ItemKind::Dimension {
+                    viewport: 1,
+                    dim,
+                    points,
+                    anchors: Vec::new(),
+                    offset: if turned { -0.01 } else { 0.012 },
+                    style,
+                    text: None,
+                });
+            }
+        }
+    }
+    let r = render(
+        &m,
+        sheet,
+        &RenderOptions {
+            number: 1,
+            count: 1,
+        },
+    )
+    .unwrap();
+    assert_eq!(r.items.len(), 37);
+    assert_eq!(r.hash, "d48d7043fc45f646");
+}
+
+/// #197: the numbers of short dimensions keep off the other dimensions' numbers on the sheet,
+/// those of another view included, whichever was placed first.
+#[test]
+fn a_short_dimensions_number_goes_past_its_free_end() {
+    use sawhorse_export::sheet::{Prim, RenderOptions, render};
+    use sawhorse_kernel::sheets::{DimStyle, ItemKind, SheetSetup, ViewportSource};
+    let mut m = board([0.0, 0.0], [0.6, 0.4, 0.3]);
+    m.apply(&Op::AddSheet {
+        setup: Box::new(SheetSetup::named("Dims")),
+    })
+    .unwrap();
+    let (sheet, _) = m.sheets()[0];
+    let add = |m: &mut Model, item: ItemKind| {
+        m.apply(&Op::AddSheetItem {
+            sheet,
+            item: Box::new(item),
+        })
+        .unwrap();
+    };
+    // Two views of the top, one over the other: the same place on the paper.
+    for _ in 0..2 {
+        add(
+            &mut m,
+            ItemKind::Viewport {
+                rect: [2.0 * IN, 2.0 * IN, 5.0 * IN, 4.0 * IN],
+                source: ViewportSource::Standard { view: StdView::Top },
+                scale: Scale::Ratio {
+                    paper: 1.0,
+                    model: 8.0,
+                },
+                centre: Some([0.3, 0.2]),
+                hidden_lines: false,
+                caption: None,
+                border: false,
+                ortho_scale: None,
+            },
+        );
+    }
+    let dim = |viewport: u64, from: f64, to: f64, words: &str| ItemKind::Dimension {
+        viewport,
+        dim: DimKind::Horizontal,
+        points: vec![[from, 0.0, 0.3], [to, 0.0, 0.3]],
+        anchors: Vec::new(),
+        offset: -0.01,
+        style: DimStyle::Arrows,
+        text: Some(words.into()),
+    };
+    // The middle of each number, across the page.
+    let middles = |m: &Model| -> Vec<f64> {
+        let opts = RenderOptions {
+            number: 1,
+            count: 1,
+        };
+        let r = render(m, sheet, &opts).unwrap();
+        r.items[2..]
+            .iter()
+            .map(|i| {
+                let (at, x) = r.prims[i.prims[0]..i.prims[1]]
+                    .iter()
+                    .find_map(|p| match p {
+                        Prim::Text { at, .. } => Some((*at, at[0])),
+                        _ => None,
+                    })
+                    .unwrap();
+                // Its bounds go with it: that is where it is picked.
+                assert!(i.bounds[0] < x && x < i.bounds[0] + i.bounds[2], "{at:?}");
+                x
+            })
+            .collect()
+    };
+    add(&mut m, dim(1, 0.2, 0.22, "20 mm"));
+    let alone = middles(&m)[0];
+    add(&mut m, dim(2, 0.22, 0.38, "160 mm"));
+    let beside = middles(&m);
+    // 2.5 mm long and 1.6 mm past either end: from one side to the other is that and its width.
+    let wide = sawhorse_export::sheet::text_width("20 mm", 0.0024, false);
+    assert!((alone - beside[0] - (0.0025 + 0.0032 + wide)).abs() < 1e-9);
+    // A second side on the bay's far end has nothing past it, and the first keeps its place.
+    add(&mut m, dim(1, 0.38, 0.4, "20 mm"));
+    let both = middles(&m);
+    assert_eq!(both[..2], beside[..]);
+    assert!((both[2] - alone - 0.18 / 8.0).abs() < 1e-9);
+}
+
+/// #197 in every format a sheet writes lengths in: a 3/4 in side beside a 3 in bay at 1:8, whose
+/// number is where the side's would go.
+#[test]
+fn a_short_dimension_beside_a_long_one_in_every_format() {
+    use sawhorse_export::sheet::{Prim, RenderOptions, render};
+    use sawhorse_kernel::paper::LengthFormat;
+    use sawhorse_kernel::sheets::{DimStyle, ItemKind, SheetSetup, ViewportSource};
+    for (format, said) in [
+        (LengthFormat::Fraction { den: 16 }, "3/4\""),
+        (LengthFormat::Decimal { places: 2 }, "0.75\""),
+        (LengthFormat::FeetInches { den: 16 }, "3/4\""),
+        (LengthFormat::Millimetres { places: 0 }, "19 mm"),
+    ] {
+        let mut m = board([0.0, 0.0], [3.75 * IN, 0.4, 0.3]);
+        let mut setup = SheetSetup::named("Dims");
+        setup.format = format;
+        m.apply(&Op::AddSheet {
+            setup: Box::new(setup),
+        })
+        .unwrap();
+        let (sheet, _) = m.sheets()[0];
+        let mut add = |item: ItemKind| {
+            m.apply(&Op::AddSheetItem {
+                sheet,
+                item: Box::new(item),
+            })
+            .unwrap();
+        };
+        add(ItemKind::Viewport {
+            rect: [2.0 * IN, 2.0 * IN, 5.0 * IN, 4.0 * IN],
+            source: ViewportSource::Standard { view: StdView::Top },
+            scale: Scale::Ratio {
+                paper: 1.0,
+                model: 8.0,
+            },
+            centre: None,
+            hidden_lines: false,
+            caption: None,
+            border: false,
+            ortho_scale: None,
+        });
+        for (from, to) in [(0.0, 0.75), (0.75, 3.75)] {
+            add(ItemKind::Dimension {
+                viewport: 1,
+                dim: DimKind::Horizontal,
+                points: vec![[from * IN, 0.0, 0.3], [to * IN, 0.0, 0.3]],
+                anchors: Vec::new(),
+                offset: -0.01,
+                style: DimStyle::Arrows,
+                text: None,
+            });
+        }
+        let opts = RenderOptions {
+            number: 1,
+            count: 1,
+        };
+        let r = render(&m, sheet, &opts).unwrap();
+        assert_eq!(r.items[1].text.as_deref(), Some(said));
+        let of = |n: usize| &r.prims[r.items[n].prims[0]..r.items[n].prims[1]];
+        // The ends of the 3/4 in side: the tips of its arrows, outside and pointing in.
+        let mut tips: Vec<[f64; 2]> = of(1)
+            .iter()
+            .filter_map(|p| match p {
+                Prim::Fill { rings, .. } => Some([rings[0][0][0], rings[0][1][0]]),
+                _ => None,
+            })
+            .collect();
+        tips.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        assert!(tips[0][1] < tips[0][0] && tips[1][1] > tips[1][0], "{said}");
+        let x = |n: usize| {
+            of(n)
+                .iter()
+                .find_map(|p| match p {
+                    Prim::Text { at, .. } => Some(at[0]),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert!(x(1) < tips[0][0] - 1.6e-3, "{said}: {} {tips:?}", x(1));
+        assert!((x(2) - tips[1][0] - 1.5 * IN / 8.0).abs() < 1e-9, "{said}");
+    }
+}
+
+/// #197 through the whole sheet: a radius's number in the way, and the sheet's own edges, wide
+/// and tall, on paper that is not square.
+#[test]
+fn a_short_dimension_keeps_off_a_radius_and_on_the_sheet() {
+    use sawhorse_export::sheet::{Prim, RenderOptions, render};
+    use sawhorse_kernel::sheets::{DimStyle, ItemKind, SheetSetup, ViewportSource};
+    // A view 1:1 over the whole of a letter sheet, 11 x 8 1/2 in, its middle at the model's.
+    let sheet_of = |dims: &[(DimKind, Vec<[f64; 3]>, f64)]| {
+        let mut m = board([0.0, 0.0], [0.01, 0.01, 0.01]);
+        m.apply(&Op::AddSheet {
+            setup: Box::new(SheetSetup::named("Dims")),
+        })
+        .unwrap();
+        let (sheet, _) = m.sheets()[0];
+        let mut add = |item: ItemKind| {
+            m.apply(&Op::AddSheetItem {
+                sheet,
+                item: Box::new(item),
+            })
+            .unwrap();
+        };
+        add(ItemKind::Viewport {
+            rect: [0.0, 0.0, 11.0 * IN, 8.5 * IN],
+            source: ViewportSource::Standard { view: StdView::Top },
+            scale: Scale::Ratio {
+                paper: 1.0,
+                model: 1.0,
+            },
+            centre: Some([0.0, 0.0]),
+            hidden_lines: false,
+            caption: None,
+            border: false,
+            ortho_scale: None,
+        });
+        for (dim, points, offset) in dims {
+            add(ItemKind::Dimension {
+                viewport: 1,
+                dim: *dim,
+                points: points.clone(),
+                anchors: Vec::new(),
+                offset: *offset,
+                style: DimStyle::Arrows,
+                text: Some("20 mm".into()),
+            });
+        }
+        let opts = RenderOptions {
+            number: 1,
+            count: 1,
+        };
+        let r = render(&m, sheet, &opts).unwrap();
+        // Each number's middle, from the middle of the sheet, y up.
+        r.items[1..]
+            .iter()
+            .map(|i| {
+                r.prims[i.prims[0]..i.prims[1]]
+                    .iter()
+                    .find_map(|p| match p {
+                        Prim::Text { at, .. } => Some([at[0] - 5.5 * IN, 4.25 * IN - at[1]]),
+                        _ => None,
+                    })
+                    .unwrap()
+            })
+            .collect::<Vec<_>>()
+    };
+    let across = |x: f64| {
+        (
+            DimKind::Horizontal,
+            vec![[x, 0.0, 0.0], [x + 0.0025, 0.0, 0.0]],
+            0.0,
+        )
+    };
+    let up = |y: f64| {
+        (
+            DimKind::Vertical,
+            vec![[0.0, y, 0.0], [0.0, y + 0.0025, 0.0]],
+            0.0,
+        )
+    };
+    // Past the right, or the top.
+    assert!(sheet_of(&[across(0.0)])[0][0] > 0.0025);
+    assert!(sheet_of(&[up(0.0)])[0][1] > 0.0025);
+    // Room to the right edge at 5 in across, and none at 5.4; to the top at 3.7 up, not at 4.15.
+    assert!(sheet_of(&[across(5.0 * IN)])[0][0] > 5.0 * IN + 0.0025);
+    assert!(sheet_of(&[across(5.4 * IN)])[0][0] < 5.4 * IN);
+    assert!(sheet_of(&[up(3.7 * IN)])[0][1] > 3.7 * IN + 0.0025);
+    assert!(sheet_of(&[up(4.15 * IN)])[0][1] < 4.15 * IN);
+    // A radius out to the right along the side's own line, its number where the side's would go.
+    let radius = (
+        DimKind::Radius,
+        vec![[0.004, 0.0, 0.0], [-0.016, 0.0, 0.0], [-0.006, 0.01, 0.0]],
+        0.009,
+    );
+    for first in [true, false] {
+        let mut dims = vec![across(0.0), radius.clone()];
+        if !first {
+            dims.reverse();
+        }
+        let at = sheet_of(&dims);
+        let (side, radius) = if first {
+            (at[0], at[1])
+        } else {
+            (at[1], at[0])
+        };
+        assert!(radius[0] > 0.004 && side[0] < 0.0, "{at:?}");
     }
 }
 
