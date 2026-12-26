@@ -12,6 +12,7 @@ import "./styles/tokens.css";
 import "./styles/app.css";
 import "./styles/drawings.css";
 import { App } from "./App";
+import { applyA11y, loadContrast, loadUiScale } from "./lib/a11y";
 
 // ?theme=dark or ?theme=light forces a theme (screenshots, demos); otherwise follow the OS.
 try {
@@ -20,6 +21,9 @@ try {
 } catch {
   /* no location in some hosts */
 }
+
+// Interface size and contrast (#205) before the first paint.
+applyA11y(loadUiScale(), loadContrast());
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
