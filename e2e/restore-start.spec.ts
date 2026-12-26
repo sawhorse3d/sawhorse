@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { box, IN, setUnits } from "./helpers";
 import { buildShz } from "./shz";
 
@@ -133,6 +134,67 @@ test("an opened file with one edit, restored: Undo stops at the file, its solids
   await expect(vp).toHaveAttribute("data-objects", "2");
   await undoDoesNothing(page, 1, opened);
   await expect(vp).toHaveAttribute("data-objects", "2");
+});
+
+/** #202: a `.shz` as another program might write it: the solid `id` of `shz` has no exact
+ * shape in scene.json, and geometry.glb gives it as two boxes in one mesh, which cannot be
+ * one solid. */
+function withMesh(shz: Buffer, id: number): Buffer {
+  const files = unzipSync(shz);
+  const scene = JSON.parse(new TextDecoder().decode(files["scene.json"])) as { objects: { id: number; brep?: unknown }[] };
+  const object = scene.objects.find((o) => o.id === id)!;
+  expect(object.brep).toBeTruthy();
+  delete object.brep;
+  const at: number[] = [];
+  for (const z of [0, 0.5]) {
+    const p = (i: number) => [i & 1 ? 0.3 : 0, z + (i & 4 ? 0.1 : 0), i & 2 ? -0.2 : 0]; // Y up
+    for (const [a, b, c, d] of [[0, 2, 3, 1], [0, 1, 5, 4], [1, 3, 7, 5], [3, 2, 6, 7], [2, 0, 4, 6], [4, 5, 7, 6]]) for (const i of [a, b, c, a, c, d]) at.push(...p(i));
+  }
+  const gltf = {
+    asset: { version: "2.0" },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0, extras: { sawhorse: { object: id } } }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: at.length / 3, type: "VEC3" }],
+    bufferViews: [{ buffer: 0, byteLength: at.length * 4 }],
+    buffers: [{ byteLength: at.length * 4, uri: `data:application/octet-stream;base64,${Buffer.from(new Float32Array(at).buffer).toString("base64")}` }],
+  };
+  return Buffer.from(zipSync({ ...files, "scene.json": strToU8(JSON.stringify(scene)), "geometry.glb": strToU8(JSON.stringify(gltf)) }));
+}
+
+test("an opened file with a solid given only as a mesh, restored: Undo stops at the file, that solid kept", async ({ page }) => {
+  test.setTimeout(60_000);
+  let id = 0;
+  const shz = await buildShz((apply) => {
+    for (const x of [0, 0.5]) {
+      const { regions } = apply({ op: "add_rectangle", sketch: 1, x, y: 0, w: 0.3, h: 0.2 }) as { regions: number[] };
+      ({ object: id } = apply({ op: "extrude", sketch: 1, region: regions[0], distance: 0.1 }) as { object: number });
+    }
+  });
+  const vp = await start(page);
+  await page.getByTestId("file-input").setInputFiles({ name: "mesh.shz", mimeType: "application/octet-stream", buffer: withMesh(shz, id) });
+  // The exact solid, and the mesh's two boxes.
+  await expect(vp).toHaveAttribute("data-objects", "3");
+  await expect(hud(page)).toContainText("undo 0 · redo 0");
+  const opened = await hashOf(page);
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Delete");
+  await expect(vp).toHaveAttribute("data-objects", "0");
+  await expect(hud(page)).toContainText("undo 1 · redo 0");
+  // The file is one step of the log, the Delete the other.
+  await restoreAfterReload(page, "0 solids, 2 steps", 2);
+  await expect(hud(page)).toContainText("undo 1 · redo 0");
+  await page.keyboard.press("Control+z");
+  await expect(vp).toHaveAttribute("data-objects", "3");
+  await undoDoesNothing(page, 1, opened);
+  await expect(vp).toHaveAttribute("data-objects", "3");
+  // Undo still answers: the Delete is redone, and undone.
+  await page.keyboard.press("Control+y");
+  await expect(vp).toHaveAttribute("data-objects", "0");
+  await page.keyboard.press("Control+z");
+  await expect(vp).toHaveAttribute("data-hash", opened);
 });
 
 type Hook = { kernelTest: { failNextImport(how: string): void; restarts(): number }; lastRestart?: { rebuilt: boolean; error: string | null } };

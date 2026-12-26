@@ -4,6 +4,15 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Undo after a restore, in a file with solids given only as meshes, a pull request from @aramshaw, 2026-12-26)
+
+- **After Restore unsaved work, Undo no longer takes away the objects a file held as meshes** (from @aramshaw; [#202](https://github.com/sawhorse3d/sawhorse/issues/202)). A `.shz` from another program can give a solid only as a mesh. When the mesh does not rebuild as one solid, one Undo past the person's own edits removed what it had opened as, and Redo brought it back. The same was so after the kernel was restarted. Now Undo stops at the opened file.
+- The cause, in `read` (`crates/shz/src/lib.rs`): such a file was opened in two steps, a `restore` and an import, and both stayed in the log. A replay takes only the first as the document's start ([#199](https://github.com/sawhorse3d/sawhorse/issues/199)). The model the two steps give is now opened again from its own snapshot, so the log holds one `restore`, as for every other file. Should a model not read back as itself, the two steps stay and the file still opens. Only a file edited by hand is known to get there: one with its ids a step or less from the most reuse a file may hold (2^24).
+- The offer to restore such a file's work counts one step fewer.
+- One id can differ in what is drawn next. Opening such a file takes away a group whose only thing was such a mesh, and the next group made can get another id than it did: the one it gets after a save and an open.
+- Not changed: the model such a file opens as, its hash and its ids; every other file, which never gets to this code; the file format, any golden, any word the app shows. Unsaved work an earlier build kept from such a file is restored as before, the import still a step Undo takes, since its log does not say what the import was.
+- Tests: `crates/shz/src/lib.rs` (5 new: Undo after a replay, untouched and with one edit; the model, its ids and what is drawn next against the two steps, a save and an open, and a replay; 240 files, four boards each exact, an open box or two boxes, in three arrangements, against the two steps; a model that does not read back, by hand and in a file), `e2e/restore-start.spec.ts` (1 new).
+
 ### Fixed (part of a tilted cut's line missing from a parallel view, lane 128, 2026-12-25)
 
 - **A section that is not square to the model draws the whole line it cuts in Iso, Top and the other parallel views** ([#221](https://github.com/sawhorse3d/sawhorse/issues/221)), on a sheet and in scenes with a parallel camera. Part of the line across a flat face could be missing with nothing in front of it: on a board 60 cm long, 57 of 100 points along one line in Iso.
