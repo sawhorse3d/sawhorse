@@ -536,9 +536,10 @@ dialog.name-dialog::backdrop{background:#0003}
 :root[data-contrast="high"] .menu .drop,
 :root[data-contrast="high"] .chip,
 :root[data-contrast="high"] .tool,
-:root[data-contrast="high"] .tabs button,
 :root[data-contrast="high"] th,
 :root[data-contrast="high"] td { border-color: var(--line) }
+/* The open panel tab is named by its accent underline; keep it in high contrast (#223 review). */
+:root[data-contrast="high"] .tabs button[aria-selected="true"] { border-bottom-color: var(--accent) }
 :root[data-contrast="high"] a,
 :root[data-contrast="high"] .linkish { text-decoration-thickness: 2px }
 :root[data-contrast="high"] :focus-visible { outline-width: 3px }
@@ -547,7 +548,7 @@ dialog.name-dialog::backdrop{background:#0003}
 .settings-dialog{top:50%}
 /* High contrast: the key cap on a tool button is a shortcut, not decoration; keep it at full
    strength instead of the 60 % the mock gives it. */
-:root[data-contrast="high"] .tool kbd{opacity:1;color:var(--fg)}
+:root[data-contrast="high"] .tool kbd{opacity:1}
 :root[data-contrast="high"] .menu .drop kbd,
 :root[data-contrast="high"] .ctxmenu kbd,
 :root[data-contrast="high"] .unit-picker kbd{color:var(--fg)}
