@@ -4,6 +4,11 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (the user guide, from idea to shop drawings, a pull request from @aramshaw, 2026-12-31)
+
+- **The user guide has an order of work, from a first box to a sheet for the bench** (from @aramshaw; [#194](https://github.com/sawhorse3d/sawhorse/issues/194)). `docs/USER-GUIDE.md`, after Drawing sheets: the process in eight steps with the reason for each, then the same steps on one small cabinet with two drawers. It links to the sections on components, the cut list, tags, scenes, section planes and sheets, and "The first ten minutes" links to it.
+- It says four things to watch for, as the app works now (checked by hand on 0.1.0-alpha.7 at `492d7c6`, and by script on 0.1.0-alpha.8 at `02c465d`): Make Unique leaves the parts inside a component shared, a lock does not hold the size of a copy, a cut-list table with Only what is shown ticked lists what the 3D view shows and not what its sheet's scenes show, and a tag made after a scene shows in that scene. No code and no word in the app changed.
+
 ### Fixed (the browser demo's notice over an open menu, 2026-12-30)
 
 - **An open menu is drawn over the browser demo's notice** ([#205](https://github.com/sawhorse3d/sawhorse/issues/205)). At 150 % in a window of 1440 x 900 the Edit menu reaches down to the notice at the bottom, which covered its last entries, Settings among them, until it was dismissed. The menus are over the import report too. The desktop app has no such notice.
