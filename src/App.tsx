@@ -1716,6 +1716,13 @@ export function App() {
         live.current.target = t;
         setTarget(t);
       },
+      pick: async (query) => {
+        try {
+          return (await kernelRef.current?.pick(query)) ?? null;
+        } catch {
+          return null;
+        }
+      },
       offsetPreview: async (source, distance) => {
         const k = kernelRef.current;
         if (!k) return "The kernel is not ready.";

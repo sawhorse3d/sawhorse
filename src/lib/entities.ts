@@ -174,7 +174,7 @@ function anySegmentAt(mesh: MeshData, k: number, p: V3, test: (i: number) => boo
 }
 
 /** #110: `p` lies on the segment at `seg[o..o + 6]`, within the view's allowance (`near`). */
-function onSegment(p: V3, seg: ArrayLike<number>, o: number): boolean {
+export function onSegment(p: V3, seg: ArrayLike<number>, o: number): boolean {
   const a: V3 = [seg[o], seg[o + 1], seg[o + 2]];
   const b: V3 = [seg[o + 3], seg[o + 4], seg[o + 5]];
   const d: V3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];

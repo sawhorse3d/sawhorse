@@ -4,6 +4,15 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (Rotate with its centre on a sketch corner, lane 131, 2026-12-30)
+
+- **Rotate turns a sketch shape about its own corner with nothing selected** ([#231](https://github.com/sawhorse3d/sawhorse/issues/231)). With Rotate, a click on a corner of a rectangle, a click on the next corner and `30` typed gave "Can't do that. nothing to move", and nothing turned. The guide says that the shape under the centre click turns.
+- The cause, in `src/tools/rotate.ts`: the centre click picked the corner itself, and a point turned about itself goes nowhere. The click now stands for what a click right beside the corner picks, on the pointer's side of it (`src/tools/corner.ts`). The centre is still the corner exactly.
+- Which one turns: of the shapes of that sketch with the corner on their boundary, the one under the pointer, or else the one nearest the pointer. Where no shape has the corner, the nearest line or curve that ends there. Distances are measured in the sketch's plane, and a tie goes to the one with the lowest id.
+- After the click everything is as if it had picked that shape or line: the preview, the words, an angle typed again, copies and arrays, Undo.
+- Not changed: anything selected first, a corner too, which turns on its own about a centre elsewhere; a centre on the inside of a shape, on a line, a solid, a guide or empty ground; a corner of a sketch in a closed group, or outside the open one; Move, which drags the corner; any word the app shows; the file format.
+- Tests: `src/tools/corner.test.ts` (24 new, with the real kernel: the lines' ends and the model's hash held against the same turn with the shape, line or curve selected first, for corners shared by two shapes, holes, arcs, open lines, upright planes, an open group, a locked protractor, models up to 9 km off, parallel, perspective and steep views, a section plane and 40 random drawings) and `e2e/rotate.spec.ts` (4 new: a rectangle in millimetres, two that share a corner, two lines, and two quick clicks followed by Move on a corner).
+
 ### Fixed (Undo after a restore, in a file with solids given only as meshes, a pull request from @aramshaw, 2026-12-26)
 
 - **After Restore unsaved work, Undo no longer takes away the objects a file held as meshes** ([#224](https://github.com/sawhorse3d/sawhorse/pull/224), from @aramshaw; [#202](https://github.com/sawhorse3d/sawhorse/issues/202)). A `.shz` from another program can give a solid only as a mesh. When the mesh does not rebuild as one solid, one Undo past the person's own edits removed what it had opened as, and Redo brought it back. The same was so after the kernel was restarted. Now Undo stops at the opened file.

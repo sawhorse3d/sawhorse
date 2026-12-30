@@ -14,11 +14,13 @@
 // into a solid turn the same way. The protractor lies on their sketch's plane unless an
 // arrow key locks it, so a turn keeps them in it; a whole shape may turn about any other
 // axis (it goes onto the plane it lands on), part of one is turned and then projected back
-// into its plane. Ctrl copies, x3 and /4 make arrays.
+// into its plane. Ctrl copies, x3 and /4 make arrays. With nothing selected and the centre on
+// a corner of a sketch, the shape there turns, or the line where there is none (corner.ts).
 import type { EditResult } from "../kernel/client";
 import type { Entity, KernelOp, V3 } from "../kernel/types";
 import { INFERENCE_STYLES } from "../lib/inferenceStyle";
 import { parseVcb } from "../lib/vcb";
+import { atCorner, isSketchPoint } from "./corner";
 import { add, alignedFrame, dist, dot, mul, sub, unit } from "./draw";
 import { dragWords, noPointWords } from "./dropped";
 import { EMPTY_VIEW, Tool, inferenceLine, markerOf, type InferContext, type Snap, type ToolEvent, type ToolView } from "./tool";
@@ -263,8 +265,12 @@ export class RotateTool extends Tool {
     if (!g) {
       const sel = h.selection();
       // Lane 23: a curve's segment under the cursor is the whole curve.
-      const picked = curveOf(e.picked?.entity ?? null, h.mesh());
-      const outlines = await loadOutlines((t) => h.outline(t), sel, sel.length ? null : curveOf(scopeEntity(picked, h.state()), h.mesh()));
+      const under = curveOf(e.picked?.entity ?? null, h.mesh());
+      // #231: with nothing selected, a corner of a sketch is what a click right beside it
+      // picks (a point turned about itself goes nowhere); the centre stays the corner.
+      const corner = !sel.length && isSketchPoint(under) ? await atCorner(h, under, e.ray) : null;
+      const picked = corner?.entity ?? under;
+      const outlines = corner?.outlines ?? (await loadOutlines((t) => h.outline(t), sel, sel.length ? null : curveOf(scopeEntity(picked, h.state()), h.mesh())));
       const subject = subjectOf(sel, picked, outlines, h.state());
       if (typeof subject === "string") return void h.status(subject, true);
       const refused = curvePointRefusal(subject, sel, picked, h.mesh());

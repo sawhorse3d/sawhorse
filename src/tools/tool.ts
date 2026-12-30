@@ -7,7 +7,7 @@
 // Tools are plain classes with no React and no three.js, so their logic is unit-tested
 // with a fake host (src/tools/*.test.ts).
 import type { EditResult } from "../kernel/client";
-import type { CapHit, DocState, Entity, KernelOp, MeshData, OffsetPreview, OffsetSource, Picked, SceneData, SurfaceHit, V3 } from "../kernel/types";
+import type { CapHit, DocState, Entity, KernelOp, MeshData, OffsetPreview, OffsetSource, Picked, PickQuery, SceneData, SurfaceHit, V3 } from "../kernel/types";
 import { INFERENCE_STYLES, type InferenceKind } from "../lib/inferenceStyle";
 import type { ToolId } from "../lib/tools";
 import type { UnitSystem } from "../lib/units";
@@ -136,6 +136,9 @@ export interface ToolHost {
   outline(t: OutlineTarget): Promise<V3[][]>;
   /** What an offset would draw, or the kernel's reason it would be refused. */
   offsetPreview(source: OffsetSource, distance: number): Promise<OffsetPreview | string>;
+  /** #231: what the kernel picks along a ray of the tool's own (read-only), null for nothing.
+   * Optional: a host without it leaves the tool what the view mesh says. */
+  pick?(query: PickQuery): Promise<Picked | null>;
   /** The drawn section plane under canvas pixel (x, y), lane 12: its id, the ray parameter
    * and whether the hit is its reverse control (the arrow at its centre). */
   pickSection?(x: number, y: number): { section: number; t: number; control: boolean } | null;
