@@ -39,7 +39,7 @@ export function annotationView(state: DocState | null, fmt: (m: number) => strin
     }
   }
   for (const d of state.dimensions ?? []) {
-    const color = selDims.has(d.id) ? "--sel" : "--accent";
+    const selected = selDims.has(d.id);
     const off = d.offset;
     const ol = len(off);
     const over = ol > 0 ? mul(unit(off), Math.min(0.0127, ol * 0.2)) : ([0, 0, 0] as V3);
@@ -61,10 +61,10 @@ export function annotationView(state: DocState | null, fmt: (m: number) => strin
         sub(b2, tick),
         add(b2, tick),
       ],
-      color,
-      width: 1.25,
+      color: selected ? "--sel" : "--accent",
+      width: selected ? 2 : 1.25,
     });
-    labels.push({ at: mul(add(a2, b2), 0.5), text: fmt(d.length), className: "dim" });
+    labels.push({ at: mul(add(a2, b2), 0.5), text: fmt(d.length), className: selected ? "dim sel" : "dim" });
   }
   return { overlay, labels };
 }

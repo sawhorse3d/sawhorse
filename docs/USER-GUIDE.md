@@ -27,6 +27,7 @@ You will make a board, cut a dado across it, and set a shelf in the dado. Everyt
 **Minute 8 to 10: measure, annotate, undo.**
 - Press `T`, click two corners, and the status line reads the distance and its x, y and z parts.
 - Press `D` (Dimension), click two corners (or one edge), then click where the dimension line goes.
+- Press Space (Select) and click the dimension's number or line. The lines get thicker and the box around the number fills in, so you can see which dimension Delete will erase.
 - Press Ctrl+Z to step back and Ctrl+Y to step forward; every step is one undo.
 - Press `E` (Erase) and click the guide to remove it. You can also use Edit > Delete Guides to clear them all.
 - Press Space (Select) and drag a box across the shelf, then press Delete. A box dragged left to right selects only what is wholly inside it. A box dragged right to left also selects anything it touches.

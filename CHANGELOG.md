@@ -4,6 +4,11 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (selected dimensions in the 3D view, 2026-12-30)
+
+- **A selected dimension has thicker lines and a filled box around its number** ([#225](https://github.com/sawhorse3d/sawhorse/issues/225)). In both light and dark themes, selecting a dimension used to leave it looking exactly the same, so you could not tell which one Delete would erase.
+- The number stays in place and the box stays the same size. In forced colours the box gets an outline. `src/lib/annotations.test.ts` checks that selecting one of two equal dimensions marks only that one's lines and number. `e2e/quiet-clicks.spec.ts` checks the line width and the fill after the pointer leaves in both themes.
+
 ### Fixed (part of a tilted cut's line missing from a parallel view, lane 128, 2026-12-25)
 
 - **A section that is not square to the model draws the whole line it cuts in Iso, Top and the other parallel views** ([#221](https://github.com/sawhorse3d/sawhorse/issues/221)), on a sheet and in scenes with a parallel camera. Part of the line across a flat face could be missing with nothing in front of it: on a board 60 cm long, 57 of 100 points along one line in Iso.
