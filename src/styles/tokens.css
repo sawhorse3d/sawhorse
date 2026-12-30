@@ -31,3 +31,30 @@
   --inf-from:#a3aaa4; --inf-guide:#c9b48a; --inf-grid:#6d7a70; --inf-par:#7f8bf0; --inf-int:#e0659e; --inf-ctr:#6fb0ee;
   --grain:#d9a066; --grain-across:#f08a4b;
   --ok:#5ec98a; --warn:#e3a94a; color-scheme:dark }
+
+/* ---- Interface size and high contrast (#205): per-viewer overrides of the mock above ----
+   Both are set on <html> by src/lib/a11y.ts from Edit > Settings… > Display:
+   data-ui-scale="125" / "150" and data-contrast="high". No attribute (or "100") is the
+   approved mock unchanged; --ui-scale is 1 for the default. Everything that was a fixed px size in app.css is sized through --ui-scale so
+   the icons, labels and the rail grow together. */
+:root{ --ui-scale:1 }
+:root[data-ui-scale="125"]{ --ui-scale:1.25 }
+:root[data-ui-scale="150"]{ --ui-scale:1.5 }
+
+/* High contrast, light: near-black ink on white, 6:1 rules, 10:1 accent. */
+:root[data-contrast="high"]{
+  --bg:#ffffff; --panel:#ffffff; --rail:#eef0ec; --fg:#000000; --muted:#2f3632; --line:#5a625c;
+  --accent:#16417a; --accent-ink:#ffffff; --sel:#16417a;
+  --vp:#ffffff; --vp-grid:#c3c7bf; --vp-axis:#5c645c; --edge:#111511;
+}
+/* High contrast, dark: white ink on near-black, 6:1 rules, light-blue accent. */
+@media (prefers-color-scheme: dark){ :root[data-contrast="high"]:not([data-theme="light"]){
+  --bg:#0d100e; --panel:#141815; --rail:#101411; --fg:#ffffff; --muted:#c9d0c8; --line:#8b948c;
+  --accent:#8fc0ff; --accent-ink:#0b1220; --sel:#8fc0ff;
+  --vp:#101411; --vp-grid:#4a544c; --vp-axis:#8b948c; --edge:#ffffff;
+  color-scheme:dark } }
+:root[data-contrast="high"][data-theme="dark"]{
+  --bg:#0d100e; --panel:#141815; --rail:#101411; --fg:#ffffff; --muted:#c9d0c8; --line:#8b948c;
+  --accent:#8fc0ff; --accent-ink:#0b1220; --sel:#8fc0ff;
+  --vp:#101411; --vp-grid:#4a544c; --vp-axis:#8b948c; --edge:#ffffff;
+  color-scheme:dark }
