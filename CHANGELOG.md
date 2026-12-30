@@ -10,6 +10,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 - The cause, in `src/App.tsx`: a scene recorded its section planes only when the model had one, and a scene with none recorded leaves the planes as they are. Now a scene always records them, with none too, when it is saved or updated. A plane placed later and hidden is shown again too, not cutting, as in any scene that records its planes.
 - Not changed: a scene already saved without them, or from a SketchUp file, still leaves the planes as they are. To fix one, go to it, deactivate the cut, then right-click its tab and choose Update to this view. The `.shz` format, which already had a way to say it (`"sections": {}`), the kernel, any word the app shows. Files already saved keep their hash; what a scene saved from now on records with no plane in the model is part of the hash, as it is with one.
 - Tests: `e2e/sections.spec.ts` (1 new: a scene saved and one updated before the plane, one that says nothing, Undo and Redo, and one saved with the plane hidden), `e2e/sheets.spec.ts` (1 new: a sheet view of such a scene), `src/lib/sceneSections.test.ts` (1 new: the record kept through Save and Open, and a hidden plane shown).
+- **Changed on top of the pull request.** Tests only: the first of them also renames the scene saved with the plane hidden, which keeps what it recorded.
 
 ### Fixed (part of a tilted cut's line missing from a parallel view, lane 128, 2026-12-25)
 

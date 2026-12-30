@@ -193,4 +193,14 @@ test("a scene saved before there is a section plane shows the model whole after 
   await expect.poll(hidden).toEqual([false]);
   await go("Scene 4");
   await expect.poll(hidden).toEqual([true]);
+  // Renamed, it still does.
+  await scenes.getByRole("tab", { name: "Scene 4", exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  await scenes.getByRole("textbox", { name: "New name for scene Scene 4" }).fill("Plane hidden");
+  await page.keyboard.press("Enter");
+  await expect(hint(page)).toContainText("Scene 'Scene 4' renamed to 'Plane hidden'");
+  await menu("Show");
+  await expect.poll(hidden).toEqual([false]);
+  await go("Plane hidden");
+  await expect.poll(hidden).toEqual([true]);
 });
