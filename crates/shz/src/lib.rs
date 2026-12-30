@@ -901,6 +901,24 @@ mod tests {
         }
     }
 
+    /// What the import left out of a mesh is told in the opened file's notes.
+    #[test]
+    fn what_was_dropped_from_a_mesh_is_in_the_notes() {
+        let mut d = Document::with_ground_sketch();
+        let id = board(&mut d, 0.0);
+        let mut tris = box_tris([0.0; 3], [0.6, 0.3, 0.019], true);
+        tris.push(tris[0]);
+        let o = read(&foreign_file(&d, &[(id, tris)])).unwrap();
+        assert_eq!(o.document.log().len(), 1);
+        assert!(
+            o.notes
+                .iter()
+                .any(|n| n.contains("dropped 1 exactly repeated face")),
+            "{:?}",
+            o.notes
+        );
+    }
+
     /// Two documents hold the same model: its hash, its tree, the open group, the ids and
     /// outlines of its sketch regions, and all a file keeps of it.
     fn same_model(one: &Document, two: &Document, what: &str) {
@@ -975,16 +993,18 @@ mod tests {
     }
 
     /// Issue 202: a file edited by hand so that its ids are at the most reuse a file may hold
-    /// (`MAX_ID_WORK`): the import adds one more, so the model no longer reads back. It opens
-    /// in the two steps, as it did. With a few steps to spare it opens in one.
+    /// (`MAX_ID_WORK`): each object the import adds takes more, so the model no longer reads
+    /// back. It opens in the two steps, as it did. With steps to spare for the objects its mesh
+    /// opens as it opens in one: 8 do for two boxes, and not for twelve.
     #[test]
     fn a_file_with_its_ids_at_the_reuse_limit_still_opens() {
         let mut d = Document::with_ground_sketch();
         let (exact, given) = (board(&mut d, 0.0), board(&mut d, 1.0));
-        let mut tris = box_tris([1.0, 0.0, 0.0], [0.1; 3], false);
-        tris.extend(box_tris([1.0, 0.0, 3.0], [0.1; 3], false));
-        let items = [(given, tris)];
-        for (spare, steps) in [(0, 2), (8, 1)] {
+        for (spare, boxes, steps) in [(0, 2, 2), (8, 2, 1), (8, 12, 2)] {
+            let tris = (0..boxes)
+                .flat_map(|k| box_tris([1.0, 0.0, 3.0 * k as f64], [0.1; 3], false))
+                .collect::<Vec<_>>();
+            let items = [(given, tris)];
             let mut scene = scene_json_of(&d);
             for o in scene["objects"].as_array_mut().unwrap() {
                 if o["id"] == given {
@@ -996,9 +1016,10 @@ mod tests {
                 }
             }
             let o = read(&zipped(&scene, &foreign_glb(&items))).unwrap();
-            assert_eq!(o.document.log().len(), steps, "{spare} to spare");
-            assert_eq!(o.document.depth(), (0, 0), "{spare} to spare");
-            assert_eq!(o.document.model().object_ids().len(), 3, "{spare} to spare");
+            let what = format!("{spare} to spare, {boxes} boxes");
+            assert_eq!(o.document.log().len(), steps, "{what}");
+            assert_eq!(o.document.depth(), (0, 0), "{what}");
+            assert_eq!(o.document.model().object_ids().len(), 1 + boxes, "{what}");
         }
     }
 
