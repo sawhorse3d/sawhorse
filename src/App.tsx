@@ -2606,8 +2606,9 @@ export function App() {
       // The style and the sun go with the scene (lane 10), and whether the grid shows, even
       // under the default style (lane 26, issue #6).
       ...sceneLooksOf(st),
-      // And which section planes are active and hidden (lane 12).
-      ...(st.graph?.sections?.length ? { sections: sceneSectionsOf(st.graph) } : {}),
+      // And which section planes are active and hidden (lane 12). With no plane in the model
+      // too (#226): a scene that says nothing leaves on the cut of a plane made later.
+      sections: sceneSectionsOf(st.graph),
     };
   }, []);
 
