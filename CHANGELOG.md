@@ -4,6 +4,15 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (a rectangle typed with the plane locked, lane 130, 2026-12-30)
+
+- **A rectangle typed before any click goes on the plane the arrow keys locked** ([#230](https://github.com/sawhorse3d/sawhorse/issues/230)). With Rectangle, the Right arrow and `600, 300` typed with nothing clicked, the status line said the plane was locked upright, facing red, and the rectangle was drawn flat on the ground. The Left arrow (upright, facing green) did the same.
+- The cause, in `src/tools/rect.ts`: with no corner clicked, the typed sizes started at the origin on the ground whatever was locked. They now start at the origin on the plane a first click there takes.
+- The sizes run as they do after a click on the origin with the cursor left on it. Facing red, the first goes along green and the second up. Facing green, the first goes along red, away from the way the axis points, and the second up. A negative size goes the other way. Where the cursor rests makes no difference on these two planes, since with no corner clicked it is not on them.
+- The lock stays on after the rectangle, as it does after a clicked one: the next sizes go on the same plane until the same arrow is pressed again or another one is.
+- Not changed: sizes typed with nothing locked or with the level plane locked, which run toward the cursor on the ground; a rectangle with a corner clicked first; any word the app shows; the file format.
+- Tests: `src/tools/rect.test.ts` (12 new: for each of the three locks and none, the corners, the plane and the words held against a click on the origin and the same sizes, with negative sizes and in millimetres and inches; the cursor resting in six places; the lock kept, changed and undone) and `e2e/draw.spec.ts` (5 new: the corners, the plane and the model's hash for each lock and none against the click's; the cursor on the ground, one Undo, a second size and the lock undone).
+
 ### Fixed (a selected dimension in the 3D view, a pull request from @Selfbound, 2026-12-30)
 
 - **A selected dimension has thicker lines and a filled box around its number** ([#227](https://github.com/sawhorse3d/sawhorse/pull/227), from @Selfbound; [#225](https://github.com/sawhorse3d/sawhorse/issues/225)). In both light and dark themes, selecting a dimension used to leave it looking exactly the same, so you could not tell which one Delete would erase.

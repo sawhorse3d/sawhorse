@@ -554,3 +554,135 @@ describe("Rectangle: the hidden line and the added sentence, only when they appl
     expect(t.start()).toEqual(corner);
   });
 });
+
+describe("Rectangle: sizes typed with no corner clicked go on the plane the arrow keys locked (#230)", () => {
+  const MM = (x: number, y: number, z: number): V3 => [x / 1000, y / 1000, z / 1000];
+  const arrow = (t: RectTool, key: string | null) => (key ? t.onKey({ key } as KeyboardEvent) : false);
+  // The plane each arrow locks, and the way the two sizes run on it after a click on the origin.
+  const PLANES: { name: string; key: string | null; normal: V3; w: V3; d: V3; where: string }[] = [
+    { name: "nothing locked", key: null, normal: [0, 0, 1], w: [1, 0, 0], d: [0, 1, 0], where: "on the ground: 600 mm along +red and 300 mm along +green" },
+    { name: "level", key: "ArrowUp", normal: [0, 0, 1], w: [1, 0, 0], d: [0, 1, 0], where: "on the ground: 600 mm along +red and 300 mm along +green" },
+    { name: "upright, facing red", key: "ArrowRight", normal: [1, 0, 0], w: [0, 1, 0], d: [0, 0, 1], where: "on a vertical plane: 600 mm along +green and 300 mm along +blue" },
+    { name: "upright, facing green", key: "ArrowLeft", normal: [0, 1, 0], w: [-1, 0, 0], d: [0, 0, 1], where: "on a vertical plane: 600 mm along −red and 300 mm along +blue" },
+  ];
+  const at0 = (w: V3, a: number, d: V3, b: number): V3[] => [
+    [0, 0, 0],
+    MM(w[0] * a, w[1] * a, w[2] * a),
+    MM(w[0] * a + d[0] * b, w[1] * a + d[1] * b, w[2] * a + d[2] * b),
+    MM(d[0] * b, d[1] * b, d[2] * b),
+  ];
+  const origin = S([0, 0, 0], "grid", null);
+  const ground = (x: number, y: number) => S(MM(x, y, 0), "grid", null);
+
+  /** A Rectangle in millimetres with `key` pressed, and the size typed: after a click on the
+   * origin, or with no click (the cursor resting on `rest` first, when given). */
+  async function typed(key: string | null, text: string, clicked: boolean, rest: Snap | null = null, units: FakeHost["_units"] = "mm") {
+    const h = fakeHost({ outcome: { kind: "drawn", sketch: 2, regions: [1], faces: [], inside: null }, _units: units });
+    const t = new RectTool(h);
+    arrow(t, key);
+    if (rest) t.onEvent(at("move", rest));
+    if (clicked) {
+      t.onEvent(at("move", origin));
+      t.onEvent(at("click", origin));
+      await tick();
+    }
+    t.onValue(text);
+    await tick();
+    return { h, t, op: lastDraw(h)!, words: lastStatus(h) };
+  }
+
+  for (const p of PLANES) {
+    it(`${p.name}: the corners, the plane and the words of a click on the origin and the same sizes`, async () => {
+      for (const [a, b] of [
+        [600, 300],
+        [-600, 300],
+        [600, -300],
+        [-600, -300],
+      ]) {
+        const { h, t, op, words } = await typed(p.key, `${a}, ${b}`, false);
+        expect(h.ops).toHaveLength(1);
+        expect(op.target).toEqual({ on: "plane", origin: [0, 0, 0], normal: p.normal });
+        at0(p.w, a, p.d, b).forEach((c, i) => close(op.points[i], c));
+        if (a > 0 && b > 0) expect(words?.text).toContain(`Rectangle 600 × 300 mm ${p.where} from (0, 0, 0)`);
+        expect(t.busy()).toBe(false);
+        const click = await typed(p.key, `${a}, ${b}`, true);
+        expect(op).toEqual(click.op);
+        expect(words).toEqual(click.words);
+      }
+    });
+
+    it(`${p.name}: the same in inches`, async () => {
+      const { op, words } = await typed(p.key, "24, 11 1/4", false, null, "frac-in");
+      at0(p.w, 609.6, p.d, 285.75).forEach((c, i) => close(op.points[i], c));
+      const click = await typed(p.key, "24, 11 1/4", true, null, "frac-in");
+      expect(op).toEqual(click.op);
+      expect(words).toEqual(click.words);
+    });
+  }
+
+  it("locked upright, a cursor resting anywhere on the ground or on a solid does not turn the sizes", async () => {
+    const rests = [ground(400, 200), ground(-400, 200), ground(-400, -200), ground(400, -200), S(MM(50, 40, -30), "on-face", front(MM(50, 40, -30))), S(corner, "endpoint", top(corner), { entity: vertex(corner) })];
+    for (const p of PLANES.filter((q) => q.normal[2] === 0))
+      for (const rest of rests) {
+        const { op } = await typed(p.key, "600, 300", false, rest);
+        expect(op).toEqual((await typed(p.key, "600, 300", true)).op);
+      }
+  });
+
+  it("level or nothing locked, the sizes run toward the cursor, as before", async () => {
+    for (const p of PLANES.filter((q) => q.normal[2] === 1))
+      for (const [x, y] of [
+        [1, 1],
+        [-1, 1],
+        [-1, -1],
+        [1, -1],
+      ]) {
+        const { op } = await typed(p.key, "600, 300", false, ground(400 * x, 200 * y));
+        expect(op.target).toEqual({ on: "plane", origin: [0, 0, 0], normal: [0, 0, 1] });
+        at0([1, 0, 0], 600 * x, [0, 1, 0], 300 * y).forEach((c, i) => close(op.points[i], c));
+      }
+  });
+
+  it("the lock is kept after the rectangle, changed by another arrow and undone by the same one, as with a click", async () => {
+    // Each step: what is pressed (or done) before the sizes are typed, and the plane they go on.
+    const steps: { before: (t: RectTool) => void; normal: V3 }[] = [
+      { before: (t) => arrow(t, "ArrowRight"), normal: [1, 0, 0] },
+      { before: () => {}, normal: [1, 0, 0] },
+      { before: (t) => t.cancel(), normal: [1, 0, 0] },
+      { before: (t) => arrow(t, "ArrowLeft"), normal: [0, 1, 0] },
+      { before: (t) => arrow(t, "ArrowUp"), normal: [0, 0, 1] },
+      { before: (t) => arrow(t, "ArrowUp"), normal: [0, 0, 1] },
+      { before: (t) => arrow(t, "ArrowRight"), normal: [1, 0, 0] },
+      { before: (t) => arrow(t, "ArrowRight"), normal: [0, 0, 1] },
+    ];
+    const run = async (clicked: boolean) => {
+      const h = fakeHost({ outcome: { kind: "drawn", sketch: 2, regions: [1], faces: [], inside: null }, _units: "mm" });
+      const t = new RectTool(h);
+      for (const s of steps) {
+        s.before(t);
+        if (clicked) t.onEvent(at("click", origin));
+        await tick();
+        t.onValue("600, 300");
+        await tick();
+      }
+      return h.ops as Extract<KernelOp, { op: "draw" }>[];
+    };
+    const ops = await run(false);
+    expect(ops.map((o) => o.target)).toEqual(steps.map((s) => ({ on: "plane", origin: [0, 0, 0], normal: s.normal })));
+    expect(ops).toEqual(await run(true));
+  });
+
+  it("a corner already clicked is not moved to the origin by a lock", async () => {
+    const h = fakeHost({ outcome: { kind: "drawn", sketch: 2, regions: [1], faces: [], inside: null }, _units: "mm" });
+    const t = new RectTool(h);
+    arrow(t, "ArrowRight");
+    t.onEvent(at("click", ground(100, 200)));
+    await tick();
+    t.onEvent(at("move", S(MM(100, 0, 50), "free", null)));
+    t.onValue("600, 300");
+    await tick();
+    const op = lastDraw(h)!;
+    expect(op.target).toEqual({ on: "plane", origin: MM(100, 200, 0), normal: [1, 0, 0] });
+    [MM(100, 200, 0), MM(100, -400, 0), MM(100, -400, 300), MM(100, 200, 300)].forEach((c, i) => close(op.points[i], c));
+  });
+});

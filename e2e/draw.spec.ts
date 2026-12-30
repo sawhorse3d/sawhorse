@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { at } from "./helpers";
+import { at, hover, setUnits, type } from "./helpers";
 
 // Draw tools (lane 3): Line chains that close into regions, typed lengths, Rect across a
 // face (a dado strip), Rotated Rect, Circle / Polygon with typed segments and sides, Arc
@@ -119,6 +119,86 @@ test("A second rect started level with a corner the cursor rested on stays on th
   await page.mouse.move(x, y, { steps: 4 });
   await page.mouse.click(x, y);
   await expect(page.locator("#hint")).toContainText(/Rectangle .* in on the ground/);
+});
+
+// #230: sizes typed with no corner clicked. The plane each arrow key locks, and the corners
+// (mm) of 600, 300 on it, the ones a click on the origin and the same sizes give.
+const LOCKS: { name: string; key: string | null; normal: V3; corners: V3[]; where: string }[] = [
+  { name: "nothing locked", key: null, normal: [0, 0, 1], corners: [[0, 0, 0], [600, 0, 0], [600, 300, 0], [0, 300, 0]], where: "on the ground" },
+  { name: "the level plane locked", key: "ArrowUp", normal: [0, 0, 1], corners: [[0, 0, 0], [600, 0, 0], [600, 300, 0], [0, 300, 0]], where: "on the ground" },
+  { name: "the plane facing red locked", key: "ArrowRight", normal: [1, 0, 0], corners: [[0, 0, 0], [0, 600, 0], [0, 600, 300], [0, 0, 300]], where: "on a vertical plane" },
+  { name: "the plane facing green locked", key: "ArrowLeft", normal: [0, 1, 0], corners: [[0, 0, 0], [-600, 0, 0], [-600, 0, 300], [0, 0, 300]], where: "on a vertical plane" },
+];
+type Region = { rings: V3[][]; normal: V3 | null };
+/** Every region in view once the queued edits have landed: its plane's normal, and its corners in mm, sorted. */
+const drawn = async (page: Page) => {
+  const all = await page.evaluate(() => (window as unknown as { __sawhorse: { regions(): Promise<Region[]> } }).__sawhorse.regions());
+  return all.map((r) => ({ normal: r.normal!.map((x) => Math.abs(Math.round(x))), corners: sorted(r.rings[0].map((p) => p.map((x) => Math.round(x * 1e9) / 1e6) as V3)) }));
+};
+const sorted = (ps: V3[]) => ps.map((p) => p.map((x) => x + 0).join(", ")).sort();
+const shape = (l: { normal: V3; corners: V3[] }) => ({ normal: l.normal, corners: sorted(l.corners) });
+
+/** A new model in mm, Rectangle chosen and the plane locked with `key`. */
+async function rectLocked(page: Page, key: string | null) {
+  const vp = await ready(page);
+  await setUnits(page, "mm");
+  await page.keyboard.press("r");
+  await expect(page.locator("#hint")).toContainText("Rectangle: click two corners");
+  if (key) {
+    await page.keyboard.press(key);
+    await expect(page.locator("#hint")).toContainText("Drawing plane locked");
+  }
+  return vp;
+}
+
+for (const l of LOCKS) {
+  test(`Rect typed before any click, ${l.name}: what a click on the origin and the same sizes draw (#230)`, async ({ page }) => {
+    const run = async (first: () => Promise<void>) => {
+      const vp = await rectLocked(page, l.key);
+      const empty = await vp.getAttribute("data-hash");
+      await first();
+      await type(page, "600, 300");
+      await expect(page.locator("#hint")).toContainText(`Rectangle 600 × 300 mm ${l.where}`);
+      expect(await drawn(page)).toEqual([shape(l)]);
+      await expect(vp).not.toHaveAttribute("data-hash", empty!);
+      return { words: await page.locator("#hint").textContent(), hash: await vp.getAttribute("data-hash") };
+    };
+    const typed = await run(async () => {});
+    const clicked = await run(async () => {
+      await hover(page, [0, 0, 0], "grid", 0, 0);
+      const [x, y] = await at(page, [0, 0, 0]);
+      await page.mouse.click(x, y);
+      await expect(page.locator("#hint")).toContainText(`First corner set ${l.where}`);
+    });
+    expect(typed).toEqual(clicked);
+  });
+}
+
+test("Rect typed with a plane locked: the cursor on the ground does not turn it, one Undo takes it away, and the lock stays until its arrow is pressed again (#230)", async ({ page }) => {
+  const red = LOCKS[2];
+  const vp = await rectLocked(page, red.key);
+  const empty = await vp.getAttribute("data-hash");
+  // The cursor rests on the ground, on the far side of the origin from where the sizes run.
+  await hover(page, [-12, -12, 0], "grid", 0, 0);
+  await type(page, "600, 300");
+  await expect(page.locator("#hint")).toContainText("Rectangle 600 × 300 mm on a vertical plane");
+  expect(await drawn(page)).toEqual([shape(red)]);
+  await page.keyboard.press("Control+z");
+  await expect(vp).toHaveAttribute("data-hash", empty!);
+  expect(await drawn(page)).toEqual([]);
+  // Still locked: the next sizes stand up too, a negative one the other way.
+  await type(page, "-600, 300");
+  await expect(page.locator("#hint")).toContainText("Rectangle 600 × 300 mm on a vertical plane");
+  const back = shape({ normal: red.normal, corners: [[0, 0, 0], [0, -600, 0], [0, -600, 300], [0, 0, 300]] });
+  expect(await drawn(page)).toEqual([back]);
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("#hint")).toContainText("Drawing plane: the face under the cursor, or level.");
+  await type(page, "200, 100");
+  await expect(page.locator("#hint")).toContainText("Rectangle 200 × 100 mm on the ground");
+  const all = await drawn(page);
+  expect(all).toHaveLength(2);
+  expect(all).toContainEqual(back);
+  expect(all.map((r) => r.normal)).toContainEqual([0, 0, 1]);
 });
 
 test("Rotated rectangle, circle and polygon with typed counts, arc with a typed radius", async ({ page }) => {

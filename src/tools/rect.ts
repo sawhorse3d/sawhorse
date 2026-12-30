@@ -1,6 +1,7 @@
 // Rectangle (R): click two corners, or one corner and type "width, depth" (a negative size
-// goes the other way; without a click the rectangle starts at the origin). Press R again
-// for the Rotated Rectangle: click the two ends of one edge, then its width.
+// goes the other way; without a click the rectangle starts at the origin, on the plane the
+// arrow keys locked, else on the ground). Press R again for the Rotated Rectangle: click the
+// two ends of one edge, then its width.
 //
 // The plane is the face or region under the first corner (or level; arrow keys before the
 // first click choose level / upright facing red / upright facing green). On a solid's face
@@ -13,7 +14,7 @@
 import type { EditResult } from "../kernel/client";
 import type { V3 } from "../kernel/types";
 import { notHere, parseVcb } from "../lib/vcb";
-import { GROUND, type Frame } from "../lib/edit";
+import type { Frame } from "../lib/edit";
 import { INFERENCE_STYLES, isLineInference } from "../lib/inferenceStyle";
 import { add, dirName, dist, dot, fmtPoint, horizontalAt, local, mul, onPlane, planeAt, planeFromSnap, rectangle, rectSides, rotatedRectangle, rotatedWidth, sub, unit, world, type DrawPlane } from "./draw";
 import { StrokeTool, faceNote } from "./stroke";
@@ -353,10 +354,16 @@ export class RectTool extends StrokeTool {
     }
     if (v.kind !== "lengths" || v.m.length !== 2) return void h.status(notHere(v, "Rect", "two sizes separated by a comma, like 24,12"), true);
     if (!this.anchor || !this.plane) {
-      // No corner clicked: start at the origin on the ground, as before.
-      this.plane = { ...horizontalAt([0, 0, 0]), frame: { ...GROUND } };
-      this.anchor = [0, 0, 0];
-      this.snaps = [{ point: [0, 0, 0], kind: "free", tip: "", surface: null, entity: null, lines: [] }];
+      // No corner clicked: start at the origin, on the plane a first click there would take,
+      // which is the one the arrow keys locked (#230), else the ground.
+      const start: Snap = { point: [0, 0, 0], kind: "free", tip: "", surface: null, entity: null, lines: [] };
+      this.plane = this.planeFor(start);
+      this.anchor = start.point;
+      this.snaps = [start];
+      // Until a corner is down the cursor's point is on the ground or on a face, not on a
+      // locked upright plane, so it shows no way to go there: the sizes run as they do after
+      // a click on the origin with the cursor still on it.
+      if (this.prefer === "x" || this.prefer === "y") this.cursor = null;
     }
     // Typed sizes run toward the quadrant the cursor is in; a negative size flips that.
     const f = this.plane.frame;
