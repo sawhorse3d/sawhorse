@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { readPdf } from "../src/cutlist/pdf";
 import { pngDpi } from "../src/sheets/exports";
 import { buildShz, goldenShz, openShz } from "./shz";
-import { box, clickAt, ready, setUnits, type } from "./helpers";
+import { at, box, clickAt, hover, ready, setUnits, type } from "./helpers";
 
 // Drawing sheets (lane 12) through the browser build: the sheet golden laid out by the
 // kernel on the canvas; then a sheet built from nothing on the bookshelf with every tool
@@ -448,6 +448,43 @@ test("a perspective view from inside a cut room is drawn on a sheet, its cut fac
   await page.keyboard.press("Control+z");
   await expect.poll(fills).toEqual([]);
   expect(await restarted()).toBeNull();
+});
+
+test("a sheet view of a scene saved before there was a section plane is not cut by one placed later (#226)", async ({ page }) => {
+  test.setTimeout(90_000);
+  const shz = await buildShz((apply) => {
+    apply({ op: "add_rectangle", sketch: 1, x: 0, y: 0, w: 12 * IN, h: 12 * IN });
+    apply({ op: "extrude", sketch: 1, region: 1, distance: 6 * IN });
+    apply({ op: "add_sheet", setup: { name: "Box", paper: { kind: "letter" }, landscape: true, margins: [0.0127, 0.0127, 0.0127, 0.0127], units: "inches", grid: 0.003175, format: { kind: "fraction", den: 16 } } });
+    apply({ op: "add_sheet_item", sheet: 1, item: { kind: "viewport", rect: [0.03, 0.03, 0.18, 0.13], source: { from: "standard", view: "front" }, scale: { kind: "nts" } } });
+  });
+  const fills = async () => ((await render(page))?.prims as { p: string }[] | undefined)?.filter((p) => p.p === "fill").length;
+  await openShz(page, shz, 1, "box.shz");
+  await page.getByRole("button", { name: "Iso", exact: true }).click();
+  await page.keyboard.press("Shift+Z");
+  await page.locator(".scenes").getByRole("button", { name: "Add a scene from the current view" }).click();
+  await expect(hint(page)).toContainText("Saved scene 'Scene 1'");
+  await page.getByRole("button", { name: "Tools" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Section Plane" }).click();
+  await hover(page, [6, 6, 6], "on-face");
+  await page.keyboard.press("ArrowRight");
+  await expect(hint(page)).toContainText("locked square to red");
+  const [x, y] = await at(page, [6, 6, 6], 1, -1);
+  await page.mouse.click(x, y);
+  await expect(hint(page)).toContainText("Section plane placed");
+  await page.keyboard.press(" ");
+
+  await sheetsMode(page);
+  const c = await client(page, [0.12, 0.095]);
+  await page.mouse.click(c[0], c[1]);
+  await expect.poll(() => selection(page)).toEqual([1]);
+  // The 3D view as it is now is cut; the scene is not; and back.
+  await page.getByRole("button", { name: "Use 3D view" }).click();
+  await expect.poll(fills).toBe(1);
+  await page.getByRole("combobox", { name: "Shows" }).selectOption("scene:Scene 1");
+  await expect.poll(fills).toBe(0);
+  await page.keyboard.press("Control+z");
+  await expect.poll(fills).toBe(1);
 });
 
 test("a sketch on its own draws its lines in a view, to scale (#207)", async ({ page }) => {
