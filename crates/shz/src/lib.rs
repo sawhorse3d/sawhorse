@@ -281,6 +281,21 @@ impl<'a> Archive<'a> {
     }
 }
 
+/// `two`, a document that took a `restore` and an import to open, opened again from `saved`,
+/// its model's snapshot (issue 202): its log is then the one `restore`, as every opened
+/// file's is, and a replay of it (Restore unsaved work, a restarted kernel) has nothing to
+/// undo either. Should `saved` not read back as the same model, `two` is kept with its two
+/// steps: the file still opens.
+fn in_one_step(mut two: Document, saved: Snapshot) -> Document {
+    match Document::open(saved) {
+        Ok(one) if one.hash() == two.hash() => one,
+        _ => {
+            two.clear_history();
+            two
+        }
+    }
+}
+
 /// Read a `.shz` into a fresh document (its log is the `restore` op, nothing to undo).
 pub fn read(bytes: &[u8]) -> Result<Opened, ShzError> {
     let mut zip = Archive::open(bytes)?;
@@ -445,7 +460,8 @@ pub fn read(bytes: &[u8]) -> Result<Opened, ShzError> {
             rebuilt += objects.len();
             notes.extend(n);
         }
-        document.clear_history();
+        let saved = document.model().snapshot();
+        document = in_one_step(document, saved);
     }
     if rebuilt > 0 {
         notes.insert(
@@ -644,6 +660,440 @@ mod tests {
         // Rebuilt in place: still in its group, with its id.
         assert_eq!(o.membership().parent(), Some(1));
         assert_eq!(opened.document.model().groups()[0].1.name, "Case parts");
+    }
+
+    /// Triangles of an axis-aligned box from `lo`, `size` a side, outward; `open` leaves the
+    /// top out.
+    fn box_tris(lo: [f64; 3], size: [f64; 3], open: bool) -> Vec<[[f64; 3]; 3]> {
+        let p = |i: usize| -> [f64; 3] {
+            std::array::from_fn(|k| lo[k] + if i >> k & 1 == 1 { size[k] } else { 0.0 })
+        };
+        [
+            [0, 2, 3, 1],
+            [0, 1, 5, 4],
+            [1, 3, 7, 5],
+            [3, 2, 6, 7],
+            [2, 0, 4, 6],
+            [4, 5, 7, 6],
+        ]
+        .iter()
+        .take(if open { 5 } else { 6 })
+        .flat_map(|q| [[p(q[0]), p(q[1]), p(q[2])], [p(q[0]), p(q[2]), p(q[3])]])
+        .collect()
+    }
+
+    /// A `geometry.glb` as another program might write it: one node of plain triangles per
+    /// object id, with no face ids.
+    fn foreign_glb(items: &[(u64, Vec<[[f64; 3]; 3]>)]) -> Vec<u8> {
+        let mut bin: Vec<u8> = Vec::new();
+        let (mut views, mut accessors, mut meshes, mut nodes) = (vec![], vec![], vec![], vec![]);
+        for (k, (id, tris)) in items.iter().enumerate() {
+            let at = bin.len();
+            for q in tris.iter().flatten() {
+                for v in [q[0], q[2], -q[1]] {
+                    bin.extend((v as f32).to_le_bytes());
+                }
+            }
+            views.push(
+                serde_json::json!({"buffer": 0, "byteOffset": at, "byteLength": bin.len() - at}),
+            );
+            accessors.push(serde_json::json!({"bufferView": k, "componentType": 5126, "count": 3 * tris.len(), "type": "VEC3"}));
+            meshes.push(serde_json::json!({"primitives": [{"attributes": {"POSITION": k}}]}));
+            nodes.push(serde_json::json!({"mesh": k, "extras": {"sawhorse": {"object": id}}}));
+        }
+        let doc = serde_json::json!({
+            "asset": {"version": "2.0"}, "scene": 0,
+            "scenes": [{"nodes": (0..nodes.len()).collect::<Vec<_>>()}],
+            "nodes": nodes, "meshes": meshes, "accessors": accessors, "bufferViews": views,
+        });
+        sawhorse_export::gltf::glb(doc, &bin)
+    }
+
+    /// `d` saved, the exact B-reps of the solids in `items` left out and their triangles
+    /// given instead.
+    fn foreign_file(d: &Document, items: &[(u64, Vec<[[f64; 3]; 3]>)]) -> Vec<u8> {
+        let mut scene = scene_json_of(d);
+        for o in scene["objects"].as_array_mut().unwrap() {
+            if items.iter().any(|(id, _)| o["id"] == *id) {
+                o.as_object_mut().unwrap().remove("brep").unwrap();
+            }
+        }
+        zipped(&scene, &foreign_glb(items))
+    }
+
+    fn zipped(scene: &serde_json::Value, glb: &[u8]) -> Vec<u8> {
+        let mut zw = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let o = SimpleFileOptions::default();
+        zw.start_file("scene.json", o).unwrap();
+        zw.write_all(&serde_json::to_vec(scene).unwrap()).unwrap();
+        zw.start_file("geometry.glb", o).unwrap();
+        zw.write_all(glb).unwrap();
+        zw.finish().unwrap().into_inner()
+    }
+
+    /// Issue 202: files another program might write, their solids only as meshes that do not
+    /// rebuild as one solid in place, so they are imported once the rest is open. Each with
+    /// its document, the ids given as meshes, and the solids and open meshes it opens with.
+    #[allow(clippy::type_complexity)]
+    fn foreign_files() -> Vec<(
+        &'static str,
+        Document,
+        Vec<(u64, Vec<[[f64; 3]; 3]>)>,
+        (usize, usize),
+    )> {
+        let open = |x: f64| box_tris([x, 0.0, 0.0], [0.6, 0.3, 0.019], true);
+        let two = |x: f64| {
+            let mut t = box_tris([x, 0.0, 0.0], [0.6, 0.3, 0.019], false);
+            t.extend(box_tris([x, 0.0, 1.0], [0.6, 0.3, 0.019], false));
+            t
+        };
+        let boards = |n: usize| {
+            let mut d = Document::with_ground_sketch();
+            let ids: Vec<u64> = (0..n).map(|i| board(&mut d, i as f64)).collect();
+            (d, ids)
+        };
+        let (one, a) = boards(1);
+        let (one_two, b) = boards(1);
+        // An exact board beside both kinds, the boards named, tagged and painted, two of them
+        // in a group left open, a component, a scene and a sketch shape.
+        let (mut mixed, c) = boards(4);
+        for op in [
+            serde_json::json!({"op": "rename_object", "object": c[0], "name": "Lid"}),
+            serde_json::json!({"op": "set_tag", "object": c[1], "tag": "Case"}),
+            serde_json::json!({"op": "define_material", "name": "Oak", "color": [196, 154, 108, 255]}),
+            serde_json::json!({"op": "set_material", "object": c[1], "material": "Oak"}),
+            serde_json::json!({"op": "make_component", "items": [{"object": c[3]}], "name": "Rail"}),
+            serde_json::json!({"op": "make_group", "items": [{"object": c[1]}, {"object": c[2]}], "name": "Pair"}),
+            serde_json::json!({"op": "add_rectangle", "sketch": 1, "x": 9, "y": 9, "w": 1, "h": 1}),
+            serde_json::json!({"op": "add_scene", "scene": {"name": "Iso", "eye": [3, -3, 3], "target": [0, 0, 0], "up": [0, 0, 1], "fov": 35, "parallel": false}}),
+        ] {
+            apply(&mut mixed, op);
+        }
+        let pair = mixed
+            .model()
+            .nodes()
+            .iter()
+            .map(|(id, _)| *id)
+            .max()
+            .unwrap();
+        apply(
+            &mut mixed,
+            serde_json::json!({"op": "set_context", "node": pair}),
+        );
+        // Three open boxes, the first the only thing in a group, below an exact board.
+        let (mut alone, e) = boards(4);
+        apply(
+            &mut alone,
+            serde_json::json!({"op": "make_group", "items": [{"object": e[0]}], "name": "Alone"}),
+        );
+        // And a second sketch whose id is not its place in the list, as after a deletion.
+        apply(
+            &mut alone,
+            serde_json::json!({"op": "draw", "target": {"on": "plane", "origin": [0, 0, 2], "normal": [0, 0, 1]},
+                "points": [[0, 0, 2], [1, 0, 2], [1, 1, 2]], "closed": true}),
+        );
+        let mut model = alone.model().snapshot();
+        assert_eq!(model.sketches.len(), 2);
+        model.sketches[1].id = Some(5);
+        let alone = Document::open(model).unwrap();
+        // A component copy left open: an import goes into the open one, so into every copy.
+        let (mut inside, f) = boards(2);
+        for op in [
+            serde_json::json!({"op": "make_component", "items": [{"object": f[0]}], "name": "Rail"}),
+            serde_json::json!({"op": "copy", "objects": [], "nodes": [1], "xform": {"linear": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "translation": [0, 5, 0]}}),
+            serde_json::json!({"op": "set_context", "node": 2}),
+        ] {
+            apply(&mut inside, op);
+        }
+        vec![
+            (
+                "three open boxes, one alone in a group",
+                alone,
+                e[..3].iter().map(|id| (*id, open(0.0))).collect(),
+                (1, 3),
+            ),
+            (
+                "two boxes in one mesh, a component copy open",
+                inside,
+                vec![(f[1], two(1.0))],
+                (6, 0),
+            ),
+            ("an open box", one, vec![(a[0], open(0.0))], (0, 1)),
+            (
+                "two boxes in one mesh",
+                one_two,
+                vec![(b[0], two(0.0))],
+                (2, 0),
+            ),
+            (
+                "both, beside exact solids, a group open",
+                mixed,
+                vec![(c[0], open(0.0)), (c[1], two(1.0))],
+                (4, 1),
+            ),
+        ]
+    }
+
+    /// The document `foreign_file` opened as before issue 202: a restore, then an import.
+    fn in_two_steps(d: &Document, items: &[(u64, Vec<[[f64; 3]; 3]>)]) -> Document {
+        let mut model = d.model().snapshot();
+        let given = |id: u64| items.iter().any(|(i, _)| *i == id);
+        let mut by_id = sawhorse_import::gltf::items_by_object(&foreign_glb(items)).unwrap();
+        let items = model
+            .objects
+            .iter()
+            .filter(|o| given(o.id))
+            .map(|o| {
+                let mut it = by_id.remove(&o.id).unwrap();
+                it.name = o.name.clone().unwrap_or_else(|| format!("Object {}", o.id));
+                it.tag = o.tag.clone();
+                it.material = o.material.clone();
+                it.group = None;
+                it
+            })
+            .collect();
+        model.objects.retain(|o| !given(o.id));
+        let mut two = Document::open(model).unwrap();
+        two.apply(&Op::Import {
+            items,
+            strokes: vec![],
+            materials: vec![],
+            scenes: vec![],
+            hidden_tags: vec![],
+            definitions: vec![],
+            nodes: vec![],
+        })
+        .unwrap();
+        two.clear_history();
+        two
+    }
+
+    /// Issue 202: a file whose objects come as meshes opens as one step, so after its log is
+    /// replayed (Restore unsaved work, a restarted kernel) Undo stops at the opened file. The
+    /// import was a second step of the log, and could be undone.
+    #[test]
+    fn issue_202_undo_after_a_replay_keeps_what_the_file_held_as_meshes() {
+        for (what, d, items, holds) in foreign_files() {
+            let mut o = read(&foreign_file(&d, &items)).unwrap().document;
+            let opened = o.hash();
+            let count = |d: &Document| (d.model().object_ids().len(), d.model().meshes().len());
+            assert_eq!(count(&o), holds, "{what}");
+            assert_eq!(o.depth(), (0, 0), "{what}");
+            // The file untouched, and with one edit of the person's own.
+            let r = Document::replay(o.log()).unwrap();
+            assert_eq!((r.hash(), r.depth()), (opened, (0, 0)), "{what}: untouched");
+            apply(
+                &mut o,
+                serde_json::json!({"op": "add_guide", "point": [0, 0, 0], "dir": [1, 0, 0]}),
+            );
+            let mut r = Document::replay(o.log()).unwrap();
+            assert_eq!(
+                (r.hash(), r.depth()),
+                (o.hash(), (1, 0)),
+                "{what}: one edit"
+            );
+            r.undo().unwrap();
+            assert_eq!((r.hash(), count(&r)), (opened, holds), "{what}: undone");
+            assert!(r.undo().is_err(), "{what}: Undo stops at the file");
+            assert_eq!((r.hash(), count(&r)), (opened, holds), "{what}: refused");
+            r.redo().unwrap();
+            assert_eq!(r.hash(), o.hash(), "{what}: redone");
+        }
+    }
+
+    /// Two documents hold the same model: its hash, its tree, the open group, the ids and
+    /// outlines of its sketch regions, and all a file keeps of it.
+    fn same_model(one: &Document, two: &Document, what: &str) {
+        let (a, b) = (one.model(), two.model());
+        assert_eq!(one.hash(), two.hash(), "{what}: the model hash");
+        assert_eq!(a.graph(), b.graph(), "{what}: the tree");
+        assert_eq!(a.context(), b.context(), "{what}: the open group");
+        let regions = |m: &Model| -> Vec<String> {
+            let of = |id: u64, s: &sawhorse_kernel::sketch::Sketch| {
+                s.regions()
+                    .map(|(k, r)| {
+                        let k = sawhorse_kernel::ids::to_public(k);
+                        format!("{id} {k} {:?}", s.region_rings(r))
+                    })
+                    .collect::<Vec<_>>()
+            };
+            m.sketches().iter().flat_map(|(id, s)| of(*id, s)).collect()
+        };
+        assert_eq!(regions(a), regions(b), "{what}: the sketch regions");
+        assert_eq!(a.snapshot(), b.snapshot(), "{what}: what is saved");
+    }
+
+    /// Issue 202: four boards, each exact, an open box or two boxes in one mesh, in every mix
+    /// with a mesh in it, loose, two in an open group, and beside a component with a copy
+    /// open: each file opens in one step as the model the two steps gave, and Undo after a
+    /// replay stops there.
+    #[test]
+    fn every_mix_of_boards_and_meshes_opens_as_the_two_steps_did() {
+        let mut files = 0;
+        for arranged in ["loose", "a group open", "a component copy open"] {
+            let mut d = Document::with_ground_sketch();
+            let ids: Vec<u64> = (0..5).map(|i| board(&mut d, f64::from(i))).collect();
+            let ops = match arranged {
+                "loose" => vec![],
+                "a group open" => vec![
+                    serde_json::json!({"op": "make_group", "items": [{"object": ids[0]}, {"object": ids[1]}], "name": "Pair"}),
+                    serde_json::json!({"op": "set_context", "node": 1}),
+                ],
+                _ => vec![
+                    serde_json::json!({"op": "make_component", "items": [{"object": ids[4]}], "name": "Rail"}),
+                    serde_json::json!({"op": "copy", "objects": [], "nodes": [1], "xform": {"linear": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "translation": [0, 5, 0]}}),
+                    serde_json::json!({"op": "set_context", "node": 2}),
+                ],
+            };
+            for op in ops {
+                apply(&mut d, op);
+            }
+            for mix in 1..3usize.pow(4) {
+                let items: Vec<_> = (0..4)
+                    .map(|k| (k, mix / 3usize.pow(k) % 3))
+                    .filter(|(_, kind)| *kind > 0)
+                    .map(|(k, kind)| {
+                        let (at, size) = ([f64::from(k), 0.0, 0.0], [0.6, 0.3, 0.019]);
+                        let mut tris = box_tris(at, size, kind == 1);
+                        if kind == 2 {
+                            tris.extend(box_tris([at[0], 0.0, 1.0], size, false));
+                        }
+                        (ids[k as usize], tris)
+                    })
+                    .collect();
+                let what = format!("{arranged}, mix {mix}");
+                let one = read(&foreign_file(&d, &items)).unwrap().document;
+                same_model(&one, &in_two_steps(&d, &items), &what);
+                let mut r = Document::replay(one.log()).unwrap();
+                assert_eq!((one.log().len(), r.depth()), (1, (0, 0)), "{what}");
+                assert!(r.undo().is_err(), "{what}");
+                assert_eq!(r.hash(), one.hash(), "{what}: replayed");
+                files += 1;
+            }
+        }
+        assert_eq!(files, 240);
+    }
+
+    /// Issue 202: a file edited by hand so that its ids are at the most reuse a file may hold
+    /// (`MAX_ID_WORK`): the import adds one more, so the model no longer reads back. It opens
+    /// in the two steps, as it did. With a few steps to spare it opens in one.
+    #[test]
+    fn a_file_with_its_ids_at_the_reuse_limit_still_opens() {
+        let mut d = Document::with_ground_sketch();
+        let (exact, given) = (board(&mut d, 0.0), board(&mut d, 1.0));
+        let mut tris = box_tris([1.0, 0.0, 0.0], [0.1; 3], false);
+        tris.extend(box_tris([1.0, 0.0, 3.0], [0.1; 3], false));
+        let items = [(given, tris)];
+        for (spare, steps) in [(0, 2), (8, 1)] {
+            let mut scene = scene_json_of(&d);
+            for o in scene["objects"].as_array_mut().unwrap() {
+                if o["id"] == given {
+                    o.as_object_mut().unwrap().remove("brep").unwrap();
+                } else {
+                    assert_eq!(o["id"], exact);
+                    let reused = sawhorse_kernel::limits::MAX_ID_WORK - 2 - spare;
+                    o["id"] = serde_json::json!(reused << 32 | 1);
+                }
+            }
+            let o = read(&zipped(&scene, &foreign_glb(&items))).unwrap();
+            assert_eq!(o.document.log().len(), steps, "{spare} to spare");
+            assert_eq!(o.document.depth(), (0, 0), "{spare} to spare");
+            assert_eq!(o.document.model().object_ids().len(), 3, "{spare} to spare");
+        }
+    }
+
+    /// Issue 202: the one step holds the model the two gave: its hash, its tree and every id.
+    /// What is drawn next gets the ids it gets in the same model saved and opened, and in a
+    /// replay of the log. They are the two steps' too, but where opening the file took a group
+    /// away, its only thing the mesh: the next group can have another id. The log starts with
+    /// the step as any opened file's does, never started over (`compactions`, which the app
+    /// reads as "the log was replaced").
+    #[test]
+    fn a_file_with_meshes_opens_as_the_model_the_two_steps_gave() {
+        let glb = foreign_glb(&[(1, box_tris([0.0; 3], [0.1; 3], true))]);
+        let new_mesh = sawhorse_import::gltf::items_by_object(&glb).unwrap()[&1].clone();
+        let mut groups_taken = 0;
+        for (what, d, items, _) in foreign_files() {
+            let mut two = in_two_steps(&d, &items);
+            assert_eq!(two.log().len(), 2, "{what}");
+            // Unsaved work a build before this kept has the two steps: it is restored as it was,
+            // the import still a step Undo takes.
+            let kept = Document::replay(two.log()).unwrap();
+            assert_eq!(
+                (kept.hash(), kept.depth()),
+                (two.hash(), (1, 0)),
+                "{what}: kept before"
+            );
+            let mut one = read(&foreign_file(&d, &items)).unwrap().document;
+            assert!(matches!(one.log(), [Op::Restore { .. }]), "{what}");
+            assert_eq!(one.compactions(), 0, "{what}");
+            same_model(&one, &two, &format!("{what}, opened"));
+            let saved = write(two.model(), &SaveOptions::default()).unwrap();
+            let mut saved = read(&saved).unwrap().document;
+            same_model(&one, &saved, &format!("{what}, saved"));
+            let took_a_group = two.model().nodes().len() < d.model().nodes().len();
+            groups_taken += usize::from(took_a_group);
+            for d in [&mut one, &mut two, &mut saved] {
+                apply(d, serde_json::json!({"op": "set_context", "node": null}));
+                for x in [20.0, 21.0] {
+                    let id = board(d, x);
+                    let item = ImportItem {
+                        name: "New".into(),
+                        ..new_mesh.clone()
+                    };
+                    for op in [
+                        serde_json::json!({"op": "make_group", "items": [{"object": id}], "name": "New"}),
+                        serde_json::json!({"op": "add_rectangle", "sketch": 1, "x": x, "y": 9, "w": 0.5, "h": 0.5}),
+                        serde_json::json!({"op": "import", "items": [item]}),
+                    ] {
+                        apply(d, op);
+                    }
+                }
+            }
+            same_model(&one, &saved, &format!("{what}, saved and drawn on"));
+            same_model(
+                &one,
+                &Document::replay(one.log()).unwrap(),
+                &format!("{what}, drawn on and replayed"),
+            );
+            if !took_a_group {
+                same_model(&one, &two, &format!("{what}, drawn on"));
+            }
+        }
+        assert_eq!(groups_taken, 1, "the mesh alone in its group");
+    }
+
+    /// Issue 202: a model that does not read back as itself keeps the two steps it was opened
+    /// in, whole, with nothing to undo. The snapshots here are spoiled by hand: one that is refused,
+    /// and one that is another model.
+    #[test]
+    fn a_model_that_does_not_read_back_keeps_its_two_steps() {
+        for (what, d, items, holds) in foreign_files() {
+            let two = in_two_steps(&d, &items);
+            let good = two.model().snapshot();
+            let mut refused = good.clone();
+            refused.context = Some(1 << 40);
+            assert!(Document::open(refused.clone()).is_err(), "{what}");
+            let other = Document::new().model().snapshot();
+            assert!(Document::open(other.clone()).is_ok(), "{what}");
+            for bad in [refused, other] {
+                let mut start = two.clone();
+                // With a step to undo, as it comes from the import.
+                start
+                    .apply(&Op::AddGuide {
+                        point: [0.0; 3],
+                        dir: None,
+                    })
+                    .unwrap();
+                let hash = start.hash();
+                let kept = in_one_step(start, bad);
+                assert_eq!((kept.hash(), kept.depth()), (hash, (0, 0)), "{what}");
+                assert_eq!(kept.log().len(), 3, "{what}: the log as it was");
+                let m = kept.model();
+                assert_eq!((m.object_ids().len(), m.meshes().len()), holds, "{what}");
+            }
+            assert_eq!(in_one_step(two, good).log().len(), 1, "{what}");
+        }
     }
 
     /// A bookshelf of components (two sides, four shelves from an array), one shelf made

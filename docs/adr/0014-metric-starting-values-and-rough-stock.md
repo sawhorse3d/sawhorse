@@ -240,3 +240,7 @@ Add after the `stocks[].grain` row:
 |---|---|---|
 | `stocks[].thicknessLoss` | number, optional | ([#26](https://github.com/sawhorse3d/sawhorse/issues/26)) A board bought rough: what milling takes off its thickness before a part comes out of it, metres, more than 0 and at most 1 in (0.0254). The board yields `thickness - thicknessLoss`, at least 1 mm and no more than its yielded width; parts are matched to that. Boards only: a sheet with it is refused. Absent: dressed, the thickness given is the thickness you get. Writers leave it out when absent; a reader reads 0 as absent. |
 | `stocks[].widthLoss` | number, optional | ([#26](https://github.com/sawhorse3d/sawhorse/issues/26)) The same for the width, both edges together: the board yields `width - widthLoss`, at least 1 mm and no less than its yielded thickness; parts are laid out on that width, measured from the milled edge. Boards only. Board feet and the area bought use the size as given. Absent: dressed. |
+
+## Amendment: a file with a solid given only as a mesh (2026-12-26, [#202](https://github.com/sawhorse3d/sawhorse/issues/202))
+
+"Note, 2026-12-21: what is built" lists two cases where a rebuilt document can still undo part of its start. The second is gone: a file with a solid stored only as a mesh that does not rebuild as one solid now opens as one `restore`, like any other, so there is no import to undo (`in_one_step`, `crates/shz/src/lib.rs`). Unsaved work an earlier build kept from such a file still has the import as a step.
