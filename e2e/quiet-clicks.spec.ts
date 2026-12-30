@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { at, clickAt, ready, type V3 } from "./helpers";
+import { at, clickAt, framePixel, IN, ready, selectAt, type V3 } from "./helpers";
 
 // #130: a draw tool's click with no point under it (the Front view of an empty model) draws
 // nothing, and the status line says why. #75: a drag (press, move, release) draws with
@@ -124,7 +124,7 @@ test("a click with nothing under it draws nothing and says why; a drag draws, an
   expect(has(p2), JSON.stringify(p2)).toBe(true);
 });
 
-test("a dimension is erased by its number and its extension lines, selected by its number, and swept by an Eraser drag in one undo step", async ({ page }) => {
+async function dimensionOnRectangle(page: Page) {
   const vp = await ready(page);
   await view(page, "Top");
   await page.keyboard.press("r");
@@ -138,6 +138,56 @@ test("a dimension is erased by its number and its extension lines, selected by i
   await clickAt(page, [12, -6, 0], /grid|free|/);
   await expect(hint(page)).toContainText("Dimension 24 in");
   await expect(dims(page)).toHaveCount(1);
+  return vp;
+}
+
+// #225: the two blues match in both themes. Measure the drawn line away from
+// its ticks and number, after the cursor has left. At 2x the extra width is
+// more than a device pixel, even on a line between rows of pixels.
+test.describe("selected dimension", () => {
+  test.use({ deviceScaleFactor: 2 });
+
+  async function lineWidth(page: Page) {
+    const point: V3 = [6, -6, 0];
+    await framePixel(page, point); // wait for the top view at its current size
+    return page.evaluate((p: V3) => {
+      const { worldToScreen, pixel } = (window as unknown as { __sawhorse: { worldToScreen(p: V3): [number, number]; pixel(x: number, y: number): [number, number, number] } }).__sawhorse;
+      const [x, y] = worldToScreen(p);
+      let rows = 0;
+      for (let i = -6; i <= 6; i++) {
+        const [r, , b] = pixel(x, y + i / devicePixelRatio);
+        // The line's blue exceeds red by over 110, the grid's by under 20.
+        if (b - r > 50) rows++;
+      }
+      return rows;
+    }, point.map((v) => v * IN) as V3);
+  }
+
+  for (const theme of ["light", "dark"] as const) {
+    test(`the line stays wider and the number filled after the pointer leaves (${theme})`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      const vp = await dimensionOnRectangle(page);
+      await page.keyboard.press("Space");
+      await page.mouse.move(1, 1);
+      const label = dims(page);
+      const accent = await label.evaluate((el) => getComputedStyle(el).color);
+      await expect(label).not.toHaveCSS("background-color", accent);
+      const before = await lineWidth(page);
+      expect(before).toBeGreaterThan(0);
+
+      await selectAt(page, [12, -6, 0], "dimension", 0, 0);
+      await expect(hint(page)).toContainText("Selected a dimension");
+      await page.mouse.move(1, 1);
+      await expect(vp).toHaveAttribute("data-hover", "");
+      await expect(label).toHaveCSS("background-color", accent);
+      await expect(label).not.toHaveCSS("color", accent);
+      await expect.poll(() => lineWidth(page)).toBeGreaterThan(before);
+    });
+  }
+});
+
+test("a dimension is erased by its number and its extension lines, selected by its number, and swept by an Eraser drag in one undo step", async ({ page }) => {
+  const vp = await dimensionOnRectangle(page);
   const hd = await hash(page);
 
   /** A point inside the number's box but 6 px or more off the dimension line it sits on. */

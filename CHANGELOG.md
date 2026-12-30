@@ -4,6 +4,12 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (a selected dimension in the 3D view, a pull request from @Selfbound, 2026-12-30)
+
+- **A selected dimension has thicker lines and a filled box around its number** ([#227](https://github.com/sawhorse3d/sawhorse/pull/227), from @Selfbound; [#225](https://github.com/sawhorse3d/sawhorse/issues/225)). In both light and dark themes, selecting a dimension used to leave it looking exactly the same, so you could not tell which one Delete would erase.
+- The number stays in place and the box stays the same size. In forced colours the box gets an outline. `src/lib/annotations.test.ts` checks that selecting one of two equal dimensions marks only that one's lines and number. `e2e/quiet-clicks.spec.ts` checks the line width and the fill after the pointer leaves in both themes.
+- **Changed on top of the pull request.** The new end-to-end test took a type from `src/components/Viewport.tsx`, which the type check of the end-to-end tests cannot read, so `npm run build` stopped. It names the two hooks it uses in place, as the other specs do.
+
 ### Fixed (a scene saved before there is a section plane, a pull request from @aramshaw, 2026-12-30)
 
 - **A scene saved before the model has a section plane shows the model whole after one is placed** ([#228](https://github.com/sawhorse3d/sawhorse/pull/228), from @aramshaw; [#226](https://github.com/sawhorse3d/sawhorse/issues/226)). Going to such a scene left the new plane cutting, and a view of it on a sheet was cut too.
