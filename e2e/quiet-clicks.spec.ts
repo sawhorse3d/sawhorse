@@ -174,6 +174,13 @@ test.describe("selected dimension", () => {
       await expect(label).not.toHaveCSS("background-color", accent);
       const before = await lineWidth(page);
       expect(before).toBeGreaterThan(0);
+      // The size of the number's box, and how far its middle is from the middle of the line.
+      const numberBox = async () => {
+        const b = (await label.boundingBox())!;
+        const [x, y] = await at(page, [12, -6, 0]);
+        return [b.width, b.height, b.x + b.width / 2 - x, b.y + b.height / 2 - y].map((v) => Math.round(v) || 0);
+      };
+      const box = await numberBox();
 
       await selectAt(page, [12, -6, 0], "dimension", 0, 0);
       await expect(hint(page)).toContainText("Selected a dimension");
@@ -182,6 +189,12 @@ test.describe("selected dimension", () => {
       await expect(label).toHaveCSS("background-color", accent);
       await expect(label).not.toHaveCSS("color", accent);
       await expect.poll(() => lineWidth(page)).toBeGreaterThan(before);
+      // The box keeps its size and its place on the line.
+      await expect.poll(numberBox).toEqual(box);
+      // Forced colours take the fill away: an outline marks the number there.
+      await page.emulateMedia({ forcedColors: "active" });
+      await expect(label).not.toHaveCSS("background-color", accent);
+      await expect(label).toHaveCSS("outline-style", "solid");
     });
   }
 });
