@@ -20,8 +20,10 @@ button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);ou
 .views button{padding:3px 7px;border-radius:4px;border:1px solid var(--line);font-family:var(--mono);font-size:calc(11px * var(--ui-scale));color:var(--muted)}
 .views button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 
-.rail{grid-area:rail;background:var(--rail);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:6px 4px;gap:2px;overflow:auto}
-.rail .grp{width:100%;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 0;border-bottom:1px solid var(--line)}
+/* In a window too low for all the tools the rail scrolls, up and down only. Its bar is thin and
+   the tools are as wide as what it leaves them at 100 %. */
+.rail{grid-area:rail;background:var(--rail);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:6px 0;gap:2px;overflow:hidden auto;scrollbar-width:thin}
+.rail .grp{width:calc(100% - 8px);display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 0;border-bottom:1px solid var(--line)}
 .rail .grp:last-child{border-bottom:0}
 .tool{width:calc(44px * var(--ui-scale));height:calc(40px * var(--ui-scale));border-radius:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;color:var(--muted);position:relative}
 .tool svg{width:calc(20px * var(--ui-scale));height:calc(20px * var(--ui-scale));stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
@@ -94,7 +96,7 @@ textarea{width:100%;min-height:54px;resize:vertical;border:1px solid var(--line)
 
 @media (max-width:860px){
   .app{min-height:0;height:auto;grid-template-columns:1fr;grid-template-rows:auto auto 440px auto auto;grid-template-areas:"top" "rail" "vp" "vcb" "side"}
-  .rail{flex-direction:row;border-right:0;border-bottom:1px solid var(--line);padding:4px 8px;gap:4px}
+  .rail{flex-direction:row;border-right:0;border-bottom:1px solid var(--line);padding:4px 8px;gap:4px;overflow:auto}
   .rail .grp{flex-direction:row;width:auto;border-bottom:0;border-right:1px solid var(--line);padding:0 6px 0 0}
   .side{border-left:0;border-top:1px solid var(--line);max-height:520px;width:auto}
   .side-grip,.cut-controls .pin.wide{display:none}

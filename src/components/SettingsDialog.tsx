@@ -84,7 +84,7 @@ export function SettingsDialog({ url, status, onUrl, onRecheck, onClose }: Setti
               key={s}
               type="button"
               aria-pressed={scale === s}
-              title={`Draw the buttons, icons and labels at ${s} %`}
+              title={`Draw the buttons, icons and labels at ${s}%`}
               onClick={() => chooseScale(s)}
             >
               {s}%
@@ -100,7 +100,7 @@ export function SettingsDialog({ url, status, onUrl, onRecheck, onClose }: Setti
               key={c}
               type="button"
               aria-pressed={contrast === c}
-              title={c === "high" ? "Darker ink and stronger rules, for low vision" : "The standard palette"}
+              title={c === "high" ? "Darker text and stronger lines, for low vision" : "The standard colours"}
               onClick={() => chooseContrast(c)}
             >
               {c === "high" ? "High" : "Normal"}
