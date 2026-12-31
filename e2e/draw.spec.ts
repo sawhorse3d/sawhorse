@@ -8,8 +8,8 @@ const requireKernel = !!process.env.REQUIRE_KERNEL;
 type V3 = [number, number, number];
 const IN = 0.0254;
 
-async function ready(page: Page) {
-  await page.goto("/");
+async function ready(page: Page, url = "/") {
+  await page.goto(url);
   const vp = page.locator("main.vp");
   await expect(vp).not.toHaveAttribute("data-kernel", "loading", { timeout: 15_000 });
   if (!requireKernel && (await vp.getAttribute("data-kernel")) === "missing") test.skip(true, "kernel WASM not built");
@@ -138,9 +138,10 @@ const drawn = async (page: Page) => {
 const sorted = (ps: V3[]) => ps.map((p) => p.map((x) => x + 0).join(", ")).sort();
 const shape = (l: { normal: V3; corners: V3[] }) => ({ normal: l.normal, corners: sorted(l.corners) });
 
-/** A new model in mm, Rectangle chosen and the plane locked with `key`. */
+/** A new model in mm, Rectangle chosen and the plane locked with `key`. Autosave is off: a test
+ * that opens the app twice would be offered its first rectangle back, on the status line it reads. */
 async function rectLocked(page: Page, key: string | null) {
-  const vp = await ready(page);
+  const vp = await ready(page, "/?autosave=0");
   await setUnits(page, "mm");
   await page.keyboard.press("r");
   await expect(page.locator("#hint")).toContainText("Rectangle: click two corners");
