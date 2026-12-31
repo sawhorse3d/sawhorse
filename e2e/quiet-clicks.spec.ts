@@ -334,8 +334,10 @@ test("an Eraser sweep let go outside the view erases nothing on a later drag", a
   await clickAt(page, [24, 0, 0], "endpoint");
   await clickAt(page, [12, -6, 0], /grid|free|/);
   await expect(dims(page)).toHaveCount(1);
-  // The model as it is once every queued edit has landed (regions() waits for them).
+  // The model as it is once every queued edit has landed (regions() waits for them) and the
+  // view shows it: the hash is read from the page.
   await regions(page);
+  await expect(page.locator(".vp .hud")).toContainText("undo 2 ");
   const hd = await hash(page);
   await page.keyboard.press("e");
   // Press in front of the dimension and sweep across it.
