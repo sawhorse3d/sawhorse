@@ -14,12 +14,58 @@ export interface PartText {
   name: string;
 }
 
-/** What there is to say about a placed part. On a board its length, which runs along the
+/** What there is to say about a placed part, `label` its tag unless said. On a board its length, which runs along the
  * board; on a sheet, and for a part lying across a board, its width x length as the list
  * under the diagram writes it. */
-export function partText(piece: Pick<StockPiece, "kind">, q: Placement, r: Units): PartText {
+export function partText(piece: Pick<StockPiece, "kind">, q: Placement, r: Units, label = q.tag): PartText {
   const [w, l] = placedSize(q);
-  return { label: q.tag, size: piece.kind === "board" && !q.turned ? len(l, r) : dims(w, l, r), name: q.name.trim() };
+  return { label, size: piece.kind === "board" && !q.turned ? len(l, r) : dims(w, l, r), name: q.name.trim() };
+}
+
+/** A tag's letters as a number, as columns count: a 1, z 26, aa 27. */
+function copyOf(letters: string): number {
+  let n = 0;
+  for (const c of letters) n = n * 26 + c.charCodeAt(0) - 96;
+  return n;
+}
+
+const TAG = /^(\d+)([a-z]+)(\.\d+)?$/;
+
+/** #238: the tags of the parts at one place of a diagram that stands for several boards, all
+ * of one row, in a short form that still says each of them: "2a-d" for three or more in a
+ * row, "2a,c..o" for four or more at one step (every second part, when each board takes two),
+ * the rest one by one: "2a,b", "2a-c,f". A strip's number goes with each: "4a-d.1",
+ * "4a.1,c.1". */
+export function shortTags(tags: string[]): string {
+  const read = tags.map((t) => TAG.exec(t));
+  const [row, , strip = ""] = read[0]?.slice(1) ?? [];
+  if (tags.length < 2 || read.some((m) => !m || m[1] !== row || (m[3] ?? "") !== strip)) return tags.join(",");
+  const at = read.map((m) => ({ n: copyOf(m![2]), s: m![2] })).sort((a, b) => a.n - b.n);
+  const last = at.length - 1;
+  const step = at[1].n - at[0].n;
+  if (last >= 3 && step > 1 && at.every((q, i) => i === 0 || q.n - at[i - 1].n === step)) return `${row}${at[0].s}${strip},${at[1].s}${strip}..${at[last].s}${strip}`;
+  const out: string[] = [];
+  for (let i = 0; i <= last; ) {
+    let j = i;
+    while (j < last && at[j + 1].n === at[j].n + 1) j++;
+    if (j - i >= 2) out.push(`${at[i].s}-${at[j].s}${strip}`);
+    else for (let k = i; k <= j; k++) out.push(`${at[k].s}${strip}`);
+    i = j + 1;
+  }
+  return row + out.join(",");
+}
+
+/** The label at one place of a diagram: its tag, or for several boards the short form of
+ * theirs. Where that would have to be written smaller than `min` to fit, and smaller than
+ * the row's number is, it is the row's number ("2", or "4.1" for a strip): what leads to
+ * the row in the cut list, and the list under the diagram has every tag. `size`: how large
+ * a text can be written there. */
+export function placeLabel(tags: string[], size: (text: string) => number, min: number): string {
+  const all = shortTags(tags);
+  const m = tags.length > 1 ? TAG.exec(tags[0]) : null;
+  if (!m) return all;
+  const row = m[1] + (m[3] ?? "");
+  return size(all) >= Math.min(min, size(row)) ? all : row;
 }
 
 export interface Word {

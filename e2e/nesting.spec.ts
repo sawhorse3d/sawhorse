@@ -12,7 +12,7 @@ import DxfParser from "dxf-parser";
 import { buildBookshelf, hint, ready } from "./bookshelf-build";
 import { buildShz, openShz } from "./shz";
 import { dragPanelTo } from "./cutlist-fit";
-import { setUnits } from "./helpers";
+import { at, framePixel, setUnits } from "./helpers";
 import { readPdf } from "../src/cutlist/pdf";
 
 const IN = 0.0254;
@@ -35,6 +35,7 @@ interface Piece {
   usable: [number, number, number, number];
   kerf: number;
   placements: Place[];
+  cuts: unknown[];
   guillotine: boolean;
 }
 interface Nest {
@@ -114,8 +115,12 @@ test("nesting the bookshelf: boards and a sheet, kerf, maxrects, ply, stock, and
   const yieldBoards = n.totals.efficiency;
   expect(yieldBoards).toBeCloseTo(6105 / 10368, 9);
   await expect(page.getByTestId("tile-nest-yield")).toContainText("58.9%");
-  await expect(section.locator("figure.nest-piece")).toHaveCount(6);
-  await expect(section.locator("g.part")).toHaveCount(9);
+  // #238: the two sides' boards are cut the same, and so are the shelves' two: one diagram
+  // for each pair, then the top's board and the back's sheet. Every part is on one of them.
+  await expect(section.locator("figure.nest-piece")).toHaveCount(4);
+  await expect(section.locator("g.part")).toHaveCount(6);
+  const drawnTags = await section.locator("g.part").evaluateAll((gs) => gs.flatMap((g) => g.getAttribute("data-tags")!.split(" ")));
+  expect(drawnTags.sort()).toEqual(tags(n));
 
   // A part in a diagram: hover lights it, click selects it in the model.
   const backPart = section.locator('g.part[data-tag="5"]');
@@ -335,7 +340,9 @@ test("a label read off a diagram leads to its part's row in the cut list, and it
   await expect(box).not.toBeChecked();
   await page.getByRole("button", { name: "Nesting ›" }).click();
   const drawn = page.locator("figure.nest-piece svg.nest-diagram g.part");
-  await expect(drawn).toHaveCount(10);
+  // Ten pieces of wood in eight places: the legs' two boards are cut the same (#238).
+  await expect(drawn).toHaveCount(8);
+  expect((await drawn.evaluateAll((gs) => gs.flatMap((g) => g.getAttribute("data-tags")!.split(" ")))).sort()).toEqual(["1a", "1b", "1c", "1d", "3a", "3b", "4", "5", "6a", "6b"]);
   const rows = page.locator(".cutlist tbody tr[data-part]");
   await expect(rows).toHaveCount(6);
   await expect(rows.locator(".no")).toHaveText(["1", "2", "3", "4", "5", "6"]);
@@ -349,7 +356,7 @@ test("a label read off a diagram leads to its part's row in the cut list, and it
           const b = t.getBoundingClientRect();
           return b.left < r.left || b.right > r.right;
         });
-        return { label: said("label"), size: said("size"), name: said("name"), title: g.querySelector("title")!.textContent!, outside: outside.map((t) => t.textContent) };
+        return { tags: g.getAttribute("data-tags")!.split(" "), label: said("label"), size: said("size"), name: said("name"), title: g.querySelector("title")!.textContent!, outside: outside.map((t) => t.textContent) };
       }),
     );
   const check = async () => {
@@ -358,7 +365,8 @@ test("a label read off a diagram leads to its part's row in the cut list, and it
       const row = page.locator(".cutlist tbody tr[data-part]", { has: page.locator(".no", { hasText: new RegExp(`^${parseInt(d.label, 10)}$`) }) });
       await expect(row).toHaveCount(1);
       const name = await row.getAttribute("data-part");
-      expect(d.title).toContain(`${d.label} ${name}: `);
+      expect(d.title).toContain(`${d.tags.join(", ")} ${name}: `);
+      expect(d.label).toBe(d.tags.length > 1 ? `1${d.tags.map((t) => t.slice(1)).join(",")}` : d.tags[0]);
       if (d.name) expect(d.name).toBe(name);
       // The length is the row's own.
       if (d.size) expect(d.size.split(" × ").at(-1)).toBe((await row.locator("td").nth(4).innerText()).trim());
@@ -376,11 +384,11 @@ test("a label read off a diagram leads to its part's row in the cut list, and it
   expect(of(at360, "Cleat")).toMatchObject([{ size: "", name: "" }]);
   // A wide panel says more; the narrowest one keeps every label.
   await dragPanelTo(page, 600);
-  await expect.poll(async () => of(await read(), "Leg").map((d) => [d.size, d.name])).toEqual(Array(4).fill(["34 1/2", "Leg"]));
+  await expect.poll(async () => of(await read(), "Leg").map((d) => [d.size, d.name])).toEqual(Array(2).fill(["34 1/2", "Leg"]));
   await check();
   await dragPanelTo(page, 300);
   await expect.poll(async () => of(await read(), "Rail with a name too long to go on it").map((d) => d.name)).toEqual(["", ""]);
-  expect((await check()).every((d) => /^\d+[a-z]*$/.test(d.label))).toBe(true);
+  expect((await check()).every((d) => /^\d+([a-z](,[a-z])?)?$/.test(d.label))).toBe(true);
 });
 
 test("a panel wider than every board is glued up from strips, and the joint loss re-plans it", async ({ page }) => {
@@ -1063,4 +1071,85 @@ test("a Nesting setting changed right after Undo or Redo keeps what Undo or Redo
     await section.getByLabel("Nesting algorithm").selectOption("maxrects");
   });
   await near({ kerf: 0.0031, trim: 0.0031, algorithm: "maxrects" });
+});
+
+// #238: boards that come out the same are one diagram. Nine 3 1/2 x 40 in legs take five
+// boards: two on each of four cut alike, one on the fifth. A part of the first diagram stands
+// for four legs: the pointer on it lights them all in the view and no other, a click selects
+// them all, and the pointer on any of them in the view lights its place. The SVG link saves
+// four drawings, and the booklet has a page for the four.
+test("boards cut the same are one diagram, and a part of it is the part on each of them", async ({ page }) => {
+  test.setTimeout(90_000);
+  // Side by side 6 in apart, so each leg's top face is in view from the start.
+  const shz = await buildShz((apply) => {
+    const drawn = apply({ op: "draw", target: { on: "plane", origin: [0, 0, 0], normal: [0, 0, 1] }, points: [[0, 0, 0], [3.5 * IN, 0, 0], [3.5 * IN, 40 * IN, 0], [0, 40 * IN, 0]], closed: true });
+    const made = apply({ op: "extrude", sketch: drawn.sketch, region: drawn.inside, distance: 0.75 * IN });
+    const c = apply({ op: "make_component", items: [{ object: made.object }], name: "Leg" });
+    apply({ op: "array", objects: [], nodes: [c.instance], xform: { linear: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [6 * IN, 0, 0] }, count: 8 });
+  });
+  await openShz(page, shz, 9, "legs.shz");
+  await page.getByRole("tab", { name: "Cut list" }).click();
+  await page.getByRole("button", { name: "Nesting ›" }).click();
+  const section = page.getByTestId("nesting");
+  const figures = section.locator("figure.nest-piece");
+  await expect(figures).toHaveCount(2);
+  await expect(page.getByTestId("tile-nest-boards")).toContainText("5boards: 5 × 4/4");
+  await expect(figures.nth(0).locator("figcaption b")).toHaveText("Boards 1 to 4 of 5 · 4 the same");
+  await expect(figures.nth(0).locator("figcaption small")).toHaveText("72.9% used · 0.72 sq ft waste each");
+  await expect(figures.nth(1).locator("figcaption b")).toHaveText("Board 5 of 5");
+  const parts = figures.nth(0).locator("g.part");
+  await expect(parts.locator('tspan[data-text="label"]')).toHaveText(["1a,c..g", "1b,d..h"]);
+
+  // Which leg stands where, and which node it is: from the kernel, not from the pane.
+  const n = await nest(page);
+  const tagged = new Map(n.pieces.flatMap((p) => p.placements).map((q) => [(q as unknown as { item: { node: number } }).item.node, q.tag]));
+  const legs = await page.evaluate(async () => {
+    const w = window as unknown as { __sawhorse: { cutList(): Promise<{ rows: { occurrences: { item: { node: number }; center: number[] }[] }[] }> } };
+    return (await w.__sawhorse.cutList()).rows[0].occurrences.map((o) => ({ node: o.item.node, x: o.center[0] / 0.0254 }));
+  });
+  expect(legs).toHaveLength(9);
+  const every = legs.map((l) => ({ ...l, tag: tagged.get(l.node)! }));
+  const colours = async () => {
+    const out: Record<string, string> = {};
+    for (const l of every) out[l.tag] = (await framePixel(page, [l.x, 12, 0.75])).join();
+    return out;
+  };
+  const changed = (a: Record<string, string>, b: Record<string, string>) => Object.keys(a).filter((t) => a[t] !== b[t]).sort();
+  await page.locator("#hint").hover();
+  const plain = await colours();
+  // Hover: the first place is on legs a, c, e and g, one on each board.
+  await parts.nth(0).hover();
+  await expect(parts.nth(0)).toHaveClass(/on/);
+  await expect.poll(async () => changed(plain, await colours())).toEqual(["1a", "1c", "1e", "1g"]);
+  await expect(parts.nth(0).locator("title")).toHaveText("1a, 1c, 1e, 1g Leg: 3 1/2 × 40. Click to select them in the model.");
+  // Click: all four are selected.
+  await parts.nth(1).click();
+  await expect(hint(page)).toContainText("Selected 4 pieces of 'Leg'");
+  const selected = await page.evaluate(() => (window as unknown as { __sawhorse: { selected(): { entities: { kind: string; node: number }[] } } }).__sawhorse.selected().entities);
+  expect(selected.map((e) => [e.kind, tagged.get(e.node)]).sort()).toEqual([["node", "1b"], ["node", "1d"], ["node", "1f"], ["node", "1h"]]);
+  await page.keyboard.press("Escape");
+
+  // The pointer on a leg in the view lights its place, whichever board it is on.
+  for (const [tag, place] of [["1g", "1a"], ["1d", "1b"], ["1i", "1i"], ["1a", "1a"]]) {
+    const [x, y] = await at(page, [every.find((l) => l.tag === tag)!.x, 12, 0.75]);
+    await page.mouse.move(x, y, { steps: 3 });
+    await expect.poll(() => section.locator("g.part.on").evaluateAll((gs) => gs.map((g) => g.getAttribute("data-tag"))), tag).toEqual([place]);
+  }
+
+  // Under the diagram: the cuts once, and every label.
+  await figures.nth(0).locator("details summary").click({ position: { x: 4, y: 4 } });
+  await expect(figures.nth(0).locator("details summary")).toContainText(`${n.pieces[0].cuts.length} cuts, 2 parts on each`);
+  await expect(figures.nth(0).locator("ol.nest-cuts li")).toHaveCount(n.pieces[0].cuts.length);
+  await expect(figures.nth(0).locator("ul.nest-parts li")).toHaveText(["1a, 1c, 1e, 1g Leg 3 1/2 × 40", "1b, 1d, 1f, 1h Leg 3 1/2 × 40"]);
+  // Its SVG link saves a drawing of each of its boards; the booklet has one page for them.
+  const svgs = await downloads(page, 4, () => figures.nth(0).getByRole("button", { name: "SVG" }).click());
+  expect(svgs.map((s) => /data-piece="(\d+)"/.exec(s.bytes.toString("utf8"))![1]).sort()).toEqual(["1", "2", "3", "4"]);
+  await expect(hint(page)).toContainText("Saved 4 cutting diagrams");
+  const [pdf] = await downloads(page, 1, () => section.locator("div.btnrow").getByRole("button", { name: "PDF", exact: true }).click());
+  const book = readPdf(new Uint8Array(pdf.bytes));
+  expect(book.pages).toBe(3);
+  expect(book.text.slice(1).map((t) => t.slice(0, 2))).toEqual([
+    ["legs: Boards 1 to 4 of 5 · 4 the same · 4/4 x 4 x 96", "1 / 2"],
+    ["legs: Board 5 of 5 · 4/4 x 4 x 96", "2 / 2"],
+  ]);
 });

@@ -412,11 +412,14 @@ export function selectionLookup(selection: Entity[]): SelectionLookup {
 }
 
 /** A selection's highlight with the entity under the cursor added (what changes as the
- * pointer moves: one entity's parts, never the selection's again). */
-export function withHover(base: Highlight, selection: Entity[], hover: Entity | null, mesh: MeshData | null, graph?: SceneGraph | null): Highlight {
-  const h: Highlight = { ...base, hoverParts: [], hoverEdges: [], hoverEdgeOwners: [], sections: { selected: base.sections?.selected ?? [], hover: hover?.kind === "section" ? hover.section : null } };
-  if (hover && !selectionLookup(selection).has(hover)) {
-    const c = covered([hover], mesh, graph);
+ * pointer moves: one entity's parts, never the selection's again), or several: the pieces a
+ * place in a cutting diagram stands for (#238). */
+export function withHover(base: Highlight, selection: Entity[], hover: Entity | Entity[] | null, mesh: MeshData | null, graph?: SceneGraph | null): Highlight {
+  const over = !hover ? [] : Array.isArray(hover) ? hover : [hover];
+  const h: Highlight = { ...base, hoverParts: [], hoverEdges: [], hoverEdgeOwners: [], sections: { selected: base.sections?.selected ?? [], hover: over[0]?.kind === "section" ? over[0].section : null } };
+  const added = over.filter((e) => !selectionLookup(selection).has(e));
+  if (added.length) {
+    const c = covered(added, mesh, graph);
     h.hoverParts = c.parts;
     h.hoverEdges = c.edges;
     h.hoverEdgeOwners = c.edgeOwners;

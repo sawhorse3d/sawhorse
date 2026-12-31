@@ -3,6 +3,8 @@
 // DXF files and the PDF booklet all say exactly the same thing.
 import type { CutRow, GlueUp, Item, NestAlgorithm, NestCut, Nesting, Placement, Rounding, StockDef, StockPiece, StockSet, Unplaced } from "../kernel/types";
 import { formatArea, formatSteps, sizeUnit as unitOf, type SizeStyle } from "../cutlist/format";
+import { partTag, type Drawing } from "./alike";
+import { shortTags } from "./labels";
 
 /** How lengths are written: a rounding (fractions for inches, mm for metric), or a rounding
  * and the cut list's size style (decimal inches when the model works in decimal inches). */
@@ -150,8 +152,9 @@ export function pieceYield(p: StockPiece, r: Units): string {
  * "1 part in 2 strips" when all are strips, "2 parts in 3 pieces" when some are whole parts.
  * A glued part with only some of its strips here (strips too long to share a board) is not a
  * part of this board, since the totals count it once, on the board of its first strip: it is
- * named instead, "1 part, 1 strip of 1a", or "1 strip of 1a" alone. */
-export function pieceCount(p: StockPiece): string {
+ * named instead, "1 part, 1 strip of 1a", or "1 strip of 1a" alone (`name`: how a part's tag
+ * is written there). */
+export function pieceCount(p: StockPiece, name: (tag: string) => string = (tag) => tag): string {
   const s = (k: number, word: string) => `${k} ${word}${k === 1 ? "" : "s"}`;
   const strips = new Map<string, { here: number; of: number }>();
   let whole = 0;
@@ -160,7 +163,7 @@ export function pieceCount(p: StockPiece): string {
       whole++;
       continue;
     }
-    const tag = q.tag.slice(0, q.tag.lastIndexOf("."));
+    const tag = partTag(q);
     const g = strips.get(tag) ?? { here: 0, of: q.strip.of };
     g.here++;
     strips.set(tag, g);
@@ -172,8 +175,52 @@ export function pieceCount(p: StockPiece): string {
   const inAll = all.reduce((t, [, g]) => t + g.here, 0);
   const bits: string[] = [];
   if (parts) bits.push(all.length ? `${s(parts, "part")} in ${whole ? s(whole + inAll, "piece") : s(inAll, "strip")}` : s(parts, "part"));
-  for (const [tag, g] of some) bits.push(`${s(g.here, "strip")} of ${tag}`);
+  for (const [tag, g] of some) bits.push(`${s(g.here, "strip")} of ${name(tag)}`);
   return bits.join(", ");
+}
+
+/** #238: ascending numbers in words, three or more in a row as "1 to 4": "1, 2 and 5",
+ * "1 to 3, 5 and 7 to 9". */
+export function numbersText(ns: number[]): string {
+  const out: string[] = [];
+  for (let i = 0; i < ns.length; ) {
+    let j = i;
+    while (j + 1 < ns.length && ns[j + 1] === ns[j] + 1) j++;
+    if (j - i >= 2) out.push(`${ns[i]} to ${ns[j]}`);
+    else for (let k = i; k <= j; k++) out.push(String(ns[k]));
+    i = j + 1;
+  }
+  return out.length > 1 ? `${out.slice(0, -1).join(", ")} and ${out[out.length - 1]}` : out.join("");
+}
+
+/** #238: which pieces a diagram is of: "Board 5 of 6", or for those cut the same "Boards 1
+ * to 4 of 6 · 4 the same". */
+export function drawingNumber(d: Drawing): string {
+  if (d.pieces.length === 1) return pieceNumber(d.piece);
+  return `${kindWord(d.piece)}s ${numbersText(d.pieces.map((p) => p.seq))} of ${d.piece.count} · ${d.pieces.length} the same`;
+}
+
+/** The same with its stock, as `pieceTitle`: "Boards 1 to 4 of 6 · 4 the same · 4/4 x 4 x 96". */
+export function drawingTitle(d: Drawing): string {
+  return `${drawingNumber(d)} · ${d.piece.stock}${d.piece.material ? ` · ${d.piece.material}` : ""}`;
+}
+
+/** `pieceYield`; of several pieces it is each one's, and says so. */
+export function drawingYield(d: Drawing, r: Units): string {
+  return `${pieceYield(d.piece, r)}${d.pieces.length > 1 ? " each" : ""}`;
+}
+
+/** `pieceCount`; of several pieces it is each one's, and says so: "4 parts on each", "1 strip
+ * of 1a-d on each". */
+export function drawingCount(d: Drawing): string {
+  if (d.pieces.length === 1) return pieceCount(d.piece);
+  const name = (tag: string) => shortTags(d.parts[d.piece.placements.findIndex((q) => q.strip && partTag(q) === tag)].map(partTag));
+  return `${pieceCount(d.piece, name)} on each`;
+}
+
+/** Every tag of the parts at one place of a diagram, a piece of stock at a time: "2a, 2c". */
+export function tagsText(at: Placement[]): string {
+  return at.map((q) => q.tag).join(", ");
 }
 
 /** #56: the note on a glued part's cut list row, from the nesting's glue-ups: "glued from 2

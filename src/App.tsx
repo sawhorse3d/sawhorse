@@ -13,6 +13,7 @@ import { NestingSection } from "./components/NestingSection";
 import { StockDialog } from "./components/StockDialog";
 import { nestingPdf } from "./nesting/booklet";
 import { DXF_TYPE, nestingDxf, type DxfFlavour } from "./nesting/dxf";
+import { partTag } from "./nesting/alike";
 import { builtInStockText, fineU, pieceTitle } from "./nesting/format";
 import { pieceFileName, pieceSvg, SVG_TYPE } from "./nesting/svg";
 import { grainOverlay } from "./cutlist/arrows";
@@ -181,10 +182,6 @@ function loadNestOpen(): boolean {
 /** What selecting a nested piece selects. */
 function entityOfItem(item: Item): Entity {
   return "node" in item ? { kind: "node", node: item.node } : { kind: "object", object: item.object };
-}
-
-function sameItem(a: Item, b: Item): boolean {
-  return "node" in a ? "node" in b && a.node === b.node : "object" in b && a.object === b.object;
 }
 
 /** Model or Sheets (lane 12), per viewer. */
@@ -454,7 +451,7 @@ export function App() {
   const [nestScene, setNestScene] = useState<unknown>(null);
   const [nestProblem, setNestProblem] = useState<string | null>(null);
   const [nestBusy, setNestBusy] = useState(false);
-  const [nestHover, setNestHover] = useState<Entity | null>(null);
+  const [nestHover, setNestHover] = useState<Entity[] | null>(null);
   const [stockOpen, setStockOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -2828,13 +2825,15 @@ export function App() {
     const u = live.current.units;
     void apply(resetStockOp(u), () => `Stock back to the built-in sheets and boards: ${builtInStockText(nestUnits, stockSetOf(u))}.`);
   }, [apply, nestUnits]);
-  const hoverPlacement = useCallback((p: Placement | null) => setNestHover(p ? entityOfItem(p.item) : null), []);
-  /** A nested piece clicked: select it in the model (as its cut list row would, one piece). */
-  const selectPlacement = useCallback(
-    (p: Placement) => {
-      const row = cutList?.rows.find((r) => r.occurrences.some((o) => sameItem(o.item, p.item)));
-      if (row) selectCutRows([{ ...row, occurrences: row.occurrences.filter((o) => sameItem(o.item, p.item)) }]);
-      else select([entityOfItem(p.item)]);
+  const hoverPlacements = useCallback((ps: Placement[] | null) => setNestHover(ps ? ps.map((p) => entityOfItem(p.item)) : null), []);
+  /** A part of a diagram clicked: select it in the model, as its cut list row would, or the
+   * parts it stands for (#238: one on each of the boards cut the same). */
+  const selectPlacements = useCallback(
+    (ps: Placement[]) => {
+      const keys = new Set(ps.map((p) => entityKey(entityOfItem(p.item))));
+      const rows = (cutList?.rows ?? []).map((r) => ({ ...r, occurrences: r.occurrences.filter((o) => keys.has(entityKey(entityOfItem(o.item)))) })).filter((r) => r.occurrences.length);
+      if (rows.length) selectCutRows(rows);
+      else select(ps.map((p) => entityOfItem(p.item)));
     },
     [cutList, selectCutRows, select],
   );
@@ -2854,7 +2853,7 @@ export function App() {
     for (const piece of nesting.pieces)
       for (const q of piece.placements) {
         // #49: a glued part lights all its strips (by the part's tag, "4a" for "4a.2").
-        if ("object" in q.item ? q.item.object === object : ancestors.has(q.item.node)) return q.strip ? q.tag.slice(0, q.tag.lastIndexOf(".")) : q.tag;
+        if ("object" in q.item ? q.item.object === object : ancestors.has(q.item.node)) return partTag(q);
       }
     return null;
   }, [nesting, hover, nestShown, scene]);
@@ -2880,10 +2879,10 @@ export function App() {
     [cutList, cutTitle],
   );
   const saveNestSvg = useCallback(
-    async (piece: StockPiece | null) => {
+    async (some: StockPiece[] | null) => {
       const n = nesting;
       if (!n) return;
-      const pieces = piece ? [piece] : n.pieces;
+      const pieces = some ?? n.pieces;
       let saved = 0;
       try {
         for (const pc of pieces) {
@@ -2916,7 +2915,7 @@ export function App() {
     if (!n) return;
     try {
       const res = await saveFile(`${cutTitle} nesting.pdf`, nestingPdf(n, cutTitle, nestUnits), PDF_TYPE);
-      if (res) setMessage({ text: `Saved ${res.name}: what to buy, then a page per sheet or board with its diagram and cut sequence.`, error: false });
+      if (res) setMessage({ text: `Saved ${res.name}: what to buy, then a page per sheet or board (one for those cut the same) with its diagram and cut sequence.`, error: false });
     } catch (e) {
       setMessage({ text: `Could not save the nesting booklet: ${e instanceof Error ? e.message : String(e)}`, error: true });
     }
@@ -3738,9 +3737,9 @@ export function App() {
               stored={scene?.state.nest_settings ?? null}
               onSettings={setNestSettings}
               onStock={() => setStockOpen(true)}
-              onHover={hoverPlacement}
-              onSelect={selectPlacement}
-              onSvg={(piece) => void saveNestSvg(piece)}
+              onHover={hoverPlacements}
+              onSelect={selectPlacements}
+              onSvg={(pieces) => void saveNestSvg(pieces)}
               onDxf={(f) => void saveNestDxf(f)}
               onPdf={() => void saveNestPdf()}
               lit={nestLit}

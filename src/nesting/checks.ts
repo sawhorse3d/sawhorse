@@ -8,7 +8,8 @@ import type { Nesting } from "../kernel/types";
 import { readPdf } from "../cutlist/pdf";
 import { nestingPdf } from "./booklet";
 import { nestingDxf, pieceLayer, pieceOrigins } from "./dxf";
-import { cutText, lenU, pieceTitle } from "./format";
+import { drawings } from "./alike";
+import { cutText, drawingNumber, drawingTitle, lenU } from "./format";
 import { pieceSvg } from "./svg";
 
 /** Every exporter's view of every part, read back; shared with the WASM round trip. */
@@ -80,19 +81,25 @@ export function checkDxf(n: Nesting) {
 export function checkPdf(n: Nesting, title: string) {
   const bytes = nestingPdf(n, title, "sixteenth");
   const pdf = readPdf(bytes);
-  expect(pdf.pages).toBeGreaterThanOrEqual(n.pieces.length + 1);
+  // #238: a page for each diagram, and every piece of stock is on one of them.
+  const all = drawings(n.pieces);
+  expect(all.reduce((t, d) => t + d.pieces.length, 0)).toBe(n.pieces.length);
+  expect(pdf.pages).toBeGreaterThanOrEqual(all.length + 1);
   const first = pdf.text[0].join("\n");
   expect(first).toContain(`Nesting: ${title}`);
   expect(first).toContain("What to buy");
   for (const g of n.totals.groups) expect(first).toContain(g.stock);
   for (const u of n.unplaced) expect(first).toContain(u.tag);
-  const all = pdf.text.slice(1).map((t) => t.join("\n"));
-  for (const piece of n.pieces) {
-    const page = all.find((t) => t.includes(`${title}: ${pieceTitle(piece)}`));
-    expect(page, pieceTitle(piece)).toBeTruthy();
-    const pieceText = all.filter((t) => t.includes(`${title}: ${pieceTitle(piece)}`) || t.includes("(continued)")).join("\n");
-    for (const q of piece.placements) expect(pieceText).toContain(q.tag);
-    for (const c of piece.cuts) expect(pieceText).toContain(`${c.n}. ${cutText(c, "sixteenth")}`.slice(0, 20));
+  // (A long heading is on several lines.)
+  const pages = pdf.text.slice(1).map((t) => t.join(" "));
+  for (const [i, d] of all.entries()) {
+    const heading = `${title}: ${drawingTitle(d)} ${i + 1} / ${all.length} `;
+    const page = pages.findIndex((t) => t.startsWith(heading));
+    expect(page, heading).toBeGreaterThanOrEqual(0);
+    const pieceText = pages.filter((t, k) => k === page || t.startsWith(`${title}: ${drawingNumber(d)} (continued)`)).join(" ").split(/[ ,]+/);
+    for (const piece of d.pieces) for (const q of piece.placements) expect(pieceText).toContain(q.tag);
+    const steps = pages.filter((t, k) => k === page || t.startsWith(`${title}: ${drawingNumber(d)} (continued)`)).join(" ");
+    for (const c of d.piece.cuts) expect(steps).toContain(`${c.n}. ${cutText(c, "sixteenth")}`.slice(0, 20));
   }
   // Deterministic: the same nesting writes the same bytes.
   expect(nestingPdf(n, title, "sixteenth")).toEqual(bytes);

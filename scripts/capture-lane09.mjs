@@ -286,7 +286,7 @@ try {
   await escapeAll();
   await page.getByRole("button", { name: "Nesting ›" }).click();
   await section.waitFor();
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="nesting"] g.part').length === 9, null, { timeout: 15_000 });
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="nesting"] g.part').length === 6, null, { timeout: 15_000 });
   let n = await summary("nested");
   if (n.totals.sheets !== 1 || n.totals.boards !== 5 || n.totals.placed !== 9) fail("the bookshelf should take 5 boards and 1 sheet");
   noOverlaps(n);
@@ -301,7 +301,7 @@ try {
   await page.waitForTimeout(300);
   await shot("2-hover-part-lights-model", { keepMouse: true });
   await shelf.click();
-  await expectHint("Selected 1 piece of 'Shelf'");
+  await expectHint("Selected 2 pieces of 'Shelf'");
   await escapeAll();
 
   // 3. Kerf 3/32 in.
@@ -364,7 +364,8 @@ try {
   const [pdf] = await saveAll(1, () => buttons.getByRole("button", { name: "PDF", exact: true }).click());
   await expectHint("a page per sheet or board");
   renderPdf(pdf, 0, "7-pdf-summary");
-  const sheet = n.pieces.findIndex((p) => p.kind === "sheet");
+  // A page per diagram: sheets or boards cut the same share one.
+  const sheet = await section.locator("figure.nest-piece").evaluateAll((fs) => fs.findIndex((f) => f.getAttribute("data-kind") === "sheet"));
   renderPdf(pdf, sheet + 1, "7-pdf-sheet-page");
 
   // 8. The carcass as 3/4 birch ply: sheets only, back to the table saw.

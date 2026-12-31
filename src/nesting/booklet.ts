@@ -1,23 +1,28 @@
 // The nesting as a PDF booklet (lane 9), through the cut list's own PDF writer: a summary
 // page (what to buy, by stock and by nominal size, the yield, the settings, anything no
 // stock takes, and an index of the pieces), then one landscape page per stock piece: its
-// cutting diagram to scale, the parts on it and its cut sequence.
-import type { Nesting, StockPiece } from "../kernel/types";
+// cutting diagram to scale, the parts on it and its cut sequence. Pieces cut the same share a
+// page (#238).
+import type { Nesting } from "../kernel/types";
 import { fit, LETTER, PdfDoc, textWidth, type PdfPage } from "../cutlist/pdf";
 import { NOT_SOLID_NOTE } from "../cutlist/format";
+import { drawings, type Drawing } from "./alike";
 import { diagram } from "./diagram";
-import { partLines, partText } from "./labels";
-import { area, cutText, dims, glueText, len, nestNote, nestSummary, pct, pieceCount, pieceNumber, pieceTitle, pieceYield, placedSize, reasonText, settingsText, sizeUnit, stockSize, stripText, type Units } from "./format";
+import { partLines, partText, placeLabel } from "./labels";
+import { area, cutText, dims, drawingCount, drawingNumber, drawingTitle, drawingYield, glueText, len, nestNote, nestSummary, pct, placedSize, reasonText, settingsText, sizeUnit, stockSize, stripText, tagsText, type Units } from "./format";
+
+/** The smallest text on a part besides its label (points). */
+const TEXT_MIN = 6;
 
 const LANDSCAPE: [number, number] = [LETTER[1], LETTER[0]];
 
 /** Text lines that wrap at `width` points (Helvetica at `size`). */
-function wrap(s: string, size: number, width: number): string[] {
+function wrap(s: string, size: number, width: number, bold = false): string[] {
   const out: string[] = [];
   let line = "";
   for (const word of s.split(" ")) {
     const next = line ? `${line} ${word}` : word;
-    if (textWidth(next, size) > width && line) {
+    if (textWidth(next, size, bold) > width && line) {
       out.push(line);
       line = word;
     } else line = next;
@@ -42,7 +47,7 @@ function wrapList(s: string, size: number, width: number): string[] {
   return out;
 }
 
-function summaryPages(doc: PdfDoc, n: Nesting, title: string, r: Units) {
+function summaryPages(doc: PdfDoc, n: Nesting, all: Drawing[], title: string, r: Units) {
   const [W, H] = LETTER;
   const left = 48;
   const right = W - 48;
@@ -150,25 +155,28 @@ function summaryPages(doc: PdfDoc, n: Nesting, title: string, r: Units) {
   need(40);
   p.text(left, y, "Stock pieces", 12, { bold: true });
   y -= 16;
-  for (const piece of n.pieces) {
+  for (const [i, d] of all.entries()) {
+    const piece = d.piece;
     // #56: "2 parts in 3 pieces" can run into the yield; then the yield takes a line of its
     // own, kept on the page with the title and count above it (all the lines reserved at
     // once). A count naming the strips of several parts wraps rather than being cut short. A
     // piece with no strips reads "13 parts" on one line as before, so a booklet with no
-    // glue-up is the same as it was.
-    const yieldText = pieceYield(piece, r);
-    const strips = piece.placements.some((q) => q.strip);
-    const counts = strips ? wrapList(pieceCount(piece), 10, right - left - 340) : [fit(pieceCount(piece), 10, right - left - 340)];
-    const runs = strips && (counts.length > 1 || left + 340 + textWidth(counts[0], 10) + 8 > right - textWidth(yieldText, 10));
-    need(14 * (counts.length + (runs ? 1 : 0)));
-    p.text(left, y, fit(`${piece.index}. ${pieceTitle(piece)}`, 10, 330), 10);
-    counts.forEach((c, k) => {
-      if (k) y -= 14;
-      p.text(left + 340, y, c, 10);
-    });
-    if (runs) y -= 14;
-    p.text(right, y, yieldText, 10, { align: "right" });
-    y -= 14;
+    // glue-up is the same as it was. #238: pieces cut the same are one entry, with every
+    // piece's number in its title, on as many lines as that takes, and what each one holds.
+    const yieldText = drawingYield(d, r);
+    const several = d.pieces.length > 1;
+    const wraps = several || piece.placements.some((q) => q.strip);
+    const counts = wraps ? wrapList(drawingCount(d), 10, right - left - 340) : [fit(drawingCount(d), 10, right - left - 340)];
+    const named = `${i + 1}. ${drawingTitle(d)}`;
+    const titles = several ? wrap(named, 10, 330) : [fit(named, 10, 330)];
+    const runs = wraps && (counts.length > 1 || left + 340 + textWidth(counts[0], 10) + 8 > right - textWidth(yieldText, 10));
+    const beside = counts.length + (runs ? 1 : 0);
+    const lines = Math.max(titles.length, beside);
+    need(14 * lines);
+    titles.forEach((t, k) => p.text(left, y - 14 * k, t, 10));
+    counts.forEach((c, k) => p.text(left + 340, y - 14 * k, c, 10));
+    p.text(right, y - 14 * (beside - 1), yieldText, 10, { align: "right" });
+    y -= 14 * lines;
   }
   y -= 12;
   need(30);
@@ -178,16 +186,20 @@ function summaryPages(doc: PdfDoc, n: Nesting, title: string, r: Units) {
   });
 }
 
-function piecePages(doc: PdfDoc, n: Nesting, piece: StockPiece, title: string, r: Units) {
+function piecePages(doc: PdfDoc, of: Drawing, page: string, title: string, r: Units) {
+  const piece = of.piece;
+  const several = of.pieces.length > 1;
   const [W, H] = LANDSCAPE;
   const left = 40;
   const right = W - 40;
   const p = doc.page(LANDSCAPE);
   let y = H - 44;
-  p.text(left, y, `${title}: ${pieceTitle(piece)}`, 14, { bold: true });
-  p.text(right, y, `${piece.index} / ${n.pieces.length}`, 9, { align: "right", gray: 0.35 });
-  y -= 16;
-  p.text(left, y, `${stockSize(piece, r)} · grain ${piece.grain === "none" ? "none" : "along the length"} · ${pieceYield(piece, r)}${piece.guillotine ? "" : " · not every part comes free in straight cuts"}`, 9, { gray: 0.35 });
+  const heading = `${title}: ${drawingTitle(of)}`;
+  const headings = several ? wrap(heading, 14, right - left - 50, true) : [heading];
+  headings.forEach((l, k) => p.text(left, y - 17 * k, l, 14, { bold: true }));
+  p.text(right, y, page, 9, { align: "right", gray: 0.35 });
+  y -= 17 * (headings.length - 1) + 16;
+  p.text(left, y, `${stockSize(piece, r)} · grain ${piece.grain === "none" ? "none" : "along the length"} · ${drawingYield(of, r)}${piece.guillotine ? "" : " · not every part comes free in straight cuts"}`, 9, { gray: 0.35 });
   y -= 18;
   // The diagram, to scale, as wide as the page allows (at most 250 pt tall).
   const d = diagram(piece);
@@ -199,13 +211,15 @@ function piecePages(doc: PdfDoc, n: Nesting, piece: StockPiece, title: string, r
   if (d.usable) p.rect(X(d.usable.x), Y(d.usable.y + d.usable.h), d.usable.w * scale, d.usable.h * scale, { stroke: 0.55, width: 0.4 });
   // Each cut's number, where it starts; the text on the parts keeps clear of them.
   const numbers = d.cuts.map((c) => ({ text: String(c.c.n), x: X(c.x1) + 1.5, y: Y(c.y1) - 6.5, size: 5.5 }));
-  for (const q of d.parts) {
+  for (const [i, q] of d.parts.entries()) {
     const [x, yy, w, h] = [X(q.x), Y(q.y + q.h), q.w * scale, q.h * scale];
+    const size = (text: string) => Math.min(8, h - 2, (w - 2) / (text.length * 0.6));
+    const label = placeLabel(of.parts[i].map((o) => o.tag), size, TEXT_MIN);
     p.rect(x, yy, w, h, { fill: 1, stroke: 0.15, width: 0.6 });
-    const lines = partLines(w, h, partText(piece, q.p, r), {
-      label: Math.max(4, Math.min(8, h - 2, (w - 2) / (q.p.tag.length * 0.6))),
+    const lines = partLines(w, h, partText(piece, q.p, r, label), {
+      label: Math.max(4, size(label)),
       max: 8,
-      min: 6,
+      min: TEXT_MIN,
       pad: 3,
       width: (s, size, role) => textWidth(s, size, role === "label"),
       avoid: numbers.map((c) => ({ x: c.x - x, y: yy + h - (c.y + c.size), w: textWidth(c.text, c.size, true), h: c.size })),
@@ -218,7 +232,11 @@ function piecePages(doc: PdfDoc, n: Nesting, piece: StockPiece, title: string, r
   // Two columns: parts, and the cut sequence.
   const colW = (right - left - 24) / 2;
   const startY = y;
-  const parts = piece.placements.map((q) => `${q.tag}  ${q.name}${stripText(q)}  ${dims(...placedSize(q), r)} ${sizeUnit(r)}${q.turned ? " (turned)" : ""}${q.not_solid ? ` · ${NOT_SOLID_NOTE}` : ""}`);
+  const parts = piece.placements.flatMap((q, i) => {
+    const text = `${tagsText(of.parts[i])}  ${q.name}${stripText(q)}  ${dims(...placedSize(q), r)} ${sizeUnit(r)}${q.turned ? " (turned)" : ""}${q.not_solid ? ` · ${NOT_SOLID_NOTE}` : ""}`;
+    // #238: every tag is there, on as many lines as they take.
+    return several ? wrap(text, 9, colW - 12).map((l, k) => (k ? `    ${l}` : l)) : [text];
+  });
   const cuts = piece.cuts.map((c) => `${c.n}. ${cutText(c, r)}`);
   const lineH = 11.5;
   const bottom = 40;
@@ -234,7 +252,7 @@ function piecePages(doc: PdfDoc, n: Nesting, piece: StockPiece, title: string, r
     for (const l of lines) {
       if (yy < bottom) {
         page = doc.page(LANDSCAPE);
-        page.text(left, H - 44, `${title}: ${pieceNumber(piece)} (continued)`, 11, { bold: true });
+        page.text(left, H - 44, `${title}: ${drawingNumber(of)} (continued)`, 11, { bold: true });
         x = left;
         yy = H - 66;
         page.text(x, yy, `${heading} (continued)`, 10, { bold: true });
@@ -244,14 +262,15 @@ function piecePages(doc: PdfDoc, n: Nesting, piece: StockPiece, title: string, r
       yy -= lineH;
     }
   };
-  write(parts, `Parts (${parts.length})`, left);
+  write(parts, `Parts (${piece.placements.length}${several ? " on each" : ""})`, left);
   write(cuts, `Cut sequence (${cuts.length})`, left + colW + 24);
 }
 
 /** The booklet. `title`: the model's name. */
 export function nestingPdf(n: Nesting, title: string, r: Units): Uint8Array {
   const doc = new PdfDoc({ title: `Nesting: ${title}`, creator: "Sawhorse" });
-  summaryPages(doc, n, title, r);
-  for (const piece of n.pieces) piecePages(doc, n, piece, title, r);
+  const all = drawings(n.pieces);
+  summaryPages(doc, n, all, title, r);
+  all.forEach((d, i) => piecePages(doc, d, `${i + 1} / ${all.length}`, title, r));
   return doc.bytes();
 }

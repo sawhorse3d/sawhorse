@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DocState, Entity, MeshData, SectionView, V3 } from "../kernel/types";
 import { rng } from "../io/corpus/models";
 import { near } from "./curves";
-import { applySelection, boxSelect, entityKey, eraseOp, eraseOps, heldByModel, highlightFor, modeFor, objectEdges, partsOf, selectionLookup, toSketch, fromSketch } from "./entities";
+import { applySelection, boxSelect, entityKey, eraseOp, eraseOps, heldByModel, highlightFor, modeFor, objectEdges, partsOf, selectionLookup, toSketch, fromSketch, withHover } from "./entities";
 import { meshIndex, ownerEdgeCount, ownerSegments } from "./meshIndex";
 
 // Two parts: face 2 of solid 1 (a unit square at z = 1, two triangles) and region 4 of the
@@ -76,6 +76,11 @@ describe("highlights", () => {
     // Hovering what is already selected adds nothing; hovering the region adds it.
     expect(highlightFor([face], face, m).hoverParts).toEqual([]);
     expect(highlightFor([face], region, m).hoverParts).toEqual([1]);
+    // #238: several at once, the ones selected already left out.
+    const none = highlightFor([], null, m);
+    expect(withHover(none, [], [face, region], m).hoverParts).toEqual([0, 1]);
+    expect(withHover(none, [face], [face, region], m).hoverParts).toEqual([1]);
+    expect(withHover(none, [], [], m).hoverParts).toEqual([]);
   });
 
   it("a mesh's lookups: each solid's parts and edge segments, built once per mesh", () => {

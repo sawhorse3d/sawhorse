@@ -64,14 +64,69 @@ describe("Nesting section", () => {
     const { rerender } = render(<NestingSection {...p} />);
     const part = document.querySelector('g.part[data-tag="1b"]')!;
     fireEvent.mouseEnter(part);
-    expect(p.onHover).toHaveBeenLastCalledWith(expect.objectContaining({ tag: "1b", item: { node: 4 } }));
+    expect(p.onHover).toHaveBeenLastCalledWith([expect.objectContaining({ tag: "1b", item: { node: 4 } })]);
     expect(part.getAttribute("class")).toContain("on");
     fireEvent.click(part);
-    expect(p.onSelect).toHaveBeenCalledWith(expect.objectContaining({ tag: "1b" }));
+    expect(p.onSelect).toHaveBeenCalledWith([expect.objectContaining({ tag: "1b" })]);
     fireEvent.mouseLeave(part.closest("svg")!);
     expect(p.onHover).toHaveBeenLastCalledWith(null);
     rerender(<NestingSection {...p} lit="2" />);
     expect(document.querySelector('g.part[data-tag="2"]')!.getAttribute("class")).toContain("on");
+  });
+
+  it("#238: boards cut the same are one diagram, and a part of it stands for one on each of them", () => {
+    const n = smallNesting();
+    const [board, sheet] = n.pieces;
+    // Boards 1 and 3 are alike; board 2 has one shelf.
+    const again = (seq: number, tags: string[], node: number) => ({ ...board, index: seq, seq, count: 3, placements: tags.map((tag, i) => ({ ...board.placements[i], tag, item: { node: node + i } })) });
+    n.pieces = [again(1, ["1a", "1b"], 3), again(2, ["1c"], 5), again(3, ["1d", "1e"], 6), { ...sheet, index: 4 }];
+    const p = props({ nesting: n });
+    const { rerender } = render(<NestingSection {...p} />);
+    const figs = [...document.querySelectorAll<HTMLElement>("figure.nest-piece")];
+    expect(figs.map((f) => [f.getAttribute("data-piece"), f.getAttribute("data-pieces")])).toEqual([["1", "1 3"], ["2", "2"], ["4", "4"]]);
+    expect(figs.map((f) => f.querySelector("figcaption")!.textContent)).toEqual([
+      "Boards 1 and 3 of 3 · 2 the same · 4/4 x 12 x 96 · Oak65.9% used · 2.73 sq ft waste each",
+      "Board 2 of 3 4/4 x 12 x 96 · Oak65.9% used · 2.73 sq ft waste",
+      "Sheet 1 of 1 4 x 8 sheet, 1/453.3% used · 14.93 sq ft waste",
+    ]);
+    expect(within(figs[0]).getByRole("img").getAttribute("aria-label")).toBe("Boards 1 and 3 of 3 · 2 the same: 2 parts on each, 65.9% used · 2.73 sq ft waste each");
+    expect(figs[0].querySelector("summary")!.textContent).toContain("4 cuts, 2 parts on each");
+    expect(figs[1].querySelector("summary")!.textContent).toContain("4 cuts, 1 part");
+    expect([...figs[0].querySelectorAll('tspan[data-text="label"]')].map((t) => t.textContent)).toEqual(["1a,d", "1b,e"]);
+    // The cuts once, the parts with every tag.
+    expect(figs[0].querySelectorAll(".nest-cuts li")).toHaveLength(4);
+    expect([...figs[0].querySelectorAll(".nest-parts li")].map((li) => li.textContent)).toEqual(["1a, 1d Shelf 11 × 34 1/2", "1b, 1e Shelf 11 × 34 1/2"]);
+    // Hover and click: the part on both boards.
+    const part = figs[0].querySelector('g.part[data-tag="1b"]')!;
+    expect(part.getAttribute("data-tags")).toBe("1b 1e");
+    expect(part.querySelector("title")!.textContent).toBe("1b, 1e Shelf: 11 × 34 1/2. Click to select them in the model.");
+    const both = [expect.objectContaining({ tag: "1b", item: { node: 4 } }), expect.objectContaining({ tag: "1e", item: { node: 7 } })];
+    fireEvent.mouseEnter(part);
+    expect(p.onHover).toHaveBeenLastCalledWith(both);
+    fireEvent.click(part);
+    expect(p.onSelect).toHaveBeenLastCalledWith(both);
+    fireEvent.mouseLeave(part.closest("svg")!);
+    // The model's part lights its place, on whichever of the boards it is.
+    rerender(<NestingSection {...p} lit="1e" />);
+    expect([...document.querySelectorAll("g.part.on")].map((g) => g.getAttribute("data-tag"))).toEqual(["1b"]);
+    // The SVG link saves the drawing of each.
+    fireEvent.click(within(figs[0]).getByRole("button", { name: "SVG" }));
+    expect(p.onSvg).toHaveBeenLastCalledWith([n.pieces[0], n.pieces[2]]);
+    expect(within(figs[0]).getByRole("button", { name: "SVG" }).getAttribute("title")).toBe("Save the cutting diagrams of these 2 pieces as SVG drawings (one file each, 1:1 in mm)");
+  });
+
+  it("#238: a label too long for its part is the row's number, at a size that can be read", () => {
+    const n = smallNesting();
+    const [board] = n.pieces;
+    // Eight boards, each with two 3 in cleats: "1a,c..o" has no room on one, "1" has.
+    const cleats = (k: number) => board.placements.map((q, i) => ({ ...q, tag: `1${"abcdefghijklmnop"[2 * k + i]}`, x: 4 * i * IN, dx: 3 * IN, item: { node: 10 + 2 * k + i } }));
+    n.pieces = Array.from({ length: 8 }, (_, k) => ({ ...board, index: k + 1, seq: k + 1, count: 8, placements: cleats(k) }));
+    render(<NestingSection {...props({ nesting: n })} />);
+    const labels = [...document.querySelectorAll('tspan[data-text="label"]')];
+    expect(labels.map((t) => t.textContent)).toEqual(["1", "1"]);
+    // A pixel is the stock's length over the 330 px the panel is taken to be.
+    for (const t of labels) expect(Number(t.getAttribute("font-size")) / ((96 * 25.4) / 330)).toBeGreaterThan(9);
+    expect([...document.querySelectorAll(".nest-parts li .tag")][1].textContent).toBe("1b, 1d, 1f, 1h, 1j, 1l, 1n, 1p");
   });
 
   it("kerf and trim take typed lengths, the saw switches, and bad input says why", () => {
@@ -874,7 +929,7 @@ describe("Nesting section", () => {
     expect(p.onPdf).toHaveBeenCalled();
     const fig = document.querySelectorAll("figure.nest-piece")[1] as HTMLElement;
     fireEvent.click(within(fig).getByRole("button", { name: "SVG" }));
-    expect(p.onSvg).toHaveBeenLastCalledWith(expect.objectContaining({ index: 2 }));
+    expect(p.onSvg).toHaveBeenLastCalledWith([expect.objectContaining({ index: 2 })]);
     fireEvent.click(screen.getByRole("button", { name: "Stock…" }));
     expect(p.onStock).toHaveBeenCalled();
   });

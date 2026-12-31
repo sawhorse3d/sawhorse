@@ -62,7 +62,8 @@ describe("#56: the count of parts on a board", () => {
 
   it("keeps each board's yield on the page of its title and count, at any page break", () => {
     // Sixty glued boards, each count running into its yield, with yields that differ, so a
-    // yield pushed alone onto the next page would be found there.
+    // yield pushed alone onto the next page would be found there. No two hold the same parts,
+    // so each has an entry of its own (#238).
     // Where a row falls against the foot of the page depends on what is above the list, so
     // lengthen the glue-up list above it a line at a time.
     for (let glued = 1; glued <= 14; glued++) {
@@ -70,7 +71,7 @@ describe("#56: the count of parts on a board", () => {
       const n = gluedNesting();
       n.glue_ups = Array.from({ length: glued }, (_, k) => ({ ...n.glue_ups![0], tag: `1${"abcdefghijklmn"[k]}` }));
       const base = n.pieces[0];
-      n.pieces = Array.from({ length: count }, (_, k) => ({ ...base, index: k + 1, seq: k + 1, count, efficiency: (k + 10) / 100 }));
+      n.pieces = Array.from({ length: count }, (_, k) => ({ ...base, index: k + 1, seq: k + 1, count, efficiency: (k + 10) / 100, placements: base.placements.map((q) => ({ ...q, row: k })) }));
       const pages = readPdf(nestingPdf(n, "Bookshelf", "sixteenth")).text.map((t) => t.join("\n"));
       for (const p of n.pieces) {
         const page = pages.find((t) => t.includes(`${p.index}. Board ${p.seq} of ${count}`));

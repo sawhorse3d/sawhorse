@@ -4,14 +4,16 @@
 // stock takes, with why; then one diagram per sheet or board, drawn to scale, each part
 // labelled with its tag and, as room allows, its length and its name (hover: all of it, and
 // the part lights up in the model; click: select it), the cuts in order underneath; and the
-// SVG, DXF and PDF exports.
+// SVG, DXF and PDF exports. Sheets or boards that come out the same share one diagram (#238),
+// and a part of it stands for one on each of them.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { NestAlgorithm, Nesting, NestSettings, Placement, StockPiece } from "../kernel/types";
 import { parseLength, type UnitSystem } from "../lib/units";
 import { uiScale } from "../lib/a11y";
+import { drawings, partTag, type Drawing } from "../nesting/alike";
 import { diagram } from "../nesting/diagram";
-import { ALGORITHMS, cutText, dims, fineU, glueText, JOINT_LOSS_DEFAULT, type Units, nestNote, nestSummary, pieceCount, pieceNumber, pieceYield, placedSize, reasonText, stripText } from "../nesting/format";
-import { monoWidth, partLines, partText } from "../nesting/labels";
+import { ALGORITHMS, cutText, dims, drawingCount, drawingNumber, drawingYield, fineU, glueText, JOINT_LOSS_DEFAULT, type Units, nestNote, nestSummary, placedSize, reasonText, stripText, tagsText } from "../nesting/format";
+import { monoWidth, partLines, partText, placeLabel } from "../nesting/labels";
 
 export interface NestingSectionProps {
   nesting: Nesting | null;
@@ -28,11 +30,12 @@ export interface NestingSectionProps {
   stored?: NestSettings | null;
   onSettings: (s: NestSettings) => void;
   onStock: () => void;
-  /** The pointer is over a part's rectangle (null: over none). */
-  onHover: (p: Placement | null) => void;
-  onSelect: (p: Placement) => void;
-  /** Save SVG drawings (one piece, or every piece); without it there are no file buttons. */
-  onSvg?: (piece: StockPiece | null) => void;
+  /** The pointer is over a part's rectangle (null: over none): the parts it stands for, one
+   * on each sheet or board the diagram is of. */
+  onHover: (ps: Placement[] | null) => void;
+  onSelect: (ps: Placement[]) => void;
+  /** Save SVG drawings, one each (null: of every piece); without it there are no file buttons. */
+  onSvg?: (pieces: StockPiece[] | null) => void;
   onDxf?: (flavour: "lwpolyline" | "r12") => void;
   onPdf?: () => void;
   /** The tag of the part lit up from the model side (its rectangle shows it). */
@@ -209,7 +212,8 @@ function useDrawn(ref: { current: HTMLElement | null }, on: boolean): { width: n
   return drawn;
 }
 
-function PieceDiagram({ piece, rounding, drawn, lit, onHover, onSelect }: { piece: StockPiece; rounding: Units; drawn: { width: number; ui: number }; lit?: string | null; onHover: (p: Placement | null) => void; onSelect: (p: Placement) => void }) {
+function PieceDiagram({ of, rounding, drawn, lit, onHover, onSelect }: { of: Drawing; rounding: Units; drawn: { width: number; ui: number }; lit?: string | null; onHover: (ps: Placement[] | null) => void; onSelect: (ps: Placement[]) => void }) {
+  const piece = of.piece;
   const d = useMemo(() => diagram(piece), [piece]);
   const [over, setOver] = useState<string | null>(null);
   const S = 1000; // millimetres: friendlier numbers in the viewBox
@@ -218,13 +222,16 @@ function PieceDiagram({ piece, rounding, drawn, lit, onHover, onSelect }: { piec
   const font = d.width * S * 0.04;
   /** One pixel on the screen, in the viewBox's units. */
   const px = Math.max((d.width * S) / drawn.width, (d.height * S) / DIAGRAM_MAX);
+  /** The smallest text beside a label `fs` large: 9 px (times the interface size, where the
+   * label is that large itself). */
+  const least = (fs: number) => Math.max(TEXT_MIN * px, Math.min(fs, font * 0.85, TEXT_MIN * drawn.ui * px));
   return (
     <svg
       className="nest-diagram"
       style={{ maxHeight: DIAGRAM_MAX }}
       viewBox={`0 0 ${d.width * S} ${d.height * S}`}
       role="img"
-      aria-label={`${pieceNumber(piece)}: ${pieceCount(piece)}, ${pieceYield(piece, rounding)}`}
+      aria-label={`${drawingNumber(of)}: ${drawingCount(of)}, ${drawingYield(of, rounding)}`}
       onMouseLeave={() => {
         setOver(null);
         onHover(null);
@@ -232,18 +239,20 @@ function PieceDiagram({ piece, rounding, drawn, lit, onHover, onSelect }: { piec
     >
       <rect className="stock" x={0} y={0} width={d.width * S} height={d.height * S} />
       {d.usable ? <rect className="trim" x={d.usable.x * S} y={d.usable.y * S} width={d.usable.w * S} height={d.usable.h * S} /> : null}
-      {d.parts.map((q) => {
+      {d.parts.map((q, i) => {
+        const all = of.parts[i];
         // #49: the model's part lights every strip of its glue-up ("4a" lights "4a.1", "4a.2").
-        const on = over === q.p.tag || lit === q.p.tag || (!!q.p.strip && lit === q.p.tag.slice(0, q.p.tag.lastIndexOf(".")));
-        const fs = Math.max(0, Math.min(font, (q.w * S * 0.9) / (q.p.tag.length * 0.62), q.h * S * 0.8));
-        // The rest is as large as the label at most, and no smaller than 9 px (times the
-        // interface size, where the label is that large itself).
+        const on = over === q.p.tag || (!!lit && all.some((o) => o.tag === lit || partTag(o) === lit));
+        const size = (text: string) => Math.max(0, Math.min(font, (q.w * S * 0.9) / (text.length * 0.62), q.h * S * 0.8));
+        const label = placeLabel(all.map((o) => o.tag), size, least(font));
+        const fs = size(label);
+        // The rest is as large as the label at most.
         const lines =
           fs > font * 0.18
-            ? partLines(q.w * S, q.h * S, partText(piece, q.p, rounding), {
+            ? partLines(q.w * S, q.h * S, partText(piece, q.p, rounding, label), {
                 label: fs,
                 max: font * 0.85,
-                min: Math.max(TEXT_MIN * px, Math.min(fs, font * 0.85, TEXT_MIN * drawn.ui * px)),
+                min: least(fs),
                 pad: 3 * px,
                 width: monoWidth,
               })
@@ -253,13 +262,14 @@ function PieceDiagram({ piece, rounding, drawn, lit, onHover, onSelect }: { piec
             key={q.p.tag}
             className={`part${on ? " on" : ""}`}
             data-tag={q.p.tag}
+            data-tags={all.map((o) => o.tag).join(" ")}
             onMouseEnter={() => {
               setOver(q.p.tag);
-              onHover(q.p);
+              onHover(all);
             }}
-            onClick={() => onSelect(q.p)}
+            onClick={() => onSelect(all)}
           >
-            <title>{`${q.p.tag} ${q.p.name}${stripText(q.p)}: ${dims(...placedSize(q.p), rounding)}${q.p.turned ? " (turned)" : ""}. Click to select it in the model.`}</title>
+            <title>{`${tagsText(all)} ${q.p.name}${stripText(q.p)}: ${dims(...placedSize(q.p), rounding)}${q.p.turned ? " (turned)" : ""}. Click to select ${all.length > 1 ? "them" : "it"} in the model.`}</title>
             <rect x={q.x * S} y={q.y * S} width={q.w * S} height={q.h * S} />
             {lines.map((l, i) => (
               <text key={i} x={(q.x + q.w / 2) * S} y={q.y * S + l.y}>
@@ -288,6 +298,8 @@ export function NestingSection(p: NestingSectionProps) {
   const settings = n ? (p.stored ?? n.settings) : undefined;
   const body = useRef<HTMLDivElement>(null);
   const drawn = useDrawn(body, !!n);
+  const pieces = n?.pieces;
+  const diagrams = useMemo(() => drawings(pieces ?? []), [pieces]);
   const set = (patch: Partial<NestSettings>) => settings && p.onSettings({ ...settings, ...patch });
   return (
     <section className="nesting" aria-label="Nesting" data-testid="nesting">
@@ -375,53 +387,57 @@ export function NestingSection(p: NestingSectionProps) {
             </div>
           ) : null}
           {n.pieces.length === 0 && !n.unplaced.length ? <p className="placeholder">No parts to nest yet: the cut list is empty.</p> : null}
-          {n.pieces.map((piece) => (
-            <figure key={piece.index} className="nest-piece" data-piece={piece.index} data-kind={piece.kind}>
-              <figcaption>
-                <b>{pieceNumber(piece)}</b> <span className="stock">{piece.stock}</span>
-                {piece.material ? <span className="mat"> · {piece.material}</span> : null}
-                <small>
-                  {pieceYield(piece, r)}
-                  {piece.guillotine ? "" : " · not all straight cuts"}
-                </small>
-              </figcaption>
-              <PieceDiagram piece={piece} rounding={r} drawn={drawn} lit={p.lit} onHover={p.onHover} onSelect={p.onSelect} />
-              <details>
-                <summary>
-                  {piece.cuts.length} cut{piece.cuts.length === 1 ? "" : "s"}, {pieceCount(piece)}
-                  {p.onSvg ? (
-                    <button
-                      type="button"
-                      className="linkish"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        p.onSvg?.(piece);
-                      }}
-                      title="Save this piece's cutting diagram as an SVG drawing (1:1 in mm)"
-                    >
-                      SVG
-                    </button>
-                  ) : null}
-                </summary>
-                <ol className="nest-cuts">
-                  {piece.cuts.map((c) => (
-                    <li key={c.n} value={c.n}>
-                      {cutText(c, r)}
-                    </li>
-                  ))}
-                </ol>
-                <ul className="nest-parts">
-                  {piece.placements.map((q) => (
-                    <li key={q.tag}>
-                      <span className="tag">{q.tag}</span> {q.name}
-                      {stripText(q)} {dims(...placedSize(q), r)}
-                      {q.turned ? " (turned)" : ""}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            </figure>
-          ))}
+          {diagrams.map((d) => {
+            const piece = d.piece;
+            return (
+              <figure key={piece.index} className="nest-piece" data-piece={piece.index} data-pieces={d.pieces.map((q) => q.index).join(" ")} data-kind={piece.kind}>
+                <figcaption>
+                  <b>{drawingNumber(d)}</b> {d.pieces.length > 1 ? "· " : null}
+                  <span className="stock">{piece.stock}</span>
+                  {piece.material ? <span className="mat"> · {piece.material}</span> : null}
+                  <small>
+                    {drawingYield(d, r)}
+                    {piece.guillotine ? "" : " · not all straight cuts"}
+                  </small>
+                </figcaption>
+                <PieceDiagram of={d} rounding={r} drawn={drawn} lit={p.lit} onHover={p.onHover} onSelect={p.onSelect} />
+                <details>
+                  <summary>
+                    {piece.cuts.length} cut{piece.cuts.length === 1 ? "" : "s"}, {drawingCount(d)}
+                    {p.onSvg ? (
+                      <button
+                        type="button"
+                        className="linkish"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          p.onSvg?.(d.pieces);
+                        }}
+                        title={d.pieces.length > 1 ? `Save the cutting diagrams of these ${d.pieces.length} pieces as SVG drawings (one file each, 1:1 in mm)` : "Save this piece's cutting diagram as an SVG drawing (1:1 in mm)"}
+                      >
+                        SVG
+                      </button>
+                    ) : null}
+                  </summary>
+                  <ol className="nest-cuts">
+                    {piece.cuts.map((c) => (
+                      <li key={c.n} value={c.n}>
+                        {cutText(c, r)}
+                      </li>
+                    ))}
+                  </ol>
+                  <ul className="nest-parts">
+                    {piece.placements.map((q, i) => (
+                      <li key={q.tag}>
+                        <span className="tag">{tagsText(d.parts[i])}</span> {q.name}
+                        {stripText(q)} <span className="size">{dims(...placedSize(q), r)}</span>
+                        {q.turned ? " (turned)" : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </figure>
+            );
+          })}
         </div>
       )}
       {p.onSvg && p.onDxf && p.onPdf ? (
@@ -435,7 +451,7 @@ export function NestingSection(p: NestingSectionProps) {
           <button type="button" className="btn" disabled={!n || !n.pieces.length} onClick={() => p.onDxf?.("r12")} title="The same DXF in strict R12 form (POLYLINE) for older CAM programs">
             DXF R12
           </button>
-          <button type="button" className="btn" disabled={!n} onClick={() => p.onPdf?.()} title="Save a PDF booklet: what to buy, then a page per sheet or board with its diagram and cut sequence">
+          <button type="button" className="btn" disabled={!n} onClick={() => p.onPdf?.()} title="Save a PDF booklet: what to buy, then a page per sheet or board (one for those cut the same) with its diagram and cut sequence">
             PDF
           </button>
         </div>
