@@ -10,8 +10,9 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 - **A part of such a diagram stands for one part on each board, and its label says them all**: "2a-d", or "2a,c..g" for every second one. Where that does not fit at a size that can be read it is the row's number, and the list under the diagram has every tag. Hovering the part lights all its pieces in the model and a click selects them all; a piece under the pointer in the model lights its place, whichever board it is on.
 - What is used and wasted says "each", and the counts of parts "on each". The booklet has one page and one index entry for them, and the number in a page's corner counts these pages. Its bytes are the same as before when no two pieces are alike. What to buy, the tiles and the totals count every sheet and board. The SVG and DXF files keep a drawing per sheet or board, and a diagram's SVG link saves one for each it stands for.
 - The tags in the lists of the Nesting section take the room they need: each had 9 px, and the name after it was drawn over the rest. A size in the list of parts stays on one line.
+- The numbers in a diagram's list of cuts have room at every interface size: at 150 % the tenth read "0.".
 - In `src/nesting/alike.ts` (`drawings`) for the panel and the booklet, and `src/nesting/labels.ts` (`shortTags`, `placeLabel`). Nothing in the kernel, the file format or the settings changes.
-- Tests: `src/nesting/alike.test.ts` (new, most with the real kernel), `src/components/NestingSection.test.tsx` (2 new), `src/lib/entities.test.ts` (1 longer), `e2e/nesting.spec.ts` (1 new; two that counted a diagram per board count these).
+- Tests: `src/nesting/alike.test.ts` (new, most with the real kernel), `src/components/NestingSection.test.tsx` (2 new), `src/lib/entities.test.ts` (1 longer), `e2e/nesting.spec.ts` (3 new; two that counted a diagram per board count these).
 
 ### Added (row numbers in the cut list, and more on each part of a cutting diagram, 2026-12-31)
 

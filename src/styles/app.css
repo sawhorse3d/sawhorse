@@ -422,7 +422,8 @@ dialog.name-dialog::backdrop{background:#0003}
 .nest-piece details{margin-top:4px;font-size:calc(11.5px * var(--ui-scale))}
 .nest-piece summary{cursor:pointer;color:var(--muted);display:flex;align-items:center;gap:8px}
 .nest-piece summary .linkish{margin-left:auto}
-.nest-cuts{margin:4px 0;padding-left:22px}
+/* Room for the last cut's number (--no, its digits), its point and a gap: "10." lost its 1 at 150 %. */
+.nest-cuts{margin:4px 0;padding-left:max(22px,calc((var(--no,2) + 2) * 1ch))}
 .nest-cuts li{margin:1px 0}
 .nest-parts{list-style:none;margin:4px 0;padding:0;font-family:var(--mono);font-size:calc(11px * var(--ui-scale))}
 .nest-parts .size{white-space:nowrap}

@@ -6,7 +6,7 @@
 // the part lights up in the model; click: select it), the cuts in order underneath; and the
 // SVG, DXF and PDF exports. Sheets or boards that come out the same share one diagram (#238),
 // and a part of it stands for one on each of them.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { NestAlgorithm, Nesting, NestSettings, Placement, StockPiece } from "../kernel/types";
 import { parseLength, type UnitSystem } from "../lib/units";
 import { uiScale } from "../lib/a11y";
@@ -418,7 +418,7 @@ export function NestingSection(p: NestingSectionProps) {
                       </button>
                     ) : null}
                   </summary>
-                  <ol className="nest-cuts">
+                  <ol className="nest-cuts" style={{ "--no": String(piece.cuts.length).length } as CSSProperties}>
                     {piece.cuts.map((c) => (
                       <li key={c.n} value={c.n}>
                         {cutText(c, r)}

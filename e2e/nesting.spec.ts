@@ -1153,3 +1153,31 @@ test("boards cut the same are one diagram, and a part of it is the part on each 
     ["legs: Board 5 of 5 · 4/4 x 4 x 96", "2 / 2"],
   ]);
 });
+
+// Found with #238: at an interface size of 150 % the tenth cut read "0.", its 1 off the panel.
+for (const scale of ["100", "150"])
+  test(`the numbers of a long list of cuts have room at an interface size of ${scale} %`, async ({ page }) => {
+    const shz = await buildShz((apply) => {
+      const drawn = apply({ op: "draw", target: { on: "plane", origin: [0, 0, 0], normal: [0, 0, 1] }, points: [[0, 0, 0], [3.5 * IN, 0, 0], [3.5 * IN, 7 * IN, 0], [0, 7 * IN, 0]], closed: true });
+      const made = apply({ op: "extrude", sketch: drawn.sketch, region: drawn.inside, distance: 0.75 * IN });
+      const c = apply({ op: "make_component", items: [{ object: made.object }], name: "Block" });
+      apply({ op: "array", objects: [], nodes: [c.instance], xform: { linear: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [6 * IN, 0, 0] }, count: 11 });
+    });
+    await page.addInitScript((s) => localStorage.setItem("sawhorse.uiScale", s), scale);
+    await openShz(page, shz, 12, "blocks.shz");
+    await page.getByRole("tab", { name: "Cut list" }).click();
+    await page.getByRole("button", { name: "Nesting ›" }).click();
+    const figure = page.locator("figure.nest-piece").first();
+    await figure.locator("details summary").click({ position: { x: 4, y: 4 } });
+    const cuts = figure.locator("ol.nest-cuts");
+    await expect(cuts.locator("li").nth(9)).toBeVisible();
+    const room = await cuts.evaluate((ol) => {
+      const s = getComputedStyle(ol);
+      const pen = document.createElement("canvas").getContext("2d")!;
+      pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+      return parseFloat(s.paddingLeft) - pen.measureText(`${ol.children.length}. `).width;
+    });
+    expect(room, `at ${scale} %`).toBeGreaterThanOrEqual(0);
+    await figure.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `test-results/nest-cuts-${scale}.png` });
+  });
