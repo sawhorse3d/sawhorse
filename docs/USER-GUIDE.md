@@ -487,14 +487,14 @@ The cabinet is 18 in wide, 12 in deep and 20 in high, with two matching drawers 
    | Base rail | `18, 3/4` | `4` | | | `2` | `8 1/2` back |
 
 3. **Make the packages.** In the Outliner, select the five drawer boards (Ctrl+click adds one) and make them a component called "Drawer" (see [Groups and components](#groups-and-components)). Copy it `7 1/4` up for the second drawer. Make the carcass boards "Carcass" and the rails "Base" the same way. Delete the block-out: the packages have replaced it.
-4. **Tag them.** Select everything, group it and name the group "Cabinet". Inside it, put each package on a tag of its own: Drawer, Carcass and Base (see [Tags](#tags)). Leave the Cabinet group untagged, because hiding its tag would hide everything in it.
+4. **Tag them.** Select everything, group it and name the group "Cabinet" (double-click its name in the Outliner). Inside it, put each package on a tag of its own: Drawer, Carcass and Base (see [Tags](#tags)). Leave the Cabinet group untagged, because hiding its tag would hide everything in it. Then press Esc until no group is open.
 5. **Check.** The [cut list](#cut-list) has seven rows: four of Drawer side, and two of each of the others.
 6. **Draw the drawer.** Hide the Carcass and Base tags.
    - Cut through the drawers from front to back: in the Iso view, with Section, hover a drawer front near its middle, press the Right arrow, tap Alt and click. Go to the Right view. If you do not see the cut, right-click the plane in the Outliner and choose **Reverse**. Save the scene as "Drawer section" (see [Section planes](#section-planes)).
    - Deactivate the cut, go to the Front view and save the scene as "Drawer front view" (see [Scenes](#scenes)).
    - Add a sheet with a view of each scene. In the front view, dimension the width and the height of a drawer front. In the section, label a joint. Then add a cut-list table with **Only what is shown** ticked (see [Drawing sheets](#drawing-sheets)).
 7. **Print it.** Go to the "Drawer front view" scene, so that the table lists only the drawer, then save the PDF and print it at 100%.
-8. **Update the model.** Say you planed 1/8 in off the top of both drawer fronts to make them fit. Go back to the model and the Iso view, double-click down to the top drawer's front, select its top face, press `P`, type `-1/8`, Enter. Both fronts change, and the sheet and its table now read 6 7/8 in.
+8. **Update the model.** Say you planed 1/8 in off the top of both drawer fronts to make them fit. Go back to the model and the Iso view, double-click the cabinet, then the top drawer, then its front. Zoom in, select the front's top face, press `P`, type `-1/8`, Enter. Both fronts change, and the sheet and its table now read 6 7/8 in.
 
 ### Things that can surprise you
 
