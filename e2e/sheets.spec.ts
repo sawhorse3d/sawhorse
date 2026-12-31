@@ -96,8 +96,9 @@ test("build a sheet of the bookshelf with every tool, edit it, undo, and save it
   await page.getByRole("combobox", { name: "Shows" }).selectOption("std:front");
   await drag(page, [0.75 * IN, 0.625 * IN], [4.75 * IN, 7.625 * IN]);
   await expect(hint(page)).toContainText("Viewport: Front at 1:12");
+  // The status line can change before the sheet is laid out again.
+  await expect.poll(async () => (await render(page))?.viewports.length).toBe(1);
   let r = (await render(page))!;
-  expect(r.viewports).toHaveLength(1);
   const v = r.viewports[0];
   expect(v.factor).toBeCloseTo(1 / 12, 12);
   expect(v.rect.map((x) => x / IN)).toEqual([0.75, 0.625, 4, 7].map((x) => expect.closeTo(x, 9)));
@@ -215,7 +216,8 @@ test("a metric document's views come in at metric scales; a placed view keeps it
   // 72 in (1,829 mm) in 170 mm of paper: 1:12 fits, and a metric view takes 1:20.
   await place("std:front", [0.02, 0.015], [0.12, 0.185]);
   await expect(hint(page)).toContainText("Viewport: Front at 1:20");
-  expect(texts(await render(page))).toContain("FRONT ELEVATION 1:20");
+  // The status line can change before the sheet is laid out again.
+  await expect.poll(async () => texts(await render(page))).toContain("FRONT ELEVATION 1:20");
   await expect(scale).toHaveValue("1:20");
   await expect(scale.locator("optgroup").first().locator("option")).toHaveText(["1:1", "1:2", "1:5", "1:10", "1:20", "1:50"]);
   // The title block and an export say it too.
@@ -316,6 +318,8 @@ test("a dimension on the model follows it when the model changes; a click on it 
   await page.getByRole("combobox", { name: "Shows" }).selectOption("std:front");
   await drag(page, [0.75 * IN, 0.625 * IN], [7.75 * IN, 7.625 * IN]);
   await expect(hint(page)).toContainText("Viewport: Front");
+  // The status line can change before the sheet is laid out again.
+  await expect.poll(async () => (await render(page))?.viewports.length).toBe(1);
   const v = (await render(page))!.viewports[0];
   const f = v.factor;
   // The overall width, corner to corner.
@@ -398,6 +402,8 @@ test("a board turned 30 degrees and back draws all four of its lines in a view (
   await page.getByRole("combobox", { name: "Shows" }).selectOption("std:back");
   await drag(page, [0.75 * IN, 0.75 * IN], [8.75 * IN, 3.75 * IN]);
   await expect(hint(page)).toContainText("Viewport: Back at");
+  // The status line can change before the sheet is laid out again.
+  await expect.poll(async () => (await render(page))?.viewports.length).toBe(1);
   const r = (await render(page))!;
   const view = r.items.find((i) => i.kind === "viewport")!;
   // The lines in the view's frame (its caption has a line of its own, under it).

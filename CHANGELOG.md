@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (five browser tests that did not wait for the app, a pull request from @aramshaw, 2026-12-31)
+
+- **Five browser tests wait for what they read** ([#236](https://github.com/sawhorse3d/sawhorse/pull/236), from @aramshaw). They could fail with nothing wrong in the app, and the timed specs run only when all the others pass. Tests only: nothing a person sees or does changes.
+- `e2e/shell.spec.ts`, the keyboard shortcuts: it pressed P as soon as the page had loaded, before the app was listening for keys, and the key was lost. It waits until the kernel has loaded, which is after that.
+- `e2e/sheets.spec.ts`, four tests that place a view: the bookshelf sheet, metric scales (#195), the dimension that follows the model, and the board turned 30 degrees (#193). Each read the sheet as soon as the status line named the view, which can be before the sheet is laid out again. Each waits for the view, or its caption, to be on the sheet.
+- Failures in 150 runs of each before, in that order: 150, 24, 28, 19 and 36. None in 150 now (Edge, headless, six workers, one Windows desktop, 2026-12-31). No timeout is longer, and nothing is checked less.
+
 ### Fixed (a label's text box on a drawing sheet, 2026-12-30)
 
 - **A label's text goes in the box as soon as it opens** ([#234](https://github.com/sawhorse3d/sawhorse/issues/234)). On a drawing sheet the second click of the Label tool opened the text box and then gave the focus back to the sheet, so what was typed was lost until a click inside the box.
