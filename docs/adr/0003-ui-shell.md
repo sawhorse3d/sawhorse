@@ -68,7 +68,7 @@ People who already model furniture have SketchUp in their hands: the keys, the p
 
 ## Implementation status (lane 24, units where the eye lands)
 
-- Issue #13: a YouTuber's first look at the browser demo "only gives me inches" (he found the cycling chip a minute later). Three changes, no kernel change, no hash change:
+- Issue #13: a YouTuber's first look at the browser demo "only gives me inches" (the cycling chip was found a minute later). Three changes, no kernel change, no hash change:
   - The unit chip beside the Value Control Box is a click target that opens a **unit picker** (`src/components/UnitPicker.tsx`: Millimetres, Centimetres, Metres, Decimal inches, Feet and inches, Fractional inches, each with 0.3 m written in it, the current one checked and focused; Esc, a click outside or the chip closes it). **Edit > Units** lists the same six (checked) and a Choose… that opens the picker, so there is a menu path to spell out in the guide. The chip's own label is the sentence it stands for ("Units: fractional inches. Click to change.").
   - On an empty document (no solids, no edges, no imported meshes) the **status line** ends with that sentence as a button that opens the picker; a message or the first stroke replaces it.
   - The **browser demo only** (`VITE_WEB_DEMO=1`, never the desktop app) shows a one-sentence first-run hint above the chip (`src/components/UnitsHint.tsx`); "Got it" or opening the picker dismisses it for good on that browser (`localStorage`, like the demo banner).
