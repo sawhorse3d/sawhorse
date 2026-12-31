@@ -510,3 +510,22 @@ for (const dark of [false, true]) {
     expect(contrast(key.colour, key.back), `${key.colour} on ${key.back}`).toBeGreaterThan(7);
   });
 }
+
+test("at 150 % the browser demo's notice does not cover the Edit menu (#205)", async ({ page }) => {
+  await open(page, { size: "150", window: [1440, 900] });
+  // This build is not the demo's, so the notice is stood in for, with its class and its words.
+  await page.evaluate(() => {
+    const notice = document.createElement("aside");
+    notice.className = "demo-banner";
+    notice.innerHTML = "<b>Alpha</b><span>Runs in your browser, nothing is uploaded.</span><a>Download the desktop app</a><button>×</button>";
+    document.body.append(notice);
+  });
+  await title(page, "Edit").click();
+  const menu = await rect(menuOf(page, "Edit"));
+  const notice = await rect(page.locator(".demo-banner"));
+  expect(menu.bottom, "the menu reaches down to the notice").toBeGreaterThan(notice.top);
+  expect(menu.right, "and across it").toBeGreaterThan(notice.left);
+  await uncovered(menuOf(page, "Edit"), "Edit");
+  await menuOf(page, "Edit").getByRole("menuitem", { name: "Settings…" }).click();
+  await expect(settings(page)).toBeVisible();
+});

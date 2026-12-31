@@ -4,6 +4,12 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (the browser demo's notice over an open menu, 2026-12-30)
+
+- **An open menu is drawn over the browser demo's notice** ([#205](https://github.com/sawhorse3d/sawhorse/issues/205)). At 150 % in a window of 1440 x 900 the Edit menu reaches down to the notice at the bottom, which covered its last entries, Settings among them, until it was dismissed. The menus are over the import report too. The desktop app has no such notice.
+- In `src/styles/app.css` the menus' `z-index` is 35, over the notice and the report (30) and under right-click menus and dialogs (40 and 45).
+- Tests: `e2e/interface-size.spec.ts` (1 new, with the notice stood in for: the test build is not the demo's).
+
 ## [0.1.0-alpha.8] - 2026-12-30
 
 A pre-release, [v0.1.0-alpha.8](https://github.com/sawhorse3d/sawhorse/releases/tag/v0.1.0-alpha.8); every change since alpha.7: [v0.1.0-alpha.7...v0.1.0-alpha.8](https://github.com/sawhorse3d/sawhorse/compare/v0.1.0-alpha.7...v0.1.0-alpha.8). The release notes: [docs/releases/v0.1.0-alpha.8.md](docs/releases/v0.1.0-alpha.8.md).
