@@ -2,13 +2,16 @@
 // stock by the kernel. Saw (table-saw guillotine or the tightest maxrects layout), kerf and
 // trim, a Stock… button for the library; three tiles (sheets, boards, yield); anything no
 // stock takes, with why; then one diagram per sheet or board, drawn to scale, each part
-// labelled with its tag (hover: its name and size, and the part lights up in the model;
-// click: select it), the cuts in order underneath; and the SVG, DXF and PDF exports.
-import { useEffect, useMemo, useRef, useState } from "react";
+// labelled with its tag and, as room allows, its length and its name (hover: all of it, and
+// the part lights up in the model; click: select it), the cuts in order underneath; and the
+// SVG, DXF and PDF exports.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { NestAlgorithm, Nesting, NestSettings, Placement, StockPiece } from "../kernel/types";
 import { parseLength, type UnitSystem } from "../lib/units";
+import { uiScale } from "../lib/a11y";
 import { diagram } from "../nesting/diagram";
 import { ALGORITHMS, cutText, dims, fineU, glueText, JOINT_LOSS_DEFAULT, type Units, nestNote, nestSummary, pieceCount, pieceNumber, pieceYield, placedSize, reasonText, stripText } from "../nesting/format";
+import { monoWidth, partLines, partText } from "../nesting/labels";
 
 export interface NestingSectionProps {
   nesting: Nesting | null;
@@ -179,16 +182,46 @@ const JOINT_LOSS_MAX = 0.5 * 0.0254;
 // and 1' would be refused.
 const MIN_STRIP_MAX = 0.3048;
 
-function PieceDiagram({ piece, rounding, lit, onHover, onSelect }: { piece: StockPiece; rounding: Units; lit?: string | null; onHover: (p: Placement | null) => void; onSelect: (p: Placement) => void }) {
+/** A diagram is no taller than this (px). */
+const DIAGRAM_MAX = 260;
+/** The smallest text besides the labels (px, at interface size 100 %). */
+const TEXT_MIN = 9;
+
+/** How wide the diagrams are drawn (px) and the interface size, measured before the browser
+ * paints and again when either changes; until there is a width, the usual panel's. */
+function useDrawn(ref: { current: HTMLElement | null }, on: boolean): { width: number; ui: number } {
+  const [drawn, setDrawn] = useState({ width: 330, ui: 1 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!on || !el) return;
+    const measure = () => {
+      const width = el.clientWidth;
+      const ui = uiScale();
+      if (width > 0) setDrawn((d) => (d.width === width && d.ui === ui ? d : { width, ui }));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    // (The interface size changes the height of the text here, if not the width.)
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, on]);
+  return drawn;
+}
+
+function PieceDiagram({ piece, rounding, drawn, lit, onHover, onSelect }: { piece: StockPiece; rounding: Units; drawn: { width: number; ui: number }; lit?: string | null; onHover: (p: Placement | null) => void; onSelect: (p: Placement) => void }) {
   const d = useMemo(() => diagram(piece), [piece]);
   const [over, setOver] = useState<string | null>(null);
   const S = 1000; // millimetres: friendlier numbers in the viewBox
   // The diagram is drawn the pane's width, so a tag about 10 px tall is 1/25 of the
   // stock's length (then smaller where a part is too small for it).
   const font = d.width * S * 0.04;
+  /** One pixel on the screen, in the viewBox's units. */
+  const px = Math.max((d.width * S) / drawn.width, (d.height * S) / DIAGRAM_MAX);
   return (
     <svg
       className="nest-diagram"
+      style={{ maxHeight: DIAGRAM_MAX }}
       viewBox={`0 0 ${d.width * S} ${d.height * S}`}
       role="img"
       aria-label={`${pieceNumber(piece)}: ${pieceCount(piece)}, ${pieceYield(piece, rounding)}`}
@@ -203,6 +236,18 @@ function PieceDiagram({ piece, rounding, lit, onHover, onSelect }: { piece: Stoc
         // #49: the model's part lights every strip of its glue-up ("4a" lights "4a.1", "4a.2").
         const on = over === q.p.tag || lit === q.p.tag || (!!q.p.strip && lit === q.p.tag.slice(0, q.p.tag.lastIndexOf(".")));
         const fs = Math.max(0, Math.min(font, (q.w * S * 0.9) / (q.p.tag.length * 0.62), q.h * S * 0.8));
+        // The rest is as large as the label at most, and no smaller than 9 px (times the
+        // interface size, where the label is that large itself).
+        const lines =
+          fs > font * 0.18
+            ? partLines(q.w * S, q.h * S, partText(piece, q.p, rounding), {
+                label: fs,
+                max: font * 0.85,
+                min: Math.max(TEXT_MIN * px, Math.min(fs, font * 0.85, TEXT_MIN * drawn.ui * px)),
+                pad: 3 * px,
+                width: monoWidth,
+              })
+            : [];
         return (
           <g
             key={q.p.tag}
@@ -216,11 +261,15 @@ function PieceDiagram({ piece, rounding, lit, onHover, onSelect }: { piece: Stoc
           >
             <title>{`${q.p.tag} ${q.p.name}${stripText(q.p)}: ${dims(...placedSize(q.p), rounding)}${q.p.turned ? " (turned)" : ""}. Click to select it in the model.`}</title>
             <rect x={q.x * S} y={q.y * S} width={q.w * S} height={q.h * S} />
-            {fs > font * 0.18 ? (
-              <text x={(q.x + q.w / 2) * S} y={(q.y + q.h / 2) * S + fs * 0.35} fontSize={fs}>
-                {q.p.tag}
+            {lines.map((l, i) => (
+              <text key={i} x={(q.x + q.w / 2) * S} y={q.y * S + l.y}>
+                {l.words.map((t, k) => (
+                  <tspan key={t.role} data-text={t.role} fontSize={t.size} dx={k ? l.gap : undefined}>
+                    {t.text}
+                  </tspan>
+                ))}
               </text>
-            ) : null}
+            ))}
           </g>
         );
       })}
@@ -237,6 +286,8 @@ export function NestingSection(p: NestingSectionProps) {
   const s = n ? nestSummary(n, r) : null;
   // #100: shown, and changed, as stored now; the controls still wait for a first nesting.
   const settings = n ? (p.stored ?? n.settings) : undefined;
+  const body = useRef<HTMLDivElement>(null);
+  const drawn = useDrawn(body, !!n);
   const set = (patch: Partial<NestSettings>) => settings && p.onSettings({ ...settings, ...patch });
   return (
     <section className="nesting" aria-label="Nesting" data-testid="nesting">
@@ -282,7 +333,7 @@ export function NestingSection(p: NestingSectionProps) {
       {!n ? (
         p.problem ? null : <p className="note">Nesting the parts…</p>
       ) : (
-        <div className={p.busy ? "nest-body busy" : "nest-body"} aria-busy={p.busy}>
+        <div ref={body} className={p.busy ? "nest-body busy" : "nest-body"} aria-busy={p.busy}>
           <div className="sum nest-sum">
             <div data-testid="tile-nest-sheets">
               <b>{s!.sheets}</b>
@@ -334,7 +385,7 @@ export function NestingSection(p: NestingSectionProps) {
                   {piece.guillotine ? "" : " · not all straight cuts"}
                 </small>
               </figcaption>
-              <PieceDiagram piece={piece} rounding={r} lit={p.lit} onHover={p.onHover} onSelect={p.onSelect} />
+              <PieceDiagram piece={piece} rounding={r} drawn={drawn} lit={p.lit} onHover={p.onHover} onSelect={p.onSelect} />
               <details>
                 <summary>
                   {piece.cuts.length} cut{piece.cuts.length === 1 ? "" : "s"}, {pieceCount(piece)}

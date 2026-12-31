@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import type { CutList, Nesting, WasmDoc } from "../kernel/types";
 import { checkDxf, checkPdf, checkSvg } from "./checks";
 import { nestingDxf } from "./dxf";
+import { rowNumber } from "../cutlist/format";
 import { builtInStockText, glueNote, JOINT_LOSS_DEFAULT, KERF_DEFAULT } from "./format";
 
 const IN = 0.0254;
@@ -75,6 +76,56 @@ describe.skipIf(!built)("nesting through the WASM kernel", () => {
     const rows = (visible_only: boolean) => (JSON.parse(d.nest(JSON.stringify({ visible_only }))) as Nesting).glue_ups!.map((g) => g.row);
     expect([rows(false), rows(true)]).toEqual([[1], [0]]);
     check(d, true);
+  });
+
+  it("#237: a label's number is the number of its part's row, with rows left out, not counted and hidden, sheet goods and a glue-up", async () => {
+    const d = (await kernel()).document_new();
+    const op = (o: object) => JSON.parse(d.apply_op(JSON.stringify(o)));
+    let x = 0;
+    const part = (name: string, w: number, l: number, t: number) => {
+      const p = [[x, 0], [x + w, 0], [x + w, l], [x, l]].map(([a, b]) => [a * IN, b * IN, 0]);
+      x += w + 2;
+      const drawn = op({ op: "draw", target: { on: "plane", origin: [0, 0, 0], normal: [0, 0, 1] }, points: p, closed: true });
+      const made = op({ op: "extrude", sketch: drawn.sketch, region: drawn.inside, distance: t * IN });
+      return op({ op: "make_component", items: [{ object: made.object }], name }) as { definition: number; instance: number };
+    };
+    const copies = (c: { instance: number }, count: number) => (op({ op: "array", objects: [], nodes: [c.instance], xform: { linear: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [0, 0, 6 * IN] }, count }) as { nodes: number[] }).nodes;
+    const hidden = part("Hidden", 3, 20, 0.75);
+    copies(part("Back", 20, 30, 0.25), 1);
+    const out = part("Left out", 3, 20, 0.75);
+    copies(out, 1);
+    part("Block", 24, 24, 18);
+    const rail = copies(part("Rail", 3, 40, 0.75), 27);
+    copies(part("Panel", 15, 40, 0.75), 1);
+    part("Too long", 3, 120, 0.75);
+    op({ op: "set_hidden", items: [{ node: hidden.instance }, { node: rail[3] }], hidden: true });
+    const target = (JSON.parse(d.cut_list("{}")) as CutList).rows.find((r) => r.name === "Left out")!.target;
+    op({ op: "set_include", part: target, include: false });
+    for (const visible_only of [false, true]) {
+      const n = JSON.parse(d.nest(JSON.stringify({ visible_only }))) as Nesting;
+      const labels = [...n.pieces.flatMap((p) => p.placements), ...n.unplaced, ...n.glue_ups!];
+      for (const rounding of ["sixteenth", "thirty_second", "half_mm"]) {
+        const list = JSON.parse(d.cut_list(JSON.stringify({ rounding, visible_only }))) as CutList;
+        const named = (name: string) => rowNumber(list.rows.findIndex((r) => r.name === name));
+        for (const q of labels) {
+          const i = list.rows.findIndex((r) => r.occurrences.some((o) => JSON.stringify(o.item) === JSON.stringify(q.item)));
+          expect(list.rows[i].name).toBe(q.name);
+          expect(q.tag).toMatch(new RegExp(`^${rowNumber(i)}([a-z]+)?(\\.\\d+)?$`));
+        }
+        const tags = (name: string) => labels.filter((q) => q.name === name).map((q) => q.tag);
+        // Every kind of row is there, and the last row's number counts them all.
+        expect(list.rows).toHaveLength(visible_only ? 6 : 7);
+        expect(tags("Left out")).toEqual([]);
+        expect(tags("Hidden")).toEqual(visible_only ? [] : [String(named("Hidden"))]);
+        expect(tags("Back").sort()).toEqual([`${named("Back")}a`, `${named("Back")}b`]);
+        expect(named("Back")).toBe(list.rows.length);
+        expect(tags("Block")).toEqual([String(named("Block"))]);
+        expect(tags("Too long")).toEqual([String(named("Too long"))]);
+        expect(tags("Rail")).toHaveLength(visible_only ? 27 : 28);
+        expect(tags("Rail")).toContain(`${named("Rail")}aa`);
+        expect(tags("Panel")).toEqual(expect.arrayContaining([`${named("Panel")}a.1`, `${named("Panel")}b.2`]));
+      }
+    }
   });
 
   /** Every glue-up's row is the cut list's row for its part at every rounding, Visible only

@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (row numbers in the cut list, and more on each part of a cutting diagram, 2026-12-31)
+
+- **The cut list shows each row's number, the one the labels in the nesting diagrams start with** ([#237](https://github.com/sawhorse3d/sawhorse/issues/237)). A diagram said "4a" and nothing in the list said which row was 4. The number is before the part's name, in the printed report and the PDF it is the first column, "No.", and in the CSV the last, so the columns before it stay where they were. A row left out of the totals keeps its number, as the labels count it.
+- **A part in a diagram says its length and its name under or beside its label, where there is room**, in the panel and in the PDF booklet. On a sheet it says width x length. The label is as large as it was. What does not fit whole is left out, the name first, and a wider panel shows more. The SVG drawings and the DXF are as they were.
+- In `src/cutlist/format.ts` (`rowNumber`) and `src/nesting/labels.ts`. The cut list table on a drawing sheet has no numbers. The PDF report's Part column is narrower by the number's, and a long name takes up to five lines there, where it took four.
+- Tests: `src/nesting/labels.test.ts` (10 new), `src/nesting/nesting.test.ts` (1 new, with the real kernel), `src/components/CutListPane.test.tsx` (2 new), `src/components/NestingSection.test.tsx` (1 new), `src/cutlist/cutlist.test.ts` (1 new), `e2e/nesting.spec.ts` and `e2e/cutlist.spec.ts` (1 new each).
+
 ### Fixed (five browser tests that did not wait for the app, a pull request from @aramshaw, 2026-12-31)
 
 - **Five browser tests wait for what they read** ([#236](https://github.com/sawhorse3d/sawhorse/pull/236), from @aramshaw). They could fail with nothing wrong in the app, and the timed specs run only when all the others pass. Tests only: nothing a person sees or does changes.

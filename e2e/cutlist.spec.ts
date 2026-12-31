@@ -110,7 +110,9 @@ test("the bookshelf's cut list: rows, totals, grain and stock, hidden parts, sel
   expect(csv.name).toBe("Untitled cut list.csv");
   const text = csv.bytes.toString("utf8").replace(/^﻿/, "");
   const lines = parseCsv(text).map((l) => l.map(csvCellText));
-  expect(lines[0]).toEqual(["Part", "Qty", "T", "W", "L", "T (in)", "W (in)", "L (in)", "Material", "Grain", "Stock", "Board feet", "Area (sq ft)", "Notes", "Summary", "Board feet on"]);
+  expect(lines[0]).toEqual(["Part", "Qty", "T", "W", "L", "T (in)", "W (in)", "L (in)", "Material", "Grain", "Stock", "Board feet", "Area (sq ft)", "Notes", "Summary", "Board feet on", "No."]);
+  // #237: the row's number, and none on the Total row.
+  expect(lines.slice(1).map((l) => l[16])).toEqual(["1", "2", "3", "4", "5", ""]);
   // Fractions reach a spreadsheet as text (="3/4"), never as a date.
   expect(text).toContain('"=""3/4"""');
   expect(lines.slice(1).map((l) => [...l.slice(0, 13), l[14]])).toEqual([
@@ -325,6 +327,43 @@ test("long part names and the reason a part is not counted read in full; the pan
   const vp = (await page.locator("main.vp").boundingBox())!;
   expect(vp.width).toBeGreaterThan(900);
   await page.screenshot({ path: test.info().outputPath("cutlist-long-names.png") });
+});
+
+// #237: each row's number before its name, in a list long enough for three figures.
+test("a long list's row numbers: every one whole, the names in line, nothing cut at the narrowest panel or at 150 %", async ({ page }) => {
+  test.setTimeout(120_000);
+  const COUNT = 104;
+  const shz = await buildShz((apply) => {
+    for (let k = 0; k < COUNT; k++) {
+      const [x, w, l] = [k * 14, 11.5, 20 + k / 4];
+      const drawn = apply({ op: "draw", target: { on: "plane", origin: [0, 0, 0], normal: [0, 0, 1] }, points: [[x * IN, 0, 0], [(x + w) * IN, 0, 0], [(x + w) * IN, l * IN, 0], [x * IN, l * IN, 0]], closed: true });
+      const made = apply({ op: "extrude", sketch: drawn.sketch, region: drawn.inside, distance: 0.75 * IN });
+      apply({ op: "make_component", items: [{ object: made.object }], name: k % 9 ? `Part ${k + 1}` : `Rodeo#2 drawer front left ${k + 1}` });
+    }
+  });
+  for (const scale of ["100", "150"]) {
+    await page.addInitScript((s) => localStorage.setItem("sawhorse.uiScale", s), scale);
+    await openShz(page, shz, COUNT, "long.shz");
+    await page.getByRole("tab", { name: "Cut list" }).click();
+    await expect(page.locator(".cutlist .no")).toHaveText(Array.from({ length: COUNT }, (_, k) => String(k + 1)));
+    for (const [width, layout] of [[300, "two-line"], [360, "two-line"], [600, "one-line"]] as const) {
+      await dragPanelTo(page, width);
+      await expect.poll(() => layoutOf(page)).toBe(layout);
+      const at = `${width} px, ${scale} %`;
+      await expect.poll(() => tableClipped(page), at).toEqual([]);
+      const cells = await page.locator(".cutlist td.part").evaluateAll((tds) =>
+        tds.map((td) => {
+          const [no, name] = [td.querySelector(".no")!, td.querySelector(".name")!].map((e) => e.getBoundingClientRect());
+          return { gap: name.left - no.right, left: name.left, width: name.width, down: Math.abs(no.top - name.top) };
+        }),
+      );
+      expect(new Set(cells.map((c) => Math.round(c.left * 10))).size, `the names start in line at ${at}`).toBe(1);
+      expect(Math.min(...cells.map((c) => c.gap)), at).toBeGreaterThanOrEqual(4);
+      expect(Math.max(...cells.map((c) => c.down)), `a number is on its name's first line at ${at}`).toBeLessThan(6);
+      // The name keeps the room it had: 120 px, less the cell's padding and the tick box.
+      expect(Math.min(...cells.map((c) => c.width)), at).toBeGreaterThanOrEqual(95);
+    }
+  }
 });
 
 // #137: a group holding a component is an assembly and is walked into. A solid in it that

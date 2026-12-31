@@ -42,9 +42,9 @@ describe("CSV", () => {
     const text = cutListCsv(list);
     expect(text.endsWith("\r\n")).toBe(true);
     const rows = parseCsv(text);
-    expect(rows[0]).toEqual(["Part", "Qty", "T", "W", "L", "T (in)", "W (in)", "L (in)", "Material", "Grain", "Stock", "Board feet", "Area (sq ft)", "Notes", "Summary", "Board feet on"]);
+    expect(rows[0]).toEqual(["Part", "Qty", "T", "W", "L", "T (in)", "W (in)", "L (in)", "Material", "Grain", "Stock", "Board feet", "Area (sq ft)", "Notes", "Summary", "Board feet on", "No."]);
     // Every line has every column.
-    for (const r of rows) expect(r).toHaveLength(16);
+    for (const r of rows) expect(r).toHaveLength(17);
     // Fractions are text formulas, so spreadsheets do not read 3/4 as a date or 11 1/4 as a number.
     expect(rows[1].slice(2, 5)).toEqual(['="3/4"', '="11 1/4"', '="71 1/4"']);
     expect(rows[2][3]).toBe("11");
@@ -65,8 +65,10 @@ describe("CSV", () => {
     expect(read[1][15]).toBe("4/4 (1 in rough)");
     expect(read[5][15]).toBe("");
     expect(read[5].slice(10, 13)).toEqual(["Sheet", "", "17.07"]);
+    // #237: the row's number, last.
+    expect(read.slice(1).map((r) => r[16])).toEqual(["1", "2", "3", "4", "5", ""]);
     // The Total row: pieces, board feet, sheet area; the sheet count in Summary, not Stock.
-    expect(read[6]).toEqual(["Total", "9", "", "", "", "", "", "", "", "", "", "25.33", "17.07", "", "1 sheet 4x8", ""]);
+    expect(read[6]).toEqual(["Total", "9", "", "", "", "", "", "", "", "", "", "25.33", "17.07", "", "1 sheet 4x8", "", ""]);
     expect(rows).toHaveLength(7);
     const bytes = csvBytes(list);
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
@@ -123,6 +125,16 @@ describe("PDF writer", () => {
     for (const want of ["Side", "Shelf", "Top", "Toe kick", "Back panel", "71 1/4", "34 1/2", "25.33 board feet, Oak", "counts as 1 in"]) expect(text.some((t) => t.includes(want)), want).toBe(true);
     expect(text.some((t) => t.startsWith("1 sheet 4x8, 1/4 birch ply"))).toBe(true);
     expect(text.join(" ")).toContain("Nesting lays the parts out");
+  });
+
+  it("#237: the report's first column is the row's number, whole however long the list", () => {
+    const list = bookshelf();
+    const text = readPdf(reportPdf(list, "Bookshelf")).text[0];
+    expect(text.slice(text.indexOf("NO."), text.indexOf("NO.") + 2)).toEqual(["NO.", "PART"]);
+    for (const [i, name] of ["Side", "Shelf", "Top", "Toe kick", "Back panel"].entries()) expect(text[text.indexOf(name) - 1]).toBe(String(i + 1));
+    list.rows = Array.from({ length: 12_000 }, (_, k) => row(`Part ${k + 1}`, 1, [12, 64, 320]));
+    const all = readPdf(reportPdf(list, "Many")).text.flat();
+    expect(all[all.indexOf("Part 12000") - 1]).toBe("12000");
   });
 
   it("a long list runs onto more pages", () => {

@@ -209,15 +209,24 @@ export function amountText(row: CutRow, r: Rounding): string {
   return row.sheet ? formatArea(row.area_m2, r) : `${formatBoardFeet(row.board_feet)} bd ft`;
 }
 
-/** The report's columns, the same in the print view and the PDF. */
-export const REPORT_COLUMNS = ["Part", "Qty", "T", "W", "L", "Material", "Grain", "Bd ft / area", "Notes"] as const;
+/** #237: the number of the cut list's row at `index`, the one the nesting's labels start with
+ * ("4a" is a piece of row 4). The kernel counts every row of the list in order, those left out
+ * of the totals and those counted nowhere too (`nest_list` in crates/kernel/src/nesting.rs).
+ * Everything that writes a row's number takes it from here. */
+export function rowNumber(index: number): number {
+  return index + 1;
+}
 
-/** One report row's cells, in {@link REPORT_COLUMNS} order: the print view and the PDF
+/** The report's columns, the same in the print view and the PDF. */
+export const REPORT_COLUMNS = ["No.", "Part", "Qty", "T", "W", "L", "Material", "Grain", "Bd ft / area", "Notes"] as const;
+
+/** The cells of the report's row at `index`, in {@link REPORT_COLUMNS} order: the print view and the PDF
  * both write exactly these. */
-export function reportCells(row: CutRow, list: CutList): string[] {
+export function reportCells(row: CutRow, index: number, list: CutList): string[] {
   const r = list.rounding;
   const style = listStyle(list);
   return [
+    String(rowNumber(index)),
     row.name,
     String(row.qty),
     ...row.steps.map((s) => formatSteps(s, r, style)),

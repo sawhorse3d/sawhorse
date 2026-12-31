@@ -6,6 +6,7 @@ import type { Nesting, StockPiece } from "../kernel/types";
 import { fit, LETTER, PdfDoc, textWidth, type PdfPage } from "../cutlist/pdf";
 import { NOT_SOLID_NOTE } from "../cutlist/format";
 import { diagram } from "./diagram";
+import { partLines, partText } from "./labels";
 import { area, cutText, dims, glueText, len, nestNote, nestSummary, pct, pieceCount, pieceNumber, pieceTitle, pieceYield, placedSize, reasonText, settingsText, sizeUnit, stockSize, stripText, type Units } from "./format";
 
 const LANDSCAPE: [number, number] = [LETTER[1], LETTER[0]];
@@ -196,23 +197,23 @@ function piecePages(doc: PdfDoc, n: Nesting, piece: StockPiece, title: string, r
   const Y = (yy: number) => top - yy * scale;
   p.rect(X(0), Y(d.height), d.width * scale, d.height * scale, { fill: 0.9, stroke: 0, width: 0.8 });
   if (d.usable) p.rect(X(d.usable.x), Y(d.usable.y + d.usable.h), d.usable.w * scale, d.usable.h * scale, { stroke: 0.55, width: 0.4 });
+  // Each cut's number, where it starts; the text on the parts keeps clear of them.
+  const numbers = d.cuts.map((c) => ({ text: String(c.c.n), x: X(c.x1) + 1.5, y: Y(c.y1) - 6.5, size: 5.5 }));
   for (const q of d.parts) {
     const [x, yy, w, h] = [X(q.x), Y(q.y + q.h), q.w * scale, q.h * scale];
     p.rect(x, yy, w, h, { fill: 1, stroke: 0.15, width: 0.6 });
-    const head = `${q.p.tag} ${q.p.name}`;
-    const size = dims(q.p.dy, q.p.dx, r);
-    if (h >= 20 && textWidth(head, 8, true) <= w - 4) {
-      p.text(x + w / 2, yy + h / 2 + 1, head, 8, { bold: true, align: "center" });
-      if (textWidth(size, 7) <= w - 4) p.text(x + w / 2, yy + h / 2 - 8, size, 7, { align: "center", gray: 0.3 });
-    } else {
-      const fs = Math.max(4, Math.min(8, h - 2, (w - 2) / (q.p.tag.length * 0.6)));
-      p.text(x + w / 2, yy + h / 2 - fs / 3, q.p.tag, fs, { bold: true, align: "center" });
-    }
+    const lines = partLines(w, h, partText(piece, q.p, r), {
+      label: Math.max(4, Math.min(8, h - 2, (w - 2) / (q.p.tag.length * 0.6))),
+      max: 8,
+      min: 6,
+      pad: 3,
+      width: (s, size, role) => textWidth(s, size, role === "label"),
+      avoid: numbers.map((c) => ({ x: c.x - x, y: yy + h - (c.y + c.size), w: textWidth(c.text, c.size, true), h: c.size })),
+    });
+    for (const l of lines) for (const t of l.words) p.text(x + t.x, yy + h - l.y, t.text, t.size, { bold: t.role === "label" });
   }
-  for (const c of d.cuts) {
-    p.line(X(c.x1), Y(c.y1), X(c.x2), Y(c.y2), 0.5, 0.45);
-    p.text(X(c.x1) + 1.5, Y(c.y1) - 6.5, String(c.c.n), 5.5, { bold: true, gray: 0.25 });
-  }
+  for (const c of d.cuts) p.line(X(c.x1), Y(c.y1), X(c.x2), Y(c.y2), 0.5, 0.45);
+  for (const c of numbers) p.text(c.x, c.y, c.text, c.size, { bold: true, gray: 0.25 });
   y = top - d.height * scale - 22;
   // Two columns: parts, and the cut sequence.
   const colW = (right - left - 24) / 2;

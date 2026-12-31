@@ -1,6 +1,7 @@
 // The Cut list pane (lane 7), laid out as the approved mock: a table of parts (Part, Qty,
 // T, W, L, Material), two summary tiles (board feet; 4 x 8 sheets), the CSV / PDF / Labels
-// buttons, and a note. Added around the mock's table: the rounding and "visible only"
+// buttons, and a note. Added around the mock's table: each row's number before its name
+// (#237: the nesting's labels start with it), the rounding and "visible only"
 // controls, Print, a grain mark beside the size the grain runs along, and notes under a
 // part's name (shaped, handed, hidden, sheet). A click on a row selects its pieces in the
 // model (Shift picks a range of rows, Ctrl toggles one); right-click sets the grain or the
@@ -9,7 +10,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import type { CutList, CutRow, Grain, Nesting, Rounding } from "../kernel/types";
 import { glueNote } from "../nesting/format";
-import { BOARD_FEET_NOTE, formatSteps, geometryNote, listStyle, materialText, nominalText, rowNotes, ROUNDINGS, scopeNote, sizeUnit, summary, UNCOUNTED_NOTES, type RoundingChoice } from "../cutlist/format";
+import { BOARD_FEET_NOTE, formatSteps, geometryNote, listStyle, materialText, nominalText, rowNotes, rowNumber, ROUNDINGS, scopeNote, sizeUnit, summary, UNCOUNTED_NOTES, type RoundingChoice } from "../cutlist/format";
 import { nameRuns, sizeChars, sizePieces } from "../cutlist/wrap";
 import { uiScale } from "../lib/a11y";
 import { useDialogFit, useMenuPlace } from "./inWindow";
@@ -137,17 +138,18 @@ export function columnWidths(list: CutList, style: ReturnType<typeof listStyle>)
 
 /** The Material column's width (px) in a table `table` px wide whose number columns take
  * `numbers` px: a third of what they leave, at least 28 px, and never so much that the Part
- * column (the rest) falls under `PART_MIN`. (A `calc()` with a percentage would say this in
- * CSS, but a fixed-layout table treats such a column width as auto.) */
-export function materialWidth(table: number, numbers: number): number {
+ * column (the rest) falls under `part` px (`PART_MIN` and the room of the row's number). (A
+ * `calc()` with a percentage would say this in CSS, but a fixed-layout table treats such a
+ * column width as auto.) */
+export function materialWidth(table: number, numbers: number, part = PART_MIN): number {
   const rest = table - numbers;
-  return Math.max(28, Math.min(Math.floor(rest / 3), rest - PART_MIN));
+  return Math.max(28, Math.min(Math.floor(rest / 3), rest - part));
 }
 
 /** Lane 20b: each part on two lines (name, then sizes) in a panel `panel` px wide: under
- * `STACK_BELOW`, or when the Part column would be under `PART_MIN` beside the sizes. */
-export function stacked(panel: number, table: number, numbers: number): boolean {
-  return panel < STACK_BELOW || table - numbers - materialWidth(table, numbers) < PART_MIN;
+ * `STACK_BELOW`, or when the Part column would be under `part` px beside the sizes. */
+export function stacked(panel: number, table: number, numbers: number, part = PART_MIN): boolean {
+  return panel < STACK_BELOW || table - numbers - materialWidth(table, numbers, part) < part;
 }
 
 /** Elements of `root` whose content is wider than their box (cut off, or spilling out). */
@@ -314,11 +316,14 @@ export function CutListPane(p: CutListPaneProps) {
     if (ths.length < 6 || t.clientWidth <= 0) return;
     let numbers = 0;
     for (let k = 1; k <= 4; k++) numbers += (ths[k] as HTMLElement).offsetWidth;
-    if (stacked(panel, t.clientWidth, numbers)) {
+    // #237: the row's number stands before the name, and the name keeps the room it had.
+    const no = t.querySelector<HTMLElement>("tbody .no");
+    const part = PART_MIN + (no ? no.offsetWidth + (parseFloat(getComputedStyle(no).marginRight) || 0) : 0);
+    if (stacked(panel, t.clientWidth, numbers, part)) {
       forced.current = key;
       return set({ stack: true, mat: null });
     }
-    const mat = materialWidth(t.clientWidth, numbers);
+    const mat = materialWidth(t.clientWidth, numbers, part);
     if (mat !== cur.mat) return set({ stack: false, mat });
     if (overflowing(t).length) {
       forced.current = key;
@@ -348,7 +353,7 @@ export function CutListPane(p: CutListPaneProps) {
       ro.disconnect();
     };
   }, [measure, list === null, empty]);
-  const tableStyle = { "--cut-q": widths[0], "--cut-t": widths[1], "--cut-w": widths[2], "--cut-l": widths[3] } as CSSProperties;
+  const tableStyle = { "--cut-q": widths[0], "--cut-t": widths[1], "--cut-w": widths[2], "--cut-l": widths[3], "--cut-no": `${String(rowNumber(rowCount - 1)).length}ch` } as CSSProperties;
 
   return (
     <div className="cutlist" data-testid="cutlist" ref={rootRef}>
@@ -487,21 +492,24 @@ export function CutListPane(p: CutListPaneProps) {
                         title="Click to select its pieces in the model (Shift: a range of rows, Ctrl: one more). Right-click to set the grain or the stock of the picked rows."
                       >
                         <td role="cell" className="part" title={notes.length ? `${row.name} (${[why, ...notes.filter((x) => x !== "not counted")].filter(Boolean).join(", ")})` : row.name}>
-                          {p.onInclude ? (
-                            <input
-                              type="checkbox"
-                              className="inc"
-                              checked={row.included !== false}
-                              aria-label={`Include ${row.name}`}
-                              title={row.included === false ? "Left out of the totals and the nesting. Tick to count it again." : "Counted. Untick to leave it out of the totals and the nesting (it stays listed)."}
-                              onClick={(e) => e.stopPropagation()}
-                              onChange={(e) => p.onInclude?.([row], e.currentTarget.checked)}
-                            />
-                          ) : null}
-                          <span className="name">
-                            <Wrapped text={row.name} />
-                          </span>
-                          {notes.length ? <Notes notes={notes} /> : null}
+                          <div className="cell">
+                            {p.onInclude ? (
+                              <input
+                                type="checkbox"
+                                className="inc"
+                                checked={row.included !== false}
+                                aria-label={`Include ${row.name}`}
+                                title={row.included === false ? "Left out of the totals and the nesting. Tick to count it again." : "Counted. Untick to leave it out of the totals and the nesting (it stays listed)."}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={(e) => p.onInclude?.([row], e.currentTarget.checked)}
+                              />
+                            ) : null}
+                            <span className="no">{rowNumber(index)}</span>{" "}
+                            <span className="name">
+                              <Wrapped text={row.name} />
+                            </span>
+                            {notes.length ? <Notes notes={notes} /> : null}
+                          </div>
                         </td>
                         <td role="cell" className="n">
                           {row.qty}

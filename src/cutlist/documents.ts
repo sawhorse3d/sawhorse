@@ -3,27 +3,34 @@
 // 5160-style sheets: 30 labels, 3 across and 10 down, 2 5/8 x 1 in).
 import type { CutList } from "../kernel/types";
 import { fit, LETTER, PdfDoc, textWidth, type PdfPage } from "./pdf";
-import { formatArea, formatBoardFeet, formatSize, formatSteps, geometryNote, GRAIN_WORDS, listStyle, materialText, NOT_SOLID_NOTE, REPORT_COLUMNS, reportCells, scopeNote, sizeUnit, summary } from "./format";
+import { formatArea, formatBoardFeet, formatSize, formatSteps, geometryNote, GRAIN_WORDS, listStyle, materialText, NOT_SOLID_NOTE, REPORT_COLUMNS, reportCells, rowNumber, scopeNote, sizeUnit, summary } from "./format";
 
 const IN = 72;
 
 /** The report's columns ({@link REPORT_COLUMNS}): x (left edge), width, right-aligned,
  * font size. The print view has the same columns (CutListReport). Part, Material and Notes
- * wrap onto more lines rather than lose words; the rest are short. */
-const LAYOUT: [number, number, boolean, number][] = [
-  [40, 100, false, 9.5], // Part
-  [140, 26, true, 9.5], // Qty
-  [166, 42, true, 9.5], // T
-  [208, 46, true, 9.5], // W
-  [254, 50, true, 9.5], // L
-  [310, 86, false, 9.5], // Material
-  [396, 44, false, 8.5], // Grain
-  [440, 62, true, 8.5], // Bd ft / area
-  [508, 64, false, 7.5], // Notes (wraps)
-];
+ * wrap onto more lines rather than lose words; the rest are short. No. is as wide as the last
+ * row's number, and Part has what it leaves. */
+function columns(rows: number): [number, number, boolean, number][] {
+  const no = Math.max(20, Math.ceil(textWidth(String(rowNumber(rows - 1)), 8.5)) + 7);
+  return [
+    [40, no, true, 8.5], // No.
+    [40 + no, 112 - no, false, 9.5], // Part
+    [152, 26, true, 9.5], // Qty
+    [178, 42, true, 9.5], // T
+    [220, 46, true, 9.5], // W
+    [266, 50, true, 9.5], // L
+    [322, 80, false, 9.5], // Material
+    [402, 44, false, 8.5], // Grain
+    [446, 58, true, 8.5], // Bd ft / area
+    [510, 62, false, 7.5], // Notes (wraps)
+  ];
+}
 
+/** The Part column: in bold. */
+const PART = 1;
 /** Columns that wrap: Part, Material, Notes. */
-const WRAPS = new Set([0, 5, 8]);
+const WRAPS = new Set([PART, 6, 9]);
 
 /** `text` broken into lines that fit `width` points (a word too long for a line is cut). */
 export function wrap(text: string, size: number, width: number, bold = false): string[] {
@@ -47,6 +54,7 @@ export function reportPdf(list: CutList, title: string): Uint8Array {
   const top = H - 48;
   const bottom = 64;
   const rowH = 16;
+  const LAYOUT = columns(list.rows.length);
   let page: PdfPage = doc.page();
   let y = top;
   const header = (p: PdfPage, first: boolean) => {
@@ -73,9 +81,9 @@ export function reportPdf(list: CutList, title: string): Uint8Array {
     y -= rowH - 4;
   };
   header(page, true);
-  for (const row of list.rows) {
-    const cells = reportCells(row, list);
-    const lines = cells.map((c, k) => (WRAPS.has(k) ? wrap(c, LAYOUT[k][3], LAYOUT[k][1] - 6, k === 0).slice(0, 4) : [c]));
+  for (const [index, row] of list.rows.entries()) {
+    const cells = reportCells(row, index, list);
+    const lines = cells.map((c, k) => (WRAPS.has(k) ? wrap(c, LAYOUT[k][3], LAYOUT[k][1] - 6, k === PART).slice(0, 5) : [c]));
     const h = rowH + Math.max(0, ...lines.map((l) => l.length - 1)) * 10;
     if (y < bottom + h) {
       page = doc.page();
@@ -83,7 +91,7 @@ export function reportPdf(list: CutList, title: string): Uint8Array {
     }
     lines.forEach((ls, k) => {
       const [x, w, right, size] = LAYOUT[k];
-      ls.forEach((l, i) => page.text(right ? x + w - 4 : x, y - i * 10, fit(l, size, w - 6, k === 0), size, { bold: k === 0, align: right ? "right" : "left" }));
+      ls.forEach((l, i) => page.text(right ? x + w - 4 : x, y - i * 10, fit(l, size, w - 6, k === PART), size, { bold: k === PART, align: right ? "right" : "left" }));
     });
     page.line(40, y - h + 11, W - 40, y - h + 11, 0.25, 0.7);
     y -= h;

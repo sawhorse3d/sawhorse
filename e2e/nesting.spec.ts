@@ -11,6 +11,7 @@ import DxfParser from "dxf-parser";
 // back with every part in them. Every layout is checked for overlaps and kerf gaps.
 import { buildBookshelf, hint, ready } from "./bookshelf-build";
 import { buildShz, openShz } from "./shz";
+import { dragPanelTo } from "./cutlist-fit";
 import { setUnits } from "./helpers";
 import { readPdf } from "../src/cutlist/pdf";
 
@@ -255,7 +256,7 @@ test("narrow rails share a board's width: one board in the panel, two sections o
   const drawn = await parts.evaluateAll((gs) =>
     gs.map((g) => {
       const r = g.querySelector("rect")!;
-      return { tag: g.getAttribute("data-tag"), text: g.querySelector("text")?.textContent ?? null, x: Number(r.getAttribute("x")), y: Number(r.getAttribute("y")), w: Number(r.getAttribute("width")), h: Number(r.getAttribute("height")) };
+      return { tag: g.getAttribute("data-tag"), text: g.querySelector('tspan[data-text="label"]')?.textContent ?? null, x: Number(r.getAttribute("x")), y: Number(r.getAttribute("y")), w: Number(r.getAttribute("width")), h: Number(r.getAttribute("height")) };
     }),
   );
   for (const q of p.placements) {
@@ -304,6 +305,84 @@ test("narrow rails share a board's width: one board in the panel, two sections o
 // two strips, and with nothing else of that wood library order decides: an 8 in strip and a
 // 7 1/8 in filler (15 + 1/8 in joint loss - 8) on 4/4 x 8 (#53: 12 + 3 1/8 in). Typing a
 // joint loss of 1/16 in re-plans the filler to 7 1/16.
+// #237: the number a label starts with is the number at the left of its part's row, and each
+// part says its length and its name too where they fit whole.
+test("a label read off a diagram leads to its part's row in the cut list, and its text stays inside the part", async ({ page }) => {
+  test.setTimeout(90_000);
+  const parts: [name: string, copies: number, t: number, w: number, l: number][] = [
+    ["Leg", 4, 0.75, 3.5, 34.5],
+    ["Left out", 2, 0.75, 3.5, 30],
+    ["Rail with a name too long to go on it", 2, 0.75, 3.5, 40],
+    ["Back", 1, 0.25, 24, 48],
+    ["Drawer bottom", 2, 0.25, 14.5, 19.5],
+    ["Cleat", 1, 0.75, 3.5, 3],
+  ];
+  const shz = await buildShz((apply) => {
+    let x = 0;
+    for (const [name, copies, t, w, l] of parts) {
+      const drawn = apply({ op: "draw", target: { on: "plane", origin: [0, 0, 0], normal: [0, 0, 1] }, points: [[x * IN, 0, 0], [(x + w) * IN, 0, 0], [(x + w) * IN, l * IN, 0], [x * IN, l * IN, 0]], closed: true });
+      const made = apply({ op: "extrude", sketch: drawn.sketch, region: drawn.inside, distance: t * IN });
+      const c = apply({ op: "make_component", items: [{ object: made.object }], name });
+      if (copies > 1) apply({ op: "array", objects: [], nodes: [c.instance], xform: { linear: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [0, 0, 4 * IN] }, count: copies - 1 });
+      x += w + 2;
+    }
+  });
+  await openShz(page, shz, 12, "labels.shz");
+  await page.getByRole("tab", { name: "Cut list" }).click();
+  // (The box follows the model, so it is unticked once the kernel has answered.)
+  const box = page.getByRole("checkbox", { name: "Include Left out" });
+  await box.click();
+  await expect(box).not.toBeChecked();
+  await page.getByRole("button", { name: "Nesting ›" }).click();
+  const drawn = page.locator("figure.nest-piece svg.nest-diagram g.part");
+  await expect(drawn).toHaveCount(10);
+  const rows = page.locator(".cutlist tbody tr[data-part]");
+  await expect(rows).toHaveCount(6);
+  await expect(rows.locator(".no")).toHaveText(["1", "2", "3", "4", "5", "6"]);
+
+  const read = () =>
+    drawn.evaluateAll((gs) =>
+      gs.map((g) => {
+        const said = (role: string) => g.querySelector(`tspan[data-text="${role}"]`)?.textContent ?? "";
+        const r = g.querySelector("rect")!.getBoundingClientRect();
+        const outside = Array.from(g.querySelectorAll("text")).filter((t) => {
+          const b = t.getBoundingClientRect();
+          return b.left < r.left || b.right > r.right;
+        });
+        return { label: said("label"), size: said("size"), name: said("name"), title: g.querySelector("title")!.textContent!, outside: outside.map((t) => t.textContent) };
+      }),
+    );
+  const check = async () => {
+    const all = await read();
+    for (const d of all) {
+      const row = page.locator(".cutlist tbody tr[data-part]", { has: page.locator(".no", { hasText: new RegExp(`^${parseInt(d.label, 10)}$`) }) });
+      await expect(row).toHaveCount(1);
+      const name = await row.getAttribute("data-part");
+      expect(d.title).toContain(`${d.label} ${name}: `);
+      if (d.name) expect(d.name).toBe(name);
+      // The length is the row's own.
+      if (d.size) expect(d.size.split(" × ").at(-1)).toBe((await row.locator("td").nth(4).innerText()).trim());
+      expect(d.outside, d.title).toEqual([]);
+    }
+    return all;
+  };
+  const at360 = await check();
+  const of = (all: Awaited<ReturnType<typeof read>>, name: string) => all.filter((d) => d.title.includes(` ${name}: `));
+  // A row left out keeps its number, and nothing with it is drawn.
+  expect(of(at360, "Left out")).toEqual([]);
+  expect(of(at360, "Back")).toMatchObject([{ size: "24 × 48", name: "Back" }]);
+  // Too long a name is left out whole, the length stays; the small cleat has its label.
+  expect(of(at360, "Rail with a name too long to go on it").map((d) => [d.size, d.name])).toEqual([["40", ""], ["40", ""]]);
+  expect(of(at360, "Cleat")).toMatchObject([{ size: "", name: "" }]);
+  // A wide panel says more; the narrowest one keeps every label.
+  await dragPanelTo(page, 600);
+  await expect.poll(async () => of(await read(), "Leg").map((d) => [d.size, d.name])).toEqual(Array(4).fill(["34 1/2", "Leg"]));
+  await check();
+  await dragPanelTo(page, 300);
+  await expect.poll(async () => of(await read(), "Rail with a name too long to go on it").map((d) => d.name)).toEqual(["", ""]);
+  expect((await check()).every((d) => /^\d+[a-z]*$/.test(d.label))).toBe(true);
+});
+
 test("a panel wider than every board is glued up from strips, and the joint loss re-plans it", async ({ page }) => {
   test.setTimeout(90_000);
   const shz = await buildShz((apply) => {

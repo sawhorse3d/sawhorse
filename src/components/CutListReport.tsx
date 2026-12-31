@@ -7,8 +7,8 @@ import { createPortal } from "react-dom";
 import type { CutList } from "../kernel/types";
 import { formatArea, formatBoardFeet, formatSteps, listStyle, REPORT_COLUMNS, reportCells, scopeNote, sizeUnit, summary } from "../cutlist/format";
 
-/** Right-aligned columns: Qty, T, W, L, Bd ft / area (as in the PDF). */
-const NUMERIC = new Set([1, 2, 3, 4, 7]);
+/** Right-aligned columns: No., Qty, T, W, L, Bd ft / area (as in the PDF). */
+const NUMERIC = new Set([0, 2, 3, 4, 5, 8]);
 
 export function CutListReport({ list, title }: { list: CutList | null; title: string }) {
   if (!list || typeof document === "undefined") return null;
@@ -35,9 +35,9 @@ export function CutListReport({ list, title }: { list: CutList | null; title: st
           </tr>
         </thead>
         <tbody>
-          {list.rows.map((row) => (
+          {list.rows.map((row, index) => (
             <tr key={`${JSON.stringify(row.key)}:${row.steps.join("x")}`}>
-              {reportCells(row, list).map((c, k) => (
+              {reportCells(row, index, list).map((c, k) => (
                 <td key={k} className={NUMERIC.has(k) ? "n" : undefined}>
                   {c}
                 </td>

@@ -199,6 +199,33 @@ describe("Cut list pane", () => {
   });
 });
 
+describe("Row numbers (#237)", () => {
+  it("each row's number is before its name, once, those left out and not counted too", () => {
+    const list = bookshelf();
+    list.rows[1] = { ...list.rows[1], included: false };
+    list.rows[2] = { ...list.rows[2], uncounted: "whole_piece" };
+    render(<CutListPane {...props({ list, onInclude: vi.fn() })} />);
+    const parts = [...document.querySelectorAll(".cutlist tbody tr[data-part] td.part")];
+    expect(parts.map((td) => [td.querySelector(".no")!.textContent, td.querySelector(".name")!.textContent])).toEqual([["1", "Side"], ["2", "Shelf"], ["3", "Top"], ["4", "Toe kick"], ["5", "Back panel"]]);
+    expect(screen.getByRole("row", { name: /^Include Top 3 Top/ })).toBeTruthy();
+    // The line with the reason is not another row of the list.
+    expect(document.querySelectorAll(".no")).toHaveLength(5);
+  });
+
+  it("the numbers are as wide as the last row's, and the name keeps its room beside them", () => {
+    const list = bookshelf();
+    list.rows = Array.from({ length: 104 }, (_, k) => ({ ...list.rows[0], key: { definition: k }, name: `Part ${k}` }));
+    render(<CutListPane {...props({ list })} />);
+    expect(screen.getByRole("table", { name: "Cut list" }).getAttribute("style")).toContain("--cut-no: 3ch");
+    expect([...document.querySelectorAll(".no")].at(-1)!.textContent).toBe("104");
+    // 26 px for the number: Part has 146 px, or the row takes two lines.
+    expect(materialWidth(415, 240, PART_MIN + 26)).toBe(29);
+    expect(stacked(440, 415, 240, PART_MIN + 26)).toBe(false);
+    expect(stacked(440, 415, 242, PART_MIN + 26)).toBe(true);
+    expect(stacked(440, 415, 242)).toBe(false);
+  });
+});
+
 describe("Cut list pane fit (300 px)", () => {
   it("fixes the column widths from the longest value, caps the sizes, and leaves the rest to Part and Material", () => {
     const list = bookshelf();
@@ -307,11 +334,11 @@ describe("Printable report", () => {
     expect(report.parentElement).toBe(document.body);
     expect(report.querySelector("h1")?.textContent).toBe("Cut list: Bookshelf");
     const rows = [...report.querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")].map((td) => td.textContent));
-    expect([...report.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Part", "Qty", "T", "W", "L", "Material", "Grain", "Bd ft / area", "Notes"]);
-    expect(rows[2]).toEqual(["Top", "1", "3/4", "11 1/4", "36", "Oak", "across W", "2.81 bd ft", "grain across W"]);
-    expect(rows[0].slice(6)).toEqual(["along L", "11.13 bd ft", ""]);
-    expect(rows[4][5]).toBe("1/4 birch ply (sheet)");
-    expect(rows[4][7]).toBe("17.07 sq ft");
+    expect([...report.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["No.", "Part", "Qty", "T", "W", "L", "Material", "Grain", "Bd ft / area", "Notes"]);
+    expect(rows[2]).toEqual(["3", "Top", "1", "3/4", "11 1/4", "36", "Oak", "across W", "2.81 bd ft", "grain across W"]);
+    expect(rows[0].slice(7)).toEqual(["along L", "11.13 bd ft", ""]);
+    expect(rows[4][6]).toBe("1/4 birch ply (sheet)");
+    expect(rows[4][8]).toBe("17.07 sq ft");
     expect(report.querySelector(".totals")?.textContent).toContain("25.33 board feet, Oak");
     expect(report.querySelector("footer")?.textContent).toMatch(/Nesting lays the parts out on real sheets/);
   });
@@ -353,10 +380,10 @@ describe("Report consistency", () => {
     const head = [...report.querySelectorAll("thead th")].map((th) => th.textContent);
     expect(head).toEqual([...REPORT_COLUMNS]);
     const printed = [...report.querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")].map((td) => td.textContent));
-    expect(printed).toEqual(list.rows.map((r) => reportCells(r, list)));
-    expect(printed[1][8]).toBe("shaped; 1 hidden; scaled");
-    expect(printed[3][8]).toBe("no grain");
-    expect(printed[3][6]).toBe("none");
+    expect(printed).toEqual(list.rows.map((r, i) => reportCells(r, i, list)));
+    expect(printed[1][9]).toBe("shaped; 1 hidden; scaled");
+    expect(printed[3][9]).toBe("no grain");
+    expect(printed[3][7]).toBe("none");
     const pdf = readPdf(reportPdf(list, "Bookshelf")).text.flat();
     for (const c of REPORT_COLUMNS) expect(pdf, c).toContain(c.toUpperCase());
     for (const row of printed)

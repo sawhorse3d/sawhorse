@@ -47,6 +47,18 @@ describe("Nesting section", () => {
     expect(screen.getByTestId("nest-note").textContent).toContain("Kerf 1/8 in");
   });
 
+  it("#237: a part's label, length and name are drawn on it, and the label is as large as it was", () => {
+    const n = smallNesting();
+    n.pieces[0].placements[1].name = "A shelf with a name far too long for its place on the board";
+    render(<NestingSection {...props({ nesting: n })} />);
+    const said = (tag: string) => [...document.querySelectorAll(`g.part[data-tag="${tag}"] tspan`)].map((t) => [t.getAttribute("data-text"), t.textContent]);
+    expect(said("1a")).toEqual([["label", "1a"], ["size", "34 1/2"], ["name", "Shelf"]]);
+    expect(said("1b")).toEqual([["label", "1b"], ["size", "34 1/2"]]);
+    expect(said("2")).toEqual([["label", "2"], ["size", "34 1/2 × 71 1/4"], ["name", "Back panel"]]);
+    // 1/25 of the stock's length, in the viewBox's millimetres.
+    for (const t of document.querySelectorAll('tspan[data-text="label"]')) expect(Number(t.getAttribute("font-size"))).toBeCloseTo(96 * 25.4 * 0.04, 9);
+  });
+
   it("hovering a part lights it in the model, clicking selects it, and the model lights it back", () => {
     const p = props();
     const { rerender } = render(<NestingSection {...p} />);
@@ -1059,11 +1071,11 @@ describe("Cut list pane with nesting", () => {
     list.rows[1].occurrences = nodes.map((node) => ({ item: { node }, visible: true, handed: false }) as never);
     const n = smallNesting();
     n.glue_ups = nodes.map((node, k) => ({ row: 1, copy: k + 1, tag: `2${"abcd"[k]}`, name: "Shelf", item: { node }, stock: "4/4 x 12 x 96", widths: [12 * IN, 3.125 * IN] }));
-    const notes = () => screen.getByRole("row", { name: /^Shelf/ }).querySelector("td.part")!.textContent;
+    const notes = () => screen.getByRole("row", { name: /^2 Shelf/ }).querySelector("td.part")!.textContent;
     const { rerender } = render(<CutListPane {...cprops({ list, nestOpen: true, nested: n })} />);
     expect(notes()).toContain("glued from 2 (4/4 x 12 x 96)");
     // The other rows have no such note.
-    expect(screen.getByRole("row", { name: /^Side/ }).textContent).not.toContain("glued");
+    expect(screen.getByRole("row", { name: /^1 Side/ }).textContent).not.toContain("glued");
     // Without the nesting (its section closed), the row reads as before.
     rerender(<CutListPane {...cprops({ list, nestOpen: false, nested: null })} />);
     expect(notes()).not.toContain("glued");
