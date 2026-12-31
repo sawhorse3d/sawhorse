@@ -329,6 +329,48 @@ test("long part names and the reason a part is not counted read in full; the pan
   await page.screenshot({ path: test.info().outputPath("cutlist-long-names.png") });
 });
 
+// Found with #237: "24 5/16" was printed as "24" over "5/16".
+test("the printed cut list keeps each size and amount on one line, inside a Letter page's margins", async ({ page }) => {
+  const parts: [name: string, t: number, w: number, l: number][] = [
+    ["Door stile", 0.75, 2.25, 24.3125],
+    ["Adjustable shelf, upper left", 0.75, 22.6875, 34.4375],
+    ["Side", 1.0625, 23.25, 134.5625],
+    ["Bottom of the tall cabinet by the window", 0.25, 47.9375, 95.9375],
+  ];
+  const shz = await buildShz((apply) => {
+    let x = 0;
+    for (const [name, t, w, l] of parts) {
+      const drawn = apply({ op: "draw", target: { on: "plane", origin: [0, 0, 0], normal: [0, 0, 1] }, points: [[x * IN, 0, 0], [(x + w) * IN, 0, 0], [(x + w) * IN, l * IN, 0], [x * IN, l * IN, 0]], closed: true });
+      const made = apply({ op: "extrude", sketch: drawn.sketch, region: drawn.inside, distance: t * IN });
+      apply({ op: "make_component", items: [{ object: made.object }], name });
+      x += w + 2;
+    }
+  });
+  await openShz(page, shz, parts.length, "print.shz");
+  await page.getByRole("tab", { name: "Cut list" }).click();
+  await expect(page.locator(".cutlist tbody tr[data-part]")).toHaveCount(parts.length);
+  await page.evaluate(() => {
+    window.print = () => undefined;
+  });
+  await page.locator(".cutlist .btnrow").getByRole("button", { name: "Print", exact: true }).click();
+  await page.emulateMedia({ media: "print" });
+  // 7 in at 96 px: a Letter page with margins of 3/4 in.
+  await page.setViewportSize({ width: 672, height: 900 });
+  const report = page.getByTestId("print-report");
+  await expect(report).toBeVisible();
+  await expect(report.locator("tbody tr")).toHaveCount(parts.length);
+  const seen = await report.locator("tbody td.n").evaluateAll((tds) =>
+    tds.map((td) => {
+      const r = document.createRange();
+      r.selectNodeContents(td);
+      return { text: td.textContent!, lines: new Set(Array.from(r.getClientRects(), (b) => Math.round(b.top))).size };
+    }),
+  );
+  expect(seen.map((s) => s.text)).toEqual(expect.arrayContaining(["24 5/16", "34 7/16", "134 9/16", "95 15/16"]));
+  expect(seen.filter((s) => s.lines > 1)).toEqual([]);
+  expect(await report.locator("table").evaluate((t) => t.getBoundingClientRect().right - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 // #237: each row's number before its name, in a list long enough for three figures.
 test("a long list's row numbers: every one whole, the names in line, nothing cut at the narrowest panel or at 150 %", async ({ page }) => {
   test.setTimeout(120_000);

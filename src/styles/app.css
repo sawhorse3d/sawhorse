@@ -383,7 +383,8 @@ dialog.name-dialog::backdrop{background:#0003}
   .print-report table{width:100%;border-collapse:collapse;font:9.5pt "IBM Plex Mono",Consolas,monospace;font-variant-numeric:tabular-nums}
   .print-report th{font:600 8pt "IBM Plex Sans",Arial,sans-serif;text-transform:uppercase;letter-spacing:.04em;color:#444;text-align:left;border-bottom:1.2pt solid #000;padding:3pt 4pt}
   .print-report td{border-bottom:.4pt solid #bbb;padding:3pt 4pt;white-space:normal;color:#000;background:none}
-  .print-report .n{text-align:right}
+  /* A size stays on one line: "24 5/16" over two reads as 24, or as 5/16. */
+  .print-report .n{text-align:right;white-space:nowrap}
   .print-report tr{break-inside:avoid}
   .print-report ul{margin:0;padding-left:14pt}
   .print-report footer{margin-top:14pt;font-size:8.5pt;color:#555}
