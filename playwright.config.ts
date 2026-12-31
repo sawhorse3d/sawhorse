@@ -29,7 +29,9 @@ export default defineConfig({
   workers,
   use: {
     baseURL: `http://localhost:${port}`,
-    trace: "retain-on-failure",
+    // In CI only: it records every test and deletes the recording of each that passes, and on
+    // Windows the antivirus scans all of that. Here, run a failed test again with --trace on.
+    trace: process.env.CI ? "retain-on-failure" : "off",
   },
   projects: [
     { name: "chromium", testIgnore: TIMED, use: { ...devices["Desktop Chrome"], channel, viewport: { width: 1440, height: 900 } } },
