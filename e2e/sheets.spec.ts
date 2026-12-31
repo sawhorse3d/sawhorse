@@ -136,7 +136,8 @@ test("build a sheet of the bookshelf with every tool, edit it, undo, and save it
   await page.mouse.click(shelf[0] + 1, shelf[1] + 1);
   const textAt = await client(page, [5.25 * IN, 7.25 * IN]);
   await page.mouse.click(textAt[0], textAt[1]);
-  await page.getByRole("textbox", { name: "Label text" }).fill("Walnut, oil finish");
+  await expect(page.getByRole("textbox", { name: "Label text" })).toBeFocused();
+  await page.keyboard.type("Walnut, oil finish");
   await page.keyboard.press("Enter");
   await expect.poll(async () => texts(await render(page))).toContain("Walnut, oil finish");
 
@@ -584,6 +585,34 @@ test("a right-drag pans the paper, and on macOS a Control+drag does too; neither
     const b = await client(page, mid);
     expect(Math.hypot(b[0] - (a[0] - 120), b[1] - (a[1] + 50)), how).toBeLessThan(1);
     expect((await render(page))!.viewports, how).toHaveLength(0);
+  }
+});
+
+test("a label's text is typed right after the click that places it, no click in the box (#234)", async ({ page }) => {
+  await ready(page);
+  await sheetsMode(page);
+  await page.getByRole("button", { name: "Add a sheet", exact: true }).first().click();
+  await expect.poll(async () => (await render(page))?.size[0]).toBeCloseTo(11 * IN, 9);
+  const field = page.getByRole("textbox", { name: "Label text" });
+  // What it points at, where the text goes (the same spot: no leader), and how the words are kept.
+  const labels: { words: string; tip: P2; at: P2; by: "Enter" | "click" }[] = [
+    { words: "Glue this joint", tip: [2 * IN, 6 * IN], at: [4 * IN, 5 * IN], by: "Enter" },
+    { words: "Oil finish", tip: [7 * IN, 6 * IN], at: [7 * IN, 6 * IN], by: "Enter" },
+    { words: "Sand to 180", tip: [2 * IN, 3 * IN], at: [4 * IN, 2 * IN], by: "click" },
+  ];
+  for (const [n, l] of labels.entries()) {
+    await page.locator('.tool[data-sheet-tool="label"]').click();
+    await page.mouse.click(...(await client(page, l.tip)));
+    await expect(hint(page)).toContainText("Now click where the text goes");
+    await page.mouse.click(...(await client(page, l.at)));
+    await expect(field, l.words).toBeFocused();
+    await page.keyboard.type(l.words);
+    await expect(field).toHaveValue(l.words);
+    if (l.by === "Enter") await page.keyboard.press("Enter");
+    else await page.mouse.click(...(await client(page, [8 * IN, 4 * IN])));
+    await expect(field).toHaveCount(0);
+    await expect.poll(async () => (await render(page))!.items.map((i) => i.kind)).toEqual(Array(n + 1).fill("label"));
+    expect(texts(await render(page))).toContain(l.words);
   }
 });
 

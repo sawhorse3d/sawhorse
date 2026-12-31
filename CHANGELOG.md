@@ -4,6 +4,12 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (a label's text box on a drawing sheet, 2026-12-30)
+
+- **A label's text goes in the box as soon as it opens** ([#234](https://github.com/sawhorse3d/sawhorse/issues/234)). On a drawing sheet the second click of the Label tool opened the text box and then gave the focus back to the sheet, so what was typed was lost until a click inside the box.
+- In `src/sheets/SheetCanvas.tsx` a press on the sheet no longer moves the focus by itself: the sheet takes it on the pointer press, before the box opens.
+- Tests: `e2e/sheets.spec.ts` (1 new, and the bookshelf sheet's label is typed, where the test filled the box).
+
 ### Changed (the user guide, from idea to shop drawings, a pull request from @aramshaw, 2026-12-31)
 
 - **The user guide has an order of work, from a first box to a sheet for the bench** ([#233](https://github.com/sawhorse3d/sawhorse/pull/233), from @aramshaw; [#194](https://github.com/sawhorse3d/sawhorse/issues/194)). `docs/USER-GUIDE.md`, after Drawing sheets: the process in eight steps with the reason for each, then the same steps on one small cabinet with two drawers. It links to the sections on components, the cut list, tags, scenes, section planes and sheets, and "The first ten minutes" links to it.

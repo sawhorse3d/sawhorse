@@ -688,6 +688,11 @@ export const SheetCanvas = forwardRef<SheetCanvasHandle, SheetCanvasProps>(funct
       data-tool={tool}
       style={{ cursor }}
       onPointerDown={onPointerDown}
+      // The press that opens a label's text box must not then focus the sheet under it (#234):
+      // onPointerDown has given the sheet the focus already.
+      onMouseDown={(e) => {
+        if (!(e.target instanceof HTMLTextAreaElement)) e.preventDefault();
+      }}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerLeave={() => {
