@@ -35,6 +35,8 @@ If an operation can't be done (for example, erasing an edge would open a solid, 
 
 While Sawhorse takes longer than about a second over something (a large edit, such as an array of a large group, a save, or the cut list or nesting of a large model), the status line says "Working…" and how many seconds, and the cursor over the model shows busy. Both go when it is done, and the status line says what the step did. If you pick another tool meanwhile with its button, it is picked at once and the step's words show under its name when it is done; with its key, the tool is picked only when the step is done, and the status line then shows that tool's hint. A message with a button, such as an import's Cancel, stays as it is, with the busy cursor beside it. You can keep working meanwhile: what you do next waits for it. On a large model, the first move over it after a large edit can take a few seconds of its own, and the status line says "Working…" for that too.
 
+To plan a whole piece and draw it for the shop, see [From idea to shop drawings](#from-idea-to-shop-drawings), below.
+
 ## Navigating
 
 The left button belongs to the tool you are using; the middle button, the right button (Control+click on a Mac) and the wheel move the view, whatever the tool. Without a middle button (a laptop's trackpad), the Orbit tool and Option+drag (Alt+drag on Windows and Linux) orbit with the left button.
@@ -444,6 +446,62 @@ Every change on a sheet is one undo step, and sheets are saved in the `.shz`.
 **Scales on paper.** At 1:8 a 30 in cabinet is 3 3/4 in wide on the paper; at 1/4" = 1'-0" it is 5/8 in. A dimension on it still says 30". At 1:10 a 600 mm cabinet is 60 mm wide. The document's units (not the sheet's own) decide which scales the menu lists and which a new view and **Fit scale** pick; changing them never changes the scale of a view already on a sheet. A drawing too large for the smallest scale on the list gets 1 to a whole number that fits, such as 1:73.
 
 **The bookshelf on a sheet.** With the bookshelf above: put a section plane down its middle (with Section, hover a shelf 18 in from the end, press Right to stand the plane square to red, click), Reverse it if the wrong half is kept, go to the Right view, pick the Shop drawing style, add a scene and call it "Section A", then deactivate the cut. Switch to Sheets and add a sheet. With View, drag a tall frame on the left for the Front view (it comes in at 1:12, since 72 in at 1:8 would not fit on Letter), a wide one at the top right for Top (plan), set to 1:8, and a short one under it showing Section A, set to 1:4 and slid down to the toe kick with Alt+drag. Dimension the width (36") under the elevation, the height (72") beside it and a shelf spacing (17 1/4"); label a fixed shelf; drag a cut-list table under the section; fill in the title block. Save it as PDF: the dimensions are text in the file, at their true values.
+
+## From idea to shop drawings
+
+The sections above take one feature at a time. This one puts them in order, from a first idea to a drawing you can build from.
+
+### The process
+
+Furniture is built in stages, so model it in stages too. Set up this way, you can draw and build the drawers while the base is still undecided.
+
+1. **Block out the whole piece.** Draw one box at the overall size. It shows you the shape and the proportions before you spend time on the parts, and it gives you a space to build them in.
+2. **Make each board a component, and name it as you go.** The cut list uses these names, so "Drawer side" tells you what you are cutting and "Solid 7" does not. Draw matching boards once and copy them: copies are counted together, and a change to one changes them all.
+3. **Gather the components into packages.** A package is a group of components that you build as one job: a drawer's front, sides, back and bottom make the package "Drawer". Select them and make them one component. You can then move, copy, hide and draw the drawer as one thing.
+4. **Tag each package.** A tag hides or shows a package with one click, so you can draw the drawer without the carcass in the way.
+5. **Check the cut list.** Look for a missing board or a wrong size now, because it is easier to fix in the model than on a print.
+6. **Draw one package.** Hide the tags of the others and save a scene for each view you need. A scene remembers the view, which tags are hidden and which section planes cut, so work on a package whose tag is hidden does not show in this drawing. A new board with no tag does show, so make it inside its package. A scene does not remember which boards or packages you hid with the eye in the Outliner. Put the scenes on a sheet, then add the dimensions, the labels and the package's cut list.
+7. **Print it and build it.** Mark on the print what you change at the bench.
+8. **Put those changes into the model before you draw the next package.** The next package has to fit what you built, not what you planned. The cut list and most dimensions on your sheets follow the model, but a dimension placed on a section's cut does not (see [Drawing sheets](#drawing-sheets)). Then go back to step 6 for the next package.
+
+### The process on a small cabinet
+
+The cabinet is 18 in wide, 12 in deep and 20 in high, with two matching drawers on a 4 in base. It has three packages: Drawer, Carcass and Base. Sizes are in inches, so use a document in fractional inches. The numbers match the steps above.
+
+1. **Block out.** Press `R`, type `18, 12`, Enter. Press `P`, type `20`, Enter. Press Space, Ctrl+A, then Ctrl+G to group it, and hide the group with its eye in the Outliner.
+2. **Make the boards.** Start with the drawer front:
+   - Draw it: `R`, type `16 1/4, 3/4`, Enter, then `P`, type `7`, Enter. With nothing clicked, it starts at the origin.
+   - Name it: press Space, click the new solid in the Outliner, choose Edit > Make Component and type `Drawer front`.
+   - Move it up: `M`, click one of its corners, press the Up arrow, move the pointer up a little, type `4 7/8`, Enter. Then move it right the same way, with the Right arrow and `7/8`.
+
+   Make the other boards the same way. The Left arrow moves a board back. To copy a board, tap Ctrl after pressing `M`.
+
+   | Board | Draw | Push up | Move up | Move right | Move back | Then copy it |
+   |---|---|---|---|---|---|---|
+   | Drawer front | `16 1/4, 3/4` | `7` | `4 7/8` | `7/8` | | |
+   | Drawer side | `1/2, 10` | `6` | `5 3/8` | `1 3/8` | `3/4` | `14 3/4` right |
+   | Drawer back | `14 1/4, 1/2` | `6` | `5 3/8` | `1 7/8` | `10 1/4` | |
+   | Drawer bottom | `14 1/4, 9 1/2` | `1/4` | `5 3/8` | `1 7/8` | `3/4` | |
+   | Carcass side | `3/4, 12` | `16` | `4` | | | `17 1/4` right |
+   | Carcass shelf | `16 1/2, 12` | `3/4` | `4` | `3/4` | | `15 1/4` up |
+   | Base rail | `18, 3/4` | `4` | | | `2` | `8 1/2` back |
+
+3. **Make the packages.** In the Outliner, select the five drawer boards (Ctrl+click adds one) and make them a component called "Drawer" (see [Groups and components](#groups-and-components)). Copy it `7 1/4` up for the second drawer. Make the carcass boards "Carcass" and the rails "Base" the same way. Delete the block-out: the packages have replaced it.
+4. **Tag them.** Select everything, group it and name the group "Cabinet". Inside it, put each package on a tag of its own: Drawer, Carcass and Base (see [Tags](#tags)). Leave the Cabinet group untagged, because hiding its tag would hide everything in it.
+5. **Check.** The [cut list](#cut-list) has seven rows: four of Drawer side, and two of each of the others.
+6. **Draw the drawer.** Hide the Carcass and Base tags.
+   - Cut through the drawers from front to back: in the Iso view, with Section, hover a drawer front near its middle, press the Right arrow, tap Alt and click. Go to the Right view. If you do not see the cut, right-click the plane in the Outliner and choose **Reverse**. Save the scene as "Drawer section" (see [Section planes](#section-planes)).
+   - Deactivate the cut, go to the Front view and save the scene as "Drawer front view" (see [Scenes](#scenes)).
+   - Add a sheet with a view of each scene. In the front view, dimension the width and the height of a drawer front. In the section, label a joint. Then add a cut-list table with **Only what is shown** ticked (see [Drawing sheets](#drawing-sheets)).
+7. **Print it.** Go to the "Drawer front view" scene, so that the table lists only the drawer, then save the PDF and print it at 100%.
+8. **Update the model.** Say you planed 1/8 in off the top of both drawer fronts to make them fit. Go back to the model and the Iso view, double-click down to the top drawer's front, select its top face, press `P`, type `-1/8`, Enter. Both fronts change, and the sheet and its table now read 6 7/8 in.
+
+### Things that can surprise you
+
+- **Make Unique does not reach the parts inside.** The boards in a drawer are components too, and both drawers go on sharing them. Make one drawer unique and change its front, and both fronts still change. To change only one, open that drawer and make its front unique as well.
+- **A locked copy can still change.** The lock stops you opening, moving, exploding or deleting that copy, but a change made in an unlocked one still reaches it. To keep one as it is, make it and each part inside it unique, then lock it. The cut list then gives those parts rows of their own.
+- **A cut-list table follows the model, not the sheet's scenes.** With **Only what is shown** ticked, it lists what the 3D view shows now. If the carcass is showing, the drawer's sheet lists it. Go to one of the package's scenes before you save its PDF, and save each package's PDF on its own: **PDF, all sheets** gives every table the same parts.
+- **A new tag shows in scenes you saved before it.** Go to the scene, hide the tag, then right-click the scene's tab and choose **Update to this view**. Do this for each scene that should not show it.
 
 ## Plugins
 
