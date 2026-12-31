@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BrandMark } from "./glyphs";
+import { useDropFit, useFlyoutPlace } from "./inWindow";
 import { BAR_VIEWS, type ViewId } from "../viewport/camera";
 
 // "Plugins" (lane 11) sits after Tools: commands from enabled plugins, and managing them.
@@ -39,6 +40,17 @@ export interface TopBarProps {
   menus?: Partial<Record<string, MenuItem[]>>;
 }
 
+/** A submenu, beside its entry and inside the window. */
+function Flyout({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useFlyoutPlace(ref);
+  return (
+    <div className="drop sub" role="menu" aria-label={label} ref={ref}>
+      {children}
+    </div>
+  );
+}
+
 function Entry({ item: it, sub, setSub, close }: { item: MenuItem; sub: string | null; setSub: (s: string | null) => void; close: () => void }) {
   if (it === "-") return <hr />;
   if ("items" in it) {
@@ -54,11 +66,11 @@ function Entry({ item: it, sub, setSub, close }: { item: MenuItem; sub: string |
           <kbd aria-hidden="true">▸</kbd>
         </button>
         {isOpen ? (
-          <div className="drop sub" role="menu" aria-label={it.label}>
+          <Flyout label={it.label}>
             {it.items.map((x, k) => (
               <Entry key={k} item={x} sub={null} setSub={() => {}} close={close} />
             ))}
-          </div>
+          </Flyout>
         ) : null}
       </span>
     );
@@ -89,6 +101,8 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
   const [open, setOpen] = useState<string | null>(null);
   const [sub, setSub] = useState<string | null>(null);
   const navRef = useRef<HTMLElement>(null);
+  const dropRef = useRef<HTMLDivElement>(null);
+  useDropFit(dropRef, open !== null);
 
   useEffect(() => setSub(null), [open]);
 
@@ -134,7 +148,7 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
                 {m}
               </button>
               {open === m ? (
-                <div className="drop" role="menu" aria-label={m}>
+                <div className="drop" role="menu" aria-label={m} ref={dropRef}>
                   {items.map((it, i) => (
                     <Entry key={i} item={it} sub={sub} setSub={setSub} close={() => setOpen(null)} />
                   ))}

@@ -35,8 +35,9 @@
 /* ---- Interface size and high contrast (#205): per-viewer overrides of the mock above ----
    Both are set on <html> by src/lib/a11y.ts from Edit > Settings… > Display:
    data-ui-scale="125" / "150" and data-contrast="high". No attribute (or "100") is the
-   approved mock unchanged; --ui-scale is 1 for the default. Everything that was a fixed px size in app.css is sized through --ui-scale so
-   the icons, labels and the rail grow together. */
+   approved mock unchanged; --ui-scale is 1 for the default. app.css and
+   drawings.css size text, icons, the rail, menus and dialogs through it, so they grow
+   together; gaps, borders and the side panel's width keep their px. */
 :root{ --ui-scale:1 }
 :root[data-ui-scale="125"]{ --ui-scale:1.25 }
 :root[data-ui-scale="150"]{ --ui-scale:1.5 }

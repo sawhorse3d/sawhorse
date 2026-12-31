@@ -15,6 +15,7 @@
 //   Delete): keys inside stop at the dialog, and a key that lands outside it is stopped
 //   before the app hears it.
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useDialogFit } from "./inWindow";
 
 export interface ModalProps {
   /** The dialog's name, for a screen reader. */
@@ -72,6 +73,8 @@ export function Modal({ label, labelledBy, className, onCancel, children }: Moda
       if (before?.isConnected) before.focus();
     };
   }, []);
+
+  useDialogFit(ref);
 
   // Held inside: after any render that took away what had the focus.
   useEffect(() => {

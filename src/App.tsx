@@ -58,6 +58,7 @@ import { ArcTool } from "./tools/arc";
 import { DimensionTool, TapeTool } from "./tools/tape";
 import { annotationView } from "./lib/annotations";
 import { InferenceMemory, kernelResolver, ToolDriver, type Resolver } from "./tools/driver";
+import { uiScale } from "./lib/a11y";
 import { estimatedLabelSize } from "./lib/dimPick";
 import { menuTarget, ViewMenu, viewMenuItems, type ViewMenuTarget } from "./components/ViewMenu";
 import { noticeMessage, StartupNotice } from "./components/StartupNotice";
@@ -325,20 +326,23 @@ interface RememberedStep {
 
 /** The box a dimension's number is drawn in, in pixels (#129): measured from a number the
  * view shows with the same text (`.vlabel.dim`, src/styles/app.css), else estimated from the
- * label style. Cached by text, since a label's size depends on nothing else. */
+ * label style. Cached by text and interface size, since a label's size depends on nothing
+ * else. */
 const dimLabelSizes = new Map<string, [number, number]>();
 function dimLabelSize(text: string): [number, number] {
-  const known = dimLabelSizes.get(text);
+  const k = uiScale();
+  const key = `${k}|${text}`;
+  const known = dimLabelSizes.get(key);
   if (known) return known;
   for (const el of document.querySelectorAll<HTMLElement>(".vp .vlabel.dim")) {
     if (el.textContent === text && el.offsetWidth > 0) {
       const size: [number, number] = [el.offsetWidth, el.offsetHeight];
       if (dimLabelSizes.size > 500) dimLabelSizes.clear();
-      dimLabelSizes.set(text, size);
+      dimLabelSizes.set(key, size);
       return size;
     }
   }
-  return estimatedLabelSize(text);
+  return estimatedLabelSize(text, k);
 }
 
 /** #203: what is said when the kernel stopped and the model could not be rebuilt, on the

@@ -11,6 +11,8 @@ import type { CutList, CutRow, Grain, Nesting, Rounding } from "../kernel/types"
 import { glueNote } from "../nesting/format";
 import { BOARD_FEET_NOTE, formatSteps, geometryNote, listStyle, materialText, nominalText, rowNotes, ROUNDINGS, scopeNote, sizeUnit, summary, UNCOUNTED_NOTES, type RoundingChoice } from "../cutlist/format";
 import { nameRuns, sizeChars, sizePieces } from "../cutlist/wrap";
+import { uiScale } from "../lib/a11y";
+import { useDialogFit, useMenuPlace } from "./inWindow";
 
 export interface CutListPaneProps {
   list: CutList | null;
@@ -230,6 +232,7 @@ export function CutListPane(p: CutListPaneProps) {
   /** Where a Shift-click range starts: the last row clicked without Shift. */
   const [anchor, setAnchor] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuAt = useMenuPlace(menuRef, menu);
   useEffect(() => {
     if (!menu) return;
     const close = (e: Event) => {
@@ -284,7 +287,8 @@ export function CutListPane(p: CutListPaneProps) {
   const [fit, setFit] = useState<{ stack: boolean; mat: number | null }>({ stack: false, mat: null });
   const fitRef = useRef(fit);
   fitRef.current = fit;
-  // The width and contents where one line did not fit: two lines there, until either changes.
+  // The width, interface size and contents where one line did not fit: two lines there, until
+  // one of them changes.
   const forced = useRef<string | null>(null);
   const contentKey = `${widths.join(",")}|${rowCount}|${shown}|${list?.rows.map((x) => x.name.length).join(",") ?? ""}`;
   const keyRef = useRef(contentKey);
@@ -302,7 +306,7 @@ export function CutListPane(p: CutListPaneProps) {
       fitRef.current = next;
       setFit(next);
     };
-    const key = `${panel}|${keyRef.current}`;
+    const key = `${panel}|${uiScale()}|${keyRef.current}`;
     if (panel < STACK_BELOW || forced.current === key) return set({ stack: true, mat: null });
     // Lay it out on one line first (measured again once it is), then check that it fits.
     if (cur.stack) return set({ stack: false, mat: null });
@@ -591,7 +595,7 @@ export function CutListPane(p: CutListPaneProps) {
       </p>
       {p.nesting}
       {menu ? (
-        <div className="ctxmenu" ref={menuRef} role="menu" aria-label={`Cut list: ${partsLabel(menu.rows)}`} style={{ left: menu.x, top: menu.y }}>
+        <div className="ctxmenu" ref={menuRef} role="menu" aria-label={`Cut list: ${partsLabel(menu.rows)}`} style={menuAt}>
           <div className="ctxtitle" title={menu.rows.map((r) => r.name).join(", ")}>
             {menu.rows.length === 1 ? menu.rows[0].name : `${menu.rows.length} parts: ${menu.rows.map((r) => r.name).join(", ")}`}
           </div>
@@ -673,6 +677,7 @@ export function CutListPane(p: CutListPaneProps) {
 }
 
 function StockDialog({ rows, material, kind: initial, onClose, onOk }: { rows: CutRow[]; material: string | null; kind: "auto" | "lumber" | "sheet"; onClose: () => void; onOk: (stock: string | null, sheet: boolean | null) => void }) {
+  const ref = useDialogFit(useRef<HTMLElement>(null));
   const [v, setV] = useState(material ?? "");
   const [kind, setKind] = useState<"auto" | "lumber" | "sheet">(initial);
   const ok = () => {
@@ -682,7 +687,7 @@ function StockDialog({ rows, material, kind: initial, onClose, onOk }: { rows: C
   };
   const who = partsLabel(rows);
   return (
-    <section className="name-dialog" role="dialog" aria-label={`Stock for ${who}`}>
+    <section ref={ref} className="name-dialog" role="dialog" aria-label={`Stock for ${who}`}>
       <header>
         <b>Stock for {who}</b>
         {rows.length > 1 ? <small title={rows.map((r) => r.name).join(", ")}>{rows.map((r) => r.name).join(", ")}</small> : null}

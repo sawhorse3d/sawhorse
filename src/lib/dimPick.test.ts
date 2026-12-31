@@ -132,6 +132,10 @@ describe("dimensionAt", () => {
   it("estimates the box from the label style when nothing measured it", () => {
     expect(estimatedLabelSize("24")).toEqual([2 * 6.6 + 12, 17]);
   });
+
+  it("estimates the number's size as large as the interface is drawn (#205)", () => {
+    expect(estimatedLabelSize("24", 1.5)).toEqual([2 * 6.6 * 1.5 + 12, 13 * 1.5 + 4]);
+  });
 });
 
 describe("withDimension: what wins", () => {

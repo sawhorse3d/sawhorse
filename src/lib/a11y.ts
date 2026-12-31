@@ -38,6 +38,12 @@ export function loadContrast(): Contrast {
   return "normal";
 }
 
+/** How many times larger than the mock the interface is drawn now (1, 1.25 or 1.5), for the
+ * few sizes worked out in script; the stylesheets have it as --ui-scale. */
+export function uiScale(): number {
+  return typeof document === "undefined" ? 1 : Number(document.documentElement.dataset.uiScale ?? 100) / 100;
+}
+
 /** Write both settings on <html>; the stylesheets do the rest. */
 export function applyA11y(scale: UiScale, contrast: Contrast): void {
   const root = document.documentElement;

@@ -84,11 +84,12 @@ textarea{width:100%;min-height:54px;resize:vertical;border:1px solid var(--line)
 .vcb .hint{color:var(--muted);flex:1;min-width:160px}
 .vcb .hint b{color:var(--fg);font-weight:500}
 .vcb label{display:flex;align-items:center;gap:8px;font-family:var(--display);font-weight:600;font-size:calc(14px * var(--ui-scale));letter-spacing:.03em;text-transform:uppercase;color:var(--muted)}
-.vcb input{width:120px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg);font:calc(13px * var(--ui-scale)) var(--mono);text-align:right}
+.vcb input{width:calc(120px * var(--ui-scale));padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg);font:calc(13px * var(--ui-scale)) var(--mono);text-align:right}
 .vcb input:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
 .vcb .units{font:calc(11px * var(--ui-scale)) var(--mono);color:var(--muted)}
 
-.legend{position:absolute;left:10px;bottom:8px;display:flex;gap:10px;font:calc(10px * var(--ui-scale)) var(--mono);color:var(--muted);flex-wrap:wrap}
+/* Never as far right as the axes' key (.vp .axes, 30 characters): it takes a second line first. */
+.legend{position:absolute;left:10px;bottom:8px;max-width:calc(100% - 30px - 182px * var(--ui-scale));display:flex;gap:10px;font:calc(10px * var(--ui-scale)) var(--mono);color:var(--muted);flex-wrap:wrap}
 .legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:-1px}
 
 @media (max-width:860px){
@@ -114,10 +115,10 @@ textarea{width:100%;min-height:54px;resize:vertical;border:1px solid var(--line)
 .unit-picker button:hover,.unit-picker button:focus-visible{background:var(--rail);outline:none}
 .unit-picker button[aria-checked="true"]{color:var(--accent)}
 .unit-picker kbd{font:calc(11px * var(--ui-scale)) var(--mono);color:var(--muted)}
-.units-hint{position:absolute;right:0;bottom:calc(100% + 56px);z-index:25;width:min(340px,calc(100vw - 32px));display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--accent);border-radius:8px;background:var(--panel);color:var(--fg);font:calc(12.5px * var(--ui-scale)) / 1.4 var(--body);text-transform:none;letter-spacing:0;box-shadow:0 2px 10px color-mix(in srgb,var(--fg) 14%,transparent)}
+.units-hint{position:absolute;right:0;bottom:calc(100% + 56px * var(--ui-scale));z-index:25;width:min(340px,calc(100vw - 32px));display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--accent);border-radius:8px;background:var(--panel);color:var(--fg);font:calc(12.5px * var(--ui-scale)) / 1.4 var(--body);text-transform:none;letter-spacing:0;box-shadow:0 2px 10px color-mix(in srgb,var(--fg) 14%,transparent)}
 .units-hint button{align-self:flex-end;padding:3px 10px;border:1px solid var(--accent);border-radius:4px;color:var(--accent);background:var(--bg);font:calc(12px * var(--ui-scale)) var(--body)}
 .units-hint button:hover{background:var(--accent);color:var(--accent-ink)}
-/* The hint sits clear of the demo banner's band (centred, bottom 52px, which the chip's column crosses at every width). */
+/* The hint sits clear of the demo banner's band (centred, bottom 52px at 100 %, which the chip's column crosses at every width). */
 .vcb .hint.err b{color:var(--warn)}
 .vp .hud span.err{color:var(--warn)}
 .vp .tip[hidden]{display:none}
@@ -146,7 +147,11 @@ textarea{width:100%;min-height:54px;resize:vertical;border:1px solid var(--line)
 .menu .drop hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
 .menu .drop .subwrap{position:relative;display:flex;flex-direction:column}
 .menu .drop .subwrap>button{width:100%}
-.menu .drop.sub{top:-5px;left:100%;margin:0 0 0 2px;min-width:250px}
+/* A menu taller than the room below its title (src/components/inWindow.ts gives it its height). */
+.menu .drop[data-tall]{overflow:hidden scroll;overscroll-behavior:contain}
+/* Fixed to the window and put beside its entry by src/components/inWindow.ts: laid out in the
+   menu, it would be cut off by a menu that scrolls. */
+.menu .drop.sub{position:fixed;margin:0;width:min-content;min-width:calc(250px * var(--ui-scale))}
 .menu .drop button:disabled{color:var(--muted);cursor:default;background:none}
 .menu button[aria-expanded="true"]{background:var(--rail);color:var(--fg)}
 /* Viewport overlays never swallow pointer events meant for the canvas (window selection can start under them). */
@@ -172,7 +177,7 @@ textarea{width:100%;min-height:54px;resize:vertical;border:1px solid var(--line)
 /* Files (lane 6): drop target, import report. */
 .app.dropping .vp{outline:2px dashed var(--sel);outline-offset:-6px}
 .drop-hint{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:40;pointer-events:none;padding:14px 18px;border-radius:8px;background:var(--panel);border:1px solid var(--line);box-shadow:0 10px 30px #0003;font-size:calc(13px * var(--ui-scale));color:var(--fg);max-width:420px;text-align:center}
-.import-report{position:fixed;left:68px;bottom:64px;z-index:30;width:min(440px,calc(100vw - 32px));max-height:40vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0002;font-size:calc(12px * var(--ui-scale));color:var(--fg)}
+.import-report{position:fixed;left:calc(56px * var(--ui-scale) + 12px);bottom:calc(64px * var(--ui-scale));z-index:30;width:min(440px,calc(100vw - 32px));max-height:40vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0002;font-size:calc(12px * var(--ui-scale));color:var(--fg)}
 .import-report header{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line)}
 .import-report header button{border:0;background:none;color:var(--muted);font-size:calc(16px * var(--ui-scale));line-height:1;cursor:pointer;padding:0 2px}
 .import-report ul{margin:0;padding:6px 10px 8px 26px}
@@ -236,7 +241,8 @@ button.chip:hover{border-color:var(--accent)}
 .pg{flex:0 0 auto;vertical-align:-2px;width:calc(14px * var(--ui-scale));height:calc(14px * var(--ui-scale))}
 .btn .pg{margin-right:2px}
 .pane .placeholder{font-size:calc(13px * var(--ui-scale));line-height:1.45;padding:10px;border:1px dashed var(--line);border-radius:6px;color:var(--fg);background:var(--bg)}
-.ctxmenu{position:fixed;z-index:40;min-width:200px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px;box-shadow:0 6px 18px #0002;display:flex;flex-direction:column;font-size:calc(13px * var(--ui-scale))}
+.ctxmenu{position:fixed;z-index:40;min-width:200px;width:max-content;max-width:100vw;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px;box-shadow:0 6px 18px #0002;display:flex;flex-direction:column;font-size:calc(13px * var(--ui-scale))}
+.ctxmenu[data-tall]{overflow:hidden scroll;overscroll-behavior:contain}
 .ctxmenu button{display:flex;justify-content:space-between;gap:16px;text-align:left;padding:5px 8px;border-radius:4px;color:var(--fg);background:none;border:0}
 .ctxmenu button:hover:not(:disabled){background:var(--rail)}
 .ctxmenu button:disabled{color:var(--muted);cursor:default}
@@ -258,8 +264,18 @@ button.chip:hover{border-color:var(--accent)}
 .scenes button[role="tab"][aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
 .scenes .scene-add{display:inline-flex;align-items:center;gap:4px;padding:3px 7px}
 .scenes input.rename{font:calc(12px * var(--ui-scale)) var(--mono);width:110px;padding:2px 5px;border:1px solid var(--accent);border-radius:4px;background:var(--bg);color:var(--fg)}
-.name-dialog{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);z-index:45;width:min(calc(340px * var(--ui-scale)),calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0003;padding:calc(10px * var(--ui-scale)) calc(12px * var(--ui-scale));font-size:calc(13px * var(--ui-scale))}
+/* Centred on a line 30 % down the window, and never higher than 16 px from its top: a dialog
+   too tall for that starts there, and scrolls inside when it is taller than the window. */
+.name-dialog{position:fixed;left:50%;top:30%;transform:translate(-50%,max(-50%,16px - 30vh));z-index:45;width:min(calc(340px * var(--ui-scale)),calc(100vw - 32px));max-height:calc(100vh - 32px);background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0003;padding:calc(10px * var(--ui-scale)) calc(12px * var(--ui-scale));font-size:calc(13px * var(--ui-scale))}
 .name-dialog header{margin-bottom:8px}
+/* A dialog with more in it than the window has room for (src/components/inWindow.ts): its
+   title and its buttons stay in sight while the rest scrolls. Their shadows cover the dialog's
+   padding, where what scrolls would show past them. */
+.name-dialog[data-tall]{overflow:hidden auto;overscroll-behavior:contain}
+.name-dialog[data-tall] header,.name-dialog[data-tall] .btnrow{position:sticky;z-index:1;background:var(--panel)}
+.name-dialog[data-tall] header{top:0;max-height:40vh;overflow:auto;box-shadow:0 calc(-10px * var(--ui-scale)) 0 var(--panel)}
+.name-dialog[data-tall] .btnrow{bottom:0;box-shadow:0 calc(10px * var(--ui-scale)) 0 var(--panel)}
+.name-dialog[data-tall] .btnrow + .note{position:relative;z-index:1}
 .name-dialog label{display:flex;flex-direction:column;gap:4px;color:var(--muted);font-size:calc(11px * var(--ui-scale))}
 .name-dialog input{font:calc(13px * var(--ui-scale)) var(--body);padding:5px 7px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--fg)}
 .name-dialog input:focus{outline:2px solid var(--accent);outline-offset:-1px}
@@ -305,7 +321,7 @@ dialog.name-dialog::backdrop{background:#0003}
 .cutlist table.fit td.part small .sep{white-space:nowrap}
 .cutlist table.fit td.part .name,.cutlist table.fit td.mat{font-family:var(--body);font-size:calc(11.5px * var(--ui-scale))}
 .cutlist table tbody tr.menu td{background:color-mix(in srgb,var(--accent) 12%,transparent);box-shadow:inset 0 1px 0 var(--accent),inset 0 -1px 0 var(--accent)}
-.ctxtitle{font:600 calc(12px * var(--ui-scale)) var(--body);color:var(--muted);padding:4px 8px 5px;border-bottom:1px solid var(--line);margin:0 0 3px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ctxtitle{font:600 calc(12px * var(--ui-scale)) var(--body);color:var(--muted);padding:4px 8px 5px;border-bottom:1px solid var(--line);margin:0 0 3px;max-width:calc(260px * var(--ui-scale));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cutlist th,.cutlist td{padding:5px 3px}
 .cutlist th{font-size:calc(10px * var(--ui-scale));letter-spacing:.02em}
 .cutlist th:first-child,.cutlist td:first-child{padding-left:4px}
@@ -373,7 +389,7 @@ dialog.name-dialog::backdrop{background:#0003}
 .nest-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
 .nest-head h4{margin:0;font-family:var(--display);font-weight:600;font-size:calc(14px * var(--ui-scale));letter-spacing:.03em;text-transform:uppercase}
 .nest-head .btn{padding:3px 8px;font-size:calc(12px * var(--ui-scale))}
-.nest-controls input{width:62px;font:calc(12px * var(--ui-scale)) var(--mono);padding:2px 4px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg);text-align:right}
+.nest-controls input{width:calc(62px * var(--ui-scale));font:calc(12px * var(--ui-scale)) var(--mono);padding:2px 4px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg);text-align:right}
 .nest-controls label.err input{border-color:var(--warn);outline:1px solid var(--warn)}
 .nest-body.busy,.nest-note.busy{opacity:.6;transition:opacity .15s .1s}
 .nest-sum{grid-template-columns:1fr 1fr}
@@ -401,7 +417,7 @@ dialog.name-dialog::backdrop{background:#0003}
 .nest-cuts li{margin:1px 0}
 .nest-parts{list-style:none;margin:4px 0;padding:0;font-family:var(--mono);font-size:calc(11px * var(--ui-scale))}
 .linkish{border:0;background:none;padding:0 2px;color:var(--accent);font:inherit;font-size:calc(11.5px * var(--ui-scale));cursor:pointer;text-decoration:underline;text-underline-offset:2px}
-.stock-dialog{width:min(calc(560px * var(--ui-scale)),calc(100vw - 32px));top:50%;max-height:calc(100vh - 48px);overflow:auto}
+.stock-dialog{width:min(calc(560px * var(--ui-scale)),calc(100vw - 32px));top:50%;transform:translate(-50%,-50%);max-height:calc(100vh - 48px)}
 .stock-dialog header small{color:var(--muted)}
 .stock-dialog h5{margin:10px 0 4px;font-family:var(--display);font-weight:600;font-size:calc(13px * var(--ui-scale));letter-spacing:.03em;text-transform:uppercase;color:var(--muted)}
 .stock-dialog table{font-family:var(--body);font-size:calc(12px * var(--ui-scale))}
@@ -412,18 +428,20 @@ dialog.name-dialog::backdrop{background:#0003}
 .stock-dialog .stock-list{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:6px}
 .stock-dialog .stock-form{display:flex;flex-wrap:wrap;gap:8px}
 .stock-dialog .stock-form label + label{margin-top:0}
-.stock-dialog .stock-form input{width:84px}
-.stock-dialog .stock-form input[aria-label="Name"]{width:200px}
+.stock-dialog .stock-form input{width:calc(84px * var(--ui-scale))}
+.stock-dialog .stock-form input[aria-label="Name"]{width:calc(200px * var(--ui-scale))}
 .stock-dialog select{font:calc(12px * var(--ui-scale)) var(--body);padding:3px 5px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg);max-width:100%}
 
 /* Lane 14: the browser demo's notice (only in the build served at /app/). Floats over the
    bottom of the viewport; never part of the grid, so the layout is the desktop app's. */
-.demo-banner{position:fixed;left:50%;bottom:52px;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 32px);padding:6px 6px 6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--fg);font-size:calc(12px * var(--ui-scale));box-shadow:0 2px 10px color-mix(in srgb,var(--fg) 14%,transparent)}
+.demo-banner{position:fixed;left:50%;bottom:calc(52px * var(--ui-scale));transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 32px);padding:6px 6px 6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--fg);font-size:calc(12px * var(--ui-scale));box-shadow:0 2px 10px color-mix(in srgb,var(--fg) 14%,transparent)}
 .demo-banner b{font-family:var(--display);font-weight:600;font-size:calc(13px * var(--ui-scale));letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
 .demo-banner span{color:var(--muted)}
 .demo-banner a{color:var(--accent);font-weight:500;white-space:nowrap}
 .demo-banner button{width:24px;height:24px;border-radius:50%;font-size:calc(16px * var(--ui-scale));line-height:1;color:var(--muted)}
 .demo-banner button:hover{background:var(--rail);color:var(--fg)}
+/* At 125 and 150 % half the window, which is all "left:50%" leaves it, is too narrow for one line. */
+:root[data-ui-scale] .demo-banner{width:max-content}
 @media (max-width:640px){ .demo-banner{flex-wrap:wrap;border-radius:10px;bottom:12px} .demo-banner span{flex-basis:100%;order:3} }
 
 /* ---- Lane 10: the Materials and Styles panes, texture handles ---- */
@@ -432,7 +450,7 @@ dialog.name-dialog::backdrop{background:#0003}
 .mat-active{display:flex;gap:10px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
 .mat-active b{display:block;font-size:calc(13px * var(--ui-scale))}
 .mat-active small{color:var(--muted);font-size:calc(11px * var(--ui-scale));line-height:1.3;display:block}
-.mat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(62px,1fr));gap:6px}
+.mat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(62px * var(--ui-scale)),1fr));gap:6px}
 .mat-grid .mat{display:flex;flex-direction:column;align-items:center;gap:3px;padding:4px 2px;border-radius:6px;border:1px solid transparent;min-width:0}
 .mat-grid .mat span:last-child{font-size:calc(10.5px * var(--ui-scale));line-height:1.15;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .mat-grid .mat:hover{background:var(--rail)}
@@ -454,7 +472,7 @@ dialog.name-dialog::backdrop{background:#0003}
 .mat-edit .note{grid-column:1 / -1}
 .note.err{color:#b8432f}
 .styles .presets{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px}
-.styles .presets button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 2px;border:1px solid var(--line);border-radius:6px;font-size:calc(11px * var(--ui-scale))}
+.styles .presets button{text-align:center;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 2px;border:1px solid var(--line);border-radius:6px;font-size:calc(11px * var(--ui-scale))}
 .styles .presets button[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
 .preset-chip{width:38px;height:22px;border-radius:3px;border:1px solid var(--edge);background:linear-gradient(135deg,#d9c2a0 0 50%,#b48a5a 50%)}
 .preset-chip.face-hidden_line{background:#faf8f1}
@@ -468,7 +486,7 @@ dialog.name-dialog::backdrop{background:#0003}
 .shadows{display:flex;flex-direction:column;gap:6px}
 .shadows .date-row{display:flex;gap:6px;align-items:flex-end}
 .shadows .date-row label{display:flex;flex-direction:column;font-size:calc(11px * var(--ui-scale));color:var(--muted)}
-.shadows select{padding:2px 5px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg)}
+.shadows select{font-size:calc(13.3333px * var(--ui-scale));padding:2px 5px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg)}
 .slider{display:flex;flex-direction:column;gap:1px;font-size:calc(11px * var(--ui-scale));color:var(--muted)}
 .slider b{color:var(--fg);font-weight:500;font-family:var(--mono)}
 .slider input{width:100%}
@@ -547,7 +565,7 @@ dialog.name-dialog::backdrop{background:#0003}
 :root[data-contrast="high"] :focus-visible { outline-width: 3px }
 /* The Settings dialog is centred vertically: at 150 % its content is taller than the 30 %
    anchor allows, and it would open partly above the window. */
-.settings-dialog{top:50%}
+.settings-dialog{top:50%;transform:translate(-50%,-50%)}
 /* High contrast: the key cap on a tool button is a shortcut, not decoration; keep it at full
    strength instead of the 60 % the mock gives it. */
 :root[data-contrast="high"] .tool kbd{opacity:1}

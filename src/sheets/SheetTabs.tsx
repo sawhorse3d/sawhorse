@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SheetRow } from "../kernel/sheetTypes";
 import { PanelGlyph } from "../components/glyphs";
+import { useMenuPlace } from "../components/inWindow";
 
 export type WorkMode = "model" | "sheets";
 
@@ -35,6 +36,7 @@ export function SheetTabs({ lead, sheets, active, onGo, onAdd, onRename, onMove,
   const [menu, setMenu] = useState<{ id: number; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<number | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const menuAt = useMenuPlace(ref, menu);
   useEffect(() => {
     if (!menu) return;
     const close = (e: Event) => {
@@ -106,7 +108,7 @@ export function SheetTabs({ lead, sheets, active, onGo, onAdd, onRename, onMove,
         {sheets.length ? null : <span>Sheet</span>}
       </button>
       {menu ? (
-        <div className="ctxmenu" ref={ref} role="menu" aria-label="Sheet" style={{ left: menu.x, top: menu.y }}>
+        <div className="ctxmenu" ref={ref} role="menu" aria-label="Sheet" style={menuAt}>
           <button
             type="button"
             role="menuitem"

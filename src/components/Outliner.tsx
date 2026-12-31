@@ -12,6 +12,7 @@ import { selectionLookup } from "../lib/entities";
 import { DRAG_PX } from "../lib/gesture";
 import { canMakeUnique, chain, graphOf } from "../lib/scope";
 import { PanelGlyph } from "./glyphs";
+import { useMenuPlace } from "./inWindow";
 
 export type OutlinerAction =
   | "edit"
@@ -289,6 +290,7 @@ export function Outliner({ state, selection, onSelect, onAction, onRename, onMov
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuAt = useMenuPlace(menuRef, menu);
 
   useEffect(() => {
     if (!menu) return;
@@ -590,7 +592,7 @@ export function Outliner({ state, selection, onSelect, onAction, onRename, onMov
         </div>
       ) : null}
       {m ? (
-        <div className="ctxmenu" ref={menuRef} role="menu" aria-label="Outliner actions" style={{ left: m.x, top: m.y }}>
+        <div className="ctxmenu" ref={menuRef} role="menu" aria-label="Outliner actions" style={menuAt}>
           {sectionRow ? (
             <>
               <button type="button" role="menuitem" onClick={() => act(sectionRow.active ? "deactivate" : "activate")}>

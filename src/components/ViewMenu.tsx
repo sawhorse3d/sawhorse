@@ -6,9 +6,10 @@
 // Group / Component is added. Escape, a press outside it, the wheel, the window losing focus
 // or resized, or a choice closes it (and the app closes it when the model, the selection or
 // the tool changes under it).
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { Entity } from "../kernel/types";
 import { isMacControlClick } from "../lib/platform";
+import { useMenuPlace } from "./inWindow";
 import type { MenuItem } from "./TopBar";
 
 /** What a right-click in the view was on: a solid, group or component (or part of one); one
@@ -98,15 +99,9 @@ export interface ViewMenuProps {
 
 export function ViewMenu({ x, y, items, onClose, view }: ViewMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const [at, setAt] = useState({ left: x, top: y });
   // Kept inside the window: a right-click near the right or bottom edge opens it to the left
   // or above.
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    setAt({ left: Math.max(0, Math.min(x, window.innerWidth - r.width)), top: Math.max(0, Math.min(y, window.innerHeight - r.height)) });
-  }, [x, y]);
+  const at = useMenuPlace(ref, { x, y });
   useEffect(() => {
     const away = (e: Event) => {
       if (ref.current && e.target instanceof Node && ref.current.contains(e.target)) return;

@@ -1,11 +1,12 @@
 // The Stock dialog (lane 9): which stock each material's parts come from, and the library of
 // sheets and boards itself (add, edit, delete, back to the built-in set). Every change is a
 // kernel op (one undo step each), saved with the model; the nesting follows at once.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { StockDef, StockGrain, StockKind, StockLibrary } from "../kernel/types";
 import { parseLength, type UnitSystem } from "../lib/units";
 import { builtInStockText, fineU, len, lenU, standardActual, stockSize, type Units } from "../nesting/format";
 import { stockSetOf } from "../lib/stockSet";
+import { useDialogFit } from "./inWindow";
 
 export interface StockDialogProps {
   library: StockLibrary;
@@ -53,6 +54,7 @@ function defaultOf(lib: StockLibrary, material: string): string | null {
 
 export function StockDialog(p: StockDialogProps) {
   const lib = p.library;
+  const ref = useDialogFit(useRef<HTMLElement>(null));
   const [draft, setDraft] = useState<Draft>(() => emptyFor(p.units));
   const [editing, setEditing] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -125,6 +127,7 @@ export function StockDialog(p: StockDialogProps) {
   );
   return (
     <section
+      ref={ref}
       className="name-dialog stock-dialog"
       role="dialog"
       aria-label="Stock"

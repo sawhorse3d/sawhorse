@@ -4,7 +4,7 @@
 // #205: the interface scale and a high-contrast palette, for older users and for people who
 // do not see sharply. Both are per-device and kept in localStorage via src/lib/a11y.ts; the
 // stylesheets read the attributes they set on <html>.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { checkServiceUrl, gateLine, type GateStatus } from "../credits/gate";
 import {
   applyA11y,
@@ -17,6 +17,7 @@ import {
   type Contrast,
   type UiScale,
 } from "../lib/a11y";
+import { useDialogFit } from "./inWindow";
 
 export interface SettingsDialogProps {
   url: string | null;
@@ -27,6 +28,7 @@ export interface SettingsDialogProps {
 }
 
 export function SettingsDialog({ url, status, onUrl, onRecheck, onClose }: SettingsDialogProps) {
+  const ref = useDialogFit(useRef<HTMLElement>(null));
   const [text, setText] = useState(url ?? "");
   const [err, setErr] = useState<string | null>(null);
   const [scale, setScale] = useState<UiScale>(() => loadUiScale());
@@ -61,6 +63,7 @@ export function SettingsDialog({ url, status, onUrl, onRecheck, onClose }: Setti
   };
   return (
     <section
+      ref={ref}
       className="name-dialog settings-dialog"
       role="dialog"
       aria-label="Settings"

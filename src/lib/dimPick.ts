@@ -169,6 +169,6 @@ export function withDimension(picked: Picked | null, hit: DimHit | null): Picked
 
 /** A number's box for its text when nothing can measure it: the viewport's label style
  * (11 px monospace, 1 px by 5 px padding, a 1 px border). */
-export function estimatedLabelSize(text: string): [number, number] {
-  return [text.length * 6.6 + 12, 17];
+export function estimatedLabelSize(text: string, scale = 1): [number, number] {
+  return [text.length * 6.6 * scale + 12, 13 * scale + 4];
 }

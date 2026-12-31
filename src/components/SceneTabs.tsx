@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SceneDef } from "../kernel/types";
 import { PanelGlyph } from "./glyphs";
+import { useMenuPlace } from "./inWindow";
 
 export interface SceneTabsProps {
   scenes: SceneDef[];
@@ -23,6 +24,7 @@ export function SceneTabs({ scenes, active, onGo, onAdd, onUpdate, onRename, onD
   const [menu, setMenu] = useState<{ name: string; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const menuAt = useMenuPlace(ref, menu);
   useEffect(() => {
     if (!menu) return;
     const close = (e: Event) => {
@@ -91,7 +93,7 @@ export function SceneTabs({ scenes, active, onGo, onAdd, onUpdate, onRename, onD
         {scenes.length ? null : <span>Scene</span>}
       </button>
       {menu ? (
-        <div className="ctxmenu" ref={ref} role="menu" aria-label={`Scene ${menu.name}`} style={{ left: menu.x, top: menu.y }}>
+        <div className="ctxmenu" ref={ref} role="menu" aria-label={`Scene ${menu.name}`} style={menuAt}>
           <button
             type="button"
             role="menuitem"
