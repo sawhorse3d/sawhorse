@@ -12,6 +12,10 @@
 // faces, edges or points of one solid selected, Scale scales that part (a tapered leg is
 // its bottom face scaled about its centre).
 //
+// With nothing selected, the box keeps its shape while the pointer is on one of its grips,
+// whatever else lies under them, and a corner of a sketch under the pointer stands for the
+// shape there (#232, corner.ts).
+//
 // Sketch geometry (lane 22) scales too: a region, its edges or points, selected or under
 // the cursor. A flat shape's box is flat, so its grips sit in its plane; part of a shape
 // stays in its plane (the scale is projected into it).
@@ -19,6 +23,7 @@ import type { EditResult } from "../kernel/client";
 import type { Entity, KernelOp, MeshData, V3 } from "../kernel/types";
 import type { Label } from "../components/Viewport";
 import { parseNumber, parseLength } from "../lib/units";
+import { atCorner, isSketchPoint } from "./corner";
 import { dist, dot, sub, unit } from "./draw";
 import { EMPTY_VIEW, Tool, markerOf, type InferContext, type Snap, type ToolEvent, type ToolView } from "./tool";
 import { applyX, boundsOf, coveredSolids, curveNoun, curvePointRefusal, describeSubject, geometryOp, isSolidPoint, loadOutlines, movedSelection, targetAfterMove, sketchesAfter, objectsOp, previewSegments, scaling, sketchPreviews, sketchSegments, subjectEdges, subjectOf, type SketchPreview, type Subject } from "./xform";
@@ -165,6 +170,10 @@ export class ScaleTool extends Tool {
   /** What the grips are on (the selection, or the solid last under the cursor). */
   private target: Target | null = null;
   private hot: Grip | null = null;
+  /** The last look at what is under the cursor, and the last one whose answer was used (#232:
+   * an answer that comes back after a later one's is dropped). */
+  private asked = 0;
+  private settled = 0;
   private g: Gesture | null = null;
   private fresh = false;
   private uniform = false;
@@ -191,6 +200,7 @@ export class ScaleTool extends Tool {
    * a typed value would redo is forgotten: it is no longer the last step, and redoing it
    * starts with an Undo, which would take the step before it. */
   modelChanged(): void {
+    this.settled = this.asked;
     this.target = null;
     this.hot = null;
     this.last = null;
@@ -198,6 +208,7 @@ export class ScaleTool extends Tool {
   }
 
   activate(): void {
+    this.settled = this.asked;
     this.target = null;
     this.hot = null;
     void this.refreshTarget(null);
@@ -230,13 +241,38 @@ export class ScaleTool extends Tool {
     this.host.changed();
   }
 
-  /** The grips' subject: the selection, or the solid under the cursor (sticky). */
-  private async refreshTarget(picked: ToolEvent["picked"]): Promise<void> {
+  /** #232: the pointer moved with nothing selected. The box stays on what it is on while the
+   * pointer is on one of its grips, or on a sketch's point that what it is on has: it used to
+   * go to whatever lay under the grip, and a point has no box. Else it goes to what is under
+   * the pointer; so it does at the end of a line, for the shape whose corner that is. */
+  private hover(e: ToolEvent): void {
+    const under = e.picked?.entity ?? null;
+    const on = this.target?.subject.sketches ?? [];
+    const line = isSketchPoint(under) && on.length > 0 && on.every((s) => s.edges.length && !s.regions.length && !s.curves?.length);
+    if (!line && (this.has(under) || this.nearestGrip(e.x, e.y))) this.settled = this.asked;
+    else if (e.picked) void this.refreshTarget(e);
+  }
+
+  /** Whether `e` is a sketch's point that what the box is on has. */
+  private has(e: Entity | null): boolean {
+    return isSketchPoint(e) && !!this.target?.subject.sketches?.some((s) => s.sketch === e.owner.id && s.moving.some((p) => dist(p, e.at) <= 1e-9));
+  }
+
+  /** The grips' subject: the selection, or what is under the cursor at `e` (sticky). */
+  private async refreshTarget(e: ToolEvent | null): Promise<void> {
     const h = this.host;
     const sel = h.selection();
+    const look = ++this.asked;
+    const under = e?.picked?.entity ?? null;
+    // #232: a sketch's point alone has no size to scale: it is the shape there, else the line.
+    const corner = e && !sel.length && isSketchPoint(under) ? await atCorner(h, under, e.ray) : null;
     // Lane 23: a curve's segment under the cursor is the whole curve.
-    const ent = curveOf(picked?.entity ?? null, h.mesh());
-    const outlines = await loadOutlines((t) => h.outline(t), sel, sel.length ? null : curveOf(scopeEntity(ent, h.state()), h.mesh()));
+    const ent = curveOf(corner?.entity ?? under, h.mesh());
+    const outlines = corner?.outlines ?? (await loadOutlines((t) => h.outline(t), sel, sel.length ? null : curveOf(scopeEntity(ent, h.state()), h.mesh())));
+    if (look <= this.settled) return;
+    this.settled = look;
+    // The line the box is on stays where no shape has its end, whichever line is nearer there.
+    if (corner && corner.entity.kind !== "region" && this.has(under)) return;
     const subject = subjectOf(sel, ent, outlines, h.state());
     if (typeof subject === "string") return;
     // Lane 23b: a selected point of a curve is refused before any grip shows, with the words
@@ -255,7 +291,17 @@ export class ScaleTool extends Tool {
     const b = this.bounds(subject);
     if (!b) return;
     this.target = { subject, lo: b[0], hi: b[1], edges: subjectEdges(subject, h.mesh()), sk: sketchPreviews(subject, h.mesh()), sel };
+    // The pointer may stand on a grip of the new box already.
+    if (e && !this.g) this.touch(e);
     h.changed();
+  }
+
+  /** The grip under the pointer is the hot one, and the status line says what it does. */
+  private touch(e: ToolEvent): void {
+    const hot = this.nearestGrip(e.x, e.y);
+    if (hot === this.hot) return;
+    this.hot = hot;
+    if (hot) this.host.status(`${gripName(hot)[0].toUpperCase()}${gripName(hot).slice(1)}: drag it, or click it and move. Hold Shift: uniform. Tap Ctrl: switch between the opposite grip and the centre.`);
   }
 
   private bounds(s: Subject): [V3, V3] | null {
@@ -316,12 +362,8 @@ export class ScaleTool extends Tool {
             h.showValue(String(Math.round(this.cursorFactor * 10000) / 10000));
           }
         } else {
-          if (h.selection().length === 0 && e.picked) void this.refreshTarget(e.picked);
-          const hot = this.nearestGrip(e.x, e.y);
-          if (hot !== this.hot) {
-            this.hot = hot;
-            if (hot) h.status(`${gripName(hot)[0].toUpperCase()}${gripName(hot).slice(1)}: drag it, or click it and move. Hold Shift: uniform. Tap Ctrl: switch between the opposite grip and the centre.`);
-          }
+          if (h.selection().length === 0) this.hover(e);
+          this.touch(e);
         }
         h.changed();
         return;

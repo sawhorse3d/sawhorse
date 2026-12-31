@@ -201,7 +201,7 @@ Another count or distance replaces the last one. Ctrl+Z takes the whole array ba
 - Ctrl copies; `x3` and `/4` work as in Move. A ring of four chair legs is one copy at 90 degrees, then `x3`.
 - **Sketch shapes** turn on their own plane: the protractor lies on the shape's sketch whatever the cursor is over, so a shape drawn on the ground turns about the blue axis and stays flat on the ground. An arrow key (or Shift) puts the protractor on another plane: a whole shape then turns off its plane onto a new one (stand a rectangle up with Right and `90`); part of a shape turns and is flattened back into its plane.
 
-**Scale (S).** Grips appear on the box around the selection (or the solid under the cursor):
+**Scale (S).** Grips appear on the box around the selection, or with nothing selected around the solid or shape under the cursor, and stay while the cursor is on one of them:
 - a face-centre grip stretches one way, an edge grip two ways, and a corner grip three;
 - Shift, while it is held, makes the scale uniform; a tap of Ctrl switches to scaling about the centre instead of the opposite grip, and another tap switches back;
 - type `2` for twice the size, `-1` to mirror, or `30in` for an absolute length along the grip.

@@ -630,3 +630,69 @@ test("Open with Scale active leaves no box, and what was selected scales nothing
   near(s[0].min, [0, 0, 0]);
   near(s[0].max, [12, 12, 6]);
 });
+
+/** The box Scale shows: how many grips, and how many of them are hot. */
+async function grips(page: Page, all: number, hot: number) {
+  await expect(page.locator(".vlabel.grip")).toHaveCount(all);
+  await expect(page.locator(".vlabel.grip.hot")).toHaveCount(hot);
+}
+
+/** #232: a 24 x 12 in rectangle seen from the top, nothing selected, and Scale the tool. */
+async function flatNothingSelected(page: Page) {
+  const vp = await ready(page);
+  await page.getByRole("button", { name: "Top", exact: true }).click();
+  await page.keyboard.press("r");
+  await type(page, "24,12");
+  await expect(vp).toHaveAttribute("data-parts", "1");
+  await page.keyboard.press("Shift+Z");
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Escape");
+  await expect(vp).toHaveAttribute("data-selection", "0");
+  await page.keyboard.press("s");
+  return vp;
+}
+
+test("with nothing selected, a sketch shape's corner grip takes the press (#232)", async ({ page }) => {
+  const vp = await flatNothingSelected(page);
+  const hint = page.locator("#hint");
+  await point(page, [12, 6, 0]);
+  await grips(page, 8, 0);
+  // Onto the corner in small steps, as a hand goes: the box is there all the way.
+  const [x, y] = await at(page, [24, 12, 0]);
+  await page.mouse.move(x, y, { steps: 25 });
+  await grips(page, 8, 1);
+  await expect(hint).toContainText("An edge grip: drag it");
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(hint).toContainText("Scaling region 1 from an edge grip");
+  await type(page, "2");
+  await expect(hint).toContainText("Scaled region 1 ×2 along red and green about the opposite grip.");
+  await expect(vp).toHaveAttribute("data-selection", "0");
+  // The next one from outside the shape, straight onto a corner, and dragged.
+  await page.keyboard.press("Shift+Z");
+  await expect(async () => {
+    const [a, b] = await at(page, [48, 24, 0]);
+    await page.mouse.move(a + 90, b - 60);
+    await page.mouse.move(a + 2, b - 2);
+    await grips(page, 8, 1);
+  }).toPass({ timeout: 10_000 });
+  await page.mouse.down();
+  const [c, d] = await at(page, [24, 12, 0]);
+  await page.mouse.move(c, d, { steps: 6 });
+  await page.mouse.up();
+  await expect(hint).toContainText("Scaled region 1 ×0.5 along red and green about the opposite grip.");
+});
+
+test("with nothing selected, a sketch shape's middle grip takes the press (#232)", async ({ page }) => {
+  await flatNothingSelected(page);
+  const hint = page.locator("#hint");
+  await point(page, [12, 6, 0]);
+  await grips(page, 8, 0);
+  const [x, y] = await at(page, [24, 6, 0]);
+  await page.mouse.move(x, y, { steps: 25 });
+  await grips(page, 8, 1);
+  await page.mouse.down();
+  await page.mouse.up();
+  await type(page, "30in");
+  await expect(hint).toContainText("Scaled region 1 ×1.25 along red about the opposite grip.");
+});

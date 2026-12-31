@@ -2,7 +2,8 @@
 // nothing selected, Rotate's centre click on a corner used to pick the corner, a point turned
 // about itself. It now turns what a click right beside the corner, on the pointer's side of
 // it, picks: the shape (region) there, or with no shape at that point the drawn line or curve
-// that ends there. Only Rotate asks: a point picked with Move is a point to drag.
+// that ends there. Scale asks the same of a corner under the pointer (#232). Move does
+// not: a point picked with Move is a point to drag.
 //
 // No DOM and no three.js: unit-tested in corner.test.ts and rotate.test.ts.
 import type { Entity, MeshData, SketchInfo, V3 } from "../kernel/types";

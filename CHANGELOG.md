@@ -11,6 +11,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 - `e2e/sheets.spec.ts`, four tests that place a view: the bookshelf sheet, metric scales (#195), the dimension that follows the model, and the board turned 30 degrees (#193). Each read the sheet as soon as the status line named the view, which can be before the sheet is laid out again. Each waits for the view, or its caption, to be on the sheet.
 - Failures in 150 runs of each before, in that order: 150, 24, 28, 19 and 36. None in 150 now (Edge, headless, six workers, one Windows desktop, 2026-12-31). No timeout is longer, and nothing is checked less.
 
+### Fixed (Scale's grips with nothing selected, 2026-12-31)
+
+- **With nothing selected, the grips of the shape under the pointer stay when the pointer reaches one** ([#232](https://github.com/sawhorse3d/sawhorse/issues/232)). On a corner of a sketch shape they went away, and a press there was refused: Scale took the corner itself as what to scale, and a point has no box. On a middle grip it took the edge there. The same happened on a solid with another one under its grip.
+- The pointer straight on a corner of a sketch now shows the box of the shape there, or of the line where there is no shape, as Rotate's centre has since #231.
+- In `src/tools/scale.ts`; `src/tools/corner.ts` says what a corner stands for, as before. What is selected first scales as it did.
+- Tests: `src/tools/corner.test.ts` (8 new, with the real kernel), `src/tools/scale.test.ts` (1 new), `e2e/scale.spec.ts` (2 new).
+
 ### Fixed (a label's text box on a drawing sheet, 2026-12-30)
 
 - **A label's text goes in the box as soon as it opens** ([#234](https://github.com/sawhorse3d/sawhorse/issues/234)). On a drawing sheet the second click of the Label tool opened the text box and then gave the focus back to the sheet, so what was typed was lost until a click inside the box.

@@ -18,6 +18,7 @@ import { kernelResolver } from "./driver";
 import { fakeHost, type FakeHost } from "./fakeHost";
 import { MoveTool } from "./move";
 import { RotateTool } from "./rotate";
+import { ScaleTool } from "./scale";
 import type { Tool, ToolEvent } from "./tool";
 
 const pkg = path.resolve(__dirname, "../wasm/pkg");
@@ -559,5 +560,162 @@ runKernel("Rotate's centre on a corner of a sketch, nothing selected (#231)", ()
     await tick();
     expect([...asked].sort()).toEqual(first);
     expect(t.busy()).toBe(true);
+  });
+});
+
+// Issue #232: with nothing selected, Scale's box went away as the pointer reached a corner of a
+// sketch shape: the corner itself was what it took to scale, and a point has no box.
+runKernel("Scale's grips with nothing selected (#232)", () => {
+  const cam = top([0, 0, 0]);
+  /** Where a point is in that view, in pixels, and the tool moved or pressed there. */
+  const px = (p: V3): [number, number] => [p[0] * 1000, -p[1] * 1000];
+  const go = async (b: Bench, t: ScaleTool, type: "move" | "down", p: V3, off: [number, number] = [0, 0]) => {
+    const [x, y] = px(p);
+    const e = await b.event(t, type, cam, x + off[0], y + off[1]);
+    t.onEvent(e);
+    await tick();
+    return e;
+  };
+  const scale = async (ops: KernelOp[]) => {
+    const b = await bench(ops);
+    b.h.toScreen = px;
+    const t = new ScaleTool(b.h);
+    t.activate();
+    await tick();
+    return { b, t };
+  };
+  const shown = (t: ScaleTool) => t.view().labels.filter((l) => l.className?.startsWith("grip")).map((l) => l.at);
+  const hot = (t: ScaleTool) => t.view().labels.filter((l) => l.className === "grip hot").map((l) => l.at);
+  /** Press the grip the pointer is on and type 2: the same model as with `what` selected first. */
+  const asSelected = async (ops: KernelOp[], b: Bench, t: ScaleTool, at: V3, off: [number, number], inside: V3) => {
+    await go(b, t, "down", at, off);
+    expect(t.busy()).toBe(true);
+    t.onValue("2");
+    await tick();
+    const c = await bench(ops);
+    c.h.toScreen = px;
+    c.h.sel = [(await c.under(cam, ...px(inside)))!];
+    const u = new ScaleTool(c.h);
+    u.activate();
+    await tick();
+    await go(c, u, "down", at, off);
+    u.onValue("2");
+    await tick();
+    expect(b.refusals).toEqual([]);
+    expect(c.refusals).toEqual([]);
+    expect(b.h.ops).toHaveLength(1);
+    expect(b.hash()).toBe(c.hash());
+    expect(b.h.statuses.at(-1)).toEqual(c.h.statuses.at(-1));
+  };
+  const sheet = [rect(0, 0, 0.4, 0.2)];
+  const corners: V3[] = [[0, 0, 0], [0.4, 0, 0], [0.4, 0.2, 0], [0, 0.2, 0]];
+
+  it("the pointer straight on a corner, from outside: the shape's box, that grip hot, and a press scales the shape", async () => {
+    for (const p of corners) {
+      const { b, t } = await scale(sheet);
+      const off: [number, number] = [p[0] ? 3 : -3, p[1] ? -3 : 3];
+      const e = await go(b, t, "move", p, off);
+      expect(isSketchPoint(e.picked!.entity)).toBe(true);
+      expect(shown(t)).toHaveLength(8);
+      expect(hot(t)).toEqual([p]);
+      await asSelected(sheet, b, t, p, off, [0.2, 0.1, 0]);
+    }
+  });
+
+  it("from inside the shape onto a corner grip or a middle one: the box stays and the grip takes the press", async () => {
+    for (const p of [...corners, [0.2, 0, 0], [0.4, 0.1, 0], [0.2, 0.2, 0], [0, 0.1, 0]] as V3[]) {
+      const { b, t } = await scale(sheet);
+      await go(b, t, "move", [0.2, 0.1, 0]);
+      expect(shown(t)).toHaveLength(8);
+      await go(b, t, "move", p);
+      await go(b, t, "move", p, [1, 1]);
+      expect(shown(t)).toHaveLength(8);
+      expect(hot(t)).toEqual([p]);
+      await asSelected(sheet, b, t, p, [1, 1], [0.2, 0.1, 0]);
+    }
+  });
+
+  it("along an edge the box is the edge's; at its corner it is the shape's", async () => {
+    const { b, t } = await scale(sheet);
+    await go(b, t, "move", [0.1, 0, 0]);
+    expect(shown(t)).toHaveLength(2);
+    await go(b, t, "move", [0, 0, 0]);
+    expect(shown(t)).toHaveLength(8);
+  });
+
+  it("a corner two shapes share: the one the pointer is on the side of, and it stays while the pointer is there", async () => {
+    const two = [rect(0, 0, 0.4, 0.2), rect(0.4, 0, 0.3, 0.2)];
+    for (const [dx, lo, hi] of [[-4, 0, 0.4], [4, 0.4, 0.7]]) {
+      const { b, t } = await scale(two);
+      const xs = () => shown(t).map((p) => p[0]);
+      await go(b, t, "move", [0.4, 0, 0], [dx, -4]);
+      expect(Math.min(...xs())).toBeCloseTo(lo, 12);
+      expect(Math.max(...xs())).toBeCloseTo(hi, 12);
+      await go(b, t, "move", [0.4, 0, 0], [-dx, -4]);
+      expect(Math.min(...xs())).toBeCloseTo(lo, 12);
+      // Past the grip, inside the other shape: that one.
+      await go(b, t, "move", [dx < 0 ? 0.55 : 0.2, 0.1, 0]);
+      expect(Math.min(...xs())).toBeCloseTo(dx < 0 ? 0.4 : 0, 12);
+    }
+  });
+
+  it("a line that bounds no shape keeps its box at both ends, where another line meets it too", async () => {
+    const { b, t } = await scale([draw([[0, 0, 0], [0.3, 0, 0], [0.3, 0.2, 0]])]);
+    await go(b, t, "move", [0.15, 0, 0]);
+    const box = shown(t);
+    expect(box).toHaveLength(2);
+    // On the other line's side of the end they share.
+    await go(b, t, "move", [0.3, 0, 0], [0, -4]);
+    expect(shown(t)).toEqual(box);
+    expect(hot(t)).toEqual([[0.3, 0, 0]]);
+    await go(b, t, "move", [0, 0, 0]);
+    expect(shown(t)).toEqual(box);
+  });
+
+  it("a circle: its middle grips are on points of the curve, and stay", async () => {
+    const ring = [circle([0, 0, 0], 0.1)];
+    for (const from of [[0, 0, 0], null] as (V3 | null)[]) {
+      const { b, t } = await scale(ring);
+      if (from) await go(b, t, "move", from);
+      const e = await go(b, t, "move", [0.1, 0, 0]);
+      expect(isSketchPoint(e.picked!.entity)).toBe(true);
+      expect(shown(t)).toHaveLength(8);
+      expect(hot(t)).toHaveLength(1);
+      expect(dist(hot(t)[0], [0.1, 0, 0])).toBeLessThan(1e-9);
+      await asSelected(ring, b, t, [0.1, 0, 0], [0, 0], [0, 0, 0]);
+    }
+  });
+
+  it("along a curve that is one side of a shape: the box is the curve's, at its points as between them", async () => {
+    // A quarter circle closed by three lines to the left of it.
+    const { b, t } = await scale([quarter([0, 0, 0], 0.2), draw([[0, 0.2, 0], [-0.2, 0.2, 0], [-0.2, 0, 0], [0.2, 0, 0]])]);
+    const on = (k: number): V3 => [0.2 * Math.cos((k * Math.PI) / 24), 0.2 * Math.sin((k * Math.PI) / 24), 0];
+    await go(b, t, "move", mul(add(on(4), on(5)), 0.5));
+    const box = shown(t);
+    expect(box).toHaveLength(8);
+    expect(Math.min(...box.map((p) => p[0]))).toBeCloseTo(0, 9);
+    const e = await go(b, t, "move", on(5));
+    expect(isSketchPoint(e.picked!.entity)).toBe(true);
+    expect(shown(t)).toEqual(box);
+  });
+
+  it("an answer that comes back late does not take the box off the grip under the pointer", async () => {
+    const { b, t } = await scale(sheet);
+    await go(b, t, "move", [0.2, 0.1, 0]);
+    // The edge is looked at, and before the kernel answers the pointer is on the middle grip.
+    const late: (() => void)[] = [];
+    const { outline } = b.h;
+    b.h.outline = async (q) => {
+      await new Promise<void>((r) => late.push(r));
+      return outline(q);
+    };
+    const edge = await b.event(t, "move", cam, ...px([0.1, 0, 0]));
+    const grip = await b.event(t, "move", cam, ...px([0.2, 0, 0]));
+    t.onEvent(edge);
+    t.onEvent(grip);
+    late.forEach((r) => r());
+    await tick();
+    expect(shown(t)).toHaveLength(8);
+    expect(hot(t)).toHaveLength(1);
   });
 });

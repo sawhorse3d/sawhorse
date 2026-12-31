@@ -300,6 +300,28 @@ describe("Scale tool", () => {
     expect(t.view().overlay).toHaveLength(0);
   });
 
+  it("#232: with nothing selected, the box stays on its solid while the pointer is on a grip, whatever is under it", async () => {
+    const two = { solids: [...state.solids, { id: 2, number: 2, min: [2, 0, 0], max: [5, 1, 1], volume: 3 }], stats: { objects: 2 } } as unknown as DocState;
+    const h = fakeHost({ outcome: { kind: "transformed", objects: [1] }, _state: two, toScreen: proj });
+    const t = new ScaleTool(h);
+    t.activate();
+    await tick();
+    const over = (object: number) => ({ picked: { entity: { kind: "face" as const, object, face: 1 }, point: [0, 0, 0] as V3, normal: null } as never });
+    const far = () => Math.max(...t.view().labels.filter((l) => l.className?.startsWith("grip")).map((l) => l.at[0]));
+    t.onEvent(at("move", [1.2, 0.3, 0.4], over(1)));
+    await tick();
+    expect(far()).toBe(2);
+    // The grip in the middle of the face the two share, with the other solid under the pointer.
+    t.onEvent(at("move", [2, 0.5, 0.5], over(2)));
+    await tick();
+    expect(far()).toBe(2);
+    expect(t.view().labels.filter((l) => l.className === "grip hot")).toHaveLength(1);
+    // Off the grips, it is the other solid's.
+    t.onEvent(at("move", [4.2, 0.3, 0.4], over(2)));
+    await tick();
+    expect(far()).toBe(5);
+  });
+
   it("the status says which key is held and which is tapped (#81)", async () => {
     const h = fakeHost({ outcome: { kind: "transformed", objects: [1] }, _state: state, toScreen: proj });
     h.sel = [{ kind: "object", object: 1 }];
