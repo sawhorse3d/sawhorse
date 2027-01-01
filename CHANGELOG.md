@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (a proposed design for joints, a pull request from @aramshaw, 2027-01-01)
+
+- **How half laps and tenons would lengthen a part in the cut list is written down, as a proposal** ([#25](https://github.com/sawhorse3d/sawhorse/issues/25)). [ADR-0015](docs/adr/0015-joints.md): rails are drawn shoulder to shoulder, a joint names the two components, and the cut list and the nesting show the length to cut. It covers the two optional fields in the file, how an end is found, when a joint is reported and adds nothing, what an older release does with such a file, and a test plan with the issue's three examples (645, 760 and 457.5 mm). Nothing is built: no code, no change to the file format, no word in the app.
+
 ### Changed (sheets and boards cut the same are drawn once, 2026-12-31)
 
 - **Sheets and boards that come out the same are one cutting diagram, which says which they are and how many** ([#238](https://github.com/sawhorse3d/sawhorse/issues/238)). A workbench with four 2x4s cut alike showed the same picture four times, and the PDF booklet gave each a page. The heading now says "Boards 1 to 4 of 6 · 4 the same", or "Boards 1, 2 and 5 of 6 · 3 the same" where others lie between them. They are the same when the stock, the parts' rows and places and the cuts in their order are; a sheet or board like no other reads as it did.
