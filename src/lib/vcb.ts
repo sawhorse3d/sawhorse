@@ -8,7 +8,7 @@
 //   30°   30deg                              an angle (Rotate also takes a bare number)
 //   x3   3x   *3                             copies: an array after a Move or Rotate copy
 //   /4                                       divide: an array after a Move or Rotate copy
-//   72, 3 1/2, 3/4   72   ,,18mm             a selected board's sizes (Select, `parseSizes`)
+//   72, 3 1/2, 3/4   72 x 3 1/2   72   ,,18mm   a selected board's sizes (Select, `parseSizes`)
 //
 // Every tool takes the forms that make sense for it and says so when given another.
 import { parseLength, type UnitSystem } from "./units";
@@ -75,9 +75,17 @@ export function parseVcb(text: string, units: UnitSystem): VcbResult {
 
 /** #78: the sizes typed for a board: `shown` are its sizes as the box writes them, in the order
  * they are typed in. Fewer change only the first ones; an empty place, or one left as it was
- * shown, is null: that size stays (so a size shown rounded is not made the rounded one). */
+ * shown, is null: that size stays (so a size shown rounded is not made the rounded one).
+ * An x or a times sign does for a comma between two sizes, as the status line writes them. */
 export function parseSizes(text: string, units: UnitSystem, shown: string[]): { ok: true; sizes: (number | null)[] } | { ok: false; error: string } {
-  const parts = text.split(/[,;]/).map((p) => p.trim());
+  const alone = ARRAY.test(text.trim()) || DIVIDE.test(text.trim()) ? parseVcb(text, units) : null;
+  if (alone?.ok) return { ok: false, error: notHere(alone.value, "Select", "a size") };
+  const parts: string[] = [];
+  for (const p of text.split(/[,;]/)) {
+    const by = p.split(/[x×]/i).map((q) => q.trim());
+    if (by.length > 1 && by.includes("")) return { ok: false, error: `Missing a value in "${text.trim()}".` };
+    parts.push(...by);
+  }
   if (parts.length > shown.length) return { ok: false, error: shown.length === 3 ? "Type up to three sizes, like 72, 3 1/2, 3/4." : "Type up to two sizes, like 24, 12." };
   const sizes: (number | null)[] = [];
   for (const [k, p] of parts.entries()) {

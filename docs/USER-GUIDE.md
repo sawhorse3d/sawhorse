@@ -113,11 +113,11 @@ The view keeps a look-at point on the line of sight at the depth of whatever you
 
 With Select, double-click a solid. The Value Control Box shows its length, width and thickness, longest first, in your units. They are the board's own, measured along its faces as the cut list measures them, also when it stands turned in the model. Type other ones in the same order and press Enter:
 
-- `72, 3 1/2, 3/4` sets all three, `72` the length alone, and `,,18mm` the thickness alone. One undo step.
+- `72, 3 1/2, 3/4` sets all three, `72` the length alone, and `,,18mm` the thickness alone. An x does for the comma: `72 x 3 1/2 x 3/4`. One undo step.
 - The order stays while the board stays selected: a length typed shorter than the width is still the length.
 - **Joints keep their size.** The board is cut across at its longest plain stretch and everything past the cut moves as one, so tenons, dados, holes and mitres stay as they are. The end nearer the origin stays where it is, counted along the board's own length.
 - Where something sloped or curved runs all along the board, as on a taper, or the board would be too short for its joints, nothing changes and the status line says why. Scale (S) stretches all of a board, joints too.
-- A group or component holding one solid shows that solid's size. To change it, open it with a double-click and select the solid inside. Every copy of a component changes, and the status line says how many; Make Unique first for one alone.
+- A click selects a group or component, and one that holds a single solid takes a size the same way. It stays closed and selected, after Undo and Redo too. Every copy of a component changes, and the status line says how many; Make Unique first to size one alone. With several solids in it, open it with a double-click and select one. A locked one has to be unlocked first.
 - A flat shape, selected with a click, has a length and a width. Shapes that share an edge with it follow, as in Scale. A circle has a radius instead: see Scale.
 - A click in the box lets you edit the sizes that are there, and Esc leaves them as they were.
 

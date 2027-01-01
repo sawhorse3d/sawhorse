@@ -118,6 +118,33 @@ describe("the kernel client", () => {
     await expect(waiting).resolves.toBe("1");
   });
 
+  it("an edit inside a closed component is one request; a kernel that stops in it is rebuilt from before it (#78)", async () => {
+    const k = client();
+    await applied(k, '{"op":"a"}');
+    const inside = { node: 4, back: null };
+    const posted = k.w().posted.length;
+    const p = k.c.apply({ op: "noop" } as never, inside);
+    await flush();
+    expect(k.w().posted).toHaveLength(posted + 1);
+    expect(k.w().last()).toMatchObject({ kind: "apply", op: { op: "noop" }, inside });
+    k.w().answer({ ok: false, error: "going back failed", fatal: true });
+    await expect(p).rejects.toBeInstanceOf(KernelRestarted);
+    expect(k.w().last()).toMatchObject({ kind: "replay", json: '[{"op":"a"}]' });
+    k.w().answer({ ok: true, scene });
+    await flush();
+    const ok = k.c.apply({ op: "noop" } as never, inside);
+    await flush();
+    k.w().answer({ ok: true, outcome: { kind: "face_moved" }, scene, logSync: { from: 1, tail: ["1", "2", "3"] } });
+    await expect(ok).resolves.toEqual({ outcome: { kind: "face_moved" }, scene });
+    expect(k.c.logTexts()).toHaveLength(4);
+    void k.c.undo(null).catch(() => undefined);
+    await flush();
+    expect(k.w().last()).toMatchObject({ kind: "undo", back: null });
+    void k.c.redo().catch(() => undefined);
+    await flush();
+    expect(k.w().last()).not.toHaveProperty("back");
+  });
+
   it("a worker that dies (a JavaScript error escaping it) is replaced, and nothing is left waiting", async () => {
     const k = client();
     const p = k.c.version();

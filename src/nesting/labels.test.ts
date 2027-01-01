@@ -100,7 +100,8 @@ describe("which lines fit (#237)", () => {
             }
           }
     expect(more).toBeGreaterThan(1000);
-  });
+    // About 16,000 labels: 2.2 s when it runs alone, over the usual 5 s beside the whole suite.
+  }, 20_000);
 });
 
 describe("the booklet's diagrams (#237)", () => {

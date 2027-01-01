@@ -64,6 +64,7 @@ import { estimatedLabelSize } from "./lib/dimPick";
 import { menuTarget, ViewMenu, viewMenuItems, type ViewMenuTarget } from "./components/ViewMenu";
 import { noticeMessage, StartupNotice } from "./components/StartupNotice";
 import { friendlyError, setNameSource } from "./lib/names";
+import { InsideSteps, type InsideStep } from "./lib/insideSteps";
 import { stepKey } from "./lib/steps";
 import { explodeOps } from "./lib/curves";
 import { adoptOffered, autosaveEnabled, clearAutosave, clearOffered, describeAutosave, droppedNote, loadOffered, logIsWorth, MAX_AUTOSAVE_BYTES, olderNote, replayMark, saveAutosave, setAside, takeAutosaves, type Offer } from "./lib/autosave";
@@ -386,6 +387,8 @@ export function App() {
   const lastStep = useRef<{ from: string; to: string; target: Target | null } | null>(null);
   /** Lane 43 (#7): the selections tools remembered around their steps, newest last, at most 200. */
   const stepSelections = useRef<RememberedStep[]>([]);
+  /** #78: the steps made inside a group or component that stayed closed. */
+  const insideSteps = useRef(new InsideSteps());
   const [toolView, setToolView] = useState<ToolView>(EMPTY_VIEW);
   // The open document: its name, where it lives (for Save), the hash of its log when last
   // saved, opened or made new ("": never, as for restored work). Not the log's length: a log
@@ -587,9 +590,11 @@ export function App() {
         const kernel = kernelRef.current;
         if (!kernel) return null;
         try {
-          const fromKey = stepKey(live.current.scene?.state);
+          const from = live.current.scene?.state;
+          const fromKey = stepKey(from);
           const fromTarget = live.current.target;
           const r = await request(kernel);
+          insideSteps.current.landed(from, r.scene.state, r.outcome.kind);
           // Lane 43 (#7): where the last op went from and to, for rememberSelection.
           lastStep.current = op ? { from: fromKey, to: stepKey(r.scene.state), target: fromTarget } : null;
           const keep = restore?.(r) ?? null;
@@ -649,6 +654,27 @@ export function App() {
   );
 
   const apply = useCallback((op: KernelOp, describe?: (r: EditResult) => string) => run((k) => k.apply(op), op, describe), [run]);
+  /** #78: `op` inside the closed group or component `node`, as one edit: what was open is open
+   * again, and what was selected still is, before anything is drawn; after Undo and Redo too. */
+  const applyInside = useCallback(
+    (node: number, op: KernelOp, describe?: (r: EditResult) => string) => {
+      let before = { from: "", back: null as number | null, selection: [] as Entity[], target: null as Target | null };
+      return run(
+        (k) => {
+          const st = live.current.scene?.state;
+          before = { from: st?.stats.hash ?? "", back: st?.graph?.context ?? null, selection: live.current.selection, target: live.current.target };
+          return k.apply(op, { node, back: before.back });
+        },
+        op,
+        describe,
+        (r) => {
+          insideSteps.current.add({ ...before, depth: r.scene.state.undo_depth, to: r.scene.state.stats.hash });
+          return null;
+        },
+      );
+    },
+    [run],
+  );
   /** #58 (ADR-0014): an untouched document (untitled, nothing logged but the ops that made it,
    * nothing to undo or redo) in a stock set other than the one of the units in force is made
    * again in that set: no undo step, nothing to save. A document with an edit, or a file,
@@ -685,11 +711,16 @@ export function App() {
       const before = live.current.scene?.state;
       const name = stepName(before?.undo_depth, before?.stats.hash);
       const at = stepKey(before);
+      let inside: InsideStep | null = null;
       return run(
-        (k) => k.undo(),
+        (k) => {
+          inside = insideSteps.current.undoing(live.current.scene?.state);
+          return k.undo(inside?.back);
+        },
         null,
         (r) => `Undone${name ? `: ${name}` : ""}. ${r.scene.state.undo_depth} more step(s) to undo.`,
         (r) => {
+          if (inside && r.scene.state.stats.hash === inside.from) return inside;
           const s = remembered(stepKey(r.scene.state), at);
           return s && { selection: s.before, target: s.beforeTarget };
         },
@@ -704,14 +735,19 @@ export function App() {
   const redo = useCallback(
     () => {
       const at = stepKey(live.current.scene?.state);
+      let inside: InsideStep | null = null;
       return run(
-        (k) => k.redo(),
+        (k) => {
+          inside = insideSteps.current.redoing(live.current.scene?.state);
+          return k.redo(inside?.back);
+        },
         null,
         (r) => {
           const name = stepName(r.scene.state.undo_depth, r.scene.state.stats.hash);
           return `Redone${name ? `: ${name}` : ""}. ${r.scene.state.redo_depth} more step(s) to redo.`;
         },
         (r) => {
+          if (inside && r.scene.state.stats.hash === inside.to) return inside;
           const s = remembered(at, stepKey(r.scene.state));
           return s && { selection: s.after, target: s.afterTarget };
         },
@@ -833,6 +869,7 @@ export function App() {
           fresh.current = null;
           cleanLogHash.current = null;
           setSavedLog("");
+          insideSteps.current.clear();
           live.current.scene = s;
           setNameSource(s.state, s.mesh);
           setScene(s);
@@ -1416,6 +1453,8 @@ export function App() {
         lose(info.scene, info.instead);
       }
       if (info.scene) {
+        if (info.instead) insideSteps.current.clear();
+        else insideSteps.current.rebuilt(live.current.scene?.state, info.scene.state);
         live.current.scene = info.scene;
         setNameSource(info.scene.state, info.scene.mesh);
         setScene(info.scene);
@@ -1667,6 +1706,7 @@ export function App() {
       mesh: () => live.current.scene?.mesh ?? null,
       state: () => live.current.scene?.state ?? null,
       apply: (op, describe) => apply(op, describe),
+      applyInside,
       lastError: () => live.current.lastError,
       status: (text, error = false) => setMessage(text === null ? null : { text, error }),
       showValue: (text) => {

@@ -11,6 +11,7 @@
 // kernel itself (a WebAssembly trap: a Rust panic or running out of memory, which leaves
 // this worker's kernel unusable) is answered with `fatal`, so the app replaces the worker
 // instead of showing every later request refused.
+import { applyInside, NotBack, stepInside } from "./inside";
 import { RegionIds } from "./regionIds";
 import type { SheetRow } from "./sheetTypes";
 import type { DocState, Inference, KernelOp, LibraryEntry, MeshData, OpOutcome, Picked, SceneData, SceneGraph, SectionView, TextureBlob, WasmDoc, WasmModule, WorkerRequest, WorkerResponse } from "./types";
@@ -103,6 +104,7 @@ const regionIds = new RegionIds();
 /** A failure of the kernel itself, not a refusal: after a trap the WebAssembly instance (and
  * the document it holds, borrowed when it failed) cannot be used again. */
 function fatal(err: unknown): boolean {
+  if (err instanceof NotBack) return true;
   if (typeof WebAssembly !== "undefined" && err instanceof WebAssembly.RuntimeError) return true;
   const m = err instanceof Error ? err.message : String(err);
   return /recursive use of an object|unreachable|memory access out of bounds|out of memory|RuntimeError/i.test(m);
@@ -156,7 +158,7 @@ ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         const d = document(mod);
         // Tests (#144): a long edit, the worker busy as the kernel would be.
         if (req.stallForTest) for (const end = Date.now() + req.stallForTest; Date.now() < end; );
-        const outcome = JSON.parse(d.apply_op(JSON.stringify(req.op)));
+        const outcome = req.inside ? applyInside(d, req.op, req.inside) : (JSON.parse(d.apply_op(JSON.stringify(req.op))) as OpOutcome);
         if (req.startLogOverForTest) d.fail_for_test("start-log-over");
         res = { id: req.id, ok: true, outcome, scene: scene(d) };
         break;
@@ -164,7 +166,7 @@ ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       case "undo":
       case "redo": {
         const d = document(mod);
-        const outcome = JSON.parse(req.kind === "undo" ? d.undo() : d.redo());
+        const outcome = stepInside(d, req.kind, req.back);
         res = { id: req.id, ok: true, outcome, scene: scene(d) };
         break;
       }

@@ -67,11 +67,21 @@ describe("a board's sizes (#78)", () => {
     expect(sizes("72, 4, 3/4")).toEqual([null, 4, null]);
     expect(sizes("5', 254mm")).toEqual([60, 10]);
   });
+  it("takes an x or a times sign for a comma, as the status line writes them", () => {
+    for (const t of ["60 x 2 1/2 x 1/2", "60x2 1/2x1/2", "60X2-1/2 X 1/2", "60 × 2 1/2 × 1/2", "60×2 1/2×1/2 in", "5' x 2 1/2\" x 1/2\"", "5'0\"x2 1/2\"×1/2\"", "60 x 2 1/2, 1/2"]) expect(sizes(t), t).toEqual([60, 2.5, 0.5]);
+    expect(sizes("72 × 4 × 3/4")).toEqual([null, 4, null]);
+    expect(sizes("5' 6 1/2\" x 4")).toEqual([66.5, 4]);
+    expect(sizes("1524mm x 10")).toEqual([60, 10]);
+  });
   it("says why for anything else", () => {
     expect(sizes("1,2,3,4")).toBe("Type up to three sizes, like 72, 3 1/2, 3/4.");
     expect(sizes("0")).toBe("A size must be more than zero.");
     expect(sizes("60, -2")).toBe("A size must be more than zero.");
-    expect(sizes("x3")).toBeTypeOf("string");
+    // An array's form is not a size, and a times sign needs a size on both sides.
+    for (const t of ["x3", "3x", "/4"]) expect(sizes(t), t).toBe("Arrays (x3, /4) follow a copy: Move (M) or Rotate (Q) with Ctrl first.");
+    expect(sizes("60, x3")).toBe('Missing a value in "60, x3".');
+    expect(sizes("60 x 3 x")).toBe('Missing a value in "60 x 3 x".');
+    expect(sizes("60 x 3 x 2 x 1")).toBe("Type up to three sizes, like 72, 3 1/2, 3/4.");
     expect(parseSizes("1,2,3", "mm", ["4", "5"])).toEqual({ ok: false, error: "Type up to two sizes, like 24, 12." });
   });
 });

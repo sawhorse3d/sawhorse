@@ -100,6 +100,10 @@ export interface ToolHost {
   state(): DocState | null;
   /** Apply one op (a batch for several). Resolves to the result, or null when refused. */
   apply(op: KernelOp, describe?: (r: EditResult) => string): Promise<EditResult | null>;
+  /** #78: the same for an op on what is in the group or component `node`, which is not open: one
+   * edit, after which what was open and what was selected still are (after Undo and Redo too).
+   * Optional: a host without it leaves it to the kernel, which refuses the op from outside. */
+  applyInside?(node: number, op: KernelOp, describe?: (r: EditResult) => string): Promise<EditResult | null>;
   /** The kernel's message for the last refused op (null after a success). */
   lastError(): string | null;
   /** Status line text (null restores the tool hint). */

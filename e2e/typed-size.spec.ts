@@ -161,7 +161,7 @@ test("a flat rectangle takes a length and a width; what is typed for one thing n
   await expect(vcb(page)).not.toBeFocused();
 });
 
-test("inside an open component a size changes every copy; from outside it says to open it", async ({ page }) => {
+test("a component takes a size on one click: every copy, one step, and it is never drawn open; inside it works as well", async ({ page }) => {
   await ready(page);
   await box(page, "20,4", "1");
   await page.keyboard.press("Space");
@@ -184,18 +184,55 @@ test("inside an open component a size changes every copy; from outside it says t
   await page.keyboard.press("Escape");
   await selectAt(page, [10, 2, 1], "node");
   await expect(vcb(page)).toHaveValue("20, 4, 1");
-  await type(page, "30");
-  await expect(hint(page)).toContainText("to open it, then double-click the solid and type its size");
-  near(await size(page), [20, 4, 1], 1e-9);
+  // Every change of the view's own line, from here on: what is open is written there.
+  await page.evaluate(() => {
+    const w = window as unknown as { opened: string[] };
+    w.opened = [];
+    const look = () => {
+      const t = document.querySelector(".vp .hud")?.textContent ?? "";
+      if (t.includes("Edit: Model ›")) w.opened.push(t);
+    };
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  const opened = () => page.evaluate(() => (window as unknown as { opened: string[] }).opened.length);
+  const vp = page.locator("main.vp");
+  const both = async (want: V3) => {
+    await expect(vcb(page)).toHaveValue(want.join(", "));
+    near(await size(page, 0), want, 1e-9);
+    near(await size(page, 1), want, 1e-9);
+    await expect(vp).toHaveAttribute("data-selection", "1");
+  };
+  await type(page, "30 x 5");
+  await expect(hint(page)).toContainText("Component 'Rail' is 30 × 5 × 1 in now, in all 2 copies. Make Unique first to size one alone.");
+  await both([30, 5, 1]);
+  await page.keyboard.press("Control+z");
+  await both([20, 4, 1]);
+  await page.keyboard.press("Control+y");
+  await both([30, 5, 1]);
+  await page.keyboard.press("Control+z");
+  await both([20, 4, 1]);
+  // Refused: still closed, still selected.
+  await type(page, "0");
+  await expect(hint(page)).toContainText("A size must be more than zero.");
+  await type(page, "x3");
+  await expect(hint(page)).toContainText("Arrays (x3, /4) follow a copy");
+  await both([20, 4, 1]);
+  await type(page, "25");
+  await both([25, 4, 1]);
+  expect(await opened()).toBe(0);
+  // Opened with a double-click, the same from inside; Undo of that one stays inside.
   const [x, y] = await at(page, [10, 2, 1], 1, -1);
   await page.mouse.dblclick(x, y);
   await expect(page.locator(".vp .hud")).toContainText("Edit: Model › Rail");
+  expect(await opened()).toBeGreaterThan(0);
   await pickSolid(page, [10, 2, 1]);
-  await expect(vcb(page)).toHaveValue("20, 4, 1");
+  await expect(vcb(page)).toHaveValue("25, 4, 1");
   await type(page, "30");
   await expect(hint(page)).toContainText("30 × 4 × 1 in now, in all 2 copies.");
-  near(await size(page, 0), [30, 4, 1], 1e-9);
-  near(await size(page, 1), [30, 4, 1], 1e-9);
+  await both([30, 4, 1]);
+  await page.keyboard.press("Control+z");
+  await expect(vcb(page)).toHaveValue("25, 4, 1");
+  await expect(page.locator(".vp .hud")).toContainText("Edit: Model › Rail");
 });
 
 test("a long size is read whole, in the window, at 100 and 150 %", async ({ page }) => {

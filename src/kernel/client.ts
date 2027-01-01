@@ -18,7 +18,7 @@
 // it meanwhile, so once sent it is the one the worker runs: its Cancel stops it by a restart.
 // Before that it is dropped, and nothing else is touched; a rebuild is never refused by a Cancel.
 import { RequestDropped, type CancelHandle } from "./cancel";
-import type { FaceInfo, CutList, CutOptions, Nesting, NestOptions, ExportFormat, ExportOptions, ImportOptions, Inference, InferQuery, KernelOp, LibraryEntry, OffsetPreview, OffsetSource, OpOutcome, Picked, PickQuery, RegionRange, RequestBody, SceneData, SceneGraph, StockSet, UvXform, V3, WorkerRequest, WorkerResponse } from "./types";
+import type { FaceInfo, CutList, CutOptions, Nesting, NestOptions, ExportFormat, ExportOptions, ImportOptions, Inference, InferQuery, InsideOf, KernelOp, LibraryEntry, OffsetPreview, OffsetSource, OpOutcome, Picked, PickQuery, RegionRange, RequestBody, SceneData, SceneGraph, StockSet, UvXform, V3, WorkerRequest, WorkerResponse } from "./types";
 
 export class KernelUnavailableError extends Error {
   constructor(message: string) {
@@ -501,17 +501,20 @@ export class KernelClient {
     return r.scene;
   }
 
-  /** Apply one op to the persistent document. Throws KernelRefusal when refused. */
-  async apply(op: KernelOp): Promise<EditResult> {
-    return this.edit(await this.call({ kind: "apply", op }));
+  /** Apply one op to the persistent document. Throws KernelRefusal when refused. `inside`
+   * (#78): with that group or component open for it, closed again in the same request. */
+  async apply(op: KernelOp, inside?: InsideOf): Promise<EditResult> {
+    return this.edit(await this.call({ kind: "apply", op, ...(inside ? { inside } : {}) }));
   }
 
-  async undo(): Promise<EditResult> {
-    return this.edit(await this.call({ kind: "undo" }));
+  /** `back`, here and in `redo` (#78): for a step made inside something closed, what was open
+   * when it was made (null: the model), opened again in the same request. */
+  async undo(back?: number | null): Promise<EditResult> {
+    return this.edit(await this.call({ kind: "undo", ...(back !== undefined ? { back } : {}) }));
   }
 
-  async redo(): Promise<EditResult> {
-    return this.edit(await this.call({ kind: "redo" }));
+  async redo(back?: number | null): Promise<EditResult> {
+    return this.edit(await this.call({ kind: "redo", ...(back !== undefined ? { back } : {}) }));
   }
 
   /** What is under the cursor (read-only; never changes the document). */

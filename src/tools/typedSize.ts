@@ -8,11 +8,11 @@
 // a solid whose faces lie along three square directions from its faces alone (one kernel
 // call, whatever the size of the model), any other from the cut list, kept until the model
 // changes.
-import type { CutList, DocState, Entity, KernelOp, V3, Xform } from "../kernel/types";
+import type { CutList, DocState, Entity, KernelOp, SceneGraph, V3, Xform } from "../kernel/types";
 import { curveSegments, lengthWithUnit, near } from "../lib/curves";
 import { entityKey } from "../lib/entities";
 import { regionName, solidName } from "../lib/names";
-import { chain, copiesOf, describeNode, graphOf, nodeById, objectParent, onlySolid, sketchParent } from "../lib/scope";
+import { canMakeUnique, chain, copiesOf, describeNode, entityShown, graphOf, lockedAbove, nodeById, objectParent, onlySolid, quoted, sketchParent } from "../lib/scope";
 import { FLAT_SIZES, SOLID_SIZES } from "../lib/tools";
 import { parseSizes } from "../lib/vcb";
 import { add } from "./draw";
@@ -101,11 +101,13 @@ export class TypedSize {
     if (sel.length !== 1 || !this.host.faces) return null;
     const e = sel[0];
     const g = graphOf(this.host.state());
+    // Nobody types a size for what is not drawn.
+    const shown = (object: number) => entityShown({ kind: "object", object }, this.host.state());
     if (e.kind === "object") return { kind: "solid", entity: e, object: e.object, closed: null, parent: objectParent(g, e.object) };
     if (e.kind === "region") return { kind: "flat", entity: e, sketch: e.sketch, region: e.region, parent: sketchParent(g, e.sketch) };
     if (e.kind !== "node") return null;
     const object = onlySolid(g, e.node);
-    return object === null ? null : { kind: "solid", entity: e, object, closed: e.node, parent: objectParent(g, object) };
+    return object === null || !shown(object) ? null : { kind: "solid", entity: e, object, closed: e.node, parent: objectParent(g, object) };
   }
 
   /** The measure of `it` in the model as it is now, if there is one. */
@@ -194,19 +196,27 @@ export class TypedSize {
     const typed = parseSizes(text, h.units(), this.words(board));
     if (!typed.ok) return refuse(typed.error);
     if (typed.sizes.every((s) => s === null)) return h.showValue(this.text());
-    if (it.kind === "solid" && it.closed !== null) return refuse(`Double-click ${describeNode(graphOf(h.state()), it.closed)} to open it, then double-click the solid and type its size.`);
+    const g = graphOf(h.state());
+    const closed = it.kind === "solid" ? it.closed : null;
+    // Said by name: what is locked may be further in than what is selected.
+    const locked = it.kind === "solid" && closed !== null ? lockedAbove(g, it.object, closed) : null;
+    if (locked) return refuse(`${capital(locked.kind === "node" ? describeNode(g, locked.node) : solidName(locked.object))} is locked: unlock it first.`);
     const rings = it.kind === "solid" ? await this.solidRings(it.object) : ((await this.flat(it))?.rings ?? []);
     const r = resize(wireOf(rings), board.axes, typed.sizes);
     if (!r.ok) return refuse(this.why(r));
     if (!r.shifts.length) return h.showValue(this.text());
     const ops = r.shifts.map((s): KernelOp => (it.kind === "solid" ? { op: "transform_geometry", object: it.object, points: s.points, xform: translation(s.by), autofold: false } : this.flatOp(it.sketch, s)));
-    const name = it.kind === "solid" ? solidName(it.object) : regionName(it.sketch, it.region);
-    const copies = copiesOf(graphOf(h.state()), it.parent);
+    const name = closed !== null ? closedName(g, closed) : it.kind === "solid" ? solidName(it.object) : regionName(it.sketch, it.region);
+    const copies = copiesOf(g, it.parent);
+    // The component selected is the one whose copies change: Make Unique is for it.
+    const alone = closed === it.parent && canMakeUnique(g, [it.entity]) ? " Make Unique first to size one alone." : "";
     const sizes = sizesOf(board).map((m, k) => h.fmt(typed.sizes[k] ?? m));
     const now = lengthWithUnit(0, () => sizes.join(" × "), h.unitLabel());
     const before = h.selection();
     const target = h.target();
-    const done = await h.apply(ops.length === 1 ? ops[0] : { op: "batch", ops }, () => `${name[0].toUpperCase()}${name.slice(1)} is ${now} now${copies > 1 ? `, in all ${copies} copies` : ""}.`);
+    const op: KernelOp = ops.length === 1 ? ops[0] : { op: "batch", ops };
+    const describe = () => `${capital(name)} is ${now} now${copies > 1 ? `, in all ${copies} copies` : ""}.${alone}`;
+    const done = closed !== null && it.parent !== null && h.applyInside ? await h.applyInside(it.parent, op, describe) : await h.apply(op, describe);
     if (!done) {
       const kernel = (h.lastError() ?? "").replace(/\.?$/, ".");
       // "that would fold the solid onto itself": the shape is why, and Scale has another way.
@@ -230,6 +240,14 @@ export class TypedSize {
     if (r.why === "sloped") return `Its ${size} can't be typed: something sloped or curved runs all along it. ${SCALE_HINT}`;
     return `The ${size} must stay over ${lengthWithUnit(r.above, (m) => this.host.fmt(m), this.host.unitLabel())}, or its joints and cuts would change. ${SCALE_HINT}`;
   }
+}
+
+const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
+
+/** What is selected, closed: "component 'Rail'" (not which copy: they all change), "the group". */
+function closedName(g: SceneGraph, id: number): string {
+  const n = nodeById(g, id);
+  return n?.kind === "instance" ? `component ${quoted(n.label)}` : n?.name ? `group ${quoted(n.name)}` : "the group";
 }
 
 /** The linear part of where a group or component stands, if `parent` is one. */

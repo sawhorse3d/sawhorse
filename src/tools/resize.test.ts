@@ -6,6 +6,8 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { CutList, DocState, Entity, FaceInfo, KernelOp, MeshData, OpOutcome, V3, WasmDoc, Xform } from "../kernel/types";
+import { applyInside, stepInside } from "../kernel/inside";
+import { InsideSteps } from "../lib/insideSteps";
 import { friendlyError, setNameSource } from "../lib/names";
 import { add, cross, dot, len, sub } from "./draw";
 import { fakeHost, type FakeHost } from "./fakeHost";
@@ -37,7 +39,7 @@ const MITRE: Corner[] = [[0, 0], [600, 0], [560, 40], [0, 40]];
 const TAPER: Corner[] = [[0, 0], [600, 0], [600, 20], [0, 40]];
 
 async function bench(ops: KernelOp[]) {
-  const mod = (await import(/* @vite-ignore */ path.join(pkg, "sawhorse_wasm.js"))) as { initSync(o: { module: Buffer }): void; document_new(): WasmDoc };
+  const mod = (await import(/* @vite-ignore */ path.join(pkg, "sawhorse_wasm.js"))) as { initSync(o: { module: Buffer }): void; document_new(): WasmDoc; replay_hash(ops: string): string };
   mod.initSync({ module: readFileSync(path.join(pkg, "sawhorse_wasm_bg.wasm")) });
   const d = mod.document_new();
   const calls = { faces: 0, cutList: 0, outline: 0 };
@@ -51,12 +53,18 @@ async function bench(ops: KernelOp[]) {
     setNameSource(h._state, h._mesh);
   };
   h.lastError = () => error;
-  h.apply = async (op, describe) => {
+  // As App.tsx has it: one request to the kernel, the scene read once after it.
+  const steps = new InsideSteps();
+  let scenes = 0;
+  const run = (op: KernelOp, describe: Parameters<FakeHost["apply"]>[1], request: () => OpOutcome) => {
     h.ops.push(op);
     try {
-      const outcome = JSON.parse(d.apply_op(JSON.stringify(op))) as OpOutcome;
+      const from = h._state;
+      const outcome = request();
       error = null;
       read();
+      scenes++;
+      steps.landed(from, h._state!, outcome.kind);
       const r = { outcome, scene: { mesh: h._mesh!, state: h._state! } };
       if (describe) h.statuses.push({ text: describe(r), error: false });
       return r;
@@ -65,6 +73,14 @@ async function bench(ops: KernelOp[]) {
       h.statuses.push({ text: error, error: true });
       return null;
     }
+  };
+  h.apply = async (op, describe) => run(op, describe, () => JSON.parse(d.apply_op(JSON.stringify(op))) as OpOutcome);
+  h.applyInside = async (node, op, describe) => {
+    const back = h._state!.graph.context;
+    const before = { from: h._state!.stats.hash, back, selection: h.sel, target: null };
+    const r = run(op, describe, () => applyInside(d, op, { node, back }));
+    if (r) steps.add({ ...before, depth: h._state!.undo_depth, to: h._state!.stats.hash });
+    return r;
   };
   const faces = (object: number) => JSON.parse(d.faces_json(object)) as FaceInfo[];
   h.faces = async (object) => (calls.faces++, faces(object));
@@ -106,15 +122,25 @@ async function bench(ops: KernelOp[]) {
       return h.statuses.at(-1)?.text ?? "";
     },
     undo: async () => {
-      d.undo();
+      const s = steps.undoing(h._state);
+      stepInside(d, "undo", s?.back);
       read();
+      if (s && h._state!.stats.hash === s.from) h.sel = s.selection;
       return look();
     },
     redo: async () => {
-      d.redo();
+      const s = steps.redoing(h._state);
+      const from = h._state;
+      stepInside(d, "redo", s?.back);
       read();
+      steps.landed(from, h._state!, "redone");
+      if (s && h._state!.stats.hash === s.to) h.sel = s.selection;
       return look();
     },
+    context: () => h._state!.graph.context,
+    scenes: () => scenes,
+    /** The model made again from the log. */
+    replayed: () => mod.replay_hash(d.op_log_json()),
     objects: () => h._state!.graph.objects.map((o) => o.id),
     stats: () => h._state!.stats,
     hash: () => d.document_hash(),
@@ -404,7 +430,7 @@ runKernel("a typed size (#78)", () => {
       ["700, 0", "A size must be more than zero."],
       ["20000m", "larger than 10 km"],
       ["1,2,3,4", "up to three sizes"],
-      ["x3", ""],
+      ["x3", "Arrays (x3, /4) follow a copy"],
       ["abc", ""],
       ["45°", ""],
     ]) {
@@ -427,11 +453,6 @@ runKernel("a typed size (#78)", () => {
       b.h._state = JSON.parse(b.d.state_json()) as DocState;
       const nodes = b.h._state.graph.nodes.map((n) => n.id);
       expect(nodes).toHaveLength(3);
-      // From outside: its size is there, and typing says what to do.
-      expect(await b.select({ kind: "node", node: nodes[open] })).toBe("600, 90, 40");
-      const was = b.hash();
-      expect(await b.type("800")).toMatch(/^Double-click component 'Rail' \(\d of 3\) to open it, then double-click the solid and type its size\.$/);
-      expect(b.hash()).toBe(was);
       // Opened: one step, all three.
       await b.h.apply({ op: "set_context", node: nodes[open] });
       const inside = b.h._state!.graph.objects.find((o) => o.parent === nodes[open])!.id;
@@ -450,6 +471,196 @@ runKernel("a typed size (#78)", () => {
     expect(ends[1]).toEqual(ends[0]);
     expect(ends[2]).toEqual(ends[0]);
   });
+
+  /** A rail with tenons as a component of three: as drawn, turned and lifted, mirrored. */
+  async function rails() {
+    const mirror: Xform = { linear: [[-1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [-0.1, 0, 0] };
+    const b = await bench([
+      ...side(TENONS, 90),
+      { op: "make_component", items: [{ object: 1 }], name: "Rail" },
+      { op: "copy", nodes: [1], xform: { ...rotation([0, 0, 0], [0.3, 0.2, 1], 2.1), translation: [0, 2, 0] } },
+      { op: "copy", nodes: [1], xform: mirror },
+    ]);
+    const nodes = b.h._state!.graph.nodes.map((n) => n.id);
+    expect(nodes).toHaveLength(3);
+    return { b, nodes };
+  }
+  const node = (id: number): Entity => ({ kind: "node", node: id });
+
+  it("a closed component takes a size as it is: every copy, one step, whichever is selected, still closed and selected", async () => {
+    const ends: string[][] = [];
+    for (let k = 0; k < 3; k++) {
+      const { b, nodes } = await rails();
+      expect(await b.select(node(nodes[k]))).toBe("600, 90, 40");
+      const was = b.corners();
+      const hash = b.hash();
+      const depth = b.h._state!.undo_depth;
+      const closed = () => {
+        expect(b.context()).toBeNull();
+        expect(b.h.sel).toEqual([node(nodes[k])]);
+        expect(b.replayed()).toBe(b.hash());
+      };
+      expect(await b.type("800 x 120")).toBe("Component 'Rail' is 800 × 120 × 40 mm now, in all 3 copies. Make Unique first to size one alone.");
+      expect(b.h.values.at(-1)).toBe("800, 120, 40");
+      expect(b.scenes()).toBe(1);
+      expect(b.h._state!.undo_depth).toBe(depth + 1);
+      closed();
+      sound(b, 3 * (area(TENONS) + 200 * 40) * 120);
+      for (const o of b.objects()) {
+        const box = ownWay(boxOfFaces(b.faces(o))!);
+        closeTo(steps(b, o, box.axes[0]), [30, 740, 30]);
+        closeTo(steps(b, o, box.axes[2]), [10, 20, 10]);
+      }
+      const sized = b.corners();
+      const sizedHash = b.hash();
+      ends.push(sized);
+      // Undo, Redo, and Undo again, with something else selected in between.
+      for (let n = 0; n < 2; n++) {
+        b.h.sel = [];
+        expect(await b.undo()).toBe("600, 90, 40");
+        closed();
+        expect(b.corners()).toEqual(was);
+        expect(b.hash()).toBe(hash);
+        expect(b.h._state!.redo_depth).toBe(1);
+        if (n) break;
+        b.h.sel = [];
+        expect(await b.redo()).toBe("800, 120, 40");
+        closed();
+        expect(b.corners()).toEqual(sized);
+        expect(b.hash()).toBe(sizedHash);
+      }
+      // Another one from there, and its own Undo.
+      expect(await b.type("700")).toContain("is 700 × 90 × 40 mm now, in all 3 copies.");
+      closed();
+      sound(b, 3 * (area(TENONS) + 100 * 40) * 90);
+      expect(await b.undo()).toBe("600, 90, 40");
+      closed();
+      expect(b.hash()).toBe(hash);
+    }
+    expect(ends[1]).toEqual(ends[0]);
+    expect(ends[2]).toEqual(ends[0]);
+  });
+
+  it("nested: a component in a group in a group is sized from the model and from the group that is open", async () => {
+    const b = await bench([
+      ...side(PLAIN, 90),
+      { op: "make_component", items: [{ object: 1 }], name: "Slat" },
+      { op: "make_group", items: [{ node: 1 }] },
+      { op: "make_group", items: [{ node: 2 }], name: "Side" },
+    ]);
+    const outer = b.h._state!.graph.nodes.find((n) => n.parent === null)!.id;
+    const inner = b.h._state!.graph.nodes.find((n) => n.parent === outer)!.id;
+    expect(await b.select(node(outer))).toBe("600, 90, 40");
+    expect(await b.type("700")).toBe("Group 'Side' is 700 × 90 × 40 mm now.");
+    expect(b.context()).toBeNull();
+    expect(b.h.sel).toEqual([node(outer)]);
+    await b.h.apply({ op: "set_context", node: outer });
+    expect(await b.select(node(inner))).toBe("700, 90, 40");
+    expect(await b.type(",100")).toBe("The group is 700 × 100 × 40 mm now.");
+    expect(b.context()).toBe(outer);
+    sound(b, 700 * 100 * 40);
+    // Undone from elsewhere: back where it was typed.
+    await b.h.apply({ op: "set_context", node: null });
+    b.h.sel = [];
+    expect(await b.undo()).toBe("700, 90, 40");
+    expect(b.context()).toBe(outer);
+    expect(b.h.sel).toEqual([node(inner)]);
+    expect(await b.undo()).toBe("600, 90, 40");
+    expect(b.context()).toBeNull();
+    expect(b.h.sel).toEqual([node(outer)]);
+    await b.redo();
+    await b.redo();
+    expect(b.context()).toBe(outer);
+    sound(b, 700 * 100 * 40);
+    expect(b.replayed()).toBe(b.hash());
+  });
+
+  it("locked, or with what it holds locked or hidden: named, and not opened", async () => {
+    const { b, nodes } = await rails();
+    const lock = (item: { node: number } | { object: number }, locked: boolean) => b.d.apply_op(JSON.stringify({ op: "set_locked", items: [item], locked }));
+    await b.h.apply({ op: "set_locked", items: [{ node: nodes[1] }], locked: true });
+    await b.select(node(nodes[1]));
+    const was = b.hash();
+    const log = b.d.log_hash();
+    expect(await b.type("700")).toBe("Component 'Rail' (2 of 3) is locked: unlock it first.");
+    expect(b.h.values.at(-1)).toBe("600, 90, 40");
+    expect([b.hash(), b.d.log_hash()]).toEqual([was, log]);
+    lock({ node: nodes[1] }, false);
+    const o = b.h._state!.graph.objects.find((x) => x.parent === nodes[0])!.id;
+    await b.h.apply({ op: "set_context", node: nodes[0] });
+    lock({ object: o }, true);
+    await b.h.apply({ op: "set_context", node: null });
+    await b.select(node(nodes[0]));
+    expect(await b.type("700")).toMatch(/^Solid \d is locked: unlock it first\.$/);
+    expect(b.context()).toBeNull();
+    // Hidden inside, there is nothing to see a size of.
+    await b.h.apply({ op: "set_context", node: nodes[0] });
+    lock({ object: o }, false);
+    await b.h.apply({ op: "set_hidden", items: [{ object: o }], hidden: true });
+    await b.h.apply({ op: "set_context", node: null });
+    expect(await b.select(node(nodes[0]))).toBe("");
+    expect(b.tool.valueLabel()).not.toBe("Length, width, thickness");
+  });
+
+  it("refused once it is open, it is closed again and nothing has changed", async () => {
+    const { b, nodes } = await rails();
+    await b.select(node(nodes[2]));
+    await b.type("700");
+    await b.undo();
+    const was = b.hash();
+    const { undo_depth, redo_depth } = b.h._state!;
+    const real = b.h.applyInside!;
+    b.h.applyInside = (n, op, describe) => real(n, { ...op, points: [[9, 9, 9]] } as KernelOp, describe);
+    await b.type("800");
+    expect(b.h.statuses.at(-1)).toMatchObject({ error: true });
+    expect(b.h.values.at(-1)).toBe("600, 90, 40");
+    expect(b.hash()).toBe(was);
+    expect(JSON.parse(b.d.state_json())).toMatchObject({ undo_depth, redo_depth, graph: { context: null } });
+    expect(b.h.sel).toEqual([node(nodes[2])]);
+    expect(b.replayed()).toBe(was);
+    // What was undone before it can still be redone, and the next size goes as ever.
+    expect(await b.redo()).toBe("700, 90, 40");
+    b.h.applyInside = real;
+    expect(await b.type("800")).toContain("800 × 90 × 40 mm now");
+    expect(b.context()).toBeNull();
+  });
+
+  it("Undo of the same change made by hand, with the component opened for it, stays as it is", async () => {
+    const { b, nodes } = await rails();
+    await b.select(node(nodes[0]));
+    await b.type("700");
+    const sized = b.hash();
+    await b.undo();
+    await b.h.apply({ op: "set_context", node: nodes[0] });
+    await b.select(solid(b.h._state!.graph.objects.find((o) => o.parent === nodes[0])!.id));
+    await b.type("700");
+    await b.h.apply({ op: "set_context", node: null });
+    expect(b.hash()).toBe(sized);
+    await b.undo();
+    expect(b.context()).toBe(nodes[0]);
+  });
+
+  it("with the undo history full, and after the log has started over, Undo still leaves the component closed", async () => {
+    const { b, nodes } = await rails();
+    await b.select(node(nodes[0]));
+    await b.type("700");
+    const hide = (hidden: boolean) => b.h.apply({ op: "set_hidden", items: [{ node: nodes[1] }], hidden });
+    for (let k = 0; k < 196; k++) await hide(k % 2 === 0);
+    await b.type("800");
+    await hide(true);
+    expect(b.h._state!.undo_depth).toBe(200);
+    b.d.fail_for_test!("start-log-over");
+    await b.undo();
+    expect(await b.undo()).toBe("700, 90, 40");
+    expect(b.context()).toBeNull();
+    for (let k = 0; k < 196; k++) await b.undo();
+    expect(b.h._state!.undo_depth).toBe(2);
+    expect(await b.undo()).toBe("600, 90, 40");
+    expect(b.context()).toBeNull();
+    expect(b.h.sel).toEqual([node(nodes[0])]);
+    expect(b.replayed()).toBe(b.hash());
+    // 200 steps and back, the scene read after each: 2.5 s when it runs alone.
+  }, 20_000);
 
   it("one piece of a glue-up, mitred, has a size the cut list does not list", async () => {
     const b = await bench([...side(MITRE, 90), { op: "copy", objects: [1], xform: translation([0, 1, 0]) }, { op: "make_group", items: [{ object: 1 }, { object: 2 }] }]);
