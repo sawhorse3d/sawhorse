@@ -6,7 +6,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ### Fixed (parts left out of the totals in a sheet's cut list table, a pull request from @aramshaw, 2027-01-01)
 
-- **A cut list table on a sheet no longer lists the parts left out of the totals** ([#PR](https://github.com/sawhorse3d/sawhorse/pull/PR), from @aramshaw; [#244](https://github.com/sawhorse3d/sawhorse/issues/244)). It listed them like any other part, with nothing to mark them, so a drawing taken to the saw asked for parts nobody meant to cut. In the `cutlist` golden's bookshelf with the Side left out, the table's rows added up to 10 parts where the cut list counts 7. They add up to 7 now.
+- **A cut list table on a sheet no longer lists the parts left out of the totals** ([#246](https://github.com/sawhorse3d/sawhorse/pull/246), from @aramshaw; [#244](https://github.com/sawhorse3d/sawhorse/issues/244)). It listed them like any other part, with nothing to mark them, so a drawing taken to the saw asked for parts nobody meant to cut. In the `cutlist` golden's bookshelf with the Side left out, the table's rows added up to 10 parts where the cut list counts 7. They add up to 7 now.
 - A part that is listed but not counted, such as a flat face with no thickness, keeps its row. The **Notes** column now says why, in the Cut list pane's words, and its board feet are a dash, as in the pane. They were "0.00 bd ft". A part that is not solid has its note too.
 - In `crates/export/src/table.rs`.
 - In a file you have: a sheet with a table changes when it is next drawn, if a part is left out of the totals, not counted or not solid. With fewer rows in the same frame, the table's text can be larger. Every other sheet is drawn as before, and no golden moved.
