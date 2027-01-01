@@ -6,6 +6,7 @@ use glam::{DVec2, DVec3};
 use sawhorse_export::drawing::{
     CameraSpec, DrawOptions, Drawing, Line, LineKind, StdView, ViewSource, draw, draw_scene,
 };
+use sawhorse_export::sheet::{ViewportInfo, viewport_drawing};
 use sawhorse_export::table::cut_table;
 use sawhorse_kernel::Document;
 use sawhorse_kernel::cutlist::CutOptions;
@@ -2543,9 +2544,9 @@ impl InModel {
     }
 
     /// Whether `p` is in plain sight from `eye`, looking along `f`, or plainly hidden. `None`:
-    /// too close to the outline or the plane of a face to say, or hidden by something nearer
-    /// the eye than `NEAR` and by nothing else.
-    fn in_sight(&self, eye: DVec3, f: DVec3, p: DVec3) -> Option<bool> {
+    /// too close to the outline or the plane of a face to say, or hidden by nothing but what is
+    /// nearer the eye than `NEAR`, with no face `by_eye` (see [`InModel::by_eye`]).
+    fn in_sight(&self, eye: DVec3, f: DVec3, p: DVec3, by_eye: bool) -> Option<bool> {
         let to = p - eye;
         let fine = 1e-10 * (1.0 + p.abs().max_element());
         let mut plain = true;
@@ -2571,7 +2572,9 @@ impl InModel {
                 continue;
             }
             let edge_on = n.dot(to).abs() < 2e-4 * to.length();
-            if inside > margin && behind > 1e4 * fine && !edge_on && z > 1.001 * NEAR {
+            // (A face whose plane the eye is in hides nothing.)
+            let hides = z > 1.001 * NEAR || (by_eye && d.abs() > fine);
+            if inside > margin && behind > 1e4 * fine && !edge_on && hides {
                 return Some(false);
             }
             plain = false;
@@ -2613,13 +2616,41 @@ impl InModel {
         plain.then_some(true)
     }
 
+    /// Whether a face comes within 1.9 mm of `eye`: then what is nearer than `NEAR` hides (#222).
+    /// Looked for at the point of each triangle nearest the eye, when a section leaves it.
+    /// (A face in the plane of the section is left or not by rounding, and is not counted.)
+    fn by_eye(&self, eye: DVec3) -> bool {
+        self.tris.iter().any(|(t, keep)| {
+            let n = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
+            let foot = eye - n * n.dot(eye - t[0]);
+            let over = n != DVec3::ZERO
+                && (0..3).all(|k| (t[(k + 1) % 3] - t[k]).cross(foot - t[k]).dot(n) >= 0.0);
+            let on_side = |k: usize| {
+                let (a, e) = (t[k], t[(k + 1) % 3] - t[k]);
+                a + e * ((eye - a).dot(e) / e.length_squared()).clamp(0.0, 1.0)
+            };
+            let nearest = if over {
+                foot
+            } else {
+                let sides = [0, 1, 2].map(on_side);
+                let far = |p: &DVec3| p.distance(eye);
+                sides
+                    .into_iter()
+                    .min_by(|p, q| far(p).total_cmp(&far(q)))
+                    .unwrap()
+            };
+            nearest.distance(eye) < 1.9 * NEAR
+                && keep.is_none_or(|(o, n)| (nearest - o).dot(n) > 1e-9)
+        })
+    }
+
     /// The two for the view `d` is of.
-    fn sight(&self, d: &Drawing, p: DVec3) -> Option<bool> {
+    fn sight(&self, d: &Drawing, p: DVec3, by_eye: bool) -> Option<bool> {
         let [eye, f] = [d.frame.eye, d.frame.forward].map(DVec3::from_array);
         if d.frame.ortho {
             self.in_sight_along(f, p)
         } else {
-            self.in_sight(eye, f, p)
+            self.in_sight(eye, f, p, by_eye)
         }
     }
 }
@@ -2666,6 +2697,7 @@ fn is_drawn(d: &Drawing, p: DVec3) -> bool {
 /// plainly hidden and drawn. Every number of the drawing is finite.
 fn against_rays(m: &InModel, d: &Drawing) -> [usize; 4] {
     let [eye, f] = [d.frame.eye, d.frame.forward].map(DVec3::from_array);
+    let by_eye = !d.frame.ortho && m.by_eye(eye);
     let mut n = [0; 4];
     for e in &m.edges {
         let mut e = *e;
@@ -2679,7 +2711,7 @@ fn against_rays(m: &InModel, d: &Drawing) -> [usize; 4] {
             continue;
         }
         for p in along(d, e) {
-            if m.sight(d, p) == Some(true) {
+            if m.sight(d, p, by_eye) == Some(true) {
                 n[0] += 1;
                 n[1] += usize::from(!is_drawn(d, p));
             }
@@ -2689,14 +2721,14 @@ fn against_rays(m: &InModel, d: &Drawing) -> [usize; 4] {
         assert!(l.a.iter().chain(&l.b).all(|x| x.is_finite()), "{l:?}");
         assert!(l.a3.iter().chain(&l.b3).all(|x| x.is_finite()), "{l:?}");
         for p in along(d, [l.a3, l.b3].map(DVec3::from_array)) {
-            if m.sight(d, p) == Some(false) {
+            if m.sight(d, p, by_eye) == Some(false) {
                 n[3] += 1;
             }
         }
     }
     let hidden = |e: &[DVec3; 2]| {
         let ahead = |p: &DVec3| d.frame.ortho || (*p - eye).dot(f) > NEAR;
-        let hid = |p: &DVec3| ahead(p) && m.sight(d, *p) == Some(false);
+        let hid = |p: &DVec3| ahead(p) && m.sight(d, *p, by_eye) == Some(false);
         along(d, *e).filter(hid).count()
     };
     n[2] = m.edges.iter().map(hidden).sum();
@@ -3635,5 +3667,422 @@ fn issue_221_perspective_views_of_needles_draw_as_before() {
     assert_eq!(
         views.map(|v| seen(&m, &v).hash),
         ["97290df04171e597", "952a1da762df6755", "bb806e2b9cd8ba6a"]
+    );
+}
+
+// ---- a perspective view from among the model, fitted to its frame (#216) -----------------
+
+/// A view not to scale in the frame `rect` (paper metres), as a viewport item's JSON, and what
+/// a test changes in it.
+fn viewport_of(source: serde_json::Value, rect: [f64; 4]) -> serde_json::Value {
+    serde_json::json!({
+        "kind": "viewport", "rect": rect, "source": source, "scale": {"kind": "nts"},
+    })
+}
+
+/// A perspective camera with the vertical field of view `fov`, as a viewport's source.
+fn camera(eye: [f64; 3], target: [f64; 3], fov: f64) -> serde_json::Value {
+    serde_json::json!({"from": "camera", "camera": {
+        "eye": eye, "target": target, "up": [0.0, 0.0, 1.0], "parallel": false, "fov": fov,
+    }})
+}
+
+fn placed(m: &Model, item: &serde_json::Value) -> (Drawing, ViewportInfo) {
+    let item = serde_json::from_value(item.clone()).unwrap();
+    let (d, info) = viewport_drawing(m, &item, 1).unwrap();
+    assert_eq!(info.problem, None);
+    (d, info)
+}
+
+/// The scale and the centre that fit all of `d` in `rect`.
+fn fit_of_all(d: &Drawing, rect: [f64; 4]) -> (f64, [f64; 2]) {
+    fit_of(d.bounds.unwrap(), rect)
+}
+
+fn fit_of(b: [f64; 4], rect: [f64; 4]) -> (f64, [f64; 2]) {
+    let by = (rect[2] / (b[2] - b[0])).min(rect[3] / (b[3] - b[1]));
+    (0.92 * by, [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0])
+}
+
+fn assert_fit(info: &ViewportInfo, want: (f64, [f64; 2]), what: &str) {
+    let (factor, centre) = want;
+    assert!(
+        (info.factor / factor - 1.0).abs() < 1e-9,
+        "{what}: {info:?}"
+    );
+    for k in 0..2 {
+        let off = (info.centre[k] - centre[k]) * info.factor;
+        assert!(off.abs() < 1e-9, "{what}: {info:?}, not {centre:?}");
+    }
+}
+
+/// A letter sheet's view, 180 mm by 130 mm.
+const FRAME: [f64; 4] = [0.03, 0.03, 0.18, 0.13];
+
+/// What the lines cover of the picture of a camera 2.8 m from the far wall, half way up the
+/// room and across it, looking straight at it with a field of view of 60 degrees, in a frame
+/// `shape` times as wide as it is high.
+fn seen_in_room(shape: f64) -> [f64; 4] {
+    let high = 2.8 * 30f64.to_radians().tan();
+    let wide = high * shape;
+    // The far wall reaches 1.3 m to each side and 1.2 m up and down, and the lines beside the
+    // eye run on from its corners until they leave the picture. Where the corners are out of
+    // it, its top and its foot are all there is to see.
+    let (wide, high) = if wide < 1.3 {
+        (wide, 1.2)
+    } else {
+        (wide.min(high * 1.3 / 1.2), high.min(wide * 1.2 / 1.3))
+    };
+    [-wide, -high, wide, high]
+}
+
+#[test]
+fn issue_216_from_inside_a_room_the_view_shows_what_the_camera_sees() {
+    // The far wall, 2.6 m by 2.4 m and 2.8 m off. The camera sees 3.23 m of height there.
+    let m = furnished(&[]);
+    let (eye, target) = ([1.0, 1.5, 1.2], [3.8, 1.5, 1.2]);
+    let (d, info) = placed(&m, &viewport_of(camera(eye, target, 60.0), FRAME));
+    // The lines beside the eye still reach kilometres out, in the drawing and its bounds.
+    let b = d.bounds.unwrap();
+    assert!(b[0] < -1000.0 && b[2] > 1000.0, "{b:?}");
+    let far = [[3.8, 2.8, 0.0], [3.8, 0.2, 2.4]].map(|p| {
+        let p = info.model_to_paper(DVec3::from_array(p)).unwrap();
+        assert!((FRAME[0]..FRAME[0] + FRAME[2]).contains(&p.x), "{p}");
+        assert!((FRAME[1]..FRAME[1] + FRAME[3]).contains(&p.y), "{p}");
+        p
+    });
+    let (wide, high) = ((far[1].x - far[0].x).abs(), (far[1].y - far[0].y).abs());
+    assert!(wide > 0.09 && high > 0.08, "{wide} by {high} m on paper");
+    assert_fit(
+        &info,
+        fit_of(seen_in_room(FRAME[2] / FRAME[3]), FRAME),
+        "room",
+    );
+}
+
+#[test]
+fn issue_216_a_wide_frame_shows_more_to_the_sides_and_a_tall_one_less() {
+    let m = furnished(&[]);
+    let source = camera([1.0, 1.5, 1.2], [3.8, 1.5, 1.2], 60.0);
+    for (w, h) in [
+        (0.25, 0.01),
+        (0.25, 0.05),
+        (0.1, 0.1),
+        (0.05, 0.2),
+        (0.01, 0.2),
+    ] {
+        let rect = [0.01, 0.01, w, h];
+        let (_, info) = placed(&m, &viewport_of(source.clone(), rect));
+        assert_fit(
+            &info,
+            fit_of(seen_in_room(w / h), rect),
+            &format!("{w} by {h}"),
+        );
+    }
+}
+
+#[test]
+fn issue_216_only_what_the_lines_cover_is_fitted() {
+    // Close to the far wall and looking at its foot, a little down: one line across the
+    // picture, and nothing above it.
+    let m = furnished(&[]);
+    let rect = [0.0, 0.0, 0.1, 0.1];
+    let source = camera([3.3, 1.5, 0.1], [3.8, 1.5, 0.1], 40.0);
+    let (d, info) = placed(&m, &viewport_of(source, rect));
+    let half = 0.5 * 20f64.to_radians().tan();
+    assert_fit(&info, fit_of([-half, -0.1, half, -0.1], rect), "the foot");
+    // So it runs over the middle of the frame, to 4 mm from each side.
+    let foot = info.model_to_paper(DVec3::new(3.8, 1.5, 0.0)).unwrap();
+    assert!(foot.distance(DVec2::new(0.05, 0.05)) < 1e-9, "{foot}");
+    assert!(d.bounds.unwrap()[2] > 100.0);
+}
+
+#[test]
+fn issue_216_looking_steeply_down_into_a_room() {
+    // 80 degrees down, from 0.2 m under the top of the walls, which run up past the eye, and
+    // from well above it, where all of the model is in front.
+    let m = furnished(&[([1.7, 1.2], [0.6, 0.5, 0.7])]);
+    let f = DVec3::new(10f64.to_radians().sin(), 0.0, -10f64.to_radians().cos());
+    for (z, among) in [(2.2, true), (4.0, false)] {
+        let eye = DVec3::new(1.8, 1.5, z);
+        let target = (eye + f * z).to_array();
+        let source = camera(eye.to_array(), target, 75.0);
+        let (d, info) = placed(&m, &viewport_of(source, FRAME));
+        if among {
+            let high = z * 37.5f64.to_radians().tan();
+            let wide = high * FRAME[2] / FRAME[3];
+            let (by, _) = fit_of([-wide, -high, wide, high], FRAME);
+            assert!(info.factor >= by && info.factor < 1.5 * by, "{info:?}");
+            let block = info.model_to_paper(DVec3::new(2.0, 1.45, 0.7)).unwrap();
+            assert!(
+                (FRAME[0]..FRAME[0] + FRAME[2]).contains(&block.x),
+                "{block}"
+            );
+            assert!(
+                (FRAME[1]..FRAME[1] + FRAME[3]).contains(&block.y),
+                "{block}"
+            );
+        } else {
+            let (factor, centre) = fit_of_all(&d, FRAME);
+            assert_eq!((info.factor, info.centre), (factor, centre));
+        }
+    }
+}
+
+#[test]
+fn issue_216_with_no_line_in_the_picture_the_view_is_fitted_as_before() {
+    // 0.3 m from the middle of a wall, and straight down at the open floor: the edges are all
+    // out of the picture. And with the walls cut level, where the cut face goes round the
+    // picture and not into it.
+    let m = furnished(&[]);
+    let blank = camera([3.5, 1.5, 1.2], [3.8, 1.5, 1.2], 35.0);
+    let down = camera([2.0, 1.5, 1.2], [2.0, 1.49, 0.2], 35.0);
+    let cut = cut_by(&m, [0.0, 0.0, 1.0], [0.0, 0.0, -1.0]);
+    let tipped = camera([2.0, 1.5, 1.2], [2.0, 2.0, 0.3], 20.0);
+    for (name, m, source) in [
+        ("wall", &m, blank),
+        ("down", &m, down),
+        ("cut", &cut, tipped),
+    ] {
+        let (d, info) = placed(m, &viewport_of(source, FRAME));
+        assert_eq!((info.factor, info.centre), fit_of_all(&d, FRAME), "{name}");
+        assert!(d.bounds.unwrap()[2] > 100.0, "{name}");
+    }
+}
+
+#[test]
+fn issue_216_a_cut_beside_the_eye_is_fitted_too() {
+    // Looking over the walls, cut level half way up: the faces of the cut pass the eye. And
+    // cut upright through the eye: the cut's outline ends in front of it or is left out.
+    let m = furnished(&[]);
+    let (eye, target) = ([1.0, 1.5, 1.6], [3.8, 1.5, 1.0]);
+    let level = cut_by(&m, [0.0, 0.0, 1.2], [0.0, 0.0, -1.0]);
+    let upright = cut_by(&m, eye, [0.0, 1.0, 0.0]);
+    for (name, m, fills) in [("level", level, 1), ("upright", upright, 0)] {
+        let (d, info) = placed(&m, &viewport_of(camera(eye, target, 60.0), FRAME));
+        assert_eq!(d.fills.len(), fills, "{name}");
+        let high = d.frame.scale * 30f64.to_radians().tan();
+        let wide = high * FRAME[2] / FRAME[3];
+        let (by, _) = fit_of([-wide, -high, wide, high], FRAME);
+        assert!(
+            info.factor >= by && info.factor < 3.0 * by,
+            "{name}: {info:?}"
+        );
+        let b = d.bounds.unwrap();
+        assert!(b[2] - b[0] > 100.0, "{name}: {b:?}");
+    }
+}
+
+#[test]
+fn issue_216_a_cut_face_that_fills_the_picture_is_fitted_to_the_picture() {
+    // Over a slab cut level, looking down at it at 45 degrees: the cut face runs past the eye,
+    // and all of its outline is out of the picture.
+    let m = level(&board([0.0, 0.0], [6.0, 6.0, 1.0]));
+    let source = camera([3.0, 3.0, 1.5], [4.0, 3.0, 0.5], 40.0);
+    let (d, info) = placed(&m, &viewport_of(source, FRAME));
+    assert_eq!(d.fills.len(), 1);
+    let high = 2f64.sqrt() * 20f64.to_radians().tan();
+    let wide = high * FRAME[2] / FRAME[3];
+    assert_fit(&info, fit_of([-wide, -high, wide, high], FRAME), "slab");
+}
+
+#[test]
+fn issue_216_a_line_past_the_eye_is_marked_whichever_end_is_behind() {
+    let (behind, near, ahead) = ([-1.0, 0.5, 0.2], [0.5, 0.5, 0.2], [3.0, 0.5, 0.2]);
+    for (a, b, past_eye) in [
+        (behind, ahead, true),
+        (ahead, behind, true),
+        (near, ahead, false),
+        (ahead, near, false),
+    ] {
+        let m = imported(serde_json::json!({
+            "positions": [a, b], "name": "Line", "faces": [], "lines": [[0, 1]],
+        }));
+        let d = seen(&m, &persp([0.0; 3], [1.0, 0.0, 0.0]));
+        assert_eq!((d.lines.len(), d.past_eye), (1, past_eye), "{a:?} {b:?}");
+        let d = seen(&m, &parallel(DVec3::ZERO, DVec3::X));
+        assert!(!d.past_eye);
+    }
+}
+
+#[test]
+fn issue_216_a_scene_is_fitted_as_its_camera_is() {
+    let mut m = furnished(&[]);
+    let (eye, target) = ([1.0, 1.1, 1.5], [3.5, 2.2, 1.0]);
+    let scene: Op = serde_json::from_value(serde_json::json!({
+        "op": "add_scene",
+        "scene": {
+            "name": "Inside", "eye": eye, "target": target, "up": [0.0, 0.0, 1.0],
+            "fov": 50.0, "parallel": false,
+        },
+    }))
+    .unwrap();
+    m.apply(&scene).unwrap();
+    let of_scene = serde_json::json!({"from": "scene", "name": "Inside"});
+    let (a, by_scene) = placed(&m, &viewport_of(of_scene, FRAME));
+    let (b, by_camera) = placed(&m, &viewport_of(camera(eye, target, 50.0), FRAME));
+    assert_eq!((a, &by_scene), (b, &by_camera));
+    assert!(by_scene.factor > 0.02, "{by_scene:?}");
+}
+
+#[test]
+fn issue_216_a_scale_or_a_centre_of_its_own_stays() {
+    let m = furnished(&[]);
+    let source = camera([1.0, 1.5, 1.2], [3.8, 1.5, 1.2], 60.0);
+    let fitted = viewport_of(source, FRAME);
+    let (_, free) = placed(&m, &fitted);
+    let mut slid = fitted.clone();
+    slid["centre"] = serde_json::json!([0.7, -0.4]);
+    let (_, info) = placed(&m, &slid);
+    assert_eq!((info.factor, info.centre), (free.factor, [0.7, -0.4]));
+    let mut scaled = fitted;
+    scaled["scale"] = serde_json::json!({"kind": "ratio", "paper": 1.0, "model": 20.0});
+    let (d, info) = placed(&m, &scaled);
+    assert!(info.to_scale);
+    assert_eq!((info.factor, info.centre), (0.05, fit_of_all(&d, FRAME).1));
+}
+
+#[test]
+fn issue_216_a_view_with_no_drawn_line_cut_off_at_the_eye_is_fitted_as_before() {
+    // All of it in front of the eye, and a field of view that is no camera's.
+    let m = furnished(&[]);
+    let outside = camera([-3.0, -4.0, 3.0], [2.0, 1.5, 1.0], 35.0);
+    let (d, info) = placed(&m, &viewport_of(outside, FRAME));
+    assert_eq!((info.factor, info.centre), fit_of_all(&d, FRAME));
+    for fov in [-60.0, 0.0, 180.0, 300.0, 400.0] {
+        let source = camera([1.0, 1.5, 1.2], [3.8, 1.5, 1.2], fov);
+        let (d, info) = placed(&m, &viewport_of(source, FRAME));
+        assert_eq!((info.factor, info.centre), fit_of_all(&d, FRAME), "{fov}");
+    }
+    // A parallel camera has nothing behind it, and is fitted whole from in the room too.
+    let mut flat = camera([1.0, 1.5, 1.2], [3.8, 1.5, 1.2], 60.0);
+    flat["camera"]["parallel"] = true.into();
+    let (d, info) = placed(&m, &viewport_of(flat, FRAME));
+    assert_eq!((info.factor, info.centre), fit_of_all(&d, FRAME));
+}
+
+// ---- an eye all but touching a wall (#222) ------------------------------------------------
+
+/// The lines of `d` that reach the outside of the room's walls.
+fn outside_the_room(d: &Drawing) -> Vec<[[f64; 3]; 2]> {
+    let out = |p: [f64; 3]| p[0] < 0.1 || p[0] > 3.9 || p[1] < 0.1 || p[1] > 2.9;
+    let lines = d.lines.iter().filter(|l| l.kind != LineKind::Hidden);
+    lines
+        .filter(|l| out(l.a3) || out(l.b3))
+        .map(|l| [l.a3, l.b3])
+        .collect()
+}
+
+#[test]
+fn issue_222_the_far_side_of_a_wall_by_the_eye_stays_hidden() {
+    // The issue's room and eye: looking along a wall from 0.01 and 0.1 mm off its inner face,
+    // and from nearer and further.
+    let m = furnished(&[]);
+    let rays = InModel::of(&m);
+    for off in [1e-9, 1e-7, 1e-5, 1e-4, 5e-4, 1e-3, 1.9e-3] {
+        for (k, ahead) in [[1.0, 0.0, 0.0], [1.0, 0.3, 0.2], [0.8, -0.6, 0.0]]
+            .into_iter()
+            .enumerate()
+        {
+            // In the middle of the wall, where its two triangles meet, and off it.
+            let eye = [2.0 - 0.3 * k as f64, 0.2 + off, 1.2];
+            let target = std::array::from_fn(|k| eye[k] + ahead[k]);
+            let d = seen(&m, &persp(eye, target));
+            let what = format!("{off} m off, looking along {ahead:?}");
+            assert_eq!(outside_the_room(&d), [[[0.0; 3]; 2]; 0], "{what}");
+            // The wall's own foot and top, and the far corner, are whole.
+            for e in [
+                [[2.3, 0.2, 0.0], [3.8, 0.2, 0.0]],
+                [[2.3, 0.2, 2.4], [3.8, 0.2, 2.4]],
+                [[3.8, 0.2, 0.0], [3.8, 0.2, 2.4]],
+            ] {
+                let e = e.map(DVec3::from_array);
+                assert_eq!(gone(&d, e), 0, "{what}: {e:?}");
+            }
+            let [seen, missing, hidden, shown] = against_rays(&rays, &d);
+            assert!(seen >= 40 && hidden >= 20, "{what}: {seen} {hidden}");
+            assert_eq!([missing, shown], [0, 0], "{what}");
+        }
+    }
+}
+
+#[test]
+fn issue_222_a_wall_just_in_front_of_the_eye_hides_all_behind_it() {
+    // Facing the wall from half a millimetre: all of it is nearer than what is drawn. With
+    // hidden lines on, its far side is dashed.
+    let m = furnished(&[]);
+    let view = persp([2.0, 0.2005, 1.2], [2.0, 0.0, 1.2]);
+    let d = seen(&m, &view);
+    assert_eq!((d.lines.len(), d.bounds), (0, None), "{:?}", d.lines);
+    let d = draw(&m, &view, &DrawOptions { hidden: true }).unwrap();
+    assert!(d.lines.len() >= 4);
+    assert!(d.lines.iter().all(|l| l.kind == LineKind::Hidden));
+}
+
+#[test]
+fn issue_222_what_shows_past_the_end_of_the_wall_by_the_eye_is_drawn() {
+    // A wall 1 m long with the eye 0.05 mm off its face, looking along it at a block that stands
+    // across its way, 2 m past its end.
+    let mut m = board([0.0, 0.0], [1.0, 0.1, 2.0]);
+    add_board(&mut m, [3.0, -0.3], [0.5, 1.0, 2.0]);
+    let d = seen(&m, &persp([0.5, 0.10005, 1.0], [1.5, 0.10005, 1.0]));
+    // The foot of the block shows on the eye's side of the wall's face: by 0.2 mm less, since
+    // the eye looks a little past it.
+    let end = |y0: f64, y1: f64| [[3.0, y0, 0.0], [3.0, y1, 0.0]].map(DVec3::from_array);
+    assert_eq!(gone(&d, end(0.1, 0.7)), 0);
+    assert_eq!(gone(&d, end(-0.3, 0.0995)), 100);
+    let rays = InModel::of(&m);
+    let [_, missing, _, shown] = against_rays(&rays, &d);
+    assert_eq!([missing, shown], [0, 0]);
+}
+
+#[test]
+fn issue_222_a_needle_by_the_eye_hides_nothing_past_its_tip() {
+    // A triangle 2 m long and 4 micrometres high passing half a millimetre beside the eye, its
+    // tip 1 m ahead, and a line across the way, level with the tip, whose end is just past the
+    // tip as the eye sees it. A wall that passes the eye on the other side makes the drawing
+    // wide, and with it what counts as in line with the triangle.
+    let m = imported(serde_json::json!({
+        "positions": [
+            [-1.0, 5e-4, 0.0], [-0.7, 5e-4, 4e-6], [1.0, 5e-4, 0.0],
+            [2.0, 0.0, 0.0], [2.0, 9.9e-4, 0.0],
+            [-1.0, -1.0, -1.0], [3.0, -1.0, -1.0], [3.0, -1.0, 1.0], [-1.0, -1.0, 1.0],
+        ],
+        "name": "Needle", "faces": [[[0, 1, 2]], [[5, 6, 7, 8]]], "lines": [[3, 4]],
+    }));
+    let d = seen(&m, &persp([0.0; 3], [1.0, 0.0, 0.0]));
+    assert_eq!(m.meshes()[0].1.triangles().0.len(), 3);
+    assert!(d.bounds.unwrap()[2] > 900.0);
+    let line = [[2.0, 9.66e-4, 0.0], [2.0, 9.78e-4, 0.0]].map(DVec3::from_array);
+    assert_eq!(gone(&d, line), 0);
+}
+
+#[test]
+fn issue_222_views_with_nothing_that_near_the_eye_draw_as_before() {
+    // The drawings' hashes on `12ae39e`, before the change, hidden lines too: in the room, its
+    // walls passing the eye, from 2.1 mm and more off one; and from in front of it all.
+    let want = [
+        ["87c711bf2dffd15f", "42d8676173a792c9"],
+        ["c08a74821cf9ed3d", "51c14443b72fd8c8"],
+        ["6b8df9aa56a07c6b", "422d1c6dd5a3ecfa"],
+        ["2fe9283ba9395ac6", "6e18d814408acf91"],
+        ["70247bb703af34e7", "da951da45a85198b"],
+    ];
+    let m = furnished(&[([1.7, 1.2], [0.6, 0.5, 0.7])]);
+    let hidden = DrawOptions { hidden: true };
+    let eyes = [
+        [2.0, 0.2021, 1.2],
+        [2.0, 0.205, 1.2],
+        [2.0, 0.22, 1.2],
+        [1.0, 1.5, 1.2],
+        [-0.005, 0.1, 1.2],
+    ];
+    let got = eyes.map(|eye: [f64; 3]| {
+        let to = |ahead: [f64; 3]| persp(eye, std::array::from_fn(|k| eye[k] + ahead[k]));
+        [to([1.0, 0.0, 0.0]), to([1.0, 0.3, -0.2])].map(|v| draw(&m, &v, &hidden).unwrap().hash)
+    });
+    assert_eq!(
+        got.each_ref().map(|h| h.each_ref().map(|h| h.as_str())),
+        want
     );
 }

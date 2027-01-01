@@ -948,6 +948,96 @@ fn the_reset_puts_back_either_set_and_undo_puts_back_what_was_there() {
     assert_eq!(Document::replay(d.log()).unwrap().hash(), d.hash());
 }
 
+/// The stock the automatic choice takes from `lib` for a sheet part of `size` (width, length
+/// and thickness in millimetres) in `material`.
+fn taken(lib: &StockLibrary, material: &str, size: [f64; 3]) -> String {
+    let [w, l, t] = size.map(|x| x / 25.4);
+    let mut list = list_of(&[(t, w, l, 1, Grain::Length, true, 0)], 0);
+    list.rows[0].material = Some(material.into());
+    let n = nest_list(&list, lib, lib.settings);
+    check_nesting_of(&list, &n).unwrap();
+    assert_eq!((n.totals.unplaced, n.pieces.len()), (0, 1), "{material}");
+    n.pieces[0].stock.clone()
+}
+
+/// A sheet 2400 x 1200 x `t` mm named `name`.
+fn own_sheet(name: &str, t: f64) -> StockDef {
+    StockDef {
+        name: name.into(),
+        kind: StockKind::Sheet,
+        length: 2.4,
+        width: 1.2,
+        thickness: t / 1000.0,
+        nominal: None,
+        grain: StockGrain::Length,
+    }
+}
+
+#[test]
+fn a_part_in_birch_ply_comes_from_a_birch_sheet() {
+    let lib = StockLibrary::metric();
+    let size = [400.0, 600.0, 18.0];
+    for name in [
+        "Birch ply",
+        "Baltic birch ply",
+        "birch plywood",
+        "18mm Birch-Ply",
+    ] {
+        assert_eq!(
+            taken(&lib, name, size),
+            "2400 x 1200 birch ply, 18",
+            "{name}"
+        );
+    }
+    for name in ["Ply", "Plywood", "Maple ply", "Red oak ply"] {
+        assert_eq!(taken(&lib, name, size), "2400 x 1200 ply, 18", "{name}");
+    }
+    assert_eq!(taken(&lib, "MDF", size), "2400 x 1200 MDF, 18");
+    // Too wide for the 1200, and no birch that thin: what fits goes first.
+    let wide = [1400.0, 1400.0, 12.0];
+    assert_eq!(taken(&lib, "Birch ply", wide), "1525 x 1525 birch ply, 12");
+    let thin = [400.0, 600.0, 6.0];
+    assert_eq!(taken(&lib, "Birch ply", thin), "2400 x 1200 ply, 6");
+}
+
+#[test]
+fn of_ones_own_sheets_the_one_named_like_the_material_is_taken_whatever_the_order() {
+    let sheets = [
+        own_sheet("Ply 18", 18.0),
+        own_sheet("Birch ply 17", 17.0),
+        own_sheet("Red oak ply 18", 18.0),
+        own_sheet("Melamine, black", 18.0),
+        own_sheet("Melamine, white", 18.0),
+    ];
+    for turn in 0..sheets.len() {
+        let mut lib = StockLibrary::metric();
+        lib.stocks = sheets.to_vec();
+        lib.stocks.rotate_left(turn);
+        for (material, want) in [
+            ("Birch ply", "Birch ply 17"),
+            ("Red oak ply", "Red oak ply 18"),
+            ("White melamine", "Melamine, white"),
+            ("Black melamine", "Melamine, black"),
+        ] {
+            let got = taken(&lib, material, [400.0, 600.0, 18.0]);
+            assert_eq!(got, want, "{material}, turned {turn}");
+        }
+    }
+}
+
+#[test]
+fn on_the_inch_stock_a_part_in_birch_ply_comes_from_the_sheet_it_came_from() {
+    let lib = StockLibrary::builtin();
+    for (name, want) in [
+        ("Birch ply", "4 x 8 sheet, 3/4"),
+        ("Plywood", "4 x 8 sheet, 3/4"),
+        ("Baltic birch ply", "5 x 5 Baltic birch, 3/4"),
+        ("MDF", "4 x 8 MDF, 3/4"),
+    ] {
+        assert_eq!(taken(&lib, name, [400.0, 600.0, 18.5]), want, "{name}");
+    }
+}
+
 /// #58: how the automatic choice reads the metric names. A material named "MDF" takes the
 /// MDF sheet, "Plywood" the plain ply, and a part whose material has no sheet word (thin
 /// enough to be sheet goods) the plain ply before the MDF of the same thickness, as in

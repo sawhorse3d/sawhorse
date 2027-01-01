@@ -837,6 +837,13 @@ export interface WasmMesh {
   free(): void;
 }
 
+/** #78: the group or component an edit opens (`node`) and what was open before it, to go back
+ * to (`back`; null: the model). src/kernel/inside.ts. */
+export interface InsideOf {
+  node: number;
+  back: number | null;
+}
+
 export interface WasmDoc {
   apply_op(json: string): string;
   undo(): string;
@@ -928,10 +935,12 @@ export type RequestBody =
   | { kind: "replay"; ops?: KernelOp[]; json?: string; rules?: number; regions?: RegionRange }
   | { kind: "scene" }
   /** `stallForTest` (#144, tests only): the worker stays busy this long (ms) before it runs.
-   * `startLogOverForTest` (#201, tests only): the op log starts over with this op. */
-  | { kind: "apply"; op: KernelOp; stallForTest?: number; startLogOverForTest?: boolean }
-  | { kind: "undo" }
-  | { kind: "redo" }
+   * `startLogOverForTest` (#201, tests only): the op log starts over with this op.
+   * `inside` (#78): an edit inside a closed group or component; `back`, in Undo and Redo of
+   * one: what was open when it was made. */
+  | { kind: "apply"; op: KernelOp; inside?: InsideOf; stallForTest?: number; startLogOverForTest?: boolean }
+  | { kind: "undo"; back?: number | null }
+  | { kind: "redo"; back?: number | null }
   | { kind: "log" }
   | { kind: "graph" }
   | { kind: "pick"; query: PickQuery }

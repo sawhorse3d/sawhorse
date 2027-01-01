@@ -139,6 +139,63 @@ fn a_bookshelf_built_with_add_board_saves_the_cut_list_it_shows() {
     assert_eq!(opened["model_hash"], hash);
 }
 
+/// A new model starts with the stock the app starts one in those units with (#58): metric for
+/// mm, inch for in and for no units. It is no step to undo, it is saved with the file, and an
+/// opened file keeps its own.
+#[test]
+fn a_new_model_in_mm_starts_with_metric_stock() {
+    let root = folder("metric-stock");
+    let mut s = Session::new(&root);
+    // (units, the sheet an 18 mm MDF part lands on, kerf), metres.
+    let inch = ([96.0 * 0.0254, 48.0 * 0.0254], 0.125 * 0.0254);
+    let metric = ([2.4, 1.2], 0.003);
+    for (k, (args, (sheet, kerf))) in [
+        (json!({}), inch),
+        (json!({"units": "mm"}), metric),
+        (json!({"units": "in"}), inch),
+        (json!({"units": "mm"}), metric),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        s.ok("new_model", args.clone());
+        s.refused("undo", json!({}));
+        let stock = s.ok("nest", json!({}))["library"].clone();
+        let entries = stock["stocks"].as_array().unwrap().len();
+        assert_eq!(entries == 26, sheet == metric.0, "{args}: {entries}");
+        let mut b = board("Panel", 0.0);
+        b["thickness"] = json!(18.0);
+        b["material"] = json!("MDF");
+        s.ok("add_board", b);
+        let n = s.ok("nest", json!({}));
+        for key in ["kerf", "jointLoss"] {
+            let got = n["settings"][key].as_f64();
+            assert!(
+                near(got.unwrap_or(0.125 * 0.0254), kerf),
+                "{args} {key}: {got:?}"
+            );
+        }
+        assert_eq!(n["totals"]["unplaced"], 0, "{args}: {n}");
+        let group = &n["totals"]["groups"][0];
+        for (key, want) in [("length", sheet[0]), ("width", sheet[1])] {
+            assert!(near(group[key].as_f64().unwrap(), want), "{args}: {group}");
+        }
+        // Undo takes the board away and leaves the stock.
+        s.ok("undo", json!({}));
+        s.refused("undo", json!({}));
+        assert_eq!(s.ok("nest", json!({}))["library"], stock, "{args}");
+        // Saved, and opened after a model with the other set.
+        let (path, hash) = (format!("{k}.shz"), s.hash());
+        s.ok("save_model", json!({"path": path}));
+        let other = if sheet == metric.0 { "in" } else { "mm" };
+        s.ok("new_model", json!({"units": other}));
+        assert_ne!(s.hash(), hash);
+        s.ok("open_model", json!({"path": path}));
+        assert_eq!(s.hash(), hash, "{args}");
+        assert_eq!(s.ok("nest", json!({}))["library"], stock, "{args}");
+    }
+}
+
 /// A board sits where it is asked: its box runs from `position` along each axis, whichever
 /// way it is turned, and inches work as millimetres do.
 #[test]

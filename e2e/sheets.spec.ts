@@ -543,6 +543,41 @@ test("a perspective view from inside a cut room is drawn on a sheet, its cut fac
   expect(await restarted()).toBeNull();
 });
 
+test("a perspective view from inside a room fits what the camera sees, from the 3D view and from a scene (#216)", async ({ page }) => {
+  test.setTimeout(90_000);
+  // Four walls round the eye: their edges run past it on both sides. The far wall's corners are
+  // in the picture of the scene's camera.
+  const shz = await buildShz((apply) => {
+    apply({ op: "add_rectangle", sketch: 1, x: 0, y: 0, w: 4, h: 3 });
+    apply({ op: "add_rectangle", sketch: 1, x: 0.2, y: 0.2, w: 3.6, h: 2.6 });
+    apply({ op: "extrude", sketch: 1, region: 1, distance: 2.4 });
+    apply({ op: "add_scene", scene: { name: "Inside", eye: [1, 1.5, 1.2], target: [3.8, 1.5, 1.2], up: [0, 0, 1], fov: 60, parallel: false } });
+    apply({ op: "add_sheet", setup: { name: "Room", paper: { kind: "letter" }, landscape: true, margins: [0.0127, 0.0127, 0.0127, 0.0127], units: "inches", grid: 0.003175, format: { kind: "fraction", den: 16 } } });
+    apply({ op: "add_sheet_item", sheet: 1, item: { kind: "viewport", rect: [0.03, 0.03, 0.18, 0.13], source: { from: "standard", view: "top" }, scale: { kind: "nts" } } });
+  });
+  // How wide the far wall is on the paper, in millimetres (null: not a view along red).
+  const farWall = async () => {
+    const v = (await render(page))?.viewports[0];
+    return v && v.frame.up[2] > 0.99 ? 2.6 * v.factor * 1000 : null;
+  };
+  await openShz(page, shz, 1, "room.shz");
+  await page.locator(".scenes").getByRole("tab", { name: "Inside" }).click();
+  await expect(hint(page)).toContainText("Scene 'Inside'");
+  await sheetsMode(page);
+  await expect.poll(async () => (await render(page))?.viewports.length).toBe(1);
+  expect(await farWall()).toBeNull();
+  const c = await client(page, [0.12, 0.095]);
+  await page.mouse.click(c[0], c[1]);
+  await expect.poll(() => selection(page)).toEqual([1]);
+  await page.getByRole("button", { name: "Use 3D view" }).click();
+  // 130 mm of frame, 92% of it for the 3.23 m the camera sees of that wall's plane.
+  const want = (2.6 * 0.92 * 130) / (2 * 2.8 * Math.tan(Math.PI / 6));
+  await expect.poll(farWall).toBeCloseTo(want, 3);
+  await page.getByRole("combobox", { name: "Shows" }).selectOption("scene:Inside");
+  await expect(page.getByRole("combobox", { name: "Shows" })).toHaveValue("scene:Inside");
+  await expect.poll(farWall).toBeCloseTo(want, 3);
+});
+
 test("a sheet view of a scene saved before there was a section plane is not cut by one placed later (#226)", async ({ page }) => {
   test.setTimeout(90_000);
   const shz = await buildShz((apply) => {

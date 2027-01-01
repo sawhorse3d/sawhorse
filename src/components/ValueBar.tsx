@@ -1,7 +1,7 @@
-import { forwardRef, useCallback, useEffect, useState } from "react";
+import { forwardRef, useCallback, useEffect, useState, type CSSProperties } from "react";
 import { setAsideNote } from "../lib/autosave";
 import { answerOnce } from "./answerOnce";
-import { valueUnitKind, type ToolDef } from "../lib/tools";
+import { FLAT_SIZES, SOLID_SIZES, valueUnitKind, type ToolDef } from "../lib/tools";
 import { unitInfo, type UnitSystem } from "../lib/units";
 import { UnitPicker } from "./UnitPicker";
 import { dismissUnitsHint, UnitsHint, unitsHintDismissed } from "./UnitsHint";
@@ -53,6 +53,8 @@ export const ValueBar = forwardRef<HTMLInputElement, ValueBarProps>(function Val
   const info = unitInfo(units);
   // Lane 23b: a factor or a count has no unit, an angle is in degrees (lib/tools.ts).
   const kind = valueUnitKind(tool.vcb);
+  // #78: two or three sizes need more room than one value, and are read whole.
+  const sizes = tool.vcb === SOLID_SIZES || tool.vcb === FLAT_SIZES;
   const [picking, setPicking] = useState(false);
   const [hint, setHint] = useState(() => firstRunHint && !unitsHintDismissed());
   const dismiss = useCallback(() => {
@@ -116,7 +118,7 @@ export const ValueBar = forwardRef<HTMLInputElement, ValueBarProps>(function Val
       {/* Always visible, as rendered in the approved mock (its `hidden` toggle never applied
           because .vcb label sets display:flex). Tools without a typed value show it read-only. */}
       <div className="vcb-box">
-      <label id="vcbLabel" className={tool.vcb ? undefined : "idle"}>
+      <label id="vcbLabel" className={sizes ? "sizes" : tool.vcb ? undefined : "idle"}>
         <span id="vcbName">{tool.vcb ?? "Measurements"}</span>{" "}
         <input
           id="vcb"
@@ -124,10 +126,14 @@ export const ValueBar = forwardRef<HTMLInputElement, ValueBarProps>(function Val
           value={value}
           readOnly={!tool.vcb}
           aria-label="Value"
+          aria-describedby="vcbName"
+          style={{ "--chars": value.length } as CSSProperties}
           autoComplete="off"
           spellCheck={false}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
+            // #78: read-only, it keeps no key: Enter and Esc are the app's (src/App.tsx).
+            if (!tool.vcb && e.currentTarget.readOnly) return;
             if (e.key === "Enter") {
               e.preventDefault();
               onCommit(value);

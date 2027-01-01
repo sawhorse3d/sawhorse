@@ -149,3 +149,33 @@ test("no first-run hint outside the browser demo", async ({ page }) => {
   await expect(page.getByRole("note", { name: "About this demo" })).toHaveCount(0);
   await expect(page.getByTestId("units-hint")).toHaveCount(0);
 });
+
+// Found on the public site: the demo's notice lay over the last lines of the picker, so feet and
+// inches and fractional inches could not be clicked until it was dismissed.
+for (const scale of ["100", "150"])
+  test(`the browser demo's notice leaves every unit of the picker free to click at ${scale} %`, async ({ page }) => {
+    await page.addInitScript((s) => localStorage.setItem("sawhorse.uiScale", s), scale);
+    await ready(page);
+    // This build is not the demo's, so the notice is stood in for, with its class and its words.
+    await page.evaluate(() => {
+      const notice = document.createElement("aside");
+      notice.className = "demo-banner";
+      notice.innerHTML = "<b>Alpha</b><span>Runs in your browser, nothing is uploaded.</span><a href='#'>Download the desktop app</a><button type='button'>×</button>";
+      document.querySelector("#root > *")!.append(notice);
+    });
+    const picker = page.getByTestId("unit-picker");
+    for (const [w, h] of [[1100, 760], [1440, 900]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.locator(".vcb button.units").click();
+      await expect(picker).toBeVisible();
+      const covered = await picker.locator("button[data-unit]").evaluateAll((bs) =>
+        bs.filter((b) => {
+          const r = b.getBoundingClientRect();
+          return [0.1, 0.5, 0.9].some((t) => !b.contains(document.elementFromPoint(r.left + r.width * t, r.top + r.height / 2)));
+        }).map((b) => b.getAttribute("data-unit")),
+      );
+      expect(covered, `${w} x ${h}`).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(picker).toHaveCount(0);
+    }
+  });

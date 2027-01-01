@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ValueBar } from "./ValueBar";
 import { UNITS_HINT_KEY, UNITS_HINT_TEXT } from "./UnitsHint";
 import { unitChoiceText } from "./UnitPicker";
-import { TOOLS } from "../lib/tools";
+import { SOLID_SIZES, startsValueEntry, TOOLS } from "../lib/tools";
 import { UNIT_CHOICES, type UnitSystem } from "../lib/units";
 
 // Lane 24 (issue #13: "Trying in the web app and it only gives me inches"): the unit chip
@@ -317,5 +317,40 @@ describe("#144: while a long edit runs", () => {
     expect(hint().textContent).toBe("Push. Importing shelf.skp…Cancel");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(run).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a tool that takes no value, and a board's sizes (#78)", () => {
+  const select = TOOLS.find((t) => t.id === "select")!;
+  const input = () => screen.getByRole("textbox", { name: "Value" }) as HTMLInputElement;
+
+  it("with no value to type the box is read-only, marked idle, and keeps no key", () => {
+    const onCommit = vi.fn();
+    const onCancel = vi.fn();
+    bar({ tool: select, value: "", onCommit, onCancel });
+    expect(input().readOnly).toBe(true);
+    expect(input().closest("label")!.className).toBe("idle");
+    // Enter and Esc are not stopped or answered: they are the app's.
+    expect(fireEvent.keyDown(input(), { key: "Enter" })).toBe(true);
+    expect(fireEvent.keyDown(input(), { key: "Escape" })).toBe(true);
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it("with a board's sizes it is open, as wide as they are, and a screen reader is told their order", () => {
+    const onCommit = vi.fn();
+    bar({ tool: { ...select, vcb: SOLID_SIZES }, value: "72, 3 1/2, 3/4", onCommit });
+    expect(input().readOnly).toBe(false);
+    expect(input().closest("label")!.className).toBe("sizes");
+    expect(input().style.getPropertyValue("--chars")).toBe("14");
+    expect(document.getElementById(input().getAttribute("aria-describedby")!)!.textContent).toBe("Length, width, thickness");
+    // They are lengths: the unit chip is beside them.
+    expect(screen.getByRole("button", { name: /^Units:/ })).toBeTruthy();
+    fireEvent.keyDown(input(), { key: "Enter" });
+    expect(onCommit).toHaveBeenCalledWith("72, 3 1/2, 3/4");
+  });
+
+  it("the keys that start a size are no tool's key", () => {
+    for (const t of TOOLS) expect(t.key.length === 1 && startsValueEntry(t.key), t.label).toBe(false);
   });
 });

@@ -14,6 +14,7 @@ use sawhorse_kernel::model::{Model, Op};
 use sawhorse_kernel::nesting::NestOptions;
 use sawhorse_kernel::nodes::Item;
 use sawhorse_kernel::refbatch::{self, NamedBatch};
+use sawhorse_kernel::stock::BuiltinSet;
 use sawhorse_shz::SaveOptions;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -163,13 +164,14 @@ impl Server {
     }
 
     fn new_model(&mut self, args: NewArgs) -> Result<Value, String> {
-        let display_units = match args.units.as_deref() {
-            None => None,
-            Some("mm") => Some("mm".to_string()),
-            Some("in") => Some("frac-in".to_string()),
+        // The stock is the set the app starts a document in those units with (#58).
+        let (display_units, set) = match args.units.as_deref() {
+            None => (None, BuiltinSet::Inch),
+            Some("mm") => (Some("mm".to_string()), BuiltinSet::Metric),
+            Some("in") => (Some("frac-in".to_string()), BuiltinSet::Inch),
             Some(other) => return Err(format!("units {other}: mm or in")),
         };
-        self.doc = UnloggedDocument::new(Document::with_ground_sketch());
+        self.doc = UnloggedDocument::new(Document::with_ground_sketch_in(set));
         self.path = None;
         self.saved = self.doc.model().hash();
         self.display_units = display_units;
@@ -683,7 +685,7 @@ pub fn list() -> Value {
     };
     json!([
         {"name": "new_model", "title": "New model",
-         "description": "Start a new empty model, dropping the one held (save it first). units sets the unit system saved with the file: mm or in.",
+         "description": "Start a new empty model, dropping the one held (save it first). units sets the unit system saved with the file, mm or in, and the stock the nesting starts from: metric sheets and boards with a 3 mm kerf for mm, the inch ones with a 1/8 in kerf for in or without units.",
          "inputSchema": {"type": "object", "additionalProperties": false, "properties": {
              "units": {"type": "string", "enum": ["mm", "in"]}}}},
         {"name": "open_model", "title": "Open model",

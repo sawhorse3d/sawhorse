@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DocState, Entity, GraphNode, MeshData, SceneGraph } from "../kernel/types";
 import { highlightFor, eraseOp, partsOf } from "./entities";
-import { contextTrail, describeNode, expandNodes, hidSomething, objectEditable, placementOf, reachableContext, scopeEntity, sketchEditable, solidsIn } from "./scope";
+import { contextTrail, copiesOf, describeNode, expandNodes, hidSomething, objectEditable, onlySolid, placementOf, reachableContext, scopeEntity, sketchEditable, solidsIn } from "./scope";
 import { objectsOp, subjectOf } from "../tools/xform";
 import { moveOp } from "../tools/move";
 
@@ -187,5 +187,26 @@ describe("what a step from outside the tool hid (#111)", () => {
   it("is nothing without a model before", () => {
     expect(hidSomething(null, shown({ objects: [14] }))).toBe(false);
     expect(hidSomething(undefined, shown())).toBe(false);
+  });
+});
+
+describe("the one solid a node holds, and how many copies an edit in it changes (#78)", () => {
+  it("one at any depth; none for two, for none and beside an imported mesh", () => {
+    const g = graph();
+    expect(onlySolid(g, 4)).toBe(12);
+    expect(onlySolid(g, 1)).toBeNull();
+    expect(onlySolid({ ...g, nodes: [...g.nodes, node(6, "group", null, "Empty")] }, 6)).toBeNull();
+    const nested = { ...g, nodes: [node(1, "group", null, "Outer"), node(2, "instance", 1, "Side", 1)], objects: [g.objects[0]] };
+    expect(onlySolid(nested, 1)).toBe(10);
+    expect(onlySolid({ ...nested, meshes: [{ id: 9, parent: 1, hidden: false, locked: false, visible: true, in_component: false }] }, 1)).toBeNull();
+  });
+  it("the copies of the innermost component round it; one outside any", () => {
+    const g = graph();
+    const d = (id: number, instances: number) => ({ ...g.definitions[0], id, instances });
+    const counted = { ...g, nodes: [...g.nodes, node(6, "group", 4, "In a shelf")], definitions: [d(1, 2), d(2, 5)] };
+    expect(copiesOf(counted, 3)).toBe(2);
+    expect(copiesOf(counted, 6)).toBe(5);
+    expect(copiesOf(counted, 1)).toBe(1);
+    expect(copiesOf(counted, null)).toBe(1);
   });
 });

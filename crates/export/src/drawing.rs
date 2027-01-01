@@ -19,7 +19,8 @@
 //! its plane (by more than a depth tolerance, so a face never hides its own edges; for a
 //! face seen almost edge-on the tolerance grows with its slope, #193; for a needle, in a
 //! parallel view, with what rounding does to its plane, #221; in perspective the plane is the
-//! triangle's in the model, mapped, #217). Both are linear
+//! triangle's in the model, mapped, #217; with a face within 2 mm of the eye, what is cut away
+//! of the faces for being nearer than anything drawn hides too, #222). Both are linear
 //! along the edge, so each triangle hides at most one interval of it; the union of those
 //! intervals, found through a 2D BVH, is the hidden part, the rest is visible. No sampling,
 //! no raster: a box drawn face-on is its four front edges, and in a three-quarter view its
@@ -65,6 +66,11 @@ pub struct Frame {
 
 /// Perspective: nothing nearer the eye than this is drawn (metres).
 const NEAR: f64 = 1e-3;
+
+/// Perspective: with a face nearer the eye than this, in any direction, what [`NEAR`] cuts away
+/// of the faces hides too (metres; see [`Cone`]). With none, that hides only what is more than
+/// 60 degrees off the middle of the view, and is left out.
+const BESIDE: f64 = 2.0 * NEAR;
 
 /// Perspective: the size the tolerances are taken from is at most this many times the frame's
 /// scale, which is a point seen 89.4 degrees off the middle of the view. What passes the eye
@@ -192,6 +198,59 @@ impl Frame {
         (d.abs() > off).then_some((plane, off / d.abs()))
     }
 
+    /// The [`Cone`] of the model triangle `t`, all or a piece of `whole`, whose depth plane is
+    /// `(depth, off)`. `None`: the near plane cuts nothing off it, or all of it is behind the
+    /// eye.
+    fn cone(
+        &self,
+        t: &[DVec3; 3],
+        whole: &[DVec3; 3],
+        (depth, off): ([f64; 3], f64),
+    ) -> Option<Cone> {
+        let v = t.map(|p| p - self.e());
+        let z = v.map(|v| v.dot(self.f()));
+        if z.iter().all(|z| *z >= NEAR) || z.iter().all(|z| *z <= 0.0) {
+            return None;
+        }
+        let n = (whole[1] - whole[0]).cross(whole[2] - whole[0]);
+        let side = n.dot(whole[0] - self.e()).signum();
+        let mut c = Cone {
+            sides: [[0.0; 3]; 3],
+            min: DVec2::INFINITY,
+            max: DVec2::NEG_INFINITY,
+            depth,
+            off,
+        };
+        for i in 0..3 {
+            let j = (i + 1) % 3;
+            let n = v[i].cross(v[j]) * side;
+            c.sides[i] = [
+                n.dot(self.f()),
+                n.dot(self.r()) / self.scale,
+                n.dot(self.u()) / self.scale,
+            ];
+            if z[i] > 0.0 {
+                let q = DVec2::new(v[i].dot(self.r()), v[i].dot(self.u())) * (self.scale / z[i]);
+                (c.min, c.max) = (c.min.min(q), c.max.max(q));
+            }
+            // A side that runs past the eye has no end on the drawing, the way it goes.
+            if (z[i] > 0.0) != (z[j] > 0.0) {
+                let p = v[i].lerp(v[j], z[i] / (z[i] - z[j]));
+                let least = |x: f64| {
+                    if x < 1e-9 {
+                        -f64::INFINITY
+                    } else {
+                        f64::INFINITY
+                    }
+                };
+                let (x, y) = (p.dot(self.r()), p.dot(self.u()));
+                c.min = c.min.min(DVec2::new(least(x), least(y)));
+                c.max = c.max.max(-DVec2::new(least(-x), least(-y)));
+            }
+        }
+        Some(c)
+    }
+
     /// The view plane's coordinates of a model point, metres (what a dimension measures):
     /// along right and up, whatever the projection.
     pub fn plane_xy(&self, p: DVec3) -> DVec2 {
@@ -263,6 +322,11 @@ pub struct Drawing {
     /// The solids' edges the lines are part of (see [`Line::src`]).
     #[serde(skip)]
     pub edges: Vec<EdgeRef>,
+    /// Perspective: a line or a fill drawn here was cut off just in front of the eye, where it
+    /// runs on past it (#216). There it is far off to the side of any picture, and so are
+    /// `bounds`. Not part of the hash.
+    #[serde(skip)]
+    pub past_eye: bool,
 }
 
 impl Drawing {
@@ -306,6 +370,8 @@ struct Edge3 {
     soft: bool,
     /// A solid's edge: its index in [`Picture::refs`] and where `a` and `b` are along it.
     src: Option<(usize, f64, f64)>,
+    /// Perspective: whether `a` and `b` are where the eye's near plane cut it off.
+    cut_off: [bool; 2],
 }
 
 /// The kept side of a plane: `(p - origin) . normal >= 0`.
@@ -464,6 +530,7 @@ fn gather(model: &Model, frame: &Frame) -> Result<Picture, ExportError> {
                     cut: false,
                     soft: flags & sawhorse_kernel::edges::SOFT != 0,
                     src,
+                    cut_off: [false; 2],
                 });
             }
         }
@@ -496,6 +563,7 @@ fn gather(model: &Model, frame: &Frame) -> Result<Picture, ExportError> {
                     cut: false,
                     soft: false,
                     src: None,
+                    cut_off: [false; 2],
                 });
             }
         };
@@ -532,6 +600,7 @@ fn gather(model: &Model, frame: &Frame) -> Result<Picture, ExportError> {
                     cut: false,
                     soft: false,
                     src: None,
+                    cut_off: [false; 2],
                 });
             }
         }
@@ -557,6 +626,7 @@ fn gather(model: &Model, frame: &Frame) -> Result<Picture, ExportError> {
                     cut: true,
                     soft: false,
                     src: None,
+                    cut_off: [false; 2],
                 });
             }
             // A cap is seen when the eye looks at its face: from the side cut away.
@@ -655,7 +725,7 @@ impl Tri2 {
     }
 
     fn depth_at(&self, q: DVec2) -> f64 {
-        self.depth[0] + self.depth[1] * q.x + self.depth[2] * q.y
+        linear(self.depth, q)
     }
 
     /// The interval of `t` in [0, 1] where `a + t (b - a)` is inside the closed triangle
@@ -682,21 +752,85 @@ impl Tri2 {
     /// The interval of `t` where `a + t (b - a)` is no more than `past` outside the triangle's
     /// box: the three sides of a needle alone let in what is in line with it far past its tip.
     fn in_box(&self, a: DVec2, b: DVec2, past: f64) -> Option<(f64, f64)> {
-        let (mut lo, mut hi) = (0.0f64, 1.0f64);
         let [p, q, r] = self.p;
-        let (min, max) = (p.min(q).min(r) - past, p.max(q).max(r) + past);
-        for (g0, g1) in [
-            (a.x - min.x, b.x - min.x),
-            (a.y - min.y, b.y - min.y),
-            (max.x - a.x, max.x - b.x),
-            (max.y - a.y, max.y - b.y),
-        ] {
-            let (lo2, hi2) = half_interval(g0, g1)?;
-            lo = lo.max(lo2);
-            hi = hi.min(hi2);
-        }
-        Some((lo, hi))
+        between(p.min(q).min(r) - past, p.max(q).max(r) + past, a, b)
     }
+}
+
+/// What a face that passes the eye, or is just before it, hides (#222): all that is behind it
+/// in the cone from the eye through it. The part of it nearer than [`NEAR`] is cut away and has no
+/// place on the drawing, and it can hide what is metres off: with the eye 0.01 mm from a wall
+/// 0.2 m thick, all of the wall's far side within 20 m. So the cone is held as planes through
+/// the eye, which the drawing shows as lines, whatever part of the face they come from.
+struct Cone {
+    /// Inside is where none of these, `c0 + cx x + cy y` on the drawing, is negative.
+    sides: [[f64; 3]; 3],
+    /// The box round it on the drawing, endless where the face runs past the eye.
+    min: DVec2,
+    max: DVec2,
+    /// The face's depth plane, and how far off it can be (see [`Frame::depth_plane`]).
+    depth: [f64; 3],
+    off: f64,
+}
+
+impl Cone {
+    /// The interval of `t` where `a + t (b - a)` (points of the drawing with their depths) is
+    /// hidden. Within `tol` of the outline counts as inside, and as for a face seen almost
+    /// edge-on (see [`Tri2::slack`]) what is hidden is further behind than the plane's depth
+    /// changes over that; `past` as in [`Tri2::in_box`].
+    fn hides(&self, a: DVec3, b: DVec3, tol: f64, depth_tol: f64, past: f64) -> Option<(f64, f64)> {
+        let (a2, b2) = (a.truncate(), b.truncate());
+        let slope = |c: &[f64; 3]| c[1].hypot(c[2]);
+        let (mut lo, mut hi) = between(self.min - past, self.max + past, a2, b2)?;
+        for c in &self.sides {
+            let tol = slope(c) * tol;
+            let (lo2, hi2) = half_interval(linear(*c, a2) + tol, linear(*c, b2) + tol)?;
+            (lo, hi) = (lo.max(lo2), hi.min(hi2));
+        }
+        let tol = depth_tol + slope(&self.depth) * tol;
+        let behind = |q: DVec3| q.z - linear(self.depth, q.truncate()) - tol + self.off * q.z;
+        let (lo2, hi2) = half_interval_strict(behind(a), behind(b))?;
+        (lo, hi) = (lo.max(lo2), hi.min(hi2));
+        (hi > lo).then_some((lo, hi))
+    }
+}
+
+/// `c0 + cx x + cy y`.
+fn linear(c: [f64; 3], q: DVec2) -> f64 {
+    c[0] + c[1] * q.x + c[2] * q.y
+}
+
+/// The interval of `t` in [0, 1] where `a + t (b - a)` is in the box from `min` to `max`.
+fn between(min: DVec2, max: DVec2, a: DVec2, b: DVec2) -> Option<(f64, f64)> {
+    let (mut lo, mut hi) = (0.0f64, 1.0f64);
+    for (g0, g1) in [
+        (a.x - min.x, b.x - min.x),
+        (a.y - min.y, b.y - min.y),
+        (max.x - a.x, max.x - b.x),
+        (max.y - a.y, max.y - b.y),
+    ] {
+        let (lo2, hi2) = half_interval(g0, g1)?;
+        lo = lo.max(lo2);
+        hi = hi.min(hi2);
+    }
+    Some((lo, hi))
+}
+
+/// How far the triangle `t` is from the origin. Measured to points of the triangle, so that for
+/// one too thin to have a direction it is not less than it is.
+fn from_origin(t: &[DVec3; 3]) -> f64 {
+    let n = (t[1] - t[0]).cross(t[2] - t[0]);
+    // The shares of the corners in the foot of the perpendicular.
+    let w = [0, 1, 2].map(|k: usize| t[(k + 1) % 3].cross(t[(k + 2) % 3]).dot(n));
+    let sum = w[0] + w[1] + w[2];
+    if sum > 0.0 && w.iter().all(|w| *w >= 0.0) {
+        return ((t[0] * w[0] + t[1] * w[1] + t[2] * w[2]) / sum).length();
+    }
+    let to_side = |k: usize| {
+        let (a, d) = (t[k], t[(k + 1) % 3] - t[k]);
+        (a + d * (-a.dot(d) / d.length_squared().max(1e-300)).clamp(0.0, 1.0)).length()
+    };
+    (0..3).map(to_side).fold(f64::INFINITY, f64::min)
 }
 
 /// Where the linear function going from `g0` (t = 0) to `g1` (t = 1) is not negative.
@@ -758,6 +892,8 @@ pub fn draw(
         Tri2::of(t.map(project), edge_on)
     };
     let mut tris: Vec<Tri2> = Vec::new();
+    let mut cones: Vec<Cone> = Vec::new();
+    let mut past_eye = false;
     if frame.ortho {
         tris.extend(pic.tris.iter().filter_map(|(t, _)| on_drawing(*t)));
     } else {
@@ -765,10 +901,15 @@ pub fn draw(
         // triangle, here or at a section, has the plane of the whole: a sliver has none to
         // speak of.
         let near: Keep = (frame.e() + frame.f() * NEAR, frame.f());
+        let by_eye = |t: &[DVec3; 3]| from_origin(&t.map(|p| p - frame.e())) < BESIDE;
+        let beside = pic.tris.iter().any(|(t, _)| by_eye(t));
         for (t, whole) in &pic.tris {
             let Some((depth, off)) = frame.depth_plane(whole) else {
                 continue;
             };
+            if beside {
+                cones.extend(frame.cone(t, whole, (depth, off)));
+            }
             let poly = clip_polygon(t, &[near]);
             for k in 1..poly.len().saturating_sub(1) {
                 let piece = on_drawing([poly[0], poly[k], poly[k + 1]]);
@@ -781,6 +922,7 @@ pub fn draw(
                     let (a, b) = (e.a.lerp(e.b, t0), e.a.lerp(e.b, t1));
                     e.a = a;
                     e.b = b;
+                    e.cut_off = [t0 > 1e-12, t1 < 1.0 - 1e-12];
                     if let Some((_, s0, s1)) = &mut e.src {
                         let (u0, u1) = (*s0 + (*s1 - *s0) * t0, *s0 + (*s1 - *s0) * t1);
                         (*s0, *s1) = (u0, u1);
@@ -793,7 +935,11 @@ pub fn draw(
         pic.caps = pic
             .caps
             .iter()
-            .filter_map(|rings| clip_cap(rings, near))
+            .filter_map(|rings| {
+                let kept = clip_cap(rings, near)?;
+                past_eye |= kept != *rings;
+                Some(kept)
+            })
             .collect();
     }
     let boxes: Vec<Aabb> = tris
@@ -846,6 +992,8 @@ pub fn draw(
         let lo = a2.min(b2) - DVec2::splat(tol2);
         let hi = a2.max(b2) + DVec2::splat(tol2);
         let mut hidden: Vec<(f64, f64)> = Vec::new();
+        let by_cone = |c: &Cone| c.hides(qa, qb, tol2, depth_tol, min_len);
+        hidden.extend(cones.iter().filter_map(by_cone));
         bvh.query(
             |bb| bb.min.x <= hi.x && bb.max.x >= lo.x && bb.min.y <= hi.y && bb.max.y >= lo.y,
             |i| {
@@ -904,11 +1052,12 @@ pub fn draw(
             }
         };
         let (visible, hid) = complement(hidden);
-        let piece = |(s, t): (f64, f64), kind: LineKind| -> Option<Line> {
+        let mut piece = |(s, t): (f64, f64), kind: LineKind| -> Option<Line> {
             let (p, q) = (qa.lerp(qb, s), qa.lerp(qb, t));
             if p.truncate().distance(q.truncate()) <= min_len {
                 return None;
             }
+            past_eye |= (e.cut_off[0] && s == 0.0) || (e.cut_off[1] && t == 1.0);
             let (a3, b3) = (frame.unproject(p), frame.unproject(q));
             // Where the ends are along the edge, in the model (a perspective view's drawing
             // is not linear in the model, so not from `s` and `t`).
@@ -988,6 +1137,7 @@ pub fn draw(
         bounds,
         hash: format!("{:016x}", h.finish()),
         edges: pic.refs,
+        past_eye,
     })
 }
 

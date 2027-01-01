@@ -20,6 +20,9 @@
 // Guide points (#212): a hover, a click and a right-click take a guide point on an edge
 // before the edge, or before the closed component the edge is in; a double-click there works
 // on the edge, so it still opens the component. A corner is taken before a guide point on it.
+//
+// Sizes (#78): with one board or flat shape selected the Value Control Box shows its size and
+// takes another one (./typedSize.ts).
 import type { DocState, Entity, MeshData } from "../kernel/types";
 import { curveOf, describeCurve } from "../lib/curves";
 import { applySelection, boxSelect, edgeFlagWords, entityKey, modeFor, objectOf } from "../lib/entities";
@@ -28,6 +31,7 @@ import { faceOf, regionName, solidName } from "../lib/names";
 import { describeNode, graphOf, reachableContext, scopeEntity } from "../lib/scope";
 import { describeSection } from "../lib/sections";
 import { EMPTY_VIEW, Tool, type InferContext, type ToolEvent, type ToolHost, type ToolView } from "./tool";
+import { TypedSize } from "./typedSize";
 
 /** Pixels the pointer must travel with the button down before a click becomes a box. */
 export { DRAG_PX } from "../lib/gesture";
@@ -71,6 +75,7 @@ export function contextPick(at: ToolEvent, host: ToolHost): { entity: Entity | n
 export class SelectTool extends Tool {
   readonly id = "select" as const;
   private box: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  private readonly size = new TypedSize(this.host);
 
   reset(): void {
     this.box = null;
@@ -78,6 +83,27 @@ export class SelectTool extends Tool {
 
   busy(): boolean {
     return this.box !== null;
+  }
+
+  deactivate(): void {
+    super.deactivate();
+    this.size.forget();
+  }
+
+  valueLabel(): string | null {
+    return this.size.label();
+  }
+
+  restingValue(): string | null {
+    return this.size.text();
+  }
+
+  selectionSettled(): void {
+    void this.size.look();
+  }
+
+  onValue(text: string): void {
+    void this.size.type(text);
   }
 
   /** #129: a dimension's number and extension lines select it, as its line does. */
@@ -193,7 +219,8 @@ export class SelectTool extends Tool {
   }
 
   view(): ToolView {
-    if (!this.box) return EMPTY_VIEW;
+    // A view of its own each time: the app draws again when what the box takes has changed.
+    if (!this.box) return { ...EMPTY_VIEW };
     return { ...EMPTY_VIEW, box: { ...this.box, crossing: this.box.x1 < this.box.x0 } };
   }
 }

@@ -9,8 +9,9 @@
 //! **Which stock.** A row whose stock text names a stock in the library uses it. Otherwise
 //! the material's default stock (the library's per-material defaults) when it is of the
 //! right kind and thickness. Otherwise the choice is automatic: a sheet part comes from the
-//! sheet within 1/16 in of its thickness that it fits, the closest thickness first, then
-//! library order; solid lumber of one material and thickness class (the thinnest board
+//! sheet within 1/16 in of its thickness that it fits, first one of its material's kind
+//! ("ply", "MDF"), of those the one named most like the material ("Birch ply" from a birch
+//! ply sheet), then the closest thickness, then library order; solid lumber of one material and thickness class (the thinnest board
 //! thickness that covers it) comes from one board size, the narrowest as wide as its widest
 //! part (then the longest), so a narrow part rides on the offcuts of the wide ones. A solid
 //! part wider than every board of its class (#49), no longer than the board and with its
@@ -55,7 +56,7 @@
 //! the stock's area ([`up_to_stock`]), so a full sheet shows no waste and 100%, never a hair
 //! under none. Anything more than rounding can make is left as it is.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::cutlist::{CutList, CutOptions, CutRow, Grain};
 use crate::hash::StableHasher;
@@ -623,7 +624,8 @@ fn choose_stock(
         Err(_) => 2,
     };
     // Sheets, automatically: within 1/16 in of the thickness, fitting first, then a stock
-    // whose name shares a sheet word with the part's material ("MDF", "Baltic"), then the
+    // whose name shares a sheet word with the part's material ("MDF", "Baltic"), of those the
+    // one with the most of the material's other words ("birch" of "Birch ply"), then the
     // closest thickness, actual or nominal (lane 15: a part drawn 3/4 in is as close to
     // "3/4" ply, 23/32 actual, as to 3/4 MDF), then library order.
     let words = |s: &str| -> Vec<&'static str> {
@@ -632,6 +634,16 @@ fn choose_stock(
             .iter()
             .copied()
             .filter(|w| *w != "sheet" && l.contains(w))
+            .collect()
+    };
+    // The words that say which ply or which melamine. No thicknesses ("3/4", "18mm"), and not
+    // the sheet words themselves ("plywood"), but for "baltic".
+    let others = |s: &str| -> BTreeSet<String> {
+        s.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty() && !w.contains(|c: char| c.is_ascii_digit()))
+            .filter(|w| *w == "baltic" || words(w).is_empty() && !w.contains("sheet"))
+            .map(str::to_string)
             .collect()
     };
     let near = |s: &StockDef, t: f64| {
@@ -648,7 +660,16 @@ fn choose_stock(
         }
         let t = row.size[0];
         let mine = row.material.as_deref().map(words).unwrap_or_default();
-        let affinity = |s: &StockDef| u8::from(!words(&s.name).iter().any(|w| mine.contains(w)));
+        let wanted = row.material.as_deref().map(others).unwrap_or_default();
+        // Less is better: the material's words missing from the name, and of a stock that
+        // shares no sheet word, more than that.
+        let affinity = |s: &StockDef| {
+            if words(&s.name).iter().any(|w| mine.contains(w)) {
+                wanted.difference(&others(&s.name)).count()
+            } else {
+                usize::MAX
+            }
+        };
         let best = lib
             .stocks
             .iter()

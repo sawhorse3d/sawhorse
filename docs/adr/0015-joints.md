@@ -1,7 +1,7 @@
 # ADR-0015: Joints that lengthen a part (half lap and tenon)
 
 - Status: proposed, not built. Merging this settles the text. The change to the file format and the model hash is a separate decision, and no code starts before it.
-- Issue: [#25](https://github.com/sawhorse3d/sawhorse/issues/25), "Feature - Adding joint types" (the design of 2026-11-14, the reply after it, and the reply of 2026-12-31)
+- Issue: [#25](https://github.com/sawhorse3d/sawhorse/issues/25), "Feature - Adding joint types" (the design of 2026-11-14, the reply after it, and the reply of 2026-12-31), and the review on [#245](https://github.com/sawhorse3d/sawhorse/pull/245)
 - Source: ADR-0005 (components), ADR-0006 (cut list), ADR-0007 (nesting), ADR-0014 (the form of this record, and an optional field an older release does not know), `docs/format.md`
 
 "Agreed on #25" marks what the issue settled. Everything else is this draft's proposal.
@@ -27,6 +27,7 @@ Butt joints, loose tenons and dowels do not change a board's length. Half laps a
 
 **This draft:**
 
+- Holds to one rule throughout: **a length that may be too short never goes out without a word**: beside it in every output, or, when a step loses the joint, in the result of that step.
 - Changes one thing: a half lap's ratio starts at 1, not at the one half of #25. In a flat frame the rail laps the stile's full width. A rail let halfway into a leg is set to one half.
 - Adds one: a joint can have a fixed length in place of a ratio, for a joint whose depth does not follow the other part, such as a 6 mm housing. Zero is a length, for a joint that adds none.
 - **Every ratio and length is the user's to change, at any time**, for one joint or for the project. The app suggests a starting value and never insists on one.
@@ -72,9 +73,13 @@ Rules this draft adds:
 - **Ops.** Every change is an op, one undo step, allowed in a batch: `set_joint { part, other, kind, ratio?, length? }` (adds the entry or replaces the pair's), `remove_joint { part, other }` and `set_joint_defaults { half_lap?, tenon? }` (a field left out goes back to the built-in ratio). They refuse what opening refuses, in the same words. `set_joint` changes only the pair's known entry and keeps its `details`. Entries with an unknown field are left alone. `remove_joint` removes every entry of the pair.
 - **Hash.** At the end of the model hash, after the sheets, and only when present: a tag, the count, then each entry, with its unknown fields and `details`; then the defaults under a tag of their own. A file with no joints keeps its hash (agreed on #25).
 - **A definition that goes.** `Model::tidy` purges a definition no copy uses. Entries naming it, as `part` or `other`, go with it, in the same undo step (agreed on #25).
-- **A definition that is copied.** Make Unique, and any edit that forks a definition (`Model::fork`), copies its entries to the new definition. #25 says so for the rail. This draft does the same when the definition is the `other`: otherwise making one leg unique would silently shorten the rails that meet it. An entry with the definition on both sides gives three more: new with new, new with old, and old with new. A rail that never meets the new leg then says "not seated" for it, and that entry can be removed. So does a pinwheel member made unique, for the entry of new with new. No length changes.
+- **A definition that is copied.** Make Unique, and any edit that forks a definition (`Model::fork`), copies its entries to the new definition. #25 says so for the rail. This draft does the same when the definition is the `other`: otherwise making one leg unique would silently shorten the rails that meet it. An entry with the definition on both sides gives three more: new with new, new with old, and old with new. A rail that never meets the new leg then says "not seated" for it, and that entry can be removed. So does a pinwheel member made unique, for the entry of new with new. In a row where no joint is stopped (section 4), no length changes. Where one is, a length can: with the rail's other end not square, the joint adds nothing, and making the square leg unique gives it a joint of its own, which does.
 - **At 1,000 entries**, `set_joint` and any edit that would copy entries past the limit are refused, so the app never saves a file it cannot open.
-- **Explode.** Exploding the last copy of a leg leaves plain solids and purges the definition, so its joints go. The rails are then listed at their drawn length. The app says so when it happens.
+- **No joint goes without a word.** Any step that loses a joint says so in its result: an edit, a batch, an undo or a redo. A joint is lost in two ways:
+  - **Its entry goes**, with a definition no copy uses any more. Deleting or exploding the last leg does this. A leg drawn afterwards is a new component, and the rails read 700 until they are given a joint with it.
+  - **A copy becomes plain solids**, when it is exploded and its definition is named in an entry, as `part` or as `other`. One rail of several is then a row of its own at 700, with its entry still there for the rest.
+
+  The step's result gains an optional list, `joints_lost`, beside the outcome: the two names, the joint's kind, and which of the two it was. It is left out when it is empty, so every result reads as it does today in a model with no joints. A batch gives one list for the whole step. A joint the step itself removes with `remove_joint`, or replaces with `set_joint`, is not listed. The app shows the list in the status line, for a plugin's edit as for its own. The MCP server gives it in the answer of every tool that changes the model, `undo` and `redo` included, which pass on no outcome today. The rows of the plain solids carry no note later: they are not parts of a joint any more, so this is the one place it is said.
 
 ### 4. Finding the joint
 
@@ -86,7 +91,9 @@ For each copy of the part, its two **ends** are the faces of its box across its 
 2. the face of that box that faces the end is within 0.01 mm of it (`POINT_MERGE`), on either side;
 3. the two rectangles overlap by more than 0.01 mm along each of their four edge directions, the end's two and the other face's two. A leg that leans across the rail is turned against it, so the end's own two directions are not enough.
 
-The depth is the other box's size along that axis, and the allowance is the ratio times the depth, or the joint's own length. One end meeting two copies of the other component at one depth counts once. Depths and allowances are equal when they agree to 0.1 micrometre, as row sizes are (`qbits`), and the row uses its first copy's.
+The depth is the other box's size along that axis, and the allowance is the ratio times the depth, or the joint's own length. Depths and allowances are equal when they agree to 0.1 micrometre, as row sizes are (`qbits`), and the row uses its first copy's.
+
+**An end gets one allowance.** One end meeting two copies of the other component at one depth counts once. So do two joints that add the same length at one end, as when a rail's end lies across two copies of a leg and one of them is made unique: both are named, and the length is added once. Two joints that would add different lengths there cannot both be right, and both are stopped.
 
 **When a joint adds nothing.** The row names the joint and says why. Its other joints still add theirs. #25 agreed this for copies that disagree, and this draft uses it for every case:
 
@@ -95,26 +102,38 @@ The depth is the other box's size along that axis, and the allowance is the rati
 | No end of any copy in the row meets the other component | not seated | agreed on #25 |
 | An end's rectangle comes within 0.01 mm of the other component's box, or is inside it, and none of that box's axes is parallel to the part's L | not square | agreed on #25, as an angled rail |
 | The end meets the other part along that part's own length | end to end | this draft |
-| The joint adds a different length in different copies | the copies differ, and which | agreed on #25; see below |
+| The joint adds a different length in different copies, or all the joints together do | the copies differ, and which | agreed on #25; see below |
 | The entry has a field this release does not know | joint from a newer Sawhorse | this draft |
 | The entry is of another kind and has no number | no length given | this draft |
-| One end has more than one joint that adds length, or meets copies of the other component at different depths | more than one joint at one end | this draft |
+| One end has joints that add different lengths, or meets copies of the other component at depths that give different lengths | more than one joint at one end | this draft |
+| The part holds a group or another component, so it is an assembly | not applied: the part is an assembly (on every row of the wood inside it) | this draft; see below |
 
-- **One bad end stops the joint.** When either end is not square, is end to end, or has more than one joint, the whole joint adds nothing. An end that meets nothing is only "one end".
-- **Copies that differ.** First the allowances at each copy's two ends are compared, all joints together and in either order. When they agree, "the copies differ" is not reported. So after Make Unique on one leg, a rail between the old leg and the new one still matches its siblings. When they do not agree, each joint is compared by itself, and only those that differ add nothing.
-- **One end of two.** A joint that meets at one end only adds one allowance, and the note says "tenon one end". That may be right, or it may be a gap in the drawing: a 699 mm rail drawn in a 700 mm gap is listed at 729, not 760.
+- **One bad end stops the joint.** When either end is not square, is end to end, or has joints of different lengths, the whole joint adds nothing: it is stopped. An end that meets nothing is only "one end".
+- **A stopped joint still counts at its other end.** What each joint would add is worked out at every end first, and only then are joints stopped. So a joint stopped by its left end still stops one of a different length at its right end. The answer does not depend on the order the joints are taken in, and no length is listed at an end where two joints disagree. A joint whose length is not known (a field from a newer release, no number, or an end that is not square or is end to end) does not count at that end.
+- **Copies that differ.** First the allowances at each copy's two ends are compared, all joints together and in either order. When they agree, "the copies differ" is not reported. So after Make Unique on one leg, a rail between the old leg and the new one still matches its siblings. When they do not agree, each joint is compared by itself, and only those that differ add nothing. If the copies still do not agree, every joint in the row adds nothing. That is a rail with two joints at one end in one copy and at opposite ends in another: each joint is at one end in both, and the lengths are not the same.
+- **One end of two.** A joint that meets at one end only adds one allowance, and the note says "tenon one end". The row then also says how many of its ends got their length, all its joints together: "1 of 2 ends" or "2 of 2 ends". An end where a joint of length 0 is applied counts. If the copies differ in this, which only a joint of length 0 can cause, the row gives the lower number.
+  - "1 of 2 ends" may be right, or it may be a gap in the drawing: a 699 mm rail drawn in a 700 mm gap is listed at 729, not 760.
+  - After Make Unique on one leg, a sound rail has two joints, each "one end", and reads "2 of 2 ends". Two rails in one row with a gap at one end each can name the same two joints, and read "1 of 2 ends".
 - **Rows, not components.** A copy scaled to another size has a row of its own already, and is compared only with its own row.
 - **Hidden copies count.** Hiding a leg must not shorten a rail. Visible only changes which copies and rows are listed, never a length.
-- **Assemblies have no box.** A component that holds a group or another component is not a part (ADR-0006). `set_joint` refuses one. One that becomes an assembly later keeps its entries: as `other` it reads as not seated, and as `part` it has no row to add to.
+- **Assemblies have no box.** A component that holds a group or another component is not a part (ADR-0006). `set_joint` refuses one. One that becomes an assembly later keeps its entries: as `other` it reads as not seated. As `part` it has no row of its own, and the wood inside it is listed piece by piece at its drawn size. So every row with a piece inside a copy of it, at any depth, says that its joints are not applied and that it is an assembly now: "tenon of Rail not applied: Rail is an assembly". Such a row has no `inside`, since nothing was added. It may have joints of its own, which work as in any row.
 - **A copy laid out beside the model**, for an exploded view, meets nothing, so it differs from its siblings. The row names it.
 
 ### 5. In the cut list and the nesting
 
-- **L is the total** (agreed on #25): the drawn length plus the allowance at each end that meets. It is added to the exact length, and rounding stays display only, once, at the end.
+- **L is the total** (agreed on #25): the drawn length plus the allowance at each end that meets. Each end's allowance is added once, to the exact length, and rounding stays display only, once, at the end.
 - **The drawn length is shown beside it as Inside**, with a note such as "tenon both ends", only when some row has a joint (agreed on #25). With no joints every output reads as today, byte for byte, and the cut list's hash does not move. With them, `inside` and the joint notes are hashed after the row.
-- **`CutRow::size`, `rounded` and `steps` carry the total.** `CutRow` gains an optional `inside` (metres, exact) and an optional list saying what each joint does, both left out when the row has no joint. The number then follows, without a change of its own, in all that reads a row's size: where the nesting fits a part and what it reports as too large, board feet, areas, the rough sheet count, the CSV, the report, the labels, `sawhorse-cli`, the MCP server and plugins.
+- **`CutRow::size`, `rounded` and `steps` carry the total.** `CutRow` gains an optional `inside` (metres, exact), the number of ends that got their length, and an optional list saying what each joint does, all left out when the row has no joint. Below, "the joint notes" are that list and that number. The number then follows, without a change of its own, in all that reads a row's size: where the nesting fits a part and what it reports as too large, board feet, areas, the rough sheet count, the CSV, the report, the labels, `sawhorse-cli`, the MCP server and plugins.
 - **Three places must keep the drawn length:** the grouping of copies into rows, each occurrence's box (`Occurrence::bbox`, which the grain arrows are drawn along), and the `hollow` test, which compares a solid's volume with its box. With the total in that test a sound thick rail could be called hollow and dropped from the totals.
 - **The reason does not follow by itself.** The MCP server's row (`crates/mcp/src/tools.rs`), the plugins' cut list (`src/plugins/model.ts` and its type), the sheet table (`crates/export/src/table.rs`) and the app's `rowNotes` (`src/cutlist/format.ts`) each list the fields they pass on. Each gains `inside` and the joint notes, with `docs/MCP.md` and the plugin docs. Without that, a joint that adds nothing would be silent there.
+- **Nor on the labels and the cutting diagrams, which go to the saw.** `Placement` and `Unplaced` (`crates/kernel/src/nesting.rs`) carry a part's size and no notes, only `not_solid` on a placement. Both gain the joint notes of their row, left out when it has none, and the nesting's hash takes them in only then. They are written wherever the size is:
+  - the labels (`labelsPdf`, `src/cutlist/documents.ts`);
+  - the booklet (`src/nesting/booklet.ts`), in the list of parts beside each diagram and in "Not on any stock";
+  - the Nesting section: a part's tooltip, and the list of parts on no stock;
+  - each piece's SVG (`src/nesting/svg.ts`), which prints the size on the part. The notes go in a list under the cut sequence, by the part's label.
+
+  The DXF writes a part's label and no size in words, but its outline is the size. A part whose joints are not all applied at both ends gets a mark after its label there.
+- **A joint note is never cut short.** The labels and the booklet's list cut a line to the width they have, and the report's PDF keeps five lines of a cell. A joint note wraps onto as many lines as it needs, or is replaced whole by a short one: "joint not added", or "1 of 2 ends".
 - **The app's row keys** use the part and its rounded size. Two scaled rows can reach one total, so the keys gain `inside`.
 - **The CSV's Inside column goes after No.**, so the columns before it keep their places.
 - **A cut list table on a sheet is the cut list, so it shows the total** beside drawings that show the drawn length. Its Notes column has to carry the joint note. Today it leaves out notes the pane has ([#244](https://github.com/sawhorse3d/sawhorse/issues/244)). An Inside column there would be one more value for a saved `columns` list, and is not in this design.
@@ -123,13 +142,13 @@ The depth is the other box's size along that axis, and the allowance is the rati
 
 - Right-click the rail's end where it meets the other part: **Joint > Tenon** or **Half lap**. Selecting both parts is the way in when the end is not clear (agreed on #25).
 - The same menu changes the joint's ratio or length, or removes it. The project's ratios are set in the Cut list pane.
-- The joint shows as a light outline past the end. It is drawn over the view only. Drawing sheets, dimensions and exports show the drawn length (agreed on #25).
+- The joint shows as a light outline past the end. It is drawn over the view only. Drawing sheets, dimensions and exports show the drawn length (agreed on #25). So does the Measurements box when a board is selected to type its size ([#78](https://github.com/sawhorse3d/sawhorse/issues/78)).
 - The guide says plainly that the model stays shoulder to shoulder and that only the cut list and the nesting show the total (agreed on #25).
 
 ## Consequences
 
 - **Every file saved before reads the same:** same model, same hashes, same cut list. No golden and no `.skp` corpus byte moves.
-- **An older release opening a file with joints** ignores both fields, since the reader ignores what it does not know. It shows the drawn lengths, with no warning, and a board cut to those is too short for its joint. If it saves the file, the joints are gone. Tried on a development build between alpha.7 and alpha.8 (`33e84f5`), with a `joints` list added by hand to a file it had saved: it opened with no note and the same model hash, listed the 700 mm rail of the second worked example as 700, and wrote the file without the list. The format `version` stays 1, as for rough stock in ADR-0014. This case is harder: `docs/format.md` says writers must not put required meaning into new fields without raising `version`. The other choice is to raise it only in a file that has joints. An older release would refuse that file with its message to update, and open every other file as before. This is decided with the format change.
+- **An older release opening a file with joints** ignores both fields, since the reader ignores what it does not know. It shows the drawn lengths, with no warning, and a board cut to those is too short for its joint. If it saves the file, the joints are gone. Tried on a development build between alpha.7 and alpha.8 (`33e84f5`), with a `joints` list added by hand to a file it had saved: it opened with no note and the same model hash, listed the 700 mm rail of the second worked example as 700, and wrote the file without the list. What that means for the format's `version` is open, below.
 - **Unsaved work kept for Restore** is a log of ops, so an older release cannot replay one that holds a joint op. A log that starts from an opened file with joints, and has no joint op of its own, should replay there with the joints gone (read in the code, not tried).
 - **A later kind of joint that only adds length needs no change to the format.** The table below goes through the common ones. This holds between releases that have this design. A release from before it still ignores every joint.
 - **The other part's cut size does not change.** A mortise takes wood out of the leg, and the leg is cut to the same size.
@@ -138,6 +157,18 @@ The depth is the other box's size along that axis, and the allowance is the rati
   - The depth is the other part's whole box. For an L-shaped or curved part, or several pieces drawn as one component, that can be far more than the wood the rail meets, and the end may meet the box where there is no wood. A side frame of two 45 mm legs and a rail, drawn as one component, has a 690 mm box.
   - A rail no longer than it is wide (100 mm between the legs, 120 mm wide) has its L across the rail. Its ends are then the wrong faces, and it is not seated.
   - A rail already drawn with its tenons ends inside the leg. It is not seated, so the joint is not counted twice.
+
+## Open question: the format's version
+
+Decided with the format change, not here. Compatibility rule 2 of `docs/format.md` is the closest to it: "A new optional field does not change `version`. A change that an old reader would misread does, and old readers refuse the newer file with a message naming the version."
+
+- **Raise it to 2, only in a file that has joints.** This is what rule 2 speaks for, and so does the line near the top of that document that writers must not put required meaning into new fields without raising `version`: an older release would list the short length with no note, and drop the joints when it saves. The cost is that an older release cannot open such a file at all. Every other file stays at 1 and opens as before.
+- **Keep it at 1**, as for rough stock in ADR-0014. An older release opens the file, and the drawn lengths in it look like lengths to cut.
+
+If it is raised, two more things need an answer. This draft suggests:
+
+- **When the last joint is removed**, the next save writes 1 again. The number is worked out at each save from whether `joints` is there, and is not kept in the model. `joint_defaults` alone does not raise it, since with no joints it changes no length.
+- **A file that says 1 and has joints**, edited by hand or by another program, opens with its joints, and the next save writes 2. Dropping the joints would be the misreading the number is there to stop.
 
 ## Which joints this covers
 
@@ -170,6 +201,7 @@ The lengths are typical, and a starting point only. The part drawn between the o
 - **Name a face or a vertex.** It would not survive the rail being redrawn.
 - **Accept an end anywhere inside the other part's box.** It would seat a rail drawn to a tapered face, and count a joint twice on a rail drawn with its tenons.
 - **Take the longer of two joints at one end.** The row would show a length for a joint that cannot be cut as drawn.
+- **Stop any two joints that share an end**, as this draft first had it. Making one of two legs unique then took the length off a rail whose end lies across both.
 - **Add nothing to the whole row when one joint is reported.** A length with one joint of two in it can look right. #25 chose the joint alone, and the note says which one is missing.
 - **Only fixed lengths, no ratios.** A tenon would not follow the leg when the leg gets thicker.
 - **Follow the other part's thickness.** Wrong for a frame rail, whose tenon goes into the stile's width.
@@ -194,14 +226,15 @@ Finding the joint:
 6. The 760 mm rail of item 4 with the rail turned end for end, mirrored, and with the whole frame turned about a skew axis and moved 1 km: 760 each time. The frame and a turned copy of it in one model stay one row at 760.
 7. Item 4 with the carcass stretched 100 mm gives 860. With 60 mm legs and the rail as it was it gives 780.
 8. An end 0.01 mm from the leg on either side is seated, and just past that is not. Faces that overlap by 0.01 mm are not enough, and just past that are.
-9. Each row of the table in section 4, with its words and with nothing added for that joint: a leg moved away, a splayed leg, two rails end to end, one copy of two at a single leg, two joints at one end. In item 5, moving the 45 mm rail away leaves 435 and a note. A leaning leg is seated when it touches the rail and not when it is clear of it. A 699 mm rail in the 700 mm gap reads 729 and "tenon one end". Two copies of the leg at one end and one depth count once. A rail with a square leg at one end and a splayed one at the other gets nothing from that joint.
+9. Each row of the table in section 4, with its words and with nothing added for that joint: a leg moved away, a splayed leg, two rails end to end, one copy of two at a single leg, two joints at one end. In item 5, moving the 45 mm rail away leaves 435 and a note. A leaning leg is seated when it touches the rail and not when it is clear of it. A 699 mm rail in the 700 mm gap reads 729, "tenon one end" and "1 of 2 ends". Two such rails in one row, each with its gap at a different leg, read "1 of 2 ends". Two copies of the leg at one end and one depth count once, and so do two joints that add the same length at one end, where two of different lengths add nothing. A joint stopped by one end still stops one of a different length at its other end. Two rails, one with two joints at one end and the other with them at opposite ends, add nothing. A rail with a square leg at one end and a splayed one at the other gets nothing from that joint.
 10. A rail drawn to a tapered face, one no longer than it is wide, and one drawn with its tenons: each reported and adding nothing. A tapered leg met on a face of its blank adds the blank's depth.
 11. A hidden leg, a leg on a hidden tag, and Visible only: the length does not change.
-12. Make Unique on a rail, on a leg, and on a member of a pinwheel frame: no length changes. At the entry limit it is refused. Explode the last leg: its entries go, and the app says so. Delete the last leg: its entries go. Undo brings them back with the same hash.
+12. Make Unique on a rail, on a leg, on a member of a pinwheel frame, and on one of two legs that one rail end lies across: no length changes, and the rail reads "2 of 2 ends". Property: the same on random frames, for every row where no joint is stopped. At the entry limit it is refused.
+    Each of these gives `joints_lost`, in the kernel's result and in the MCP server's answer: one rail of several exploded, one leg of several exploded, the last leg exploded, the last leg deleted, the same inside a batch (one list), and the redo of each. Undo brings the entries back with the same hash. `remove_joint` gives no list, and no edit of a model without joints does.
 
 The file and the ops:
 
-13. A half lap with no ratio adds the other part's full size: 690 in item 3. Changing a default changes the joints without a ratio of their own, and not one whose own ratio equals the old default. `set_joint` refuses an assembly; a part that becomes one later reads as not seated. Scaled copies keep their own rows. A round trip through `.shz` keeps the joints and the hash, in a model where ids have gaps. Entries added in another order give the same hash.
+13. A half lap with no ratio adds the other part's full size: 690 in item 3. Changing a default changes the joints without a ratio of their own, and not one whose own ratio equals the old default. `set_joint` refuses an assembly; a leg that becomes one later reads as not seated. A rail that becomes one later has the note on every row of the wood inside it, a component inside a component included, and on no other row; its rows are at their drawn sizes. Scaled copies keep their own rows. A round trip through `.shz` keeps the joints and the hash, in a model where ids have gaps. Entries added in another order give the same hash.
 14. Everything section 2 refuses is refused on open and by its op, changing nothing. A ratio and a length of exactly 0 and 1 are accepted; negative, above 1, NaN and infinity are not. An entry with another kind and a `ratio`, and one with a `length`, give their lengths; one with neither adds nothing and says so. A 700 mm rail with a 6 mm housing at both ends is 712. An entry with an unknown field opens, adds nothing, says so, and comes back unchanged after an edit, Make Unique and a save. One with `details` is kept and adds its length, and `set_joint` on that pair keeps them. With a known and an unknown entry for one pair, `set_joint` changes only the known one and `remove_joint` takes both. `null` reads as absent. An unknown name in `joint_defaults` comes back after a save. An entry over 4 KB is refused.
 15. The fuzzer (`crates/kernel/tests/sequences.rs`) gains the three ops, with ids that are gone and ratios out of range. Undo and replay give the same hash.
 16. The cost of finding the joints with 1,000 entries and the most copies a model may hold is measured, and bounded before the work.
@@ -209,16 +242,16 @@ The file and the ops:
 What reads the length:
 
 17. A rail that fits a board as drawn and not with its joints is reported as too large by the nesting.
-18. The MCP row, the plugins' cut list and the sheet table carry `inside` and the note of a joint that adds nothing. Two scaled rows that reach one total stay two rows in the app. The cut list's hash changes when only a note changes. Board feet, area and the labels use the total. A thick rail near the `hollow` limit is not called hollow because of its joints.
-19. Unit and e2e tests in the app: the menu on the rail's end, a changed and a removed joint, the project's ratios, the outline, Inside and the note in the pane, the report and the CSV, and a sheet's dimension still reading the drawn length.
+18. The MCP row, the plugins' cut list and the sheet table carry `inside` and the note of a joint that adds nothing. Two scaled rows that reach one total stay two rows in the app. The cut list's hash changes when only a note changes. Board feet, area and the labels use the total. A rail that is not seated, and one seated at one end, say so on the label, in the booklet's list, in "Not on any stock", in the Nesting section, in the SVG and by the mark in the DXF, each with a name and a note too long for its line. The nesting's hash changes when only a note changes, and not at all without joints. A thick rail near the `hollow` limit is not called hollow because of its joints.
+19. Unit and e2e tests in the app: the menu on the rail's end, a changed and a removed joint, the status line when a joint is lost (by the app's own edit and by a plugin's), the project's ratios, the outline, Inside and the note in the pane, the report and the CSV, and a sheet's dimension still reading the drawn length.
 
 ## Pieces of work, in landing order
 
 Each is one pull request. "Maintainer" marks what CONTRIBUTING reserves.
 
-1. **The list in the file** (maintainer: format and model hash). Both fields, the three ops, Make Unique and purge, `docs/format.md`, tests 1, 2 and 15, and the file, op, hash and undo parts of 12 to 14.
+1. **The list in the file** (maintainer: format and model hash). Both fields, the three ops, Make Unique and purge, `joints_lost` in the step's result and in the MCP server's answers, `docs/format.md`, tests 1, 2 and 15, and the file, op, hash and undo parts of 12 to 14.
 2. **The cut list and the nesting** (contributor). Section 4, `inside` and the notes in every output, `docs/LIMITS.md`, the paragraph in `docs/USER-GUIDE.md` on what the lengths mean, dated notes in ADR-0006 and ADR-0007, tests 3 to 11 and 16 to 18, and the lengths and notes in 12 to 14.
-3. **The app** (contributor). The menu, the outline, the pane, the rest of `docs/USER-GUIDE.md`, test 19 and the message in 12.
+3. **The app** (contributor). The menu, the outline, the pane, the rest of `docs/USER-GUIDE.md`, test 19, and the message when a joint is lost.
 
 Piece 1 alone would let a file hold joints that no cut list shows, so 1 and 2 belong in the same release.
 
@@ -228,7 +261,8 @@ Under a heading "Joints", with piece 2:
 
 - A joint's allowance comes from the other part's box, which for a tapered leg is its blank. The allowance is then a little long where the rail meets a face of the blank. A rail drawn to a tapered face is reported as not seated and adds nothing.
 - For an L-shaped or curved part, or several pieces drawn as one component, that box can be far larger than the wood the rail meets.
-- A joint that meets at one end only adds one allowance. The row says "one end": check for a small gap at the other.
+- A joint that meets at one end only adds one allowance. The row says "1 of 2 ends": check for a small gap at the other end.
 - A joint on a rail that is not square to the other part is reported and adds nothing.
 - A rail no longer than it is wide is measured with its length the other way, so its joints are reported as not seated.
+- Exploding a copy of a part with joints, or deleting the last copy of the other part, loses the joint. It is said once, when it happens. The cut list then shows the drawn length with no note.
 - The model stays shoulder to shoulder. Drawing sheets, dimensions and exports show that length. Only the cut list and the nesting show the length to cut.

@@ -70,3 +70,9 @@ Each revision fixed what a verifier's fuzz or the property tests had found; ever
 ## Amendment: the list of scales follows the document's units (2026-12-23, [#195](https://github.com/sawhorse3d/sawhorse/issues/195))
 
 "A scale from the list, architect scales included" is two lists now. In a document in mm, cm or m the Scale menu gives 1:1, 1:2, 1:5, 1:10, 1:20 and 1:50 first and the inch and architect scales after them, and a new view, Fit scale and Use 3D view pick from the metric ones alone. In an inch document the list is as it was. The document's units decide, not the sheet's paper units. It is the app's list only (`src/sheets/paper.ts`): the kernel takes the same ratios as before, and a view's scale never changes with the units.
+
+## Amendment: a perspective view with lines past the eye fits what its camera sees (2026-12-31, [#216](https://github.com/sawhorse3d/sawhorse/issues/216))
+
+A view that is not to scale fits its rectangle, and that was the bounds of everything drawn. In perspective a line that runs past the eye ends a millimetre in front of it, kilometres out on the drawing, and the rest of the view came out as a dot. Such a view is now fitted to the camera's picture: its vertical field of view, as wide as the rectangle's shape allows, cut down to what the lines and fills cover inside it. With nothing of them inside it, the bounds are used as before.
+
+`draw` marks the drawing when a line or a fill it draws was cut off at the near plane (`Drawing::past_eye`), and `viewport_drawing` reads that. The mark is beside the drawing, not in its hash or its JSON, so no drawing and no golden changed. `Drawing::bounds` still means everything drawn. A view with a scale or a centre of its own keeps it. Nothing new is stored.
