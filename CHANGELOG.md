@@ -4,6 +4,10 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (a proposed design for joints, a pull request from @aramshaw, 2027-01-01)
+
+- **How half laps and tenons would lengthen a part in the cut list is written down, as a proposal** ([#245](https://github.com/sawhorse3d/sawhorse/pull/245), from @aramshaw; [#25](https://github.com/sawhorse3d/sawhorse/issues/25)). [ADR-0015](docs/adr/0015-joints.md): rails are drawn shoulder to shoulder, a joint names the two components, and the cut list and the nesting show the length to cut. Nothing is built: no code, no change to the file format, no word in the app.
+
 ### Fixed (a part in birch ply laid out on plain ply, 2027-01-01)
 
 - **A part whose material is "Birch ply", or the library's own "Baltic birch ply", comes from a birch sheet in a metric document.** It was laid out on the plain 2400 x 1200 ply, so the plan said to buy the wrong sheet. Of the sheets of a part's kind (ply, MDF, melamine and so on), the one whose name has the most of the material's other words is taken first now. So "White melamine" takes a white melamine sheet before a black one, when the library has both.
