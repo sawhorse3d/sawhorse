@@ -408,7 +408,7 @@ The Cut list then reads: Side 2, 3/4 x 11 1/4 x 71 1/4; Top 1, 3/4 x 11 1/4 x 36
 **What it is cut from.** Each part's stock is chosen in this order:
 1. The part's own stock (right-click its row, **Stock / material...**), when that names a stock in the library ("4 x 8 MDF, 3/4"). A part named for a stock of the wrong thickness is listed as not placed.
 2. Its material's stock, set in the **Stock...** dialog ("Oak" from "4/4 x 8 x 96").
-3. Otherwise automatically. Sheet goods come from the sheet of their thickness (within 1/16 in, so a part drawn 3/4 in comes from 23/32 in "3/4" ply). Solid lumber comes from boards of the thinnest nominal thickness that covers it (4/4 for 3/4 in parts); all the parts of one material and thickness share one board size, the narrowest board as wide as the widest of them, so a narrow part rides on the offcuts of the wide ones.
+3. Otherwise automatically. Sheet goods come from the sheet of their thickness (within 1/16 in, so a part drawn 3/4 in comes from 23/32 in "3/4" ply), first from one whose name says the same kind as the part's material (ply, MDF, melamine and so on), and of those the one that shares most of its other words: "Birch ply" takes a birch ply sheet before a plain one, "White melamine" a white one before a black one. Solid lumber comes from boards of the thinnest nominal thickness that covers it (4/4 for 3/4 in parts); all the parts of one material and thickness share one board size, the narrowest board as wide as the widest of them, so a narrow part rides on the offcuts of the wide ones.
 
 Parts of different materials never share a sheet or a board.
 

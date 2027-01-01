@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (a part in birch ply laid out on plain ply, 2027-01-01)
+
+- **A part whose material is "Birch ply", or the library's own "Baltic birch ply", comes from a birch sheet in a metric document.** It was laid out on the plain 2400 x 1200 ply, so the plan said to buy the wrong sheet. Of the sheets of a part's kind (ply, MDF, melamine and so on), the one whose name has the most of the material's other words is taken first now. So "White melamine" takes a white melamine sheet before a black one, when the library has both.
+- In `choose_stock`, `crates/kernel/src/nesting.rs`. A stock that a part names, or that a material has as its default, goes first as before.
+- In a file you have: the plan of a document with metric stock, or with sheets of your own, can change when it is opened. On the built-in inch stock every part comes from the sheet it came from before. The file format does not change, and no model hash does.
+- Tests: `crates/kernel/tests/nesting.rs` (3 new: the metric set; sheets of one's own, in any order; the built-in inch stock).
+
 ### Changed (the MCP server starts a model in mm with metric stock, 2026-12-31)
 
 - **`new_model` with `units: "mm"` starts with the metric stock** ([#58](https://github.com/sawhorse3d/sawhorse/issues/58)), as the app does: 26 sheets and boards, a 3 mm kerf and a 3 mm joint loss. It started with the inch set, so `nest` laid metric parts on 4 x 8 sheets with a 1/8 in kerf. `in`, or no `units`, starts with the inch set as before. An opened file keeps the stock it has.
