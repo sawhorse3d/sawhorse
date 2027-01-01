@@ -4,6 +4,14 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (edges behind a wall the eye all but touches, 2026-12-31)
+
+- **A perspective view on a sheet no longer draws the far side of a wall its eye is a hair from** ([#222](https://github.com/sawhorse3d/sawhorse/issues/222)). In a room with walls 0.2 m thick, looking along a wall from 0.01 or 0.1 mm off its face, the three outer edges of that wall ahead, at the bottom, the top and the far corner, were drawn whole.
+- The cause, in `crates/export/src/drawing.rs`: nothing nearer the eye than 1 mm is drawn, and what was cut away for that hid nothing either. From that near a wall, the part of it in front of its far edges is nearer than that. Now, with a face within 2 mm of the eye, what is cut away of the faces hides what is behind it too. Nothing nearer than 1 mm is drawn, as before.
+- In a file you have: a perspective view with its eye within 2 mm of a face, or of the face of a section, loses the lines that were drawn though hidden, or has them dashed with hidden lines on. With the eye within 1 mm in front of a face and looking straight at it, that can be every line, and the view is empty.
+- Not changed: every view with nothing within 2 mm of its eye. From further off a wall, a line behind it can still show more than 60 degrees to the side of where the eye looks. An eye exactly in the plane of a face sees past it on both sides. The file format, any word the app shows.
+- Tests: `crates/export/tests/drawings.rs` (5 new: along the wall from seven distances in three directions; a wall half a millimetre ahead; a block seen past the end of the wall; a very thin triangle beside the eye; ten views with the hashes from before). The checks against lines of sight, 1,440 random eyes and 1,500 cuts among them, now count what is hidden by what is nearer than 1 mm, when a face is within 1.9 mm of the eye. They passed over that before.
+
 ### Fixed (a perspective view from inside a room, tiny on a sheet, 2026-12-31)
 
 - **A perspective view from inside a room fills its frame on a sheet with what the camera sees** ([#216](https://github.com/sawhorse3d/sawhorse/issues/216)). The far wall came out a fraction of a millimetre wide, in the middle of lines that run off to all sides: in a room 4 x 3 x 2.4 m, seen with a 60 degree lens in a frame of 180 x 130 mm, 0.05 mm. It is 96 mm now.
