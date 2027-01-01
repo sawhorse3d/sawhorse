@@ -82,6 +82,33 @@ test("the sheet golden lays out on the canvas as the kernel draws it", async ({ 
   await expect(page.locator(".sheet-area")).toHaveCount(0);
 });
 
+test("a part left out of the totals in the Cut list is not in a sheet's table (#244)", async ({ page }) => {
+  await openShz(page, await goldenShz("sheet"), 9, "sheet.shz");
+  await sheetsMode(page);
+  const svg = page.getByTestId("sheet-svg");
+  const cell = (words: string) => svg.locator("text", { hasText: new RegExp(`^${words}$`) });
+  await expect(cell("Side")).toHaveCount(1);
+  const before = texts(await render(page));
+
+  // Untick its box in the Cut list: the pane still lists it, the sheet does not.
+  await page.locator('.sheet-tabs .mode-switch [data-mode="model"]').click();
+  await page.getByRole("tab", { name: "Cut list" }).click();
+  const side = page.locator('.cutlist tbody tr[data-part="Side"]');
+  await side.getByRole("checkbox").click();
+  await expect(side.getByRole("checkbox")).not.toBeChecked();
+  await expect(side).toContainText("left out");
+  await sheetsMode(page);
+  await expect(cell("Shelf")).toHaveCount(1);
+  await expect(cell("Side")).toHaveCount(0);
+  const at = before.indexOf("Side");
+  expect(texts(await render(page))).toEqual([...before.slice(0, at), ...before.slice(at + 8)]);
+
+  // Undo counts it again, and the sheet is as it was.
+  await page.keyboard.press("Control+z");
+  await expect(cell("Side")).toHaveCount(1);
+  expect(texts(await render(page))).toEqual(before);
+});
+
 test("build a sheet of the bookshelf with every tool, edit it, undo, and save it as SVG", async ({ page }) => {
   test.setTimeout(120_000);
   const shz = await goldenShz("cutlist", [], (o) => o.op !== "set_hidden" && !(o.op === "copy" && (o as unknown as { xform: { linear: number[][] } }).xform.linear[0][0] < 0));

@@ -1,9 +1,9 @@
-//! The cut list as a table on a sheet (lane 12): the same rows and the same words as the
-//! Cut list pane, its report and its PDF (lane 7, `src/cutlist/format.ts`), in the columns
-//! the table item chooses. Sizes come from the kernel's rounding steps, so every output
-//! writes exactly the same fractions.
+//! The cut list as a table on a sheet (lane 12): the rows of the Cut list pane, its report
+//! and its PDF but for the parts left out of the totals (#244), in the same words (lane 7,
+//! `src/cutlist/format.ts`), in the columns the table item chooses. Sizes come from the
+//! kernel's rounding steps, so every output writes exactly the same fractions.
 
-use sawhorse_kernel::cutlist::{CutList, CutRow, Grain, Rounding};
+use sawhorse_kernel::cutlist::{CutList, CutRow, Grain, Rounding, Uncounted};
 use sawhorse_kernel::paper::CutColumn;
 
 /// A table: its headings, its rows of cells, the unit the sizes are in, and its footnote.
@@ -66,7 +66,11 @@ pub fn format_steps(steps: i64, r: Rounding, decimal: bool) -> String {
 
 const SQ_FT: f64 = 0.092_903_04;
 
+/// Board feet or area, or a dash for a part that counts nowhere, as `amountText` writes it.
 fn amount(row: &CutRow, r: Rounding) -> String {
+    if row.uncounted.is_some() {
+        return "—".into();
+    }
     if row.sheet {
         if r == Rounding::HalfMm {
             format!("{:.2} m²", row.area_m2)
@@ -86,9 +90,36 @@ fn grain_words(g: Grain) -> &'static str {
     }
 }
 
-/// The row's notes, as `rowNotes` writes them.
+/// Why a part counts nowhere, as `UNCOUNTED_NOTES` has it.
+fn uncounted_words(u: Uncounted) -> &'static str {
+    match u {
+        Uncounted::Flat => "flat face, no thickness (not counted)",
+        Uncounted::NotABoard => "thicker than any board: several parts drawn as one? (not counted)",
+        Uncounted::WholePiece => {
+            "thicker than any board and over 12 in both ways: a whole piece drawn as one block? (not counted)"
+        }
+        Uncounted::Hollow => {
+            "a solid thicker than any board, more than 30% of its box empty: a whole piece, not a blank? (not counted)"
+        }
+        Uncounted::TooWide => {
+            "wider than 4 ft: no board is that wide; mark it sheet goods if it is a sheet (not counted)"
+        }
+    }
+}
+
+/// The row's notes, as `rowNotes` writes them. `src/sheets/tableNotes.wasm.test.ts` compares
+/// the two for every note but "left out of the totals": a row that has it is in no table.
 pub fn notes(row: &CutRow) -> String {
     let mut n: Vec<String> = Vec::new();
+    if !row.included {
+        n.push("left out of the totals".into());
+    }
+    if let Some(u) = row.uncounted {
+        n.push(uncounted_words(u).into());
+    }
+    if row.not_solid {
+        n.push("not solid (sizes from bounds)".into());
+    }
     if row.grain_set {
         n.push(if row.grain == Grain::None {
             "no grain".into()
@@ -120,13 +151,15 @@ pub fn notes(row: &CutRow) -> String {
 }
 
 /// The cut list as a table in `columns` (see the module docs). `decimal`: decimal inches
-/// instead of fractions (inch roundings only).
+/// instead of fractions (inch roundings only). A part left out of the totals gets no row
+/// (#244): the sheet goes to the saw. A part that counts nowhere keeps its row, and its note.
 pub fn cut_table(list: &CutList, columns: &[CutColumn], decimal: bool) -> Table {
     let r = list.rounding;
     let size = |s: i64| format_steps(s, r, decimal);
     let rows = list
         .rows
         .iter()
+        .filter(|row| row.included)
         .map(|row| {
             columns
                 .iter()

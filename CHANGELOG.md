@@ -4,6 +4,15 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (parts left out of the totals in a sheet's cut list table, a pull request from @aramshaw, 2027-01-01)
+
+- **A cut list table on a sheet no longer lists the parts left out of the totals** ([#PR](https://github.com/sawhorse3d/sawhorse/pull/PR), from @aramshaw; [#244](https://github.com/sawhorse3d/sawhorse/issues/244)). It listed them like any other part, with nothing to mark them, so a drawing taken to the saw asked for parts nobody meant to cut. In the `cutlist` golden's bookshelf with the Side left out, the table's rows added up to 10 parts where the cut list counts 7. They add up to 7 now.
+- A part that is listed but not counted, such as a flat face with no thickness, keeps its row. The **Notes** column now says why, in the Cut list pane's words, and its board feet are a dash, as in the pane. They were "0.00 bd ft". A part that is not solid has its note too.
+- In `crates/export/src/table.rs`.
+- In a file you have: a sheet with a table changes when it is next drawn, if a part is left out of the totals, not counted or not solid. With fewer rows in the same frame, the table's text can be larger. Every other sheet is drawn as before, and no golden moved.
+- Not changed: the Cut list pane, its CSV, PDF and printed report, which list every part; the file format. A cell of the table is one line, so a long note is cut short with "...", as a long name is.
+- Tests: `crates/export/tests/drawings.rs` (4 new: the rows add up to the parts counted, with Only what is shown too, and with every part left out; only the box decides if a part has a row, whatever else is true of it, in each column, rounding and style of size; a saved sheet, a table too short for its rows, and the part counted again; each reason a part is not counted), `src/sheets/tableNotes.wasm.test.ts` (new, 2: every cell of the table against the printed report's, in inches and in mm), `e2e/sheets.spec.ts` (1 new: a part unticked in the Cut list, and Undo).
+
 ### Fixed (a part in birch ply laid out on plain ply, 2027-01-01)
 
 - **A part whose material is "Birch ply", or the library's own "Baltic birch ply", comes from a birch sheet in a metric document.** It was laid out on the plain 2400 x 1200 ply, so the plan said to buy the wrong sheet. Of the sheets of a part's kind (ply, MDF, melamine and so on), the one whose name has the most of the material's other words is taken first now. So "White melamine" takes a white melamine sheet before a black one, when the library has both.

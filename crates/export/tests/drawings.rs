@@ -225,6 +225,269 @@ fn the_cut_list_as_a_table() {
     );
 }
 
+/// `name` of the cut list left out of the totals, as the pane's box does.
+fn leave_out(m: &mut Model, name: &str) {
+    let list = m.cut_list(&CutOptions::default());
+    let part = list.rows.iter().find(|r| r.name == name).unwrap().target;
+    m.apply(&Op::SetInclude {
+        part,
+        include: false,
+    })
+    .unwrap();
+}
+
+/// A Letter sheet with one table on it, `rect` in inches: its id.
+fn sheet_with_table(m: &mut Model, rect: [f64; 4], visible_only: bool) -> u64 {
+    m.apply(&Op::AddSheet {
+        setup: Box::new(sawhorse_kernel::sheets::SheetSetup::named("Parts")),
+    })
+    .unwrap();
+    let sheet = m.sheets().last().unwrap().0;
+    m.apply(&Op::AddSheetItem {
+        sheet,
+        item: Box::new(sawhorse_kernel::sheets::ItemKind::Table {
+            rect: rect.map(|v| v * IN),
+            columns: CutColumn::default_set(),
+            decimal: false,
+            visible_only,
+            title: Some("CUT LIST".into()),
+        }),
+    })
+    .unwrap();
+    sheet
+}
+
+/// The words a sheet draws, in order.
+fn words_on(m: &Model, sheet: u64) -> Vec<String> {
+    use sawhorse_export::sheet::{Prim, RenderOptions, render};
+    let opts = RenderOptions {
+        number: 1,
+        count: 1,
+    };
+    render(m, sheet, &opts)
+        .unwrap()
+        .prims
+        .iter()
+        .filter_map(|p| match p {
+            Prim::Text { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// #244: a part left out of the totals is not in a sheet's table, so its rows add up to the
+/// parts the list counts. The rows that stay are the whole list's, in its order.
+#[test]
+fn a_part_left_out_of_the_totals_is_not_in_the_table() {
+    let mut m = golden("cutlist");
+    let qty = |rows: &[Vec<String>]| rows.iter().map(|r| r[1].parse::<usize>().unwrap()).sum();
+    let columns = CutColumn::default_set();
+    for (visible_only, before, after) in [(false, 10, 7), (true, 9, 6)] {
+        let opts = CutOptions {
+            visible_only,
+            ..CutOptions::default()
+        };
+        let mut m = m.clone();
+        let whole = cut_table(&m.cut_list(&opts), &columns, false);
+        let pieces: usize = qty(&whole.rows);
+        assert_eq!(pieces, before, "visible only: {visible_only}");
+        leave_out(&mut m, "Side");
+        let list = m.cut_list(&opts);
+        assert!(list.rows.iter().any(|r| r.name == "Side" && !r.included));
+        let t = cut_table(&list, &columns, false);
+        let pieces: usize = qty(&t.rows);
+        assert_eq!(pieces, after, "visible only: {visible_only}");
+        assert_eq!(pieces, list.totals.pieces);
+        assert!(t.note.contains(&format!("{after} parts")), "{}", t.note);
+        let mut want = whole.rows.clone();
+        want.retain(|r| r[0] != "Side");
+        assert_eq!(want.len() + 1, whole.rows.len());
+        assert_eq!(t.rows, want);
+        assert_eq!(t.header, whole.header);
+    }
+    // Every part left out: the headings and no row.
+    for name in m
+        .cut_list(&CutOptions::default())
+        .rows
+        .iter()
+        .map(|r| r.name.clone())
+        .collect::<Vec<_>>()
+    {
+        leave_out(&mut m, &name);
+    }
+    let t = cut_table(&m.cut_list(&CutOptions::default()), &columns, false);
+    assert_eq!((t.header.len(), t.rows.len()), (8, 0));
+    let sheet = sheet_with_table(&mut m, [0.5, 0.5, 8.0, 3.0], false);
+    let words = words_on(&m, sheet);
+    assert!(words.contains(&"Part".to_string()), "{words:?}");
+    assert!(!words.contains(&"Shelf".to_string()), "{words:?}");
+}
+
+/// #244: whether a part has a row depends on its box alone. Every case: one part's box,
+/// reason, solidity and hidden pieces, in each rounding, in fractions and decimals, in each
+/// column by itself and in the usual ones. A row left out is gone and the others stay as they
+/// are; a row that is not left out stays.
+#[test]
+fn only_the_box_decides_if_a_part_has_a_row() {
+    use sawhorse_kernel::cutlist::{Rounding, Uncounted};
+    let m = golden("cutlist");
+    let mut sets = vec![CutColumn::default_set()];
+    sets.extend(
+        [
+            CutColumn::Part,
+            CutColumn::Qty,
+            CutColumn::Thickness,
+            CutColumn::Width,
+            CutColumn::Length,
+            CutColumn::Size,
+            CutColumn::Material,
+            CutColumn::Grain,
+            CutColumn::Amount,
+            CutColumn::Notes,
+        ]
+        .map(|c| vec![c]),
+    );
+    let reasons = [
+        None,
+        Some(Uncounted::Flat),
+        Some(Uncounted::NotABoard),
+        Some(Uncounted::WholePiece),
+        Some(Uncounted::Hollow),
+        Some(Uncounted::TooWide),
+    ];
+    let mut cases = 0;
+    for rounding in [
+        Rounding::Sixteenth,
+        Rounding::ThirtySecond,
+        Rounding::HalfMm,
+    ] {
+        let mut list = m.cut_list(&CutOptions {
+            rounding,
+            visible_only: false,
+        });
+        let k = list.rows.iter().position(|r| r.name == "Shelf").unwrap();
+        for (uncounted, not_solid, hidden) in reasons
+            .into_iter()
+            .flat_map(|u| [(u, false), (u, true)])
+            .flat_map(|(u, n)| [0, 1, 4].map(|h| (u, n, h)))
+        {
+            let row = &mut list.rows[k];
+            (row.uncounted, row.not_solid, row.hidden) = (uncounted, not_solid, hidden);
+            for columns in &sets {
+                for decimal in [false, true] {
+                    list.rows[k].included = true;
+                    let mut want = cut_table(&list, columns, decimal).rows;
+                    assert_eq!(want.len(), list.rows.len());
+                    want.remove(k);
+                    list.rows[k].included = false;
+                    let got = cut_table(&list, columns, decimal).rows;
+                    assert_eq!(
+                        got, want,
+                        "{rounding:?} {uncounted:?} {not_solid} {hidden} {columns:?} {decimal}"
+                    );
+                    cases += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 3 * 6 * 2 * 3 * 11 * 2);
+}
+
+/// #244: a sheet made before the part was left out draws its table without it, after saving
+/// too: the table is worked out when the sheet is drawn. Counting the part
+/// again draws the sheet as it was. A table too short for its rows counts the ones it lists.
+#[test]
+fn a_saved_sheet_draws_its_table_without_the_parts_left_out() {
+    for visible_only in [false, true] {
+        let mut m = golden("cutlist");
+        let tall = sheet_with_table(&mut m, [0.5, 0.5, 8.0, 3.0], visible_only);
+        let short = sheet_with_table(&mut m, [0.5, 0.5, 8.0, 0.4], visible_only);
+        let (tall_before, short_before) = (words_on(&m, tall), words_on(&m, short));
+        assert!(tall_before.contains(&"Side".to_string()));
+        let more = |w: &[String]| -> usize {
+            let t = w.iter().find(|t| t.ends_with(" more parts")).unwrap();
+            t.split(' ').nth(1).unwrap().parse().unwrap()
+        };
+        leave_out(&mut m, "Side");
+        let json = serde_json::to_string(&m.snapshot()).unwrap();
+        let mut back = Model::from_snapshot(&serde_json::from_str(&json).unwrap()).unwrap();
+        let words = words_on(&back, tall);
+        assert!(!words.contains(&"Side".to_string()), "{words:?}");
+        // The eight cells of that one row are gone, and nothing else.
+        assert_eq!(words.len() + 8, tall_before.len());
+        assert_eq!(more(&words_on(&back, short)) + 1, more(&short_before));
+        let side = back
+            .cut_list(&CutOptions::default())
+            .rows
+            .iter()
+            .find(|r| r.name == "Side")
+            .unwrap()
+            .target;
+        back.apply(&Op::SetInclude {
+            part: side,
+            include: true,
+        })
+        .unwrap();
+        assert_eq!(words_on(&back, tall), tall_before);
+        assert_eq!(words_on(&back, short), short_before);
+    }
+}
+
+/// #244: a part listed but counted nowhere stays in the table, and its note says why.
+/// `src/sheets/tableNotes.wasm.test.ts` holds these words to the Cut list pane's.
+#[test]
+fn the_table_says_why_a_part_is_not_counted() {
+    use sawhorse_export::table::notes;
+    use sawhorse_kernel::cutlist::Uncounted;
+    let m = golden("cutlist");
+    let mut list = m.cut_list(&CutOptions::default());
+    let k = list.rows.iter().position(|r| r.name == "Side").unwrap();
+    let columns = [CutColumn::Part, CutColumn::Amount, CutColumn::Notes];
+    let counted = cut_table(&list, &columns, false);
+    assert_eq!(counted.rows[k][2], "1 of 3 handed");
+    for (why, words) in [
+        (Uncounted::Flat, "flat face, no thickness (not counted)"),
+        (
+            Uncounted::NotABoard,
+            "thicker than any board: several parts drawn as one? (not counted)",
+        ),
+        (
+            Uncounted::WholePiece,
+            "thicker than any board and over 12 in both ways: a whole piece drawn as one block? (not counted)",
+        ),
+        (
+            Uncounted::Hollow,
+            "a solid thicker than any board, more than 30% of its box empty: a whole piece, not a blank? (not counted)",
+        ),
+        (
+            Uncounted::TooWide,
+            "wider than 4 ft: no board is that wide; mark it sheet goods if it is a sheet (not counted)",
+        ),
+    ] {
+        list.rows[k].uncounted = Some(why);
+        let t = cut_table(&list, &columns, false);
+        assert_eq!(
+            t.rows[k],
+            ["Side", "—", &format!("{words}; 1 of 3 handed")],
+            "{why:?}"
+        );
+        assert_eq!(t.rows.len(), counted.rows.len());
+    }
+    // Every note at once, in the pane's order.
+    let r = &mut list.rows[k];
+    r.uncounted = Some(Uncounted::Flat);
+    r.not_solid = true;
+    r.grain_set = true;
+    r.shaped = true;
+    r.hidden = 2;
+    r.scaled = true;
+    let rest = "flat face, no thickness (not counted); not solid (sizes from bounds); \
+                grain along L; shaped; 1 of 3 handed; 2 hidden; scaled";
+    assert_eq!(notes(r), rest);
+    r.included = false;
+    assert_eq!(notes(r), format!("left out of the totals; {rest}"));
+}
+
 /// Every golden with sheets: each sheet's render hash, written under `UPDATE_GOLDEN=1`
 /// (after `--test golden` in the kernel) and checked otherwise; `scripts/golden-wasm.mjs`
 /// checks the WASM build draws the same.
