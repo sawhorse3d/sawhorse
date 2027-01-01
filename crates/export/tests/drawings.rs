@@ -6,6 +6,7 @@ use glam::{DVec2, DVec3};
 use sawhorse_export::drawing::{
     CameraSpec, DrawOptions, Drawing, Line, LineKind, StdView, ViewSource, draw, draw_scene,
 };
+use sawhorse_export::sheet::{ViewportInfo, viewport_drawing};
 use sawhorse_export::table::cut_table;
 use sawhorse_kernel::Document;
 use sawhorse_kernel::cutlist::CutOptions;
@@ -3636,4 +3637,295 @@ fn issue_221_perspective_views_of_needles_draw_as_before() {
         views.map(|v| seen(&m, &v).hash),
         ["97290df04171e597", "952a1da762df6755", "bb806e2b9cd8ba6a"]
     );
+}
+
+// ---- a perspective view from among the model, fitted to its frame (#216) -----------------
+
+/// A view not to scale in the frame `rect` (paper metres), as a viewport item's JSON, and what
+/// a test changes in it.
+fn viewport_of(source: serde_json::Value, rect: [f64; 4]) -> serde_json::Value {
+    serde_json::json!({
+        "kind": "viewport", "rect": rect, "source": source, "scale": {"kind": "nts"},
+    })
+}
+
+/// A perspective camera with the vertical field of view `fov`, as a viewport's source.
+fn camera(eye: [f64; 3], target: [f64; 3], fov: f64) -> serde_json::Value {
+    serde_json::json!({"from": "camera", "camera": {
+        "eye": eye, "target": target, "up": [0.0, 0.0, 1.0], "parallel": false, "fov": fov,
+    }})
+}
+
+fn placed(m: &Model, item: &serde_json::Value) -> (Drawing, ViewportInfo) {
+    let item = serde_json::from_value(item.clone()).unwrap();
+    let (d, info) = viewport_drawing(m, &item, 1).unwrap();
+    assert_eq!(info.problem, None);
+    (d, info)
+}
+
+/// The scale and the centre that fit all of `d` in `rect`.
+fn fit_of_all(d: &Drawing, rect: [f64; 4]) -> (f64, [f64; 2]) {
+    fit_of(d.bounds.unwrap(), rect)
+}
+
+fn fit_of(b: [f64; 4], rect: [f64; 4]) -> (f64, [f64; 2]) {
+    let by = (rect[2] / (b[2] - b[0])).min(rect[3] / (b[3] - b[1]));
+    (0.92 * by, [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0])
+}
+
+fn assert_fit(info: &ViewportInfo, want: (f64, [f64; 2]), what: &str) {
+    let (factor, centre) = want;
+    assert!(
+        (info.factor / factor - 1.0).abs() < 1e-9,
+        "{what}: {info:?}"
+    );
+    for k in 0..2 {
+        let off = (info.centre[k] - centre[k]) * info.factor;
+        assert!(off.abs() < 1e-9, "{what}: {info:?}, not {centre:?}");
+    }
+}
+
+/// A letter sheet's view, 180 mm by 130 mm.
+const FRAME: [f64; 4] = [0.03, 0.03, 0.18, 0.13];
+
+/// What the lines cover of the picture of a camera 2.8 m from the far wall, half way up the
+/// room and across it, looking straight at it with a field of view of 60 degrees, in a frame
+/// `shape` times as wide as it is high.
+fn seen_in_room(shape: f64) -> [f64; 4] {
+    let high = 2.8 * 30f64.to_radians().tan();
+    let wide = high * shape;
+    // The far wall reaches 1.3 m to each side and 1.2 m up and down, and the lines beside the
+    // eye run on from its corners until they leave the picture. Where the corners are out of
+    // it, its top and its foot are all there is to see.
+    let (wide, high) = if wide < 1.3 {
+        (wide, 1.2)
+    } else {
+        (wide.min(high * 1.3 / 1.2), high.min(wide * 1.2 / 1.3))
+    };
+    [-wide, -high, wide, high]
+}
+
+#[test]
+fn issue_216_from_inside_a_room_the_view_shows_what_the_camera_sees() {
+    // The far wall, 2.6 m by 2.4 m and 2.8 m off. The camera sees 3.23 m of height there.
+    let m = furnished(&[]);
+    let (eye, target) = ([1.0, 1.5, 1.2], [3.8, 1.5, 1.2]);
+    let (d, info) = placed(&m, &viewport_of(camera(eye, target, 60.0), FRAME));
+    // The lines beside the eye still reach kilometres out, in the drawing and its bounds.
+    let b = d.bounds.unwrap();
+    assert!(b[0] < -1000.0 && b[2] > 1000.0, "{b:?}");
+    let far = [[3.8, 2.8, 0.0], [3.8, 0.2, 2.4]].map(|p| {
+        let p = info.model_to_paper(DVec3::from_array(p)).unwrap();
+        assert!((FRAME[0]..FRAME[0] + FRAME[2]).contains(&p.x), "{p}");
+        assert!((FRAME[1]..FRAME[1] + FRAME[3]).contains(&p.y), "{p}");
+        p
+    });
+    let (wide, high) = ((far[1].x - far[0].x).abs(), (far[1].y - far[0].y).abs());
+    assert!(wide > 0.09 && high > 0.08, "{wide} by {high} m on paper");
+    assert_fit(
+        &info,
+        fit_of(seen_in_room(FRAME[2] / FRAME[3]), FRAME),
+        "room",
+    );
+}
+
+#[test]
+fn issue_216_a_wide_frame_shows_more_to_the_sides_and_a_tall_one_less() {
+    let m = furnished(&[]);
+    let source = camera([1.0, 1.5, 1.2], [3.8, 1.5, 1.2], 60.0);
+    for (w, h) in [
+        (0.25, 0.01),
+        (0.25, 0.05),
+        (0.1, 0.1),
+        (0.05, 0.2),
+        (0.01, 0.2),
+    ] {
+        let rect = [0.01, 0.01, w, h];
+        let (_, info) = placed(&m, &viewport_of(source.clone(), rect));
+        assert_fit(
+            &info,
+            fit_of(seen_in_room(w / h), rect),
+            &format!("{w} by {h}"),
+        );
+    }
+}
+
+#[test]
+fn issue_216_only_what_the_lines_cover_is_fitted() {
+    // Close to the far wall and looking at its foot, a little down: one line across the
+    // picture, and nothing above it.
+    let m = furnished(&[]);
+    let rect = [0.0, 0.0, 0.1, 0.1];
+    let source = camera([3.3, 1.5, 0.1], [3.8, 1.5, 0.1], 40.0);
+    let (d, info) = placed(&m, &viewport_of(source, rect));
+    let half = 0.5 * 20f64.to_radians().tan();
+    assert_fit(&info, fit_of([-half, -0.1, half, -0.1], rect), "the foot");
+    // So it runs over the middle of the frame, to 4 mm from each side.
+    let foot = info.model_to_paper(DVec3::new(3.8, 1.5, 0.0)).unwrap();
+    assert!(foot.distance(DVec2::new(0.05, 0.05)) < 1e-9, "{foot}");
+    assert!(d.bounds.unwrap()[2] > 100.0);
+}
+
+#[test]
+fn issue_216_looking_steeply_down_into_a_room() {
+    // 80 degrees down, from 0.2 m under the top of the walls, which run up past the eye, and
+    // from well above it, where all of the model is in front.
+    let m = furnished(&[([1.7, 1.2], [0.6, 0.5, 0.7])]);
+    let f = DVec3::new(10f64.to_radians().sin(), 0.0, -10f64.to_radians().cos());
+    for (z, among) in [(2.2, true), (4.0, false)] {
+        let eye = DVec3::new(1.8, 1.5, z);
+        let target = (eye + f * z).to_array();
+        let source = camera(eye.to_array(), target, 75.0);
+        let (d, info) = placed(&m, &viewport_of(source, FRAME));
+        if among {
+            let high = z * 37.5f64.to_radians().tan();
+            let wide = high * FRAME[2] / FRAME[3];
+            let (by, _) = fit_of([-wide, -high, wide, high], FRAME);
+            assert!(info.factor >= by && info.factor < 1.5 * by, "{info:?}");
+            let block = info.model_to_paper(DVec3::new(2.0, 1.45, 0.7)).unwrap();
+            assert!(
+                (FRAME[0]..FRAME[0] + FRAME[2]).contains(&block.x),
+                "{block}"
+            );
+            assert!(
+                (FRAME[1]..FRAME[1] + FRAME[3]).contains(&block.y),
+                "{block}"
+            );
+        } else {
+            let (factor, centre) = fit_of_all(&d, FRAME);
+            assert_eq!((info.factor, info.centre), (factor, centre));
+        }
+    }
+}
+
+#[test]
+fn issue_216_with_no_line_in_the_picture_the_view_is_fitted_as_before() {
+    // 0.3 m from the middle of a wall, and straight down at the open floor: the edges are all
+    // out of the picture. And with the walls cut level, where the cut face goes round the
+    // picture and not into it.
+    let m = furnished(&[]);
+    let blank = camera([3.5, 1.5, 1.2], [3.8, 1.5, 1.2], 35.0);
+    let down = camera([2.0, 1.5, 1.2], [2.0, 1.49, 0.2], 35.0);
+    let cut = cut_by(&m, [0.0, 0.0, 1.0], [0.0, 0.0, -1.0]);
+    let tipped = camera([2.0, 1.5, 1.2], [2.0, 2.0, 0.3], 20.0);
+    for (name, m, source) in [
+        ("wall", &m, blank),
+        ("down", &m, down),
+        ("cut", &cut, tipped),
+    ] {
+        let (d, info) = placed(m, &viewport_of(source, FRAME));
+        assert_eq!((info.factor, info.centre), fit_of_all(&d, FRAME), "{name}");
+        assert!(d.bounds.unwrap()[2] > 100.0, "{name}");
+    }
+}
+
+#[test]
+fn issue_216_a_cut_beside_the_eye_is_fitted_too() {
+    // Looking over the walls, cut level half way up: the faces of the cut pass the eye. And
+    // cut upright through the eye: the cut's outline ends in front of it or is left out.
+    let m = furnished(&[]);
+    let (eye, target) = ([1.0, 1.5, 1.6], [3.8, 1.5, 1.0]);
+    let level = cut_by(&m, [0.0, 0.0, 1.2], [0.0, 0.0, -1.0]);
+    let upright = cut_by(&m, eye, [0.0, 1.0, 0.0]);
+    for (name, m, fills) in [("level", level, 1), ("upright", upright, 0)] {
+        let (d, info) = placed(&m, &viewport_of(camera(eye, target, 60.0), FRAME));
+        assert_eq!(d.fills.len(), fills, "{name}");
+        let high = d.frame.scale * 30f64.to_radians().tan();
+        let wide = high * FRAME[2] / FRAME[3];
+        let (by, _) = fit_of([-wide, -high, wide, high], FRAME);
+        assert!(
+            info.factor >= by && info.factor < 3.0 * by,
+            "{name}: {info:?}"
+        );
+        let b = d.bounds.unwrap();
+        assert!(b[2] - b[0] > 100.0, "{name}: {b:?}");
+    }
+}
+
+#[test]
+fn issue_216_a_cut_face_that_fills_the_picture_is_fitted_to_the_picture() {
+    // Over a slab cut level, looking down at it at 45 degrees: the cut face runs past the eye,
+    // and all of its outline is out of the picture.
+    let m = level(&board([0.0, 0.0], [6.0, 6.0, 1.0]));
+    let source = camera([3.0, 3.0, 1.5], [4.0, 3.0, 0.5], 40.0);
+    let (d, info) = placed(&m, &viewport_of(source, FRAME));
+    assert_eq!(d.fills.len(), 1);
+    let high = 2f64.sqrt() * 20f64.to_radians().tan();
+    let wide = high * FRAME[2] / FRAME[3];
+    assert_fit(&info, fit_of([-wide, -high, wide, high], FRAME), "slab");
+}
+
+#[test]
+fn issue_216_a_line_past_the_eye_is_marked_whichever_end_is_behind() {
+    let (behind, near, ahead) = ([-1.0, 0.5, 0.2], [0.5, 0.5, 0.2], [3.0, 0.5, 0.2]);
+    for (a, b, past_eye) in [
+        (behind, ahead, true),
+        (ahead, behind, true),
+        (near, ahead, false),
+        (ahead, near, false),
+    ] {
+        let m = imported(serde_json::json!({
+            "positions": [a, b], "name": "Line", "faces": [], "lines": [[0, 1]],
+        }));
+        let d = seen(&m, &persp([0.0; 3], [1.0, 0.0, 0.0]));
+        assert_eq!((d.lines.len(), d.past_eye), (1, past_eye), "{a:?} {b:?}");
+        let d = seen(&m, &parallel(DVec3::ZERO, DVec3::X));
+        assert!(!d.past_eye);
+    }
+}
+
+#[test]
+fn issue_216_a_scene_is_fitted_as_its_camera_is() {
+    let mut m = furnished(&[]);
+    let (eye, target) = ([1.0, 1.1, 1.5], [3.5, 2.2, 1.0]);
+    let scene: Op = serde_json::from_value(serde_json::json!({
+        "op": "add_scene",
+        "scene": {
+            "name": "Inside", "eye": eye, "target": target, "up": [0.0, 0.0, 1.0],
+            "fov": 50.0, "parallel": false,
+        },
+    }))
+    .unwrap();
+    m.apply(&scene).unwrap();
+    let of_scene = serde_json::json!({"from": "scene", "name": "Inside"});
+    let (a, by_scene) = placed(&m, &viewport_of(of_scene, FRAME));
+    let (b, by_camera) = placed(&m, &viewport_of(camera(eye, target, 50.0), FRAME));
+    assert_eq!((a, &by_scene), (b, &by_camera));
+    assert!(by_scene.factor > 0.02, "{by_scene:?}");
+}
+
+#[test]
+fn issue_216_a_scale_or_a_centre_of_its_own_stays() {
+    let m = furnished(&[]);
+    let source = camera([1.0, 1.5, 1.2], [3.8, 1.5, 1.2], 60.0);
+    let fitted = viewport_of(source, FRAME);
+    let (_, free) = placed(&m, &fitted);
+    let mut slid = fitted.clone();
+    slid["centre"] = serde_json::json!([0.7, -0.4]);
+    let (_, info) = placed(&m, &slid);
+    assert_eq!((info.factor, info.centre), (free.factor, [0.7, -0.4]));
+    let mut scaled = fitted;
+    scaled["scale"] = serde_json::json!({"kind": "ratio", "paper": 1.0, "model": 20.0});
+    let (d, info) = placed(&m, &scaled);
+    assert!(info.to_scale);
+    assert_eq!((info.factor, info.centre), (0.05, fit_of_all(&d, FRAME).1));
+}
+
+#[test]
+fn issue_216_a_view_with_no_drawn_line_cut_off_at_the_eye_is_fitted_as_before() {
+    // All of it in front of the eye, and a field of view that is no camera's.
+    let m = furnished(&[]);
+    let outside = camera([-3.0, -4.0, 3.0], [2.0, 1.5, 1.0], 35.0);
+    let (d, info) = placed(&m, &viewport_of(outside, FRAME));
+    assert_eq!((info.factor, info.centre), fit_of_all(&d, FRAME));
+    for fov in [-60.0, 0.0, 180.0, 300.0, 400.0] {
+        let source = camera([1.0, 1.5, 1.2], [3.8, 1.5, 1.2], fov);
+        let (d, info) = placed(&m, &viewport_of(source, FRAME));
+        assert_eq!((info.factor, info.centre), fit_of_all(&d, FRAME), "{fov}");
+    }
+    // A parallel camera has nothing behind it, and is fitted whole from in the room too.
+    let mut flat = camera([1.0, 1.5, 1.2], [3.8, 1.5, 1.2], 60.0);
+    flat["camera"]["parallel"] = true.into();
+    let (d, info) = placed(&m, &viewport_of(flat, FRAME));
+    assert_eq!((info.factor, info.centre), fit_of_all(&d, FRAME));
 }

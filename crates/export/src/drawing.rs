@@ -263,6 +263,11 @@ pub struct Drawing {
     /// The solids' edges the lines are part of (see [`Line::src`]).
     #[serde(skip)]
     pub edges: Vec<EdgeRef>,
+    /// Perspective: a line or a fill drawn here was cut off just in front of the eye, where it
+    /// runs on past it (#216). There it is far off to the side of any picture, and so are
+    /// `bounds`. Not part of the hash.
+    #[serde(skip)]
+    pub past_eye: bool,
 }
 
 impl Drawing {
@@ -306,6 +311,8 @@ struct Edge3 {
     soft: bool,
     /// A solid's edge: its index in [`Picture::refs`] and where `a` and `b` are along it.
     src: Option<(usize, f64, f64)>,
+    /// Perspective: whether `a` and `b` are where the eye's near plane cut it off.
+    cut_off: [bool; 2],
 }
 
 /// The kept side of a plane: `(p - origin) . normal >= 0`.
@@ -464,6 +471,7 @@ fn gather(model: &Model, frame: &Frame) -> Result<Picture, ExportError> {
                     cut: false,
                     soft: flags & sawhorse_kernel::edges::SOFT != 0,
                     src,
+                    cut_off: [false; 2],
                 });
             }
         }
@@ -496,6 +504,7 @@ fn gather(model: &Model, frame: &Frame) -> Result<Picture, ExportError> {
                     cut: false,
                     soft: false,
                     src: None,
+                    cut_off: [false; 2],
                 });
             }
         };
@@ -532,6 +541,7 @@ fn gather(model: &Model, frame: &Frame) -> Result<Picture, ExportError> {
                     cut: false,
                     soft: false,
                     src: None,
+                    cut_off: [false; 2],
                 });
             }
         }
@@ -557,6 +567,7 @@ fn gather(model: &Model, frame: &Frame) -> Result<Picture, ExportError> {
                     cut: true,
                     soft: false,
                     src: None,
+                    cut_off: [false; 2],
                 });
             }
             // A cap is seen when the eye looks at its face: from the side cut away.
@@ -758,6 +769,7 @@ pub fn draw(
         Tri2::of(t.map(project), edge_on)
     };
     let mut tris: Vec<Tri2> = Vec::new();
+    let mut past_eye = false;
     if frame.ortho {
         tris.extend(pic.tris.iter().filter_map(|(t, _)| on_drawing(*t)));
     } else {
@@ -781,6 +793,7 @@ pub fn draw(
                     let (a, b) = (e.a.lerp(e.b, t0), e.a.lerp(e.b, t1));
                     e.a = a;
                     e.b = b;
+                    e.cut_off = [t0 > 1e-12, t1 < 1.0 - 1e-12];
                     if let Some((_, s0, s1)) = &mut e.src {
                         let (u0, u1) = (*s0 + (*s1 - *s0) * t0, *s0 + (*s1 - *s0) * t1);
                         (*s0, *s1) = (u0, u1);
@@ -793,7 +806,11 @@ pub fn draw(
         pic.caps = pic
             .caps
             .iter()
-            .filter_map(|rings| clip_cap(rings, near))
+            .filter_map(|rings| {
+                let kept = clip_cap(rings, near)?;
+                past_eye |= kept != *rings;
+                Some(kept)
+            })
             .collect();
     }
     let boxes: Vec<Aabb> = tris
@@ -904,11 +921,12 @@ pub fn draw(
             }
         };
         let (visible, hid) = complement(hidden);
-        let piece = |(s, t): (f64, f64), kind: LineKind| -> Option<Line> {
+        let mut piece = |(s, t): (f64, f64), kind: LineKind| -> Option<Line> {
             let (p, q) = (qa.lerp(qb, s), qa.lerp(qb, t));
             if p.truncate().distance(q.truncate()) <= min_len {
                 return None;
             }
+            past_eye |= (e.cut_off[0] && s == 0.0) || (e.cut_off[1] && t == 1.0);
             let (a3, b3) = (frame.unproject(p), frame.unproject(q));
             // Where the ends are along the edge, in the model (a perspective view's drawing
             // is not linear in the model, so not from `s` and `t`).
@@ -988,6 +1006,7 @@ pub fn draw(
         bounds,
         hash: format!("{:016x}", h.finish()),
         edges: pic.refs,
+        past_eye,
     })
 }
 

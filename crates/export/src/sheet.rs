@@ -6,7 +6,8 @@
 //! - **Viewports** draw the hidden-line [`crate::drawing`] of their scene or view at their
 //!   scale (a model length times the scale's factor is its length on paper), centred on the
 //!   drawing or on the point the viewport keeps, clipped to their rectangle. Not-to-scale
-//!   views (isometric, perspective) fit their rectangle. Pens: profiles 0.5 mm, edges
+//!   views (isometric, perspective) fit their rectangle; a perspective view with lines that
+//!   run past its eye fits what its camera sees (#216). Pens: profiles 0.5 mm, edges
 //!   0.25 mm, cut lines 0.7 mm, hidden lines 0.18 mm dashed; section caps filled.
 //! - **Dimensions** are computed from their model points every time (never stored as
 //!   paper): their value is what [`measure`] reads in the viewport's view, written in the
@@ -32,7 +33,7 @@ use sawhorse_kernel::paper::{
 use sawhorse_kernel::sheets::{DimStyle, ItemKind, LeaderEnd, PaperUnits, Sheet, ViewportSource};
 use sawhorse_kernel::tolerance::LENGTH_EPS;
 
-use crate::drawing::{DrawOptions, Drawing, Frame, LineKind, ViewSource, draw_scene};
+use crate::drawing::{CameraSpec, DrawOptions, Drawing, Frame, LineKind, ViewSource, draw_scene};
 
 const MM: f64 = 0.001;
 const IN: f64 = 0.0254;
@@ -445,6 +446,48 @@ fn source_of(s: &ViewportSource, model: &Model) -> (Option<String>, ViewSource) 
     }
 }
 
+/// What a perspective view that runs past its eye is fitted to (#216), as
+/// `[x0, y0, x1, y1]` on the drawing: the camera's picture, its field of view high and as wide
+/// as `rect` is for its height, and of that the part the drawing covers. `None`: nothing of the
+/// drawing is in the picture, or the camera's field of view is none.
+fn seen_by_camera(d: &Drawing, camera: &CameraSpec, rect: [f64; 4]) -> Option<[f64; 4]> {
+    if !(camera.fov > 0.0 && camera.fov < 180.0) {
+        return None;
+    }
+    let high = d.frame.scale * (camera.fov / 2.0).to_radians().tan();
+    let wide = high * rect[2] / rect[3];
+    let picture = [-wide, -high, 2.0 * wide, 2.0 * high];
+    let mut b = Bounds::default();
+    for l in &d.lines {
+        if let Some((p, q)) = clip_line(l.a.into(), l.b.into(), picture) {
+            b.add(p.to_array());
+            b.add(q.to_array());
+        }
+    }
+    for f in &d.fills {
+        let rings: Vec<Vec<DVec2>> = f
+            .rings
+            .iter()
+            .map(|r| {
+                clip_ring(
+                    &r.iter().map(|p| DVec2::from(*p)).collect::<Vec<_>>(),
+                    picture,
+                )
+            })
+            .collect();
+        // A hole as large as the picture leaves nothing of the fill in it. Holes run the other
+        // way round, so that the areas add up to what is filled.
+        let area: f64 = rings
+            .iter()
+            .flat_map(|r| (0..r.len()).map(|k| r[k].perp_dot(r[(k + 1) % r.len()])))
+            .sum();
+        if area.abs() > 1e-9 * wide * high {
+            rings.iter().flatten().for_each(|p| b.add(p.to_array()));
+        }
+    }
+    b.0
+}
+
 /// The drawing of one viewport item and where it puts the model.
 pub fn viewport_drawing(
     model: &Model,
@@ -484,11 +527,20 @@ pub fn viewport_drawing(
                 bounds: None,
                 hash: String::new(),
                 edges: Vec::new(),
+                past_eye: false,
             },
             Some(e.to_string()),
         ),
     };
-    let b = drawing.bounds.unwrap_or([-0.05, -0.05, 0.05, 0.05]);
+    let seen = match &view {
+        ViewSource::Camera { camera } if drawing.past_eye && scale.factor().is_none() => {
+            seen_by_camera(&drawing, camera, *rect)
+        }
+        _ => None,
+    };
+    let b = seen
+        .or(drawing.bounds)
+        .unwrap_or([-0.05, -0.05, 0.05, 0.05]);
     let (dw, dh) = ((b[2] - b[0]).max(1e-6), (b[3] - b[1]).max(1e-6));
     let (factor, to_scale) = match scale.factor() {
         Some(f) => (f, true),

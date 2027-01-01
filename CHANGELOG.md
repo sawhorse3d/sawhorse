@@ -4,6 +4,14 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (a perspective view from inside a room, tiny on a sheet, 2026-12-31)
+
+- **A perspective view from inside a room fills its frame on a sheet with what the camera sees** ([#216](https://github.com/sawhorse3d/sawhorse/issues/216)). The far wall came out a fraction of a millimetre wide, in the middle of lines that run off to all sides: in a room 4 x 3 x 2.4 m, seen with a 60 degree lens in a frame of 180 x 130 mm, 0.05 mm. It is 96 mm now.
+- The cause, in `crates/export/src/sheet.rs`: a view that is not to scale was fitted to all its lines. A line that runs past the eye is cut off a millimetre in front of it, and there it is kilometres out on the drawing. Now such a view is fitted to the camera's picture, its field of view high and as wide as the frame's shape allows, and of that to the part the lines cover.
+- In a file you have: a perspective view with a line or a cut face that runs past the eye changes size, and its middle moves. One slid in its frame (Alt+drag) keeps the point it was slid to and changes size, so it may need **Recentre**. Every other view is laid out as before: a view to scale, a parallel one, and a perspective one with all it draws in front of the eye.
+- Not changed: the drawing itself, its lines and its hash. A view with no line in the camera's picture, such as one of the middle of a bare wall, is fitted to all its lines as before. So is a view with something a few millimetres in front of the eye and nothing past it, which is as small as before: from between the ends of two walls 5 mm ahead, a far wall 2.6 m wide is 0.17 mm on the paper. The file format, any word the app shows.
+- Tests: `crates/export/tests/drawings.rs` (11 new: the room in six shapes of frame; a single line in the picture; looking steeply down; nothing in the picture; a level and an upright cut beside the eye, and a cut face that fills the picture; a line with either end behind the eye; a scene and its camera; a scale and a centre of its own; views with nothing past the eye, and lenses of no angle), `e2e/sheets.spec.ts` (1 new: Use 3D view and a scene from inside a room).
+
 ### Fixed (the browser demo's notice covered two units, 2026-12-31)
 
 - **Every unit in the picker can be clicked on the public site.** The notice "Runs in your browser, nothing is uploaded." lay over the last lines of the picker, so feet and inches or fractional inches could not be clicked until it was dismissed. The picker is over it now. Test: `e2e/units.spec.ts` (2 new).
