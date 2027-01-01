@@ -21,7 +21,9 @@ Butt joints, loose tenons and dowels do not change a board's length. Half laps a
 - Rails are drawn shoulder to shoulder. A joint adds length in the cut list and the nesting. It changes no solid.
 - A joint belongs to a component, so every copy gets it. It names the **part** (the rail), the **other** component (the leg), the kind, and optionally its own ratio.
 - A joint's **allowance** at an end is its ratio times the other part's size along the rail's length, where they meet. It is not the other part's thickness: a frame rail's tenon goes into the stile's width. For a square leg the two are the same.
-- The ratios start at one half for a half lap and two thirds for a tenon. The project can change either, and a joint can have its own.
+- A tenon's ratio starts at two thirds. The project can change the starting ratios, and a joint can have its own.
+- **This draft changes:** a half lap's ratio starts at 1, not at the one half of #25. In a flat frame the rail laps the stile's full width. A rail let halfway into a leg is set to one half.
+- **Every ratio and length is the user's to change, at any time**, for one joint or for the project. The app suggests a starting value and never insists on one.
 - **This draft adds:** a joint can have a fixed length in place of a ratio, for a joint whose depth does not follow the other part, such as a 6 mm housing. Zero is a length, for a joint that adds none.
 - There is no field for which end. Every end of the part that meets the other component has the joint.
 - Components only. Plain solids and groups can follow through `PartRef`.
@@ -46,7 +48,7 @@ Two optional top-level fields of `scene.json`, each written only when it says so
 | `joints[].ratio` | number, optional | 0 to 1, times the other part's size along the rail. |
 | `joints[].length` | number, optional | Metres, 0 to 1. Added as it is at each end that meets. Not with `ratio`. |
 | `joints[].details` | object, optional | Kept for later: facts about a joint that never change a size, such as the number of tails. Kept as it is, and not shown. |
-| `joint_defaults.half_lap`, `joint_defaults.tenon` | number, optional | The project's ratios, in the same range as `ratio`. Absent: 1/2 and 2/3. |
+| `joint_defaults.half_lap`, `joint_defaults.tenon` | number, optional | The project's ratios, in the same range as `ratio`. Absent: 1 and 2/3. |
 
 Ratios are fractions, not percents (agreed on #25), so two thirds is stored as the nearest double and not as 67.
 
@@ -131,14 +133,16 @@ The depth is the other box's size along that axis, and the allowance is the rati
 
 ## Which joints this covers
 
+The lengths are typical, and a starting point only.
+
 | Joint | Added at each end | In the file |
 |---|---|---|
 | Butt, dowel, biscuit, pocket screw, loose tenon | nothing | no entry, or `length` 0 to show its name |
 | Blind tenon | about 2/3 of the other part | `ratio` |
 | Through tenon, bridle joint | all of it | `ratio` 1 |
 | Through tenon left proud | all of it and a little more | `length` |
-| Half lap, the rail let halfway into a leg | 1/2 | `ratio` (the default) |
-| Half lap in a flat frame, the rail across the stile's full width | all of it | `ratio` 1 |
+| Half lap, the rail let halfway into a leg | 1/2 | `ratio` 0.5 |
+| Half lap in a flat frame, the rail across the stile's full width | all of it | the default, 1 |
 | Through dovetail, box joint | all of it | `ratio` 1 |
 | Half-blind dovetail | about 2/3 to 3/4 | `ratio` |
 | Housing (dado), rebate, sliding dovetail | a set depth | `length` |
@@ -147,11 +151,10 @@ The depth is the other box's size along that axis, and the allowance is the rati
 | Scarf, end to end | a set length | not in v1: end to end is reported |
 | Panel in grooves, tongue and groove | width as well as length | not in v1: needs a new field |
 
-**The half lap default.** One half suits a rail let halfway into a leg. In a flat frame it is short: with 90 mm stiles, by 45 mm at each end. The guide says to set such a joint to the full width.
-
 ## Alternatives considered
 
-- **Only the kinds a release knows, and refuse the rest.** The first draft did this. Every release with joints would then refuse a file with a dovetail in it.
+- **Half laps start at one half**, as #25 had it. It suits a rail let halfway into a leg. In a flat frame with 90 mm stiles it cuts the rail 45 mm short at each end, and a board cut long can be trimmed where a short one cannot.
+- **Only the kinds a release knows, and refuse the rest.** Every release with joints would then refuse a file with a dovetail in it.
 - **Ignore an unknown field, as elsewhere in the file.** A joint that also adds width would be listed at the wrong size with no word.
 - **Cut the tenon and the mortise into the solids.** The cut list would be right with no new field. It is a much larger feature, and every stretch of the carcass would have to cut them again. Agreed on #25 to leave for later.
 - **Name the end** ("start" or "end" of the length). The cut list turns each axis to point the same way in the world (`canonical`), so a rail turned end for end swaps its start and its end.
@@ -159,7 +162,7 @@ The depth is the other box's size along that axis, and the allowance is the rati
 - **Accept an end anywhere inside the other part's box.** It would seat a rail drawn to a tapered face, and count a joint twice on a rail drawn with its tenons.
 - **Take the longer of two joints at one end.** The row would show a length for a joint that cannot be cut as drawn.
 - **Add nothing to the whole row when one joint is reported.** A length with one joint of two in it can look right. #25 chose the joint alone, and the note says which one is missing.
-- **Store the allowance in millimetres.** It would not follow the leg when the leg gets thicker.
+- **Only fixed lengths, no ratios.** A tenon would not follow the leg when the leg gets thicker.
 - **Follow the other part's thickness.** Wrong for a frame rail, whose tenon goes into the stile's width.
 - **A joint on each copy.** Copies of a rail are cut the same. Copies that need different joints are different parts, and Make Unique says so.
 - **Keep L as drawn and add a total beside it.** Every reader of L (the nesting, the CSV, the labels, plugins) would show the length that is too short until it was changed.
@@ -173,9 +176,9 @@ Old files untouched:
 
 The worked examples of #25, each from parts drawn shoulder to shoulder:
 
-3. A 600 mm rail between 45 mm legs, half laps at one half: 22.5 + 22.5, so **645 mm**.
+3. A 600 mm rail between 45 mm legs, half laps with their own ratio of one half: 22.5 + 22.5, so **645 mm**.
 4. A 700 mm rail between 45 mm legs, tenons at two thirds: 30 + 30, so **760 mm**.
-5. A 400 mm rail between a 70 mm leg (a tenon with its own ratio of one half) and a 45 mm rail (a half lap): 35 + 22.5, so **457.5 mm**. The 45 mm rail is 20 mm thick and 45 mm wide, so a depth taken from its thickness gives 445 and fails.
+5. A 400 mm rail between a 70 mm leg (a tenon with its own ratio of one half) and a 45 mm rail (a half lap with its own ratio of one half): 35 + 22.5, so **457.5 mm**. The 45 mm rail is 20 mm thick and 45 mm wide, so a depth taken from its thickness gives 445 and fails.
 
 Finding the joint:
 
@@ -189,7 +192,7 @@ Finding the joint:
 
 The file and the ops:
 
-13. Changing a default changes the joints without a ratio of their own, and not one whose own ratio equals the old default. `set_joint` refuses an assembly; a part that becomes one later reads as not seated. Scaled copies keep their own rows. A round trip through `.shz` keeps the joints and the hash, in a model where ids have gaps. Entries added in another order give the same hash.
+13. A half lap with no ratio adds the other part's full size: 690 in item 3. Changing a default changes the joints without a ratio of their own, and not one whose own ratio equals the old default. `set_joint` refuses an assembly; a part that becomes one later reads as not seated. Scaled copies keep their own rows. A round trip through `.shz` keeps the joints and the hash, in a model where ids have gaps. Entries added in another order give the same hash.
 14. Everything section 2 refuses is refused on open and by its op, changing nothing. A ratio and a length of exactly 0 and 1 are accepted; negative, above 1, NaN and infinity are not. An entry with another kind and a `ratio`, and one with a `length`, give their lengths: a 700 mm rail with a 6 mm housing at both ends is 712. An entry with an unknown field opens, adds nothing, says so, and comes back unchanged after an edit, Make Unique and a save. One with `details` is kept and adds its length.
 15. The fuzzer (`crates/kernel/tests/sequences.rs`) gains the three ops, with ids that are gone and ratios out of range. Undo and replay give the same hash.
 16. The cost of finding the joints with 1,000 entries and the most copies a model may hold is measured, and bounded before the work.
