@@ -4,6 +4,12 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (the MCP server starts a model in mm with metric stock, 2026-12-31)
+
+- **`new_model` with `units: "mm"` starts with the metric stock** ([#58](https://github.com/sawhorse3d/sawhorse/issues/58)), as the app does: 26 sheets and boards, a 3 mm kerf and a 3 mm joint loss. It started with the inch set, so `nest` laid metric parts on 4 x 8 sheets with a 1/8 in kerf. `in`, or no `units`, starts with the inch set as before. An opened file keeps the stock it has.
+- In `crates/mcp/src/tools.rs`. The file format does not change: the stock is saved the way the app saves it. A new mm model has another model hash than before, since the hash covers the stock.
+- Test: `crates/mcp/tests/server.rs` (1 new: the set for each of the three, a part nested on a 2400 x 1200 sheet, nothing to undo, and the stock after saving and opening).
+
 ### Fixed (edges behind a wall the eye all but touches, 2026-12-31)
 
 - **A perspective view on a sheet no longer draws the far side of a wall its eye is a hair from** ([#222](https://github.com/sawhorse3d/sawhorse/issues/222)). In a room with walls 0.2 m thick, looking along a wall from 0.01 or 0.1 mm off its face, the three outer edges of that wall ahead, at the bottom, the top and the far corner, were drawn whole.
