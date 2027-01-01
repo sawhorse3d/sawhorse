@@ -6,7 +6,7 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ### Added (a proposed design for joints, a pull request from @aramshaw, 2027-01-01)
 
-- **How half laps and tenons would lengthen a part in the cut list is written down, as a proposal** ([#25](https://github.com/sawhorse3d/sawhorse/issues/25)). [ADR-0015](docs/adr/0015-joints.md): rails are drawn shoulder to shoulder, a joint names the two components, and the cut list and the nesting show the length to cut. Nothing is built: no code, no change to the file format, no word in the app.
+- **How half laps and tenons would lengthen a part in the cut list is written down, as a proposal** ([#245](https://github.com/sawhorse3d/sawhorse/pull/245), from @aramshaw; [#25](https://github.com/sawhorse3d/sawhorse/issues/25)). [ADR-0015](docs/adr/0015-joints.md): rails are drawn shoulder to shoulder, a joint names the two components, and the cut list and the nesting show the length to cut. Nothing is built: no code, no change to the file format, no word in the app.
 
 ### Changed (sheets and boards cut the same are drawn once, 2026-12-31)
 
