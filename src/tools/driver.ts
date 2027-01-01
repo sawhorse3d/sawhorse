@@ -143,6 +143,8 @@ export class ToolDriver {
   private pendingMove: ViewportPointer | null = null;
   private pumping = false;
   private queued = 0;
+  /** Clicks and double-clicks among the queued. */
+  private clicks = 0;
   private down: { x: number; y: number; dragged: boolean } | null = null;
   private lastMods = { shift: false, ctrl: false, alt: false };
 
@@ -236,12 +238,15 @@ export class ToolDriver {
   }
 
   private enqueue(type: ToolEventType, p: ViewportPointer, start?: [number, number]): void {
+    const click = type === "click" || type === "dblclick" ? 1 : 0;
     this.queued++;
+    this.clicks += click;
     this.chain = this.chain.then(async () => {
       try {
         await this.dispatch(type, p, start);
       } finally {
         this.queued--;
+        this.clicks -= click;
         if (this.queued === 0 && this.pendingMove) this.pump();
       }
     });
@@ -279,6 +284,11 @@ export class ToolDriver {
   /** Events are queued or being resolved. */
   pending(): boolean {
     return this.pumping || this.queued > 0;
+  }
+
+  /** #78: a click is queued or being resolved: what is selected may be about to change. */
+  clickWaiting(): boolean {
+    return this.clicks > 0;
   }
 
   /** Wait for every queued event. */

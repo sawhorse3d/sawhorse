@@ -473,7 +473,7 @@ export function App() {
   const kernelRef = useRef<KernelClient | null>(null);
   const engineRef = useRef<ViewportEngine | null>(null);
   // Latest state for the tool host (tools live outside React).
-  const live = useRef({ scene, units, selection, target, vcbEditing: false, vcbFor: null as ToolId | null, lastError: null as string | null, restart: null as KernelRestarted["ended"] | null });
+  const live = useRef({ scene, units, selection, target, vcbEditing: false, vcbFor: null as ToolId | null, vcbOn: null as string | null, lastError: null as string | null, restart: null as KernelRestarted["ended"] | null });
   // Copy a React state value into `live` only when it changed since the last render. The
   // handlers write `live` first (imperatively) and React state after; a render that runs
   // before React has applied those updates (a keystroke renders urgently and skips the
@@ -1724,6 +1724,8 @@ export function App() {
           return null;
         }
       },
+      faces: async (object) => (await kernelRef.current?.faces(object)) ?? [],
+      cutList: async () => (await kernelRef.current?.cutList({ rounding: "sixteenth", visible_only: false })) ?? null,
       offsetPreview: async (source, distance) => {
         const k = kernelRef.current;
         if (!k) return "The kernel is not ready.";
@@ -1981,9 +1983,10 @@ export function App() {
         case "rect":
           return `${formatLength(DEFAULT_RECT[0], uu)}, ${formatLength(DEFAULT_RECT[1], uu)}`;
         default:
-          return "";
+          return toolFor(id)?.restingValue() ?? "";
       }
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 
@@ -2206,6 +2209,31 @@ export function App() {
     action();
     return Promise.resolve();
   }, []);
+
+  /** #78: what an entry typed under Select is for: the one thing selected ("" for none). */
+  const sizedKey = () => (live.current.selection.length === 1 ? entityKey(live.current.selection[0]) : "");
+  /** Let go of an entry nobody can apply any more: the box shows what it does at rest. */
+  const dropEntry = useCallback(() => {
+    live.current.vcbEditing = false;
+    setVcb(defaultValue(toolIdRef.current, live.current.units));
+    const input = vcbRef.current;
+    if (!input) return;
+    // Opened by the key that began the entry, maybe before any render did (see onKey).
+    input.readOnly = !activeRef.current?.valueLabel();
+    input.blur();
+  }, [defaultValue]);
+  /** Typing begins. Under Select it is for what is selected once the clicks and edits still
+   * on their way have landed ("72" typed right after a click on a board), and is let go when
+   * they leave nothing that has a size. */
+  const beginEntry = useCallback(() => {
+    live.current.vcbEditing = true;
+    live.current.vcbOn = null;
+    void afterPointer(() => {
+      if (!live.current.vcbEditing || toolIdRef.current !== "select") return;
+      live.current.vcbOn = sizedKey();
+      if (!activeRef.current?.valueLabel()) dropEntry();
+    });
+  }, [afterPointer, dropEntry]);
 
   /** #111: an edit made from outside the active tool that can hide what the tool worked out
    * from the selection (the Outliner's eye, Edit > Hide, a tag, a scene, Close Group): once it has landed,
@@ -3007,12 +3035,15 @@ export function App() {
       // Focus rules: the Value Control Box only owns the keyboard while something is being
       // typed into it; Ctrl+Z / Ctrl+Y always step the document, even mid-entry.
       const textEntry = keyBelongsToControl(e.target, e.key) && !(inVcb && !live.current.vcbEditing);
+      // #78: a box that takes no value keeps no key at all: not Ctrl+A, Ctrl+G or a plugin's
+      // shortcut, nor Enter and Esc.
+      const ownKeys = inVcb && (live.current.vcbEditing || !!activeRef.current?.valueLabel());
       const mod = e.ctrlKey || e.metaKey;
       // Sheets mode (lane 12) has its own keys (src/sheets/SheetsWorkspace.tsx); only undo,
       // redo and the file shortcuts are the app's there.
       const sheetsMode = modeRef.current === "sheets";
       // A plugin's shortcut (always with Ctrl, Alt or Meta; built-in keys win, see usePlugins).
-      if (!sheetsMode && !textEntry && !inVcb && pluginsRef.current?.shortcut(e)) return;
+      if (!sheetsMode && !textEntry && !ownKeys && pluginsRef.current?.shortcut(e)) return;
       // Undo, redo and the file shortcuts are the app's wherever focus is (a pane's select,
       // checkbox or button too), unless a text field is being edited (it has its own undo).
       if (mod && !e.altKey && (!isEditableText(e.target) || inVcb)) {
@@ -3043,12 +3074,12 @@ export function App() {
           return;
         }
         if (sheetsMode) return;
-        if (k === "a" && !inVcb) {
+        if (k === "a" && !ownKeys) {
           e.preventDefault();
           void afterPointer(selectAll);
           return;
         }
-        if (k === "g" && !inVcb) {
+        if (k === "g" && !ownKeys) {
           e.preventDefault();
           void afterPointer(() => {
             const sel = live.current.selection;
@@ -3084,7 +3115,7 @@ export function App() {
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (textEntry) return;
-      if (inVcb && (e.key === "Enter" || e.key === "Escape")) return; // the box's own keys
+      if (ownKeys && (e.key === "Enter" || e.key === "Escape")) return; // the box's own keys
       if (e.key === "Escape") {
         setMessage(null);
         // Lane 30: Esc in the Orbit or Pan tool goes back to the tool before it (Select when
@@ -3105,6 +3136,12 @@ export function App() {
           return;
         }
         setTarget(null);
+        return;
+      }
+      // #78: clicked into while it shows a board's size, the box is a text field: these keys
+      // edit the size. Delete there must not erase the board.
+      if (inVcb && toolIdRef.current === "select" && ["Backspace", "Delete", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) && activeRef.current?.valueLabel()) {
+        beginEntry();
         return;
       }
       if (e.key === "Delete" || e.key === "Backspace") {
@@ -3133,9 +3170,11 @@ export function App() {
       // A tool key may still be on its way (it waits for clicks and edits in flight): typing
       // right after it belongs to that tool, so "r" then "24,16" never loses the "2".
       const typingFor = pendingToolRef.current ? toolFor(pendingToolRef.current) : activeRef.current;
-      if (typingFor?.valueLabel() && startsValueEntry(e.key)) {
+      // #78: nor does a size typed right after the click that selects the board.
+      const selecting = typingFor?.id === "select" && !!driverRef.current?.clickWaiting();
+      if ((typingFor?.valueLabel() || selecting) && startsValueEntry(e.key)) {
         e.preventDefault();
-        live.current.vcbEditing = true;
+        beginEntry();
         live.current.vcbFor = pendingToolRef.current;
         setVcb(e.key);
         // The box may still be read-only (a tool without values was active a moment ago and
@@ -3198,7 +3237,7 @@ export function App() {
       window.removeEventListener("pointerdown", onPress, true);
       window.removeEventListener("blur", onPress);
     };
-  }, [selectTool, undo, redo, zoomExtents, eraseSelection, selectAll, afterPointer, save, openDialog, importDialog, makeGroup, explode]);
+  }, [selectTool, undo, redo, zoomExtents, eraseSelection, selectAll, afterPointer, beginEntry, save, openDialog, importDialog, makeGroup, explode]);
 
   // Lane 24 (issue #13): the unit chip opens a picker (it used to cycle), the status line
   // names the units on an empty document, and Edit > Units lists the same choices.
@@ -3536,6 +3575,13 @@ export function App() {
   );
 
   const valueLabel = active?.valueLabel() ?? null;
+  // #78: Select measures what is selected once it, the model or the units have settled. An
+  // entry begun for something else is let go first, so that no size lands on another board.
+  useEffect(() => {
+    const on = live.current.vcbOn;
+    if (toolIdRef.current === "select" && live.current.vcbEditing && on !== null && on !== sizedKey()) dropEntry();
+    activeRef.current?.selectionSettled();
+  }, [selection, scene, toolId, units, dropEntry]);
 
   // Render credits (lane 8): the chip and the Render pane share one connection and balance.
   // Lane 15: both appear only when a render service is set (Settings) and answers.
@@ -3822,7 +3868,7 @@ export function App() {
         tool={valueLabel ? { ...tool, vcb: valueLabel } : tool}
         value={vcb}
         onChange={(v) => {
-          live.current.vcbEditing = true;
+          if (!live.current.vcbEditing) beginEntry();
           setVcb(v);
         }}
         onCommit={commit}

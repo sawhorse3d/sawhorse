@@ -200,6 +200,32 @@ export function meshesIn(g: SceneGraph, node: number): number[] {
   return [...contentsOf(g, [node]).meshes].sort((a, b) => ix.meshOrder.get(a)! - ix.meshOrder.get(b)!);
 }
 
+/** The one solid a node holds, at any depth; null when it holds none, several, or an imported
+ * mesh. Stops at the second, so a group of thousands costs no more than a group of two. */
+export function onlySolid(g: SceneGraph, node: number): number | null {
+  const ix = graphIndex(g);
+  let one: number | null = null;
+  const stack = [node];
+  while (stack.length) {
+    const n = stack.pop()!;
+    const objects = ix.kidObjects.get(n) ?? [];
+    if (ix.kidMeshes.has(n) || objects.length + (one === null ? 0 : 1) > 1) return null;
+    if (objects.length) one = objects[0];
+    for (const k of ix.kidNodes.get(n) ?? []) stack.push(k);
+  }
+  return one;
+}
+
+/** How many copies an edit inside `parent` changes: those of the component it is part of, the
+ * innermost one (1 in the model and in a group outside any component). */
+export function copiesOf(g: SceneGraph, parent: number | null): number {
+  for (const n of chain(g, parent).reverse()) {
+    const d = nodeById(g, n)?.definition;
+    if (d !== null && d !== undefined) return g.definitions.find((x) => x.id === d)?.instances ?? 1;
+  }
+  return 1;
+}
+
 /** A solid can be edited: directly in the open context and not locked (a solid the graph
  * does not list is left to the kernel to judge). */
 export function objectEditable(state: DocState | null | undefined, object: number): boolean {

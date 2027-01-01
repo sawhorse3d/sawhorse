@@ -4,6 +4,16 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added (select a board and type its size, 2026-12-31)
+
+- **Select a board and type its length, width and thickness** ([#78](https://github.com/sawhorse3d/sawhorse/issues/78)). With one solid selected the box shows its size, longest first, along the board's own faces as the cut list measures it, also when it stands turned. `72, 3 1/2, 3/4` sets all three, `72` the length alone and `,,18mm` the thickness alone, in one undo step. A flat shape has a length and a width. Scale was the only way before, one direction at a time.
+- **Joints keep their size.** A longer rail has the tenons, dados, holes and mitres it had: the board is cut across at its longest plain stretch and what lies past the cut moves as one. The end nearer the origin, along the board's own length, stays. Where something sloped or curved runs all along it, or its joints leave no room, nothing changes and the status line says why.
+- **A size typed inside an open component changes every copy**, and the status line says how many. A group or component that is closed shows the size of the one solid in it and says to open it.
+- **The box does not look ready for typing when it takes nothing.** With Select and nothing to size, and with every other tool that takes no value, it is grey inside a dashed line and a click no longer lights it up. Ctrl+A, Ctrl+G, Enter, Esc and a plugin's shortcut work after a click in it, as the other keys did.
+- With a board selected, Backspace, Delete and the left and right arrow keys edit the size after a click in the box. Delete there erased the board.
+- In `src/tools/resize.ts` and `src/tools/typedSize.ts`. Nothing in the kernel, the file format or the settings changes.
+- Tests: `src/tools/resize.test.ts` (new, 31, most with the real kernel), `src/components/ValueBar.test.tsx` (3 new), `src/lib/vcb.test.ts` (2 new), `src/lib/scope.test.ts` (2 new), `e2e/typed-size.spec.ts` (new, 6).
+
 ### Changed (sheets and boards cut the same are drawn once, 2026-12-31)
 
 - **Sheets and boards that come out the same are one cutting diagram, which says which they are and how many** ([#238](https://github.com/sawhorse3d/sawhorse/issues/238)). A workbench with four 2x4s cut alike showed the same picture four times, and the PDF booklet gave each a page. The heading now says "Boards 1 to 4 of 6 · 4 the same", or "Boards 1, 2 and 5 of 6 · 3 the same" where others lie between them. They are the same when the stock, the parts' rows and places and the cuts in their order are; a sheet or board like no other reads as it did.

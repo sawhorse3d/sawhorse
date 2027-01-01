@@ -125,7 +125,16 @@ textarea{width:100%;min-height:54px;resize:vertical;border:1px solid var(--line)
 .vp .hud span.err{color:var(--warn)}
 .vp .tip[hidden]{display:none}
 .vp canvas{touch-action:none}
-.vcb label.idle input{color:var(--muted)}
+/* A tool that takes no value (#78): the box is read, not typed in, and looks it: filled in the
+   rail's colour inside a dashed line, the pointer stays an arrow, and with the focus the line
+   is drawn in the text's muted colour, never in the accent of a box ready for typing. */
+.vcb label.idle input{color:var(--muted);background:var(--rail);border-style:dashed;cursor:default}
+.vcb label.idle input:focus,:root[data-contrast="high"] .vcb label.idle input:focus-visible{outline:none;border-color:var(--muted)}
+/* A board's sizes (#78): room for feet, inches and fractions, and more as they get longer; the
+   longest take a line of their own under the label before they are cut short. */
+.vcb .vcb-box{max-width:100%}
+.vcb label.sizes{flex-wrap:wrap}
+.vcb label.sizes input{width:calc(max(24,var(--chars)) * 1ch + 18px);max-width:100%}
 .vp .orbit-pivot{position:absolute;width:15px;height:15px;transform:translate(-50%,-50%);pointer-events:none;background:linear-gradient(var(--fg),var(--fg)) center/15px 1.5px no-repeat,linear-gradient(var(--fg),var(--fg)) center/1.5px 15px no-repeat;filter:drop-shadow(0 0 1px var(--vp)) drop-shadow(0 0 1px var(--vp))}
 .vp .orbit-pivot::after{content:"";position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;transform:translate(-50%,-50%);background:var(--sel);box-shadow:0 0 0 1.5px var(--vp)}
 .vp .snap{position:absolute;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--vp);transform:translate(-50%,-50%);pointer-events:none}

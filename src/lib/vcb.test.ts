@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { notHere, parseVcb } from "./vcb";
+import { notHere, parseSizes, parseVcb } from "./vcb";
 import { M_PER_FT, M_PER_IN, type UnitSystem } from "./units";
 
 const len = (t: string, u: UnitSystem = "frac-in") => {
@@ -50,5 +50,28 @@ describe("Value Control Box grammar", () => {
       const r = parseVcb(bad, "frac-in");
       expect(r.ok).toBe(false);
     }
+  });
+});
+
+describe("a board's sizes (#78)", () => {
+  const shown = ["72", "3 1/2", "3/4"];
+  const sizes = (text: string) => {
+    const r = parseSizes(text, "frac-in", shown);
+    return r.ok ? r.sizes.map((m) => (m === null ? null : Math.round((m / 0.0254) * 1e6) / 1e6)) : r.error;
+  };
+  it("takes them in order; fewer, an empty place and one left as shown stay", () => {
+    expect(sizes("60, 2 1/2, 1/2")).toEqual([60, 2.5, 0.5]);
+    expect(sizes("60; 2 1/2")).toEqual([60, 2.5]);
+    expect(sizes("60")).toEqual([60]);
+    expect(sizes(",,1/2")).toEqual([null, null, 0.5]);
+    expect(sizes("72, 4, 3/4")).toEqual([null, 4, null]);
+    expect(sizes("5', 254mm")).toEqual([60, 10]);
+  });
+  it("says why for anything else", () => {
+    expect(sizes("1,2,3,4")).toBe("Type up to three sizes, like 72, 3 1/2, 3/4.");
+    expect(sizes("0")).toBe("A size must be more than zero.");
+    expect(sizes("60, -2")).toBe("A size must be more than zero.");
+    expect(sizes("x3")).toBeTypeOf("string");
+    expect(parseSizes("1,2,3", "mm", ["4", "5"])).toEqual({ ok: false, error: "Type up to two sizes, like 24, 12." });
   });
 });

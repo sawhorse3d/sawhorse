@@ -99,6 +99,11 @@ export function toolById(id: ToolId): ToolDef {
   throw new Error(`unknown tool ${id}`);
 }
 
+/** #78: the box's labels for what Select has selected: its sizes, in the order they are shown
+ * and typed. */
+export const SOLID_SIZES = "Length, width, thickness";
+export const FLAT_SIZES = "Length, width";
+
 /**
  * What the unit chip beside the Value Control Box shows for a value label (lane 23b): the
  * document's length unit for a length, a degree sign for an angle, and nothing for a factor

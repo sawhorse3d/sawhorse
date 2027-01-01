@@ -7,7 +7,7 @@
 // Tools are plain classes with no React and no three.js, so their logic is unit-tested
 // with a fake host (src/tools/*.test.ts).
 import type { EditResult } from "../kernel/client";
-import type { CapHit, DocState, Entity, KernelOp, MeshData, OffsetPreview, OffsetSource, Picked, PickQuery, SceneData, SurfaceHit, V3 } from "../kernel/types";
+import type { CapHit, CutList, DocState, Entity, FaceInfo, KernelOp, MeshData, OffsetPreview, OffsetSource, Picked, PickQuery, SceneData, SurfaceHit, V3 } from "../kernel/types";
 import { INFERENCE_STYLES, type InferenceKind } from "../lib/inferenceStyle";
 import type { ToolId } from "../lib/tools";
 import type { UnitSystem } from "../lib/units";
@@ -139,6 +139,10 @@ export interface ToolHost {
   /** #231: what the kernel picks along a ray of the tool's own (read-only), null for nothing.
    * Optional: a host without it leaves the tool what the view mesh says. */
   pick?(query: PickQuery): Promise<Picked | null>;
+  /** #78: a solid's faces and the whole cut list, both read-only. Optional: without them
+   * Select's box shows no size. */
+  faces?(object: number): Promise<FaceInfo[]>;
+  cutList?(): Promise<CutList | null>;
   /** The drawn section plane under canvas pixel (x, y), lane 12: its id, the ray parameter
    * and whether the hit is its reverse control (the arrow at its centre). */
   pickSection?(x: number, y: number): { section: number; t: number; control: boolean } | null;
@@ -205,6 +209,14 @@ export abstract class Tool {
   valueLabel(): string | null {
     return null;
   }
+  /** What the Value Control Box shows while nothing is typed and no gesture runs (null: the
+   * tool's default, if it has one). */
+  restingValue(): string | null {
+    return null;
+  }
+  /** #78: the selection, the model or the units are other than they were: called once they
+   * have settled, never for a pointer move. */
+  selectionSettled(): void {}
   /** The tool's key pressed again: switch to its next variant (Rect -> Rotated Rect,
    * Circle -> Polygon, Arc -> 3-Point Arc). Returns the new variant's hint, or null. */
   cycleVariant(): string | null {
