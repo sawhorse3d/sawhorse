@@ -76,3 +76,9 @@ Each revision fixed what a verifier's fuzz or the property tests had found; ever
 A view that is not to scale fits its rectangle, and that was the bounds of everything drawn. In perspective a line that runs past the eye ends a millimetre in front of it, kilometres out on the drawing, and the rest of the view came out as a dot. Such a view is now fitted to the camera's picture: its vertical field of view, as wide as the rectangle's shape allows, cut down to what the lines and fills cover inside it. With nothing of them inside it, the bounds are used as before.
 
 `draw` marks the drawing when a line or a fill it draws was cut off at the near plane (`Drawing::past_eye`), and `viewport_drawing` reads that. The mark is beside the drawing, not in its hash or its JSON, so no drawing and no golden changed. `Drawing::bounds` still means everything drawn. A view with a scale or a centre of its own keeps it. Nothing new is stored.
+
+## Amendment: a sheet's table has no row for a part left out of the totals (2027-01-01, [#244](https://github.com/sawhorse3d/sawhorse/issues/244))
+
+The table had a row for every part of the cut list, those left out of the totals too, and nothing marked them. The sheet goes to the saw, so they have no row now, on sheets already saved as well: the table is worked out when the sheet is drawn, and nothing new is stored. There is no setting. A part that is listed but not counted keeps its row, with the Cut list pane's note and its dash for board feet. The pane and the printed report list every part, as before.
+
+The table shows no row numbers. If it ever does, a row's number is its place in the whole list, as in the cutting diagrams, not its place among the rows that are left.
