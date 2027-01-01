@@ -111,7 +111,8 @@ textarea{width:100%;min-height:54px;resize:vertical;border:1px solid var(--line)
 .vcb .vcb-box{position:relative}
 .vcb .hint .hint-units{border-color:var(--line);color:var(--fg)}
 .vcb .hint .hint-units:hover{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}
-.unit-picker{position:absolute;right:0;bottom:calc(100% + 6px);z-index:25;min-width:250px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px;box-shadow:0 6px 18px #0002;display:flex;flex-direction:column;font:calc(13px * var(--ui-scale)) var(--body);text-transform:none;letter-spacing:0}
+/* Over the browser demo's notice (.demo-banner, 30), which hid its last two units. */
+.unit-picker{position:absolute;right:0;bottom:calc(100% + 6px);z-index:31;min-width:250px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px;box-shadow:0 6px 18px #0002;display:flex;flex-direction:column;font:calc(13px * var(--ui-scale)) var(--body);text-transform:none;letter-spacing:0}
 .unit-picker>b{font-family:var(--display);font-weight:600;font-size:calc(12px * var(--ui-scale));letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:4px 8px 2px}
 .unit-picker button{display:flex;justify-content:space-between;gap:16px;text-align:left;padding:5px 8px;border-radius:4px;color:var(--fg);white-space:pre}
 .unit-picker button:hover,.unit-picker button:focus-visible{background:var(--rail);outline:none}

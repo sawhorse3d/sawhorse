@@ -4,6 +4,11 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed (the browser demo's notice covered two units, 2026-12-31)
+
+- **Every unit in the picker can be clicked on the public site.** The notice "Runs in your browser, nothing is uploaded." lay over the last lines of the picker, so feet and inches or fractional inches could not be clicked until it was dismissed. The picker is over it now. Test: `e2e/units.spec.ts` (2 new).
+- On the site, a link to a section with an apostrophe in its name leads to it, as on GitHub. Test: `src/lib/siteAnchors.test.ts` (new, 1).
+
 ### Added (select a board and type its size, 2026-12-31)
 
 - **Select a board and type its length, width and thickness** ([#78](https://github.com/sawhorse3d/sawhorse/issues/78)). With one solid selected the box shows its size, longest first, along the board's own faces as the cut list measures it, also when it stands turned. `72, 3 1/2, 3/4` sets all three, `72` the length alone and `,,18mm` the thickness alone, in one undo step. An x or a times sign does for the comma, as in `72 x 3 1/2 x 3/4`. A flat shape has a length and a width. Scale was the only way before, one direction at a time.
