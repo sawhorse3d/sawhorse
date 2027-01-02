@@ -1657,6 +1657,12 @@ fn the_ops_in_the_plugin_guide_are_the_kernel_s() {
     assert_eq!(setup.format, LengthFormat::Fraction { den: 16 });
     assert!(near(setup.grid, 0.0254 / 8.0));
     assert!(setup.margins.iter().all(|m| near(*m, 0.0127)));
+    // No `title`, no title block; an empty one gives it.
+    assert!(!setup.title.show);
+    s.ok("apply_ops", json!({"name": "x", "ops": [{"op": "add_sheet", "setup": {"name": "Two", "paper": {"kind": "a4"}, "title": {}}}]}));
+    s.ok("save_model", json!({"path": "Plain.shz"}));
+    let opened = sawhorse_shz::read(&std::fs::read(root.join("Plain.shz")).unwrap()).unwrap();
+    assert!(opened.document.model().sheets()[1].1.setup.title.show);
 }
 
 /// The verifier's finds on the first version.
