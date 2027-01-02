@@ -4,6 +4,7 @@
 //! error and never a crash or a hang, and parts by name with shared names reported.
 mod common;
 
+use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -12,6 +13,9 @@ use common::{
     Session, answers, board, folder, greeting, hash_of, names, near, run_binary, temporary_files,
     tool_call,
 };
+use sawhorse_export::sheet::{self, Prim, RenderOptions};
+use sawhorse_kernel::paper::LengthFormat;
+use sawhorse_kernel::sheets::PaperUnits;
 use sawhorse_mcp::{MAX_MESSAGE, PROTOCOL_VERSION, Server, serve};
 use serde_json::{Value, json};
 
@@ -1238,6 +1242,427 @@ fn the_worked_example_in_the_docs_runs() {
         json!([{"name": "Shelf", "parts": 2}, {"name": "Side", "parts": 2}])
     );
     assert!(root.join("Shelf.shz").exists());
+}
+
+/// What docs/MCP.md says from the heading `from` up to the next one after `to`.
+fn guide(from: &str, to: &str) -> &'static str {
+    let doc = include_str!("../../../docs/MCP.md");
+    let start = doc.find(from).unwrap_or_else(|| panic!("no {from}"));
+    let last = start + doc[start..].find(to).unwrap_or_else(|| panic!("no {to}"));
+    let end = doc[last + 1..]
+        .find("\n## ")
+        .map_or(doc.len(), |n| last + 1 + n);
+    &doc[start..end]
+}
+
+/// The ```json blocks in `text`.
+fn json_blocks(text: &str) -> Vec<&str> {
+    text.split("```json\n")
+        .skip(1)
+        .map(|b| &b[..b.find("```").unwrap()])
+        .collect()
+}
+
+/// #241: the drawing sheet in the docs, sent after the worked example it goes on from: every
+/// message in both sections, as written. The answer shown is the one given, and the sheet in
+/// the saved file draws one view to scale, one dimension that reads 500 mm and the title block.
+#[test]
+fn the_drawing_sheet_in_the_docs_runs() {
+    const SHEET: &str = "## A drawing sheet";
+    let root = folder("sheet-example");
+    let mut server = Server::new(&root).unwrap();
+    let mut given = Vec::new();
+    for line in json_blocks(guide("## A worked example", SHEET))
+        .into_iter()
+        .filter(|b| b.contains("\"method\""))
+        .flat_map(str::lines)
+    {
+        let Some(answer) = server.handle_line(line.as_bytes()) else {
+            continue;
+        };
+        assert!(answer.get("error").is_none(), "{line}: {answer}");
+        assert_ne!(answer["result"]["isError"], true, "{line}: {answer}");
+        given.push(answer);
+    }
+    // The deeper shelf, as the docs say it reads before and after.
+    let deeper = given.iter().find(|a| a["id"] == 11).expect("message 11");
+    let changed = &deeper["result"]["structuredContent"]["changes"]["changed"];
+    assert_eq!(changed.as_array().unwrap().len(), 1, "{deeper}");
+    assert_eq!(changed[0]["before"]["size_mm"], json!([19.0, 250.0, 462.0]));
+    assert_eq!(changed[0]["after"]["size_mm"], json!([19.0, 275.4, 462.0]));
+    // The answer to the batch that makes the sheet, as far as the docs show it.
+    let shown: Value = json_blocks(guide(SHEET, SHEET))
+        .into_iter()
+        .find(|b| !b.contains("\"method\""))
+        .map(|b| serde_json::from_str(b).unwrap())
+        .unwrap();
+    let batch = &given[given.len() - 2]["result"]["structuredContent"];
+    assert_eq!(batch["outcome"], shown["outcome"], "{batch}");
+    assert_eq!(batch["changes"], shown["changes"], "{batch}");
+
+    // The saved file has the sheet, drawn as the docs say.
+    let opened = sawhorse_shz::read(&std::fs::read(root.join("Shelf.shz")).unwrap()).unwrap();
+    let model = opened.document.model();
+    assert!(near(model.sheets()[0].1.setup.grid, 0.0025));
+    let sheets = model.sheets();
+    assert_eq!(sheets.len(), 1);
+    let drawn = sheet::render(
+        model,
+        sheets[0].0,
+        &RenderOptions {
+            number: 1,
+            count: 1,
+        },
+    )
+    .unwrap();
+    assert_eq!(drawn.size, [0.297, 0.21]);
+    let kinds: Vec<&str> = drawn.items.iter().map(|i| i.kind).collect();
+    assert_eq!(kinds, ["viewport", "dimension"]);
+    let view = &drawn.viewports[0];
+    assert!(view.to_scale && near(view.factor, 0.2), "{view:?}");
+    assert_eq!(view.problem, None);
+    assert_eq!(drawn.items[1].text.as_deref(), Some("500 mm"));
+    let words: Vec<&str> = drawn
+        .prims
+        .iter()
+        .filter_map(|p| match p {
+            Prim::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    for w in ["Shelf", "Front", "1:5", "1 of 1"] {
+        assert!(words.contains(&w), "no {w:?} on the sheet: {words:?}");
+    }
+    // Seen from the front, 500 x 600 mm at 1:5 and whole in the view's frame, and what is drawn
+    // is inside the margins.
+    let [x, y, w, h] = view.rect;
+    let [foot, top] = [[0.0, 0.0, 0.0], [0.5, 0.0, 0.6]].map(|p| {
+        let q = view.model_to_paper(p.into()).unwrap();
+        assert!(q.x > x && q.x < x + w && q.y > y && q.y < y + h, "{q}");
+        q
+    });
+    assert!(
+        near(top.x - foot.x, 0.1) && near(foot.y - top.y, 0.12),
+        "{foot} {top}"
+    );
+    // The dimension is below the shelf, and the view is clear of the title block (95 x 32 mm).
+    assert!(drawn.items[1].bounds[1] >= foot.y, "{:?}", drawn.items[1]);
+    let block = drawn
+        .prims
+        .iter()
+        .find_map(|p| match p {
+            Prim::Rect { rect, .. } if near(rect[2], 0.095) && near(rect[3], 0.032) => Some(*rect),
+            _ => None,
+        })
+        .unwrap();
+    assert!(x + w <= block[0] || y + h <= block[1], "{block:?}");
+    for i in &drawn.items {
+        let [x, y, w, h] = i.bounds;
+        assert!(
+            x > 0.01 && y > 0.01 && x + w < 0.287 && y + h < 0.2,
+            "{i:?}"
+        );
+    }
+
+    // Sent again it makes a second sheet, so nothing in it leans on the first one's ids.
+    let batch = guide(SHEET, SHEET)
+        .lines()
+        .find(|l| l.contains("\"apply_ops\""))
+        .unwrap();
+    let again = server.handle_line(batch.as_bytes()).unwrap();
+    let out = &again["result"]["structuredContent"]["outcome"]["outcomes"];
+    assert_eq!(
+        *out,
+        json!([
+            {"kind": "sheet_added", "sheet": 2},
+            {"kind": "sheet_item_added", "sheet": 2, "item": 1},
+            {"kind": "sheet_item_added", "sheet": 2, "item": 2}
+        ]),
+        "{again}"
+    );
+}
+
+/// The snake_case words in `text`: the names of ops, as the docs and descriptions write them.
+fn op_names(text: &str) -> Vec<&str> {
+    text.split(|c: char| !(c.is_ascii_lowercase() || c == '_'))
+        .filter(|w| w.contains('_'))
+        .collect()
+}
+
+/// #241: `apply_ops` says by name which ops make tags, scenes, section planes and drawing
+/// sheets, in one sentence (the list is read on every start), and each does what it says.
+#[test]
+fn apply_ops_says_it_makes_tags_scenes_section_planes_and_sheets() {
+    let mut s = Session::new(&folder("sheet-ops"));
+    let r = s.request("tools/list", json!({}));
+    let tools = r["result"]["tools"].as_array().unwrap();
+    let apply = tools.iter().find(|t| t["name"] == "apply_ops").unwrap();
+    let says = apply["description"].as_str().unwrap();
+    let from = says
+        .find("Ops also make ")
+        .unwrap_or_else(|| panic!("{says}"));
+    let sentence = &says[from..from + says[from..].find(". ").unwrap()];
+    for what in [
+        "tags",
+        "scenes",
+        "section planes",
+        "drawing sheets",
+        "view",
+        "dimension",
+        "label",
+        "table",
+    ] {
+        assert!(sentence.contains(what), "no {what}: {sentence}");
+    }
+
+    // One batch with just the ops named, in that order, on a board.
+    s.ok("add_board", board("Shelf", 0.0));
+    let sheet = json!({"$ref": 4, "path": "sheet"});
+    let item = |item: Value| json!({"op": "add_sheet_item", "sheet": sheet, "item": item});
+    let named = [
+        json!({"op": "create_tag", "name": "Drawn"}),
+        json!({"op": "tag_items", "items": [{"object": 1}], "tag": "Drawn"}),
+        json!({"op": "add_scene", "scene": {"name": "Corner", "eye": [2.0, -2.0, 2.0], "target": [0.0, 0.0, 0.0], "up": [0.0, 0.0, 1.0]}}),
+        json!({"op": "add_section", "origin": [0.3, 0.0, 0.0], "normal": [1.0, 0.0, 0.0], "name": "Middle"}),
+        json!({"op": "add_sheet", "setup": {"name": "Parts", "paper": {"kind": "a4"}}}),
+        item(
+            json!({"kind": "viewport", "rect": [0.02, 0.02, 0.1, 0.08], "source": {"from": "scene", "name": "Corner"}, "scale": {"kind": "nts"}}),
+        ),
+    ];
+    let ops: Vec<&str> = named.iter().map(|o| o["op"].as_str().unwrap()).collect();
+    assert_eq!(op_names(sentence), ops, "{sentence}");
+    let view = json!({"$ref": 5, "path": "item"});
+    let rest = [
+        item(
+            json!({"kind": "dimension", "viewport": view, "dim": "aligned", "points": [[0.0, 0.0, 0.0], [0.6, 0.0, 0.0]], "offset": 0.01}),
+        ),
+        item(json!({"kind": "label", "at": [0.02, 0.12], "text": "Oak", "size": 0.003})),
+        item(json!({"kind": "table", "rect": [0.02, 0.13, 0.1, 0.04], "columns": ["part", "qty"]})),
+    ];
+    let all = [&named[..], &rest[..]].concat();
+    let out = s.ok("apply_ops", json!({"name": "All of them", "ops": all}));
+    let made: Vec<&str> = out["outcome"]["outcomes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        made,
+        [
+            "tag_set",
+            "tag_set",
+            "scene_set",
+            "section_added",
+            "sheet_added",
+            "sheet_item_added",
+            "sheet_item_added",
+            "sheet_item_added",
+            "sheet_item_added"
+        ]
+    );
+}
+
+/// The names of fields in what a table row puts in code: `{ kind: "label", at, size }` gives
+/// kind, at and size. Values (in quotes, or `true`), types and links are not fields.
+fn fields_in(code: &str) -> BTreeSet<String> {
+    if code.contains('/') || code.contains(char::is_uppercase) {
+        return BTreeSet::new();
+    }
+    let bare: String = code.split('"').step_by(2).collect();
+    bare.split(|c: char| !(c.is_ascii_lowercase() || c == '_'))
+        .filter(|w| !w.is_empty() && *w != "true")
+        .map(str::to_string)
+        .collect()
+}
+
+/// #241: every op in the table in docs/PLUGINS.md is one the kernel knows. The rows for scenes,
+/// section planes and sheets name each field those ops need and none that is not theirs: with
+/// a field the row needs left out the op is refused, and one it can do without is read (a
+/// value of the wrong kind in it is refused). The answer has what the row says.
+#[test]
+fn the_ops_in_the_plugin_guide_are_the_kernel_s() {
+    let doc = include_str!("../../../docs/PLUGINS.md");
+    let table = &doc[doc.find("| Op | Fields | Outcome |").unwrap()..];
+    let table = &table[..table.find("\n\n").unwrap()];
+    let rows: Vec<Vec<&str>> = table
+        .lines()
+        .skip(2)
+        .map(|l| {
+            let l = l.strip_prefix("| ").unwrap();
+            l.split(" |").map(str::trim).collect()
+        })
+        .collect();
+    let in_ticks = |cell: &'static str| cell.split('`').skip(1).step_by(2);
+    let root = folder("plugin-guide-ops");
+    let mut s = Session::new(&root);
+    s.ok(
+        "add_board",
+        json!({"name": "Shelf", "thickness": 19.0, "width": 300.0, "length": 600.0}),
+    );
+    let mut send = |op: Value| s.call("apply_ops", json!({"name": "x", "ops": [op]}));
+    for op in rows.iter().flat_map(|r| in_ticks(r[0])) {
+        let (_, answer) = send(json!({"op": op}));
+        let why = answer["error"].as_str().unwrap_or_default();
+        assert!(!why.contains("not an op the kernel knows"), "{op}: {why}");
+    }
+    // The check can fail: a name that is no op is told apart.
+    let (_, answer) = send(json!({"op": "add_page"}));
+    let why = answer["error"].as_str().unwrap();
+    assert!(why.contains("not an op the kernel knows"), "{why}");
+
+    // Each op as its row writes it: the field that holds the rest (if any), what it needs, and
+    // what it can do without. In this order, so the scene and the views are there to name.
+    let item = |needs: Value| ("add_sheet_item", "item", needs, vec![]);
+    let cases = [
+        ("create_tag", "", json!({"name": "Oak"}), vec!["color"]),
+        (
+            "tag_items",
+            "",
+            json!({"items": [{"object": 1}]}),
+            vec!["tag"],
+        ),
+        (
+            "add_scene",
+            "scene",
+            json!({"name": "Front", "eye": [0.0, -3.0, 0.0], "target": [0.0, 0.0, 0.0], "up": [0.0, 0.0, 1.0]}),
+            vec!["parallel", "fov", "hidden_tags"],
+        ),
+        (
+            "add_section",
+            "",
+            json!({"origin": [0.0, 0.0, 0.0], "normal": [0.0, 1.0, 0.0]}),
+            vec!["name", "active"],
+        ),
+        (
+            "add_sheet",
+            "setup",
+            json!({"name": "One", "paper": {"kind": "a4"}}),
+            vec!["landscape", "margins", "units", "grid", "format", "title"],
+        ),
+        item(
+            json!({"kind": "viewport", "rect": [0.02, 0.02, 0.1, 0.08], "source": {"from": "scene", "name": "Front"}, "scale": {"kind": "nts"}}),
+        ),
+        item(
+            json!({"kind": "dimension", "viewport": 1, "dim": "horizontal", "points": [[0.0, 0.0, 0.0], [0.1, 0.0, 0.0]], "offset": 0.01}),
+        ),
+        item(json!({"kind": "label", "at": [0.2, 0.1], "text": "Oak", "size": 0.003})),
+        item(json!({"kind": "table", "rect": [0.2, 0.12, 0.08, 0.04], "columns": ["part", "qty"]})),
+    ];
+    let keys = |v: &Value| -> BTreeSet<String> { v.as_object().unwrap().keys().cloned().collect() };
+    for (op, holder, needs, can) in cases {
+        let row = rows
+            .iter()
+            .find(|r| in_ticks(r[0]).any(|o| o == op))
+            .unwrap_or_else(|| panic!("no row for {op}"));
+        let whole = |fields: &Value| {
+            let mut v = json!({"op": op});
+            if op == "add_sheet_item" {
+                v["sheet"] = json!(1);
+            }
+            if holder.is_empty() {
+                v.as_object_mut()
+                    .unwrap()
+                    .extend(fields.as_object().unwrap().clone());
+            } else {
+                v[holder] = fields.clone();
+            }
+            v
+        };
+
+        // What the row says it takes.
+        if let Some(kind) = needs["kind"].as_str() {
+            let code = in_ticks(row[1])
+                .find(|c| c.contains(&format!("kind: \"{kind}\"")))
+                .unwrap_or_else(|| panic!("no {kind} in {}", row[1]));
+            assert_eq!(fields_in(code), keys(&needs), "{code}");
+        } else {
+            // What it can do without comes after the words "and when wanted", and nothing else does.
+            let (first, rest) = row[1].split_once("and when wanted").unwrap();
+            let rest: BTreeSet<String> = in_ticks(rest).flat_map(fields_in).collect();
+            assert_eq!(rest, can.iter().map(|c| c.to_string()).collect(), "{op}");
+            let mut want = keys(&needs);
+            if !holder.is_empty() {
+                want.insert(holder.to_string());
+            }
+            if op == "add_sheet" {
+                want.insert("kind".to_string()); // the paper's
+            }
+            let says: BTreeSet<String> = in_ticks(first).flat_map(fields_in).collect();
+            assert_eq!(says, want, "{}", row[1]);
+        }
+
+        // Each field it needs, left out.
+        for field in keys(&needs) {
+            let mut less = needs.clone();
+            less.as_object_mut().unwrap().remove(&field);
+            let (refused, answer) = send(whole(&less));
+            assert!(refused, "{op} without {field}: {answer}");
+        }
+        // Each it can do without, of the wrong kind.
+        for field in can {
+            let mut wrong = needs.clone();
+            wrong[field] = if field == "name" || field == "tag" {
+                json!(true)
+            } else {
+                json!("?")
+            };
+            let (refused, answer) = send(whole(&wrong));
+            assert!(refused, "{op} does not read {field}: {answer}");
+        }
+
+        // As the row has it, and with what it answers.
+        let (refused, answer) = send(whole(&needs));
+        assert!(!refused, "{op}: {answer}");
+        let mut out = keys(&answer["outcome"]["outcomes"][0]);
+        out.remove("kind");
+        let says: BTreeSet<String> = in_ticks(row[2]).flat_map(fields_in).collect();
+        assert_eq!(out, says, "{}", row[2]);
+    }
+
+    // A view of a scene can be to scale when the scene is parallel, as its row says.
+    let view = |scene: &str| json!({"op": "add_sheet_item", "sheet": 1, "item": {"kind": "viewport", "rect": [0.02, 0.02, 0.1, 0.08], "source": {"from": "scene", "name": scene}, "scale": {"kind": "ratio", "paper": 1, "model": 5}}});
+    let (refused, answer) = send(view("Front"));
+    assert!(refused, "{answer}");
+    let (refused, answer) = send(
+        json!({"op": "add_scene", "scene": {"name": "Flat", "eye": [0.0, -3.0, 0.0], "target": [0.0, 0.0, 0.0], "up": [0.0, 0.0, 1.0], "parallel": true}}),
+    );
+    assert!(!refused, "{answer}");
+    let (refused, answer) = send(view("Flat"));
+    assert!(!refused, "{answer}");
+
+    // A second plane stops the first, as its row says.
+    let plane = json!({"op": "add_section", "origin": [0.0, 0.1, 0.0], "normal": [0.0, 1.0, 0.0]});
+    s.ok("new_model", json!({}));
+    s.ok("apply_ops", json!({"name": "x", "ops": [plane, plane]}));
+    s.ok("save_model", json!({"path": "Planes.shz"}));
+    let opened = sawhorse_shz::read(&std::fs::read(root.join("Planes.shz")).unwrap()).unwrap();
+    let active: Vec<bool> = opened
+        .document
+        .model()
+        .sections()
+        .iter()
+        .map(|(_, p)| p.active)
+        .collect();
+    assert_eq!(active, [false, true]);
+
+    // What docs/MCP.md says of a sheet with only what it needs, in a model in mm too.
+    s.ok("new_model", json!({"units": "mm"}));
+    s.ok("apply_ops", json!({"name": "x", "ops": [{"op": "add_sheet", "setup": {"name": "One", "paper": {"kind": "a4"}}}]}));
+    s.ok("save_model", json!({"path": "Plain.shz"}));
+    let opened = sawhorse_shz::read(&std::fs::read(root.join("Plain.shz")).unwrap()).unwrap();
+    let setup = &opened.document.model().sheets()[0].1.setup;
+    assert!(!setup.landscape);
+    assert_eq!(setup.units, PaperUnits::Inches);
+    assert_eq!(setup.format, LengthFormat::Fraction { den: 16 });
+    assert!(near(setup.grid, 0.0254 / 8.0));
+    assert!(setup.margins.iter().all(|m| near(*m, 0.0127)));
+    // No `title`, no title block; an empty one gives it.
+    assert!(!setup.title.show);
+    s.ok("apply_ops", json!({"name": "x", "ops": [{"op": "add_sheet", "setup": {"name": "Two", "paper": {"kind": "a4"}, "title": {}}}]}));
+    s.ok("save_model", json!({"path": "Plain.shz"}));
+    let opened = sawhorse_shz::read(&std::fs::read(root.join("Plain.shz")).unwrap()).unwrap();
+    assert!(opened.document.model().sheets()[1].1.setup.title.show);
 }
 
 /// The verifier's finds on the first version.
