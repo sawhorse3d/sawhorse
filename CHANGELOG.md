@@ -4,6 +4,13 @@ All notable changes to Sawhorse are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed (an agent is told it can make drawing sheets, a pull request from @aramshaw, 2027-01-02)
+
+- **The MCP server's `apply_ops` says it makes tags, scenes, section planes and drawing sheets, and names the ops** ([#PR](https://github.com/sawhorse3d/sawhorse/pull/PR), from @aramshaw; [#241](https://github.com/sawhorse3d/sawhorse/issues/241)). It always could, but its description named only `copy` and `array`, so an agent asked for shop drawings could miss that and make them outside Sawhorse. Only one sentence, since the description is read on every start.
+- `docs/MCP.md` has an example that goes on from the shelf: an A4 sheet with one view at 1:5, its width dimensioned, and a title block. The table of ops in `docs/PLUGINS.md` has rows for `add_scene`, `add_section`, `add_sheet` and `add_sheet_item`, and its row for `create_tag` and `tag_items`, which gave `create_tag` a field it does not have, is now one for each.
+- Not changed: what the server and the kernel do. No op, tool or file format is different.
+- Tests: `crates/mcp/tests/server.rs` (3 new: every message of both examples in the guide as written, with the sheet drawn from the saved file; the ops the description names, in one batch; every op in the plugin guide's table known to the kernel, and the fields and the answer in the rows for these six ops).
+
 ### Fixed (a part in birch ply laid out on plain ply, 2027-01-01)
 
 - **A part whose material is "Birch ply", or the library's own "Baltic birch ply", comes from a birch sheet in a metric document.** It was laid out on the plain 2400 x 1200 ply, so the plan said to buy the wrong sheet. Of the sheets of a part's kind (ply, MDF, melamine and so on), the one whose name has the most of the material's other words is taken first now. So "White melamine" takes a white melamine sheet before a black one, when the library has both.
